@@ -115,6 +115,9 @@ pub struct Plan {
     /// Overtaking realistic R3 (with `fast_speed`): the gap law alone limits `v_target`; the
     /// Controller does not brake for it (coast).
     pub gap_coast: bool,
+    /// Racecraft v2: `(the lowest target to brake for, the limit to lift for)` [m/s]: the gap law
+    /// alone is not braked for, and the throttle closes before a limit. `None` with the switch off.
+    pub pedals: Option<(f64, f64)>,
 }
 
 /// The derived format of the fields before realistic R1; `fast_speed` and `safe_v` only when
@@ -149,6 +152,7 @@ impl Plan {
             fast_speed: false,
             safe_v: f64::INFINITY,
             gap_coast: false,
+            pedals: None,
         }
     }
 }
@@ -432,6 +436,17 @@ pub(crate) struct FamilyCap<'a> {
     pub m: f64,
 }
 
+/// Racecraft v2 (contract 3.5 E): a car is braked for from this share of the plan's braking on, down
+/// to that one, with this reserve; from this need on [m/s^2] the throttle is closed.
+/// From `NEED_ALL` on all the tyres have is used. A car caught up with quickly is braked for from
+/// `NEED_SOON` on, with the plan's braking.
+const NEED_ON: f64 = 0.7;
+const NEED_ALL: f64 = 0.9;
+const NEED_SOON: f64 = 0.15;
+const NEED_OFF: f64 = 0.2;
+const NEED_RESERVE: f64 = 1.3;
+const NEED_LIFT_MPS2: f64 = 2.0;
+
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
@@ -461,6 +476,12 @@ pub struct Planner {
     share_request: Option<(crate::share::Widths, Vec<crate::racecraft::Neighbour>)>,
     /// Give way to a car beside: `(speed, car)`.
     room_yield: Option<(f64, u32)>,
+    /// ... and a lift is not enough for it.
+    yield_brakes: bool,
+    /// Racecraft v2: braking for a racing car (from a high need down to a low one).
+    car_braking: bool,
+    /// Racecraft v2: lift before a limit, no brake for the gap law alone.
+    lift: bool,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -871,14 +892,20 @@ impl Planner {
         self.last_target_cause.peer
     }
 
+    pub(crate) fn set_lift(&mut self, on: bool) {
+        self.lift = on;
+    }
+
     /// Racecraft v2: the share of the road asked for in this tick and the cars beside it.
     pub(crate) fn set_share_request(
         &mut self,
         request: Option<(crate::share::Widths, Vec<crate::racecraft::Neighbour>)>,
         give_way: Option<(f64, u32)>,
+        urgent: bool,
     ) {
         self.share_request = request;
         self.room_yield = give_way;
+        self.yield_brakes = urgent;
     }
 
     /// Racecraft v2: the path in progress may be interrupted in any tick.
@@ -1338,6 +1365,8 @@ impl Planner {
         if let Some((bound, id)) = self.issued_hard {
             selected.v_safe = bound;
             selected.v_safe_car = Some(id);
+            selected.need = None;
+            selected.fear.0 = -3.0;
         }
         let interaction = &selected;
         let t_path = match &self.lateral {
@@ -1535,7 +1564,8 @@ impl Planner {
         // following lift must not suppress braking for e.g. flag, corner mistake or entry scrub.
         let finish_pace = |mut pace: crate::pace_decision::PaceDecision,
                            interaction: &Interaction,
-                           v_gap: f64| {
+                           v_gap: f64,
+                           room_yield: Option<(f64, u32)>| {
             pace.commanded(R::TrafficSafety, interaction.v_safe, interaction.v_safe_car);
             let restriction = if applied_avoid_gap.is_some() {
                 R::BrakingAvoidanceGap
@@ -1554,7 +1584,7 @@ impl Planner {
             }
 
             // Racecraft v2: the car behind gives way where two cars come too close.
-            if let Some((cap, car)) = self.room_yield {
+            if let Some((cap, car)) = room_yield {
                 pace.commanded(R::TrafficSafety, cap, Some(car));
             }
 
@@ -1578,7 +1608,20 @@ impl Planner {
             }
             pace.finish()
         };
-        let prior = finish_pace(pace.clone(), interaction, v_gap);
+        let pedals = self.lift.then(|| {
+            // Contract 3.5 C1: everything but the gap law; E: a racing car is braked for by the
+            // braking it needs, and room is given by a lift.
+            let mut hard = *interaction;
+            if hard.need.is_some() {
+                hard.v_safe = f64::INFINITY;
+            }
+            let give_way = self.room_yield.filter(|_| self.yield_brakes);
+            let brake = finish_pace(pace.clone(), &hard, f64::INFINITY, give_way).0;
+            // A small need is a lift already.
+            let lift = interaction.need.is_some_and(|n| n >= NEED_LIFT_MPS2);
+            (brake, if lift { 0.0 } else { interaction.v_ahead })
+        });
+        let prior = finish_pace(pace.clone(), interaction, v_gap, self.room_yield);
         let mut follow = *interaction;
         let mut chosen_gap = v_gap;
         let mut result = prior;
@@ -1586,7 +1629,7 @@ impl Planner {
             let g = self.follow_speed(lead, v, &new_law);
             if permits_follow_refresh(prior.0, g, live) {
                 follow.lead = Some(lead);
-                let proposed = finish_pace(pace, &follow, g);
+                let proposed = finish_pace(pace, &follow, g, self.room_yield);
                 if proposed.2.restriction == R::FollowingGap && proposed.2.peer == Some(lead.id) {
                     self.issued_follow = Some((lead, new_law, kind));
                     chosen_gap = g;
@@ -1599,7 +1642,25 @@ impl Planner {
         let interaction = &follow;
         let v_gap = chosen_gap;
         let (v_target, v_free, cause) = result;
-        let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
+        let a_b = interaction.a_brake;
+        let need = interaction.need.filter(|_| self.lift);
+        self.car_braking = need.is_some_and(|n| {
+            let from = if self.car_braking { NEED_OFF } else { NEED_ON };
+            (n >= from * a_b && (self.car_braking || v > interaction.v_safe))
+                || (interaction.need_soon && n >= NEED_SOON * a_b)
+        });
+        let safe_brake_decel = match need {
+            Some(n) => self.car_braking.then(|| {
+                if n >= NEED_ALL * a_b {
+                    envelope.max_brake_decel
+                } else if interaction.need_soon {
+                    a_b
+                } else {
+                    (NEED_RESERVE * n).min(a_b)
+                }
+            }),
+            None => (v > interaction.v_safe).then_some(a_b),
+        };
         self.last_target_cause = cause;
         self.last_gap_speeds = (v_free, v_gap);
         // Overtaking realistic R3: the gap law is the binding limit (not the free target, not a
@@ -1694,6 +1755,7 @@ impl Planner {
             fast_speed: self.fast_speed,
             safe_v: interaction.v_safe,
             gap_coast,
+            pedals,
         }
     }
 }
@@ -1807,6 +1869,74 @@ mod interaction_law_tests {
             &GapLaw { h: 0.6 },
             0.0,
         )
+    }
+
+    /// Contract 3.5 E2: braking for a car starts late and strongly enough, and ends late.
+    #[test]
+    fn a_car_is_braked_for_by_the_braking_it_needs() {
+        let fx = fx();
+        let a_b = 8.0;
+        let perceived = PerceivedSelf {
+            s: S,
+            t: fx.trajectory.t_at(S),
+            speed: V,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let mut planner = Planner::new();
+        planner.lift = true;
+        let mut brake = |share: Option<f64>, v_safe: f64, soon: bool| {
+            let mut i = Interaction::none(a_b, 0.4);
+            i.v_safe = v_safe;
+            i.v_safe_car = Some(1);
+            i.need = share.map(|n| n * a_b);
+            i.need_soon = soon;
+            planner
+                .update(
+                    &DriverIntent {
+                        mode: DriverMode::FreeAir,
+                        target_gap: 0.6,
+                        avoidance: None,
+                    },
+                    &perceived,
+                    &fx.trajectory,
+                    &fx.corridor,
+                    &fx.speed_profile,
+                    &fx.track,
+                    &fx.envelope,
+                    &DriverModel::balanced(),
+                    0.7,
+                    &i,
+                    &GapLaw { h: 0.6 },
+                    0.0,
+                )
+                .safe_brake_decel
+                .map(|a| a / a_b)
+        };
+        let near = |got: Option<f64>, want: f64| {
+            let got = got.expect("brakes");
+            assert!((got - want).abs() < 1e-9, "{got} for {want}");
+        };
+        let (over, under) = (V - 1.0, V + 1.0);
+        assert_eq!(brake(Some(0.6), over, false), None, "a lift is enough");
+        assert_eq!(brake(Some(0.75), under, false), None, "below the limit");
+        near(brake(Some(0.75), over, false), 0.975);
+        near(brake(Some(0.3), under, false), 0.39);
+        assert_eq!(brake(Some(0.15), over, false), None, "it is over");
+        assert_eq!(
+            brake(Some(0.3), over, false),
+            None,
+            "and does not start again so low"
+        );
+        assert!(
+            brake(Some(0.95), over, false).unwrap() > 1.0,
+            "all the tyres have"
+        );
+        assert_eq!(brake(Some(0.1), over, true), None);
+        near(brake(Some(0.2), under, true), 1.0);
+        // A car that has stopped or spun is braked for by its limit.
+        near(brake(None, over, false), 1.0);
+        assert_eq!(brake(None, under, false), None);
     }
 
     #[test]

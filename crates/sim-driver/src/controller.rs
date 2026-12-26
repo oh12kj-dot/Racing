@@ -116,6 +116,8 @@ const K_BRAKE: f64 = 1.4;
 const BRAKE_SCALE_MS: f64 = 8.0;
 /// ペダル・スロットルのデッドバンド [m/s]（ヒステリシス付き）。
 const DEADBAND_MS: f64 = 0.3;
+/// Racecraft v2: the foot leaves the brake this much faster than it presses it.
+const RELEASE_FACTOR: f64 = 3.0;
 /// タイヤ限界ブレーキキャップの利用率係数（TASK-2-22/2-23・(N1) 是正）。
 ///
 /// `tyre_brake_decel` は複合荷重下で実測 3〜6%（TASK-2-22 §2 の `rho_corr(k)`
@@ -879,6 +881,20 @@ impl Controller {
         };
         // Overtaking realistic R3: no brake for the gap law alone (the safety feed-forward below
         // still brakes).
+        // Racecraft v2: the pedals have their own targets; both only ask for less.
+        if let Some((v_brake, v_lift)) = plan.pedals {
+            let before = (throttle_raw, brake_raw);
+            throttle_raw =
+                throttle_raw.min(longitudinal_demand(LongMode::Throttle, v_lift - v_fb).0);
+            brake_raw = brake_raw.min(longitudinal_demand(LongMode::Brake, v_brake - v_fb).1);
+            record(
+                P::LiftAhead,
+                before.0,
+                throttle_raw,
+                &mut pedal_sources.throttle,
+            );
+            record(P::GapCoast, before.1, brake_raw, &mut pedal_sources.brake);
+        }
         if plan.gap_coast {
             record(P::GapCoast, brake_raw, 0.0, &mut pedal_sources.brake);
             brake_raw = 0.0;
@@ -925,7 +941,7 @@ impl Controller {
         // `None`（`v <= v_S`、単独走行は常にこちら）では何も変えない。
         let safe_ff = plan
             .safe_brake_decel
-            .filter(|_| !plan.fast_speed || stabilise.speed > plan.safe_v);
+            .filter(|_| plan.pedals.is_some() || !plan.fast_speed || stabilise.speed > plan.safe_v);
         if let Some(a_b) = safe_ff {
             let a_full = self.envelope.max_brake_decel;
             if a_full > 1.0e-6 {
@@ -977,7 +993,14 @@ impl Controller {
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
         let throttle = move_towards(self.prev_throttle, throttle_raw, pedal_rate * SIM_DT);
-        let brake = move_towards(self.prev_brake, brake_raw, pedal_rate * SIM_DT);
+        // Racecraft v2: off the brake at once where only the gap to a car asks for less speed.
+        let coasts = brake_raw == 0.0 && plan.pedals.is_some_and(|(v, _)| v > plan.v_target);
+        let brake_rate = if coasts {
+            RELEASE_FACTOR * pedal_rate
+        } else {
+            pedal_rate
+        };
+        let brake = move_towards(self.prev_brake, brake_raw, brake_rate * SIM_DT);
         if (throttle - throttle_raw).abs() > f64::EPSILON {
             pedal_sources.throttle = P::PedalRateLimit;
         }

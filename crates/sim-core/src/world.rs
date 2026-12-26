@@ -1329,6 +1329,13 @@ impl World {
         self.set_racecraft_parts(if on { u32::MAX } else { 0 });
     }
 
+    /// Car `id` has taken the chequered flag. Only racecraft v2 reads it (it stops racing).
+    pub fn note_race_over(&mut self, id: VehicleId) {
+        if let Some(Some(d)) = self.drivers.get_mut(id.0) {
+            d.note_race_over();
+        }
+    }
+
     /// Test hook: only some parts of racecraft v2.
     #[doc(hidden)]
     pub fn set_racecraft_parts(&mut self, parts: u32) {

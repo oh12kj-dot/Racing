@@ -276,8 +276,13 @@ pub(crate) fn points_forward(c: &PerceivedCar, perceived_s: f64, ctx: &HazardCon
     c.s_dot >= 15.0 / 3.6
         && !flagged(ctx.hazards, c.id)
         && wrap_angle(c.yaw_rel - h).abs() < YAW_SPIN_THRESHOLD_RAD
-        && (c.t_dot - c.s_dot * h.dtan()).abs() <= T_DOT_SPIN_THRESHOLD_MPS
+        // Sliding is moving across the body, not across the line: at speed a change of lane is that.
+        && (c.t_dot - c.s_dot * c.yaw_rel.dtan()).abs()
+            <= T_DOT_SPIN_THRESHOLD_MPS.max(SLIDE_SHARE * c.s_dot)
 }
+
+/// Racecraft v2: a body slip below this share of the speed is not a slide at any speed.
+const SLIDE_SHARE: f64 = 0.1;
 
 /// 緊急の進入: `v_S` を満たすのに `0.9 a_b` を超える減速度が要る、または停止車（4-1）・
 /// スピン車（4-2）が見える範囲（[`look_ahead`]。`v^2 / (2 * 4 m/s^2) + 20 m`、すなわち
@@ -904,6 +909,10 @@ mod emergency_tests {
             v_safe_car: None,
             racing: 0,
             mirror_pair: false,
+            v_ahead: f64::INFINITY,
+            need: None,
+            need_soon: false,
+            fear: (0.0, 0.0, false),
         }
     }
 

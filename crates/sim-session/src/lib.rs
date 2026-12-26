@@ -1926,6 +1926,11 @@ impl RaceSession {
                                 .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
+            for (i, done) in self.results.order.iter().enumerate() {
+                if done.is_some() {
+                    self.world.note_race_over(VehicleId(i));
+                }
+            }
         }
     }
 

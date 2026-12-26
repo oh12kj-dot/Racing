@@ -148,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // compared, the path it follows and how the car lies on it. Same rows as the main table.
     let mut why = if step != 0 && v2 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.why.csv"))?);
-        writeln!(out, "tick,car,kind,rival,side,choR,choL,askR,askL,keepT,keepScore,lineT,bestScore,bestKind,hitT,meets,gained,options,refRoad,refPath,refCars,why,besideR,besideL,room,giveV,giveCar,pathR,pathL,span,start,lineAt,pathAt,pathSlope,pathKappa,lineKappa,roadKappa,roadLo,roadHi,yawRate,slip,gripF,gripR,eye")?;
+        writeln!(out, "tick,car,kind,rival,side,choR,choL,askR,askL,keepT,keepScore,lineT,bestScore,bestKind,hitT,meets,gained,options,refRoad,refPath,refCars,why,besideR,besideL,room,giveV,giveCar,pathR,pathL,span,start,lineAt,pathAt,pathSlope,pathKappa,lineKappa,roadKappa,roadLo,roadHi,yawRate,slip,gripF,gripR,eye,need,fearA,fearDv,fearWorst")?;
         Some(out)
     } else {
         None
@@ -307,12 +307,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         v.x * forward.x + v.z * forward.z,
                         v.x * -forward.z + v.z * forward.x,
                     );
-                    writeln!(out, "{r:.2},{l:.2},{:.1},{:.1},{at:.3},{:.3},{:.4},{:.5},{:.5},{:.5},{lo:.2},{hi:.2},{:.4},{:.4},{:.2},{:.2},{}",
+                    writeln!(out, "{r:.2},{l:.2},{:.1},{:.1},{at:.3},{:.3},{:.4},{:.5},{:.5},{:.5},{lo:.2},{hi:.2},{:.4},{:.4},{:.2},{:.2},{},{:.2},{:.2},{:.2},{}",
                         path.map_or(0.0, |p| p.span()), path.map_or(0.0, |p| p.start_s()),
                         at + path.map_or(0.0, |p| p.dt(track, s)), path.map_or(0.0, |p| p.dt1(track, s)),
                         path.map_or(tr.curvature_at(s), |p| p.kappa_path(track, tr, s)),
                         tr.curvature_at(s), frame.curvature,
-                        state.angular_velocity.y, ay.atan2(ax.abs().max(1.0)), grip(0), grip(2), d.eye_status().0)?;
+                        state.angular_velocity.y, ay.atan2(ax.abs().max(1.0)), grip(0), grip(2), d.eye_status().0, c.need, c.fear.0, c.fear.1, u8::from(c.fear.2))?;
                 }
             }
             if let Some(out) = &mut csv {

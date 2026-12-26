@@ -97,6 +97,8 @@ const YIELDS_MPS: [f64; 4] = [2.0, 4.0, 6.0, 8.0];
 const YIELD_DECEL: f64 = 6.0;
 /// ... if that gains at least this much room [m].
 const YIELD_GAIN_M: f64 = 0.1;
+/// Giving way is a lift; it is braked for if the bodies would touch within this time [s].
+const TOUCH_S: f64 = 0.8;
 /// How far ahead the room beside a car is watched [s] (in steps).
 const WATCH_S: f64 = 2.0;
 const WATCH_STEPS: usize = 10;
@@ -132,6 +134,8 @@ pub(crate) mod part {
     pub const BRAKES: u32 = 8;
     /// An offset is held only while it leads past somebody (contract 3.2b, 5).
     pub const PAY: u32 = 16;
+    /// Lifts before a limit, and does not brake only to open the gap (contract 3.5, C and D).
+    pub const LIFT: u32 = 32;
     /// Everything.
     pub const ALL: u32 = u32::MAX;
 }
@@ -239,7 +243,7 @@ pub(crate) struct Neighbour {
 }
 
 impl Neighbour {
-    fn new(g: &Ground<'_>, c: &PerceivedCar, ego: (f64, f64)) -> Neighbour {
+    pub(crate) fn new(g: &Ground<'_>, c: &PerceivedCar, ego: (f64, f64)) -> Neighbour {
         let s = g.track.wrap_s(g.s + c.ds);
         let line = |x: f64| g.trajectory.t_at(g.track.wrap_s(s + x));
         let (u, w) = share::place(g.trajectory, g.corridor, s);
@@ -269,6 +273,17 @@ impl Neighbour {
             + share::offset(self.widths, u)
             + self.rest
             + self.drift * tau.min(DRIFT_S)
+    }
+
+    /// Contract 3.5 E: how far this car will be beside the ego's way `ego_t` (track-local `t` at a
+    /// distance ahead) after `tau` [s], and both half widths [m].
+    pub(crate) fn beside_path(
+        &self,
+        g: &Ground<'_>,
+        ego_t: impl Fn(f64) -> f64,
+        tau: f64,
+    ) -> (f64, f64) {
+        (self.t_at(g, tau) - ego_t(self.ds + self.v * tau), self.wide)
     }
 
     /// The most the ego may leave free on its other side with this car on the side `side` (`+1`
@@ -512,6 +527,10 @@ pub struct RacecraftTrace {
     pub least_room: f64,
     /// Giving way: speed [m/s] and car (id + 1, 0: not).
     pub give_way: (f64, u32),
+    /// The braking the car of the speed limit needs [m/s^2] (-1: the limit itself is braked for).
+    pub need: f64,
+    /// The observed braking of that car, its expected loss of speed in half a second.
+    pub fear: (f64, f64, bool),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -587,6 +606,8 @@ pub(crate) struct Room {
     pub beside: Vec<Neighbour>,
     /// Give way to this car: `(speed, id)`.
     pub give_way: Option<(f64, u32)>,
+    /// ... and the bodies would touch so soon that a lift is not enough.
+    pub urgent: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -787,6 +808,17 @@ impl Racecraft {
         }
     }
 
+    /// A car is beside the ego, as last seen: the room it needs is a duty.
+    pub(crate) fn has_beside(&self) -> bool {
+        self.latched.iter().any(|l| l.beside)
+    }
+
+    /// The look for a tow may ask for the lateral: the racecraft asks for nothing itself and nobody
+    /// is beside (the owner order of contract 3.1).
+    pub(crate) fn leaves_lateral(&self, out: &RacecraftOutput) -> bool {
+        out.target.is_none() && !self.has_beside()
+    }
+
     pub(crate) fn on(&self, part: u32) -> bool {
         self.parts & part != 0
     }
@@ -828,7 +860,7 @@ impl Racecraft {
         match &mut self.commit {
             Some(c) if c.kind == Option_::Line => c.to = home,
             // Out of the wide lane before the bend.
-            Some(c) if i.opening && c.to.0.max(c.to.1) > narrow => {
+            Some(c) if c.to.0.max(c.to.1) > narrow => {
                 c.to = (c.to.0.min(narrow), c.to.1.min(narrow));
             }
             None if home != (0.0, 0.0) && !i.frozen => {
@@ -1153,6 +1185,18 @@ impl Racecraft {
             beside.push((c.id, n));
         }
         room.give_way = give_way(&g, i.lateral.as_ref(), track_error, &beside);
+        room.urgent = room.give_way.is_some()
+            && beside.iter().any(|(_, n)| {
+                n.ds > 0.0
+                    && n.room(
+                        &g,
+                        i.lateral.as_ref(),
+                        track_error,
+                        f64::INFINITY,
+                        TOUCH_S,
+                        4,
+                    ) < 0.0
+            });
         let on = |side: f64| near.iter().filter(|n| n.0 == side).count() as u8;
         self.trace.beside = (on(-1.0), on(1.0));
         self.trace.give_way = room.give_way.map_or((0.0, 0), |(v, id)| (v, id + 1));
@@ -1631,6 +1675,59 @@ mod tests {
         // Alone, or with everybody far away, it does nothing.
         assert_eq!(choose(&[], 45.0), RacecraftOutput::default());
         assert!(!choose(&[b.car(1, 170.0, 0.0, 30.0)], 45.0).active);
+        // A second slow car where it would go: not into that one.
+        let need = 2.0 * 1.0 + crate::interaction::SIDE_CLEARANCE_M + PASS_ROOM_M;
+        let q = if l > r { -need } else { need };
+        let two = [slow, b.car(2, 45.0, q, 30.0)];
+        if let Some((r2, l2)) = choose(&two, 45.0).target {
+            assert!(
+                if l > r {
+                    l2 < 0.5 || l2 > l + 1.0
+                } else {
+                    r2 < 0.5 || r2 > r + 1.0
+                },
+                "not into the second car: {r2} {l2} after {r} {l}"
+            );
+        }
+    }
+
+    /// Everything a comparison reads wraps at the start line.
+    #[test]
+    fn a_comparison_is_the_same_across_the_start_line() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let len = b.track.length();
+        // The ego before the line, the slow car behind it, and the same with the ego's station
+        // written one lap further.
+        let at = |s: f64| {
+            let car = PerceivedCar {
+                t: b.trajectory.t_at(b.track.wrap_s(s + 45.0)),
+                ..b.car(1, 45.0, 0.0, 20.0)
+            };
+            let cars = [car];
+            let mut i = b.input(0, 45.0, &cars, &level);
+            i.s = s;
+            on(part::LATERAL).step(&i).target
+        };
+        let ways: Vec<_> = (1..=15)
+            .map(|n| (at(len - 20.0 * n as f64), at(-20.0 * n as f64)))
+            .collect();
+        assert!(ways.iter().all(|(a, b)| a == b), "{ways:?}");
+        assert!(
+            ways.iter()
+                .any(|(a, _)| a.is_some_and(|(r, l)| r.max(l) > 2.0)),
+            "{ways:?}"
+        );
+        let g = |s: f64| {
+            let cars = [b.car(1, 45.0, 0.0, 30.0)];
+            let mut i = b.input(0, 45.0, &cars, &level);
+            i.s = s;
+            let road = Road::new(&i);
+            (Road::at(&road.t, 0.0), Road::at(&road.t, 60.0))
+        };
+        let (now, then) = g(len - 20.0);
+        assert!((now - b.trajectory.t_at(len - 20.0)).abs() < 0.05);
+        assert!((then - b.trajectory.t_at(40.0)).abs() < 0.05);
     }
 
     #[test]
@@ -1660,6 +1757,31 @@ mod tests {
         // A higher owner takes the lateral: the choice is over.
         i.blocked = true;
         assert_eq!(r.step(&i), RacecraftOutput::default());
+    }
+
+    /// The tow look comes after a choice and after the room of a car beside, not before.
+    #[test]
+    fn a_choice_and_a_car_beside_come_before_the_tow() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let mut r = on(part::LATERAL);
+        assert!(r.leaves_lateral(&RacecraftOutput::default()));
+        let cars = [b.car(1, 45.0, 0.0, 30.0)];
+        let out = r.step(&b.input(0, 45.0, &cars, &level));
+        assert!(!r.leaves_lateral(&out), "it goes round somebody");
+        let mut r = on(part::LATERAL);
+        let cars = [b.car(1, 1.0, 2.8, 45.0)];
+        let i = b.input(0, 45.0, &cars, &level);
+        let ego = crate::interaction::EgoBody {
+            half_length: 2.3,
+            half_width: 1.0,
+            yaw_rel: 0.0,
+        };
+        r.room(&i, &ego, b.trajectory.t_at(S), None);
+        assert!(
+            !r.leaves_lateral(&RacecraftOutput::default()),
+            "somebody is beside"
+        );
     }
 
     /// An offset that leads past nobody is given up; one that does is held.
