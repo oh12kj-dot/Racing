@@ -56,6 +56,7 @@
 | `-SimAppGarageMenuTest` | スイッチ | RaceSpectatorGameMode.cpp | メニューから V キーでガレージに入る自動確認 |
 | `-SimAppGaragePhoto=` | 値 | SimAppOptions.h | 撮影用。Road のガレージ写真のカメラ指定（Script= が必要） |
 | `-SimAppGaragePhotoBrake` | スイッチ | RoadCarGrid.cpp | ガレージ写真で尾灯を点ける |
+| `-SimAppGaragePhotoThrottle=` | 値 | RoadCarGrid.cpp | 撮影時に過給機の吸気フラップを開く度合いを指定する。既定値は0 |
 | `-SimAppGaragePitch=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージのカメラの上下角[度] |
 | `-SimAppGarageSeatPitch=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージの運転席視点の上下角[度] |
 | `-SimAppGarageYaw=` | 値 | RaceSpectatorGameMode.cpp | 撮影用。ガレージのカメラの水平角[度] |

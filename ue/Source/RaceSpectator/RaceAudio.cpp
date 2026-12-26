@@ -1594,7 +1594,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             const float A=FMath::Abs(D);
             // Keep the existing knee start and slope. The lower ceiling leaves
             // margin for reconstructed peaks between PCM samples.
-            const float SoftKnee=A<.72f?A:.72f+.13f*(1.f-FMath::Exp(-6.42f*(A-.72f)));
+            constexpr float KneeStart=.72f, Headroom=.055f, KneeSlope=.265f*3.15f;
+            const float SoftKnee=A<KneeStart ? A : KneeStart+Headroom*(1.f-FMath::Exp(-KneeSlope/Headroom*(A-KneeStart)));
             const int32 V=FMath::RoundToInt(32767.f*(D<0.f?-SoftKnee:SoftKnee));
             MaxSample=FMath::Max(MaxSample,FMath::Abs(V)); return int16(V);
         };
