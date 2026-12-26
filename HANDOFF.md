@@ -59,6 +59,7 @@
 - CarExpert の純正6速MTの「Pure Sound」を174秒取得。映像で車内走行とシフト操作の候補を確認した。速度・ギアの表示を確認できず、点火周波数からの回転推定は変速比で照合できていない。較正条件の緩和が必要なら KJ に確認する。詳細は [車別ノート](docs/sound/cars/road_mustang.md#carexpert-の6速mt車内走行)。
 - KJ の承認を受けて Mustang 1台の暫定試聴を実装。Development で録音した現行・暫定3組と51秒のまとめは `target/sound/road/road_mustang/listen/`。音量・ピークと記録 RPM の照合結果は [試聴の記録](docs/sound/cars/road_mustang/notes.md#暫定試聴の結果) に記載。正式な較正と暫定版の Shipping は未実施。
 - 低い排気成分を強めた新版の実車→暫定比較は `target/sound/road/road_mustang/listen/real-vs-preview-v3/`。実車とアプリの回転数・負荷の照合は未成立。測定値と試乗モードの制約は [KJ 試聴後の記録](docs/sound/cars/road_mustang/notes.md#kj-試聴後の再調整) に記載した。
+- KJ は Mustang の `a41172d2` を試聴承認した。Shipping のビルドと短い操作検証は通過。車内の −1 dBTP、音程の全窓 ±1%、実車との全条件の数値判定は未達または未確認。機関全体のゲイン調整でもピークが未達で、試聴承認時の値に戻した。詳細は [車別ノート](docs/sound/cars/road_mustang/notes.md)。
 - キャプチャ時専用の10 msテレメトリー、3ステム、Generate 時間と解析を追加した。独立レビューを実施し、Development の短い検証でステムの有無による主 WAV の一致を確認した。Mustang の車内90秒、固定カメラでの車外3周を測定した。車内ピークは −0.57 dBTP で基準を超え、音程が記録 RPM の ±1% を外れる区間があった。外のドップラーは3回とも基準内。[基準記録](docs/sound/baseline.md) と [Mustang GT の測定ノート](docs/sound/cars/road_mustang/notes.md) を参照。
 - Shipping のパッケージ検証と短い操作試験が完了した。M キー、一時停止とシーク、4倍速による無音を PCM で確認した。
 - 23車種の変更前録音と回転数帯の分析を取得し、計測追加後の製品プリセット7件は基準と一致した。一時の digest 例は削除済み。24台の性能測定は中断した。正式な設定調整は較正に使える実車波形がそろうまで保留。次の車両の音は調整していない。

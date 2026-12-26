@@ -42,6 +42,12 @@ KJ の試聴では「だいぶよくなったが少し強すぎるかもしれ�
 
 同じ7窓で、1次は前回より1.8 dB、2次は2.8 dB、4次より低い次数の合計は0.6 dB下がった。実車区間は前回と同じ。実車→調整版を2回繰り返す WAV と次数表を `target/sound/road/road_mustang/listen/real-vs-preview-matched-soft/` に保存した。組内は−23 LUFSにそろえ、−1 dBTP以下を確認した。Development のビルドと車内26秒の再録に成功。負荷・ギアの照合範囲は前回と同じ。
 
+KJ は `a41172d2` の音を試聴して承認。比較済みの車内高負荷区間の聴感を確定した。全回転帯・負荷の数値判定と製品検証は別途記録する。
+
+承認版の未正規化・車内26秒は −0.21 dBTPで基準を超えた。最大は0.1〜0.3秒で、同区間の機関ステムも −0.21 dBTP。PCMのフルスケールサンプルは0個。共有出力制限より前の Mustang の機関音のレベルだけを下げる候補を同条件で検証する。承認済みの点火重み・フィルターは維持し、正規化した比較区間で波形差を測る。
+
+機関レベル1.02→0.54の試行では −0.69 dBTPまで改善し、通しのラウドネスは−13.50→−17.04 LUFS。発進直後の基準未達が残ったため、承認済みの値1.02へ復帰した。車内26秒の記録 RPM に対する音程の±1%以内は、基準の同区間498/507窓に対し承認版499/507窓。承認版のShippingビルドと短い再生試験が通り、M キー・一時停止とシーク・4倍速の無音を WAV で確認した。通しのShippingレースと24台性能は未実施。
+
 出力は `target/sound/road/road_mustang/listen/real-vs-preview-matched/`。実車→新版を2回繰り返し、ペア内でラウドネスをそろえ、−1 dBTP以下を確認した。実車の音は [CarExpert 21:52.4–21:53.2](https://www.carexpert.com.au/car-videos/watch/ford-mustang-v8-video-review-QSJ9p6Mu)。豪州の終減速比・後輪寸法は [Ford 豪州カタログ](https://media.ford.com/content/dam/fordmedia/img/Australia-NewZealand/10-2023/Ford-Australia-Confirms-Pricing-and-Specifications-for-Seventh-Generation-Mustang/All-New%20Mustang_AUS_Brochure.pdf#page=17) に基づく。車速表示の更新周期、タイヤの実効半径、マイク位置、実車の開度が未確認のため暫定評価。Development のビルドと解析自己テスト19件が成功。変更は Mustang の1行。Shipping と実機での聴感は未確認。
 
 車両別の合成音設定は未調整。点火順序、機械的点火間隔、左右のバンク間隔は [車両調査](../road_mustang.md) に記録した。点火間隔は90°で、`Init` が置く均等な位相との差は0。現在の `Delay` は均等な位相に足すため、現行値を機械的な点火間隔と解釈すると相違する。実効的な伝搬遅れとして残す成分は、排気系と録音から決める。
