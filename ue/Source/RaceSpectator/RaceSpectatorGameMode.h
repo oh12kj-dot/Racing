@@ -263,6 +263,10 @@ private:
     void ToggleTeamRadio();
     void ToggleCommentary();
 	void ApplyPlayback(double PlaySeconds);
+	RaceWheels::FCarPlacing PlaceCar(int32 C, const FSimFrame& A, const FSimFrame& B, double Alpha);
+	RaceWheels::FWheelVisualPose WheelPoseAt(int32 Car, const RaceWheels::FWheelPartBinding& Binding, const RaceWheels::FCarPlacing& P,
+		const FSimFrame& A, const FSimFrame& B, double Alpha) const;
+	void MoveCarParts(int32 C, const RaceWheels::FCarPlacing& P, const FSimFrame& A, const FSimFrame& B, double Alpha);
 	void UpdateCamera(float DeltaSeconds);
 	void LogCoordSample(int64 FrameIndex);
 	void FinishRun();
@@ -739,6 +743,7 @@ private:
     TArray<TWeakObjectPtr<USceneComponent>> StudioMuted;
     TArray<TWeakObjectPtr<AActor>> StudioHiddenScenery;
     void GarageSetStudio(bool bOn);
+    void HideCircuit(UWorld* World);
     void GaragePlaceStudio();
     void KeyScreenshot();
 	FVector VenueBaseEye = FVector::ZeroVector;

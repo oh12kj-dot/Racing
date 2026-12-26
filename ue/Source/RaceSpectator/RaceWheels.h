@@ -40,6 +40,16 @@ namespace RaceWheels
 	    double HubOffsetCm = 0.0;
 	};
 
+	/** One car between two recorded frames: both poses at the mesh origin, and the shown one. */
+	struct FCarPlacing
+	{
+		const FWheelPlayback::FModel* Model = nullptr; // null: no modelled proportions
+		FTransform A, B;
+		FVector Loc;
+		FQuat Rot;
+	};
+	struct FWheelVisualPose { FVector Hub; FQuat Wheel, Caliper; };
+
 	/** Finds the wheel parts among one car's actors by mesh name and adds them to Playback. */
 	void BindWheelParts(const TArray<TWeakObjectPtr<AActor>>& Actors, FWheelPlayback& Playback);
 

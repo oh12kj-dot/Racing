@@ -16,6 +16,7 @@
 #include "RaceRoster.h"
 #include "RaceDisplayModes.h"
 #include "RaceFiles.h"
+#include "RaceGarageStudio.h"
 #include "RaceQaViews.h"
 #include "RaceStatus.h"
 #include "RaceText.h"
@@ -940,152 +941,8 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
     StudioShadows(bOn);
     if (bOn)
     {
-        // Daylight off: the room is lit only by its own lamps.
-        const auto Mute = [this](USceneComponent* C)
-        {
-            if (C && C->IsVisible()) { C->SetVisibility(false); StudioMuted.Add(C); }
-        };
-        for (TActorIterator<ADirectionalLight> It(World); It; ++It) Mute(It->GetLightComponent());
-        for (TActorIterator<ASkyLight> It(World); It; ++It) Mute(It->GetLightComponent());
-        for (TActorIterator<AExponentialHeightFog> It(World); It; ++It) Mute(It->FindComponentByClass<UExponentialHeightFogComponent>());
-        // Hide the circuit (track, walls, stands) so nothing stands inside the room. The shown car's
-        // own parts are small and next to it; everything big or far from it goes.
-        if (GarageSlots.IsValidIndex(GarageIndex) && CarTransforms.IsValidIndex(GarageSlots[GarageIndex]))
-        {
-            const FVector CarAt = CarTransforms[GarageSlots[GarageIndex]].GetLocation();
-            for (TActorIterator<AActor> It(World); It; ++It)
-            {
-                AActor* A = *It;
-                if (A == this || A->IsHidden() || A->IsA<ACineCameraActor>() || A->IsA<APawn>() || A->IsA<AController>()) continue;
-                if (!A->FindComponentByClass<UMeshComponent>()) continue;
-                // Keep the actor when one of its own meshes is small and beside the car (the car's body,
-                // wheels and cabin parts); venue actors are made of large or distant meshes.
-                bool bCarPart = false;
-                TArray<UMeshComponent*> Meshes;
-                A->GetComponents<UMeshComponent>(Meshes);
-                for (const UMeshComponent* M : Meshes)
-                    if (M->IsVisible() && M->Bounds.SphereRadius < 700. && FVector::Dist(M->Bounds.Origin, CarAt) < 700.) { bCarPart = true; break; }
-                if (bCarPart) continue;
-                A->SetActorHiddenInGame(true);
-                StudioHiddenScenery.Add(A);
-            }
-        }
-        auto* Room = World->SpawnActor<AActor>();
-        auto* Root = NewObject<USceneComponent>(Room);
-        Room->SetRootComponent(Root);
-        Root->SetMobility(EComponentMobility::Movable);
-        Root->RegisterComponent();
-        // Local frame: +X car forward, +Y right, +Z up, origin on the floor under the car.
-        using namespace SpectatorBody;
-        FMesh Shell;
-        const double HX = 1700., HY = 1500., H = 780.;
-        const auto Quad = [&Shell](FVector A, FVector B, FVector C, FVector D, FVector N, FColor Col)
-        {
-            const int32 F = Shell.P.Num();
-            for (const FVector& V : {A, B, C, D}) Shell.Vertex(V, N, Col);
-            Shell.Tri(F, F+1, F+2); Shell.Tri(F, F+2, F+3);
-        };
-        const bool bPhoto = GaragePhotoCamera.bEnabled;
-        const FColor Floor = bPhoto ? FColor(184,184,184,74) : FColor(150,152,156,74);
-        const FColor Wall = bPhoto ? Floor : FColor(96,99,104,74);
-        const FColor Ceil = bPhoto ? Floor : FColor(118,120,124,74);
-        const FColor Band = bPhoto ? Floor : FColor(38,40,44,74);
-        Quad({-HX,-HY,0},{HX,-HY,0},{HX,HY,0},{-HX,HY,0},FVector::UpVector,Floor);
-        Quad({-HX,-HY,H},{-HX,HY,H},{HX,HY,H},{HX,-HY,H},-FVector::UpVector,Ceil);
-        Quad({HX,-HY,0},{HX,-HY,H},{HX,HY,H},{HX,HY,0},-FVector::ForwardVector,Wall);
-        Quad({-HX,-HY,0},{-HX,HY,0},{-HX,HY,H},{-HX,-HY,H},FVector::ForwardVector,Wall);
-        Quad({-HX,HY,0},{HX,HY,0},{HX,HY,H},{-HX,HY,H},-FVector::RightVector,Wall);
-        Quad({-HX,-HY,0},{-HX,-HY,H},{HX,-HY,H},{HX,-HY,0},FVector::RightVector,Wall);
-        // Dark skirting band and a turntable disc under the car.
-        Quad({HX-1,-HY,0},{HX-1,-HY,60},{HX-1,HY,60},{HX-1,HY,0},-FVector::ForwardVector,Band);
-        Quad({-HX+1,-HY,0},{-HX+1,HY,0},{-HX+1,HY,60},{-HX+1,-HY,60},FVector::ForwardVector,Band);
-        Quad({-HX,HY-1,0},{HX,HY-1,0},{HX,HY-1,60},{-HX,HY-1,60},-FVector::RightVector,Band);
-        Quad({-HX,-HY+1,0},{-HX,-HY+1,60},{HX,-HY+1,60},{HX,-HY+1,0},FVector::RightVector,Band);
-        if (!bPhoto)
-        {
-            const int32 C0 = Shell.P.Num();
-            Shell.Vertex({0,0,1.2},FVector::UpVector,FColor(60,62,66,74));
-            for (int32 K=0;K<48;++K)
-            {
-                const double A = 2.*PI*K/48.;
-                Shell.Vertex({620.*FMath::Cos(A),620.*FMath::Sin(A),1.2},FVector::UpVector,FColor(60,62,66,74));
-            }
-            for (int32 K=0;K<48;++K) Shell.Tri(C0, C0+1+K, C0+1+(K+1)%48);
-        }
-        if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable")))
-        {
-            if (auto* Mesh = Shell.Install(Room, Material))
-            {
-                Mesh->SetCastShadow(true);
-                if (bPhoto) Mesh->SetVisibleInRayTracing(false);
-            }
-        }
-        if (bPhoto)
-        {
-            // Keep a neutral backdrop inside the fixed camera's depth range.
-            const FVector Front = GaragePhotoCamera.Eye.GetSafeNormal2D();
-            const FVector Across = FVector::CrossProduct(FVector::UpVector, Front)*1350.;
-            const FVector Up(0.,0.,1100.);
-            const FVector Center = -470.*Front + FVector(0.,0.,70.);
-            FMesh Backdrop;
-            for (const FVector& V : {Center-Across-Up,Center+Across-Up,Center+Across+Up,Center-Across+Up})
-                Backdrop.Vertex(V,Front,FColor::White);
-            Backdrop.Tri(0,1,2);
-            Backdrop.Tri(0,2,3);
-            if (auto* Material = LoadObject<UMaterialInterface>(nullptr,
-                TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial")))
-            {
-                auto* Neutral = UMaterialInstanceDynamic::Create(Material, Room);
-                Neutral->SetVectorParameterValue(TEXT("Color"), FLinearColor(.38f,.38f,.38f,1.f));
-                if (auto* Mesh = Backdrop.Install(Room, Neutral))
-                {
-                    Mesh->SetCastShadow(false);
-                    Mesh->SetVisibleInRayTracing(false);
-                    Mesh->SetAffectDistanceFieldLighting(false);
-                }
-            }
-        }
-        float StudioCd = bPhoto ? 5.f : 300.f;
-        FSimAppOptions::Get().StudioCd.Read(StudioCd);
-        const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
-        const auto AddLamp = [&](const FVector& At, float Intensity, float Radius, bool bShadow)
-        {
-            auto* L = NewObject<UPointLightComponent>(Room);
-            L->SetupAttachment(Root);
-            L->SetMobility(EComponentMobility::Movable);
-            L->SetRelativeLocation(At);
-            L->SetIntensityUnits(ELightUnits::Candelas);
-            L->SetIntensity(Intensity);
-            L->SetAttenuationRadius(3600.f);
-            L->SetSourceRadius(Radius);
-            L->SetLightColor(bPhoto ? FLinearColor::White : FLinearColor(1.f,.97f,.92f));
-            L->SetCastShadows(bShadow);
-            if (bPhoto) L->SetSpecularScale(.35f);
-            Room->AddInstanceComponent(L);
-            L->RegisterComponent();
-        };
-        for (const FVector& At : Lamps)
-            AddLamp(At, StudioCd * (At.X==0. ? 1.5f : 1.f), bPhoto ? 175.f : 60.f, true);
-        if (bPhoto)
-        {
-            // Keep the grille, rocker and diffuser readable from each fixed view.
-            for (double S : {-1., 1.})
-            {
-                AddLamp({S*470.,0.,195.}, StudioCd*2.5f, 155.f, false);
-                AddLamp({0.,S*480.,220.}, StudioCd*2.5f, 170.f, false);
-            }
-            auto* Fill = NewObject<UDirectionalLightComponent>(Room);
-            Fill->SetupAttachment(Root);
-            Fill->SetMobility(EComponentMobility::Movable);
-            Fill->SetRelativeRotation(FRotator(-24.f, (-GaragePhotoCamera.Eye).Rotation().Yaw + 4.f, 0.f));
-            Fill->SetIntensity(2.5f);
-            Fill->SetCastShadows(false);
-            Fill->SetSpecularScale(.35f);
-            Room->AddInstanceComponent(Fill);
-            Fill->RegisterComponent();
-        }
-        StudioRoom = Room;
+        HideCircuit(World);
+        StudioRoom = RaceGarageStudio::BuildRoom(World, GaragePhotoCamera);
         GaragePlaceStudio();
     }
     else
@@ -1096,6 +953,41 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
         StudioHiddenScenery.Reset();
         for (const auto& C : StudioMuted) if (auto* P = C.Get()) P->SetVisibility(true);
         StudioMuted.Reset();
+    }
+}
+
+/** Daylight, sky, fog and everything around the shown car go away while the studio is up. */
+void ARaceSpectatorGameMode::HideCircuit(UWorld* World)
+{
+    // Daylight off: the room is lit only by its own lamps.
+    const auto Mute = [this](USceneComponent* C)
+    {
+        if (C && C->IsVisible()) { C->SetVisibility(false); StudioMuted.Add(C); }
+    };
+    for (TActorIterator<ADirectionalLight> It(World); It; ++It) Mute(It->GetLightComponent());
+    for (TActorIterator<ASkyLight> It(World); It; ++It) Mute(It->GetLightComponent());
+    for (TActorIterator<AExponentialHeightFog> It(World); It; ++It) Mute(It->FindComponentByClass<UExponentialHeightFogComponent>());
+    // Hide the circuit (track, walls, stands) so nothing stands inside the room. The shown car's
+    // own parts are small and next to it; everything big or far from it goes.
+    if (GarageSlots.IsValidIndex(GarageIndex) && CarTransforms.IsValidIndex(GarageSlots[GarageIndex]))
+    {
+        const FVector CarAt = CarTransforms[GarageSlots[GarageIndex]].GetLocation();
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            AActor* A = *It;
+            if (A == this || A->IsHidden() || A->IsA<ACineCameraActor>() || A->IsA<APawn>() || A->IsA<AController>()) continue;
+            if (!A->FindComponentByClass<UMeshComponent>()) continue;
+            // Keep the actor when one of its own meshes is small and beside the car (the car's body,
+            // wheels and cabin parts); venue actors are made of large or distant meshes.
+            bool bCarPart = false;
+            TArray<UMeshComponent*> Meshes;
+            A->GetComponents<UMeshComponent>(Meshes);
+            for (const UMeshComponent* M : Meshes)
+                if (M->IsVisible() && M->Bounds.SphereRadius < 700. && FVector::Dist(M->Bounds.Origin, CarAt) < 700.) { bCarPart = true; break; }
+            if (bCarPart) continue;
+            A->SetActorHiddenInGame(true);
+            StudioHiddenScenery.Add(A);
+        }
     }
 }
 
@@ -4055,144 +3947,129 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const int64 EffectFrame=FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1);
 	if (!bFormulaRace && !bRoadRace) GT3Effects.ApplyLamps(*Recording,EffectFrame);
 	else if (CourseLook::ClassTyreMarks()) ClassMarks.Apply(*Recording,EffectFrame);
-	FWheelPlayback* WheelPlayback = Wheels.Get();
-	const bool bOptimized = WheelPlayback != nullptr;
     // Fixture-only visibility, evaluated even on a paused, cached replay frame.
     if(bRoadRace && bScripted && bRoadPhotoIsolate && Director)
         RoadGrid.SetPhotoSubject(VenueOverview.StartsWith(TEXT("road")) ? Director->Shot().Car : INDEX_NONE);
-	if (bOptimized)
-	{
-		if (F0 == WheelPlayback->LastFrame && F1 == WheelPlayback->LastNext && Alpha == WheelPlayback->LastAlpha)
-		{
-			return;
-		}
-		WheelPlayback->LastFrame = F0;
-		WheelPlayback->LastNext = F1;
-		WheelPlayback->LastAlpha = Alpha;
-	}
+	FWheelPlayback& W = *Wheels;
+	if (F0 == W.LastFrame && F1 == W.LastNext && Alpha == W.LastAlpha) return;
+	W.LastFrame = F0;
+	W.LastNext = F1;
+	W.LastAlpha = Alpha;
 
     PitCrew.Apply(*Recording,F0,F1,Alpha);
 	const int32 Cars = FMath::Min<int32>(static_cast<int32>(A.CarCount), CarActors.Num());
 	for (int32 C = 0; C < Cars; ++C)
 	{
-        const auto* Model=WheelPlayback && (WheelPlayback->bModelledGT3 || bRoadRace) ? &WheelPlayback->Style[WheelPlayback->CarStyle[C]] : nullptr;
-        FTransform TA = CarTransform(A.Body[C], Model ? Model->CgHeight : CgHeightM);
-        FTransform TB = CarTransform(B.Body[C], Model ? Model->CgHeight : CgHeightM);
-        if(Model || (bFormulaRace && WheelPlayback))
-        {
-            // Real hub positions are already CG-relative. Translate body origin to
-            // the axle midpoint so the original shell can scale around the right point.
-            const double Cm=Model ? (Model->Distribution-.5)*Model->Wheelbase*100. : WheelPlayback->HubOffsetCm;
-            TA.AddToTranslation(-TA.GetRotation().GetForwardVector()*Cm);
-            TB.AddToTranslation(-TB.GetRotation().GetForwardVector()*Cm);
-        }
-		const FVector Loc = FMath::Lerp(TA.GetLocation(), TB.GetLocation(), Alpha)+
-            FVector(0,0,PitCrew.BodyLiftCm(C));
-        const FQuat PhysicsRot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
-        // Small visible compression at loaded kerbs only. The solvers' four hub
-        // poses remain exact; only the shell settles by at most ~3 mm at a sill.
-        const auto KerbRoll=[C](const FSimFrame& F)
-        {
-            if (!F.bWheelAudio || F.Status[C].speed_mps < 5.) return 0.;
-            double Side[2]={0.,0.};
-            for (int32 W=0; W<4; ++W)
-            {
-                const uint16 Q=F.WheelAudio[C][W];
-                if ((Q&7)==2) Side[W&1]=FMath::Max(Side[W&1],FMath::Clamp(((Q>>3)&63)/63.-.26,0.,.74));
-            }
-            return (Side[0]-Side[1])*.25;
-        };
-        const FQuat Rot=(PhysicsRot * FQuat(FVector::ForwardVector,
-            FMath::DegreesToRadians(FMath::Lerp(KerbRoll(A),KerbRoll(B),Alpha)))).GetNormalized();
-        CarTransforms[C] = FTransform(Rot, Loc, FVector(Model && !bRoadRace ? Model->Wheelbase/2.75 : 1.,1.,1.));
-        if (bRoadRace)
-        {
-            RoadGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
-            continue;
-        }
-		if (bFormulaRace)
-        {
-            FormulaGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
-            continue;
-        }
-        GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
-		const bool bWithdrawn = A.Status[C].run_state == SIM_RUN_WITHDRAWN;
-		struct FWheelVisualPose
-		{
-			FVector Hub;
-			FQuat Wheel;
-			FQuat Caliper;
-		};
-		TOptional<FWheelVisualPose> WheelPoses[WheelsPerCar];
-		const FRotator BodyEuler = bOptimized ? Rot.Rotator() : FRotator::ZeroRotator;
-		const auto MovePart = [&](AActor* Actor, const FWheelPartBinding* Binding, UStaticMeshComponent* Visual)
-		{
-			if (Actor)
-			{
-				FVector PartLoc = Loc;
-				FQuat PartRot = Rot;
-				if (Binding)
-				{
-					TOptional<FWheelVisualPose>& Pose = WheelPoses[Binding->Corner];
-					if (!Pose.IsSet())
-					{
-						const int32 WheelIndex = C * WheelsPerCar + Binding->Corner;
-						const SimPose& WA = A.Wheel[WheelIndex];
-						const SimPose& WB = B.Wheel[WheelIndex];
-						const FQuat WheelA = SimCoords::ToUeRotation(WA.orientation);
-						const FQuat WheelB = SimCoords::ToUeRotation(WB.orientation);
-						const FQuat BodyA = TA.GetRotation();
-						const FQuat BodyB = TB.GetRotation();
-						const FQuat CaliperA = CaliperRotation(BodyA, WheelA);
-						const FQuat CaliperB = CaliperRotation(BodyB, WheelB);
-						const FQuat Caliper = FQuat::Slerp(CaliperA, CaliperB, Alpha);
-						const double SpeedMps = (A.Status[C].speed_mps + B.Status[C].speed_mps) * 0.5;
-                        const double LegacyOffset=Model ? 0. : WheelPlayback->HubOffsetCm;
-                        const FVector HubA = SimCoords::ToUeLocation(WA.position) + BodyA.GetForwardVector() * LegacyOffset;
-                        const FVector HubB = SimCoords::ToUeLocation(WB.position) + BodyB.GetForwardVector() * LegacyOffset;
-						Pose = FWheelVisualPose{
-							FMath::Lerp(HubA, HubB, Alpha)+FVector(0,0,PitCrew.HubLiftCm(C)),
-							WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
-                                Alpha, SpeedMps*(1.-FMath::Max(A.BrakeSlip[C][Binding->Corner],B.BrakeSlip[C][Binding->Corner])/255.),
-                                Binding->TyreRadiusCm),
-							Caliper};
-					}
-					const FWheelVisualPose& WheelPose = Pose.GetValue();
-					PartRot = Binding->Part == EWheelPart::Caliper ? WheelPose.Caliper : WheelPose.Wheel;
-					PartLoc = WheelPose.Hub - PartRot.RotateVector(Binding->Pivot * Actor->GetActorScale3D());
-				}
-				if (Visual)
-				{
-					const FTransform& Current = Visual->GetComponentTransform();
-					if (Current.GetLocation() != PartLoc || !Current.GetRotation().Equals(PartRot, 1.e-6))
-					{
-						Visual->SetWorldLocationAndRotationNoPhysics(PartLoc, Binding ? PartRot.Rotator() : BodyEuler);
-					}
-				}
-				else
-				{
-					Actor->SetActorLocationAndRotation(PartLoc, PartRot, false, nullptr, ETeleportType::TeleportPhysics);
-				}
-                const bool bWheelOff=Binding && (Binding->Part==EWheelPart::Tyre || Binding->Part==EWheelPart::Rim) &&
-                    PitCrew.WheelOff(C,Binding->Corner);
-                const bool bHidePlaybackPart=bWithdrawn || bWheelOff || GarageHides(C);
-				if (!bOptimized || Actor->IsHidden() != bHidePlaybackPart) { Actor->SetActorHiddenInGame(bHidePlaybackPart); }
-			}
-		};
-		if (bOptimized)
-		{
-			for (const FRenderPartBinding& Part : WheelPlayback->RenderParts[C])
-			{
-				MovePart(Part.Actor.Get(), Part.Wheel.IsSet() ? &Part.Wheel.GetValue() : nullptr, Part.Visual.Get());
-			}
-		}
+		const FCarPlacing P = PlaceCar(C, A, B, Alpha);
+		if (bRoadRace) RoadGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
+		else if (bFormulaRace) FormulaGrid.Apply(C,CarTransforms[C],*Recording,F0,F1,Alpha,PitCrew);
 		else
 		{
-			for (const auto& Weak : CarActors[C])
+			GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
+			MoveCarParts(C, P, A, B, Alpha);
+		}
+	}
+}
+
+/** Where the body of one car stands between two recorded frames. */
+FCarPlacing ARaceSpectatorGameMode::PlaceCar(int32 C, const FSimFrame& A, const FSimFrame& B, double Alpha)
+{
+	const FWheelPlayback& W = *Wheels;
+	FCarPlacing P;
+    P.Model = (W.bModelledGT3 || bRoadRace) ? &W.Style[W.CarStyle[C]] : nullptr;
+    FTransform& TA = P.A;
+    TA = CarTransform(A.Body[C], P.Model ? P.Model->CgHeight : CgHeightM);
+    FTransform& TB = P.B;
+    TB = CarTransform(B.Body[C], P.Model ? P.Model->CgHeight : CgHeightM);
+    if(P.Model || bFormulaRace)
+    {
+        // Real hub positions are already CG-relative. Translate body origin to
+        // the axle midpoint so the original shell can scale around the right point.
+        const double Cm=P.Model ? (P.Model->Distribution-.5)*P.Model->Wheelbase*100. : W.HubOffsetCm;
+        TA.AddToTranslation(-TA.GetRotation().GetForwardVector()*Cm);
+        TB.AddToTranslation(-TB.GetRotation().GetForwardVector()*Cm);
+    }
+	P.Loc = FMath::Lerp(TA.GetLocation(), TB.GetLocation(), Alpha)+
+        FVector(0,0,PitCrew.BodyLiftCm(C));
+    const FQuat PhysicsRot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
+    // Small visible compression at loaded kerbs only. The solvers' four hub
+    // poses remain exact; only the shell settles by at most ~3 mm at a sill.
+    const auto KerbRoll=[C](const FSimFrame& F)
+    {
+        if (!F.bWheelAudio || F.Status[C].speed_mps < 5.) return 0.;
+        double Side[2]={0.,0.};
+        for (int32 W=0; W<4; ++W)
+        {
+            const uint16 Q=F.WheelAudio[C][W];
+            if ((Q&7)==2) Side[W&1]=FMath::Max(Side[W&1],FMath::Clamp(((Q>>3)&63)/63.-.26,0.,.74));
+        }
+        return (Side[0]-Side[1])*.25;
+    };
+    P.Rot=(PhysicsRot * FQuat(FVector::ForwardVector,
+        FMath::DegreesToRadians(FMath::Lerp(KerbRoll(A),KerbRoll(B),Alpha)))).GetNormalized();
+    CarTransforms[C] = FTransform(P.Rot, P.Loc, FVector(P.Model && !bRoadRace ? P.Model->Wheelbase/2.75 : 1.,1.,1.));
+	return P;
+}
+
+/** Hub, wheel and caliper pose of one corner. */
+FWheelVisualPose ARaceSpectatorGameMode::WheelPoseAt(int32 Car, const FWheelPartBinding& Binding, const FCarPlacing& P,
+	const FSimFrame& A, const FSimFrame& B, double Alpha) const
+{
+		const int32 WheelIndex = Car * WheelsPerCar + Binding.Corner;
+		const SimPose& WA = A.Wheel[WheelIndex];
+		const SimPose& WB = B.Wheel[WheelIndex];
+		const FQuat WheelA = SimCoords::ToUeRotation(WA.orientation);
+		const FQuat WheelB = SimCoords::ToUeRotation(WB.orientation);
+		const FQuat BodyA = P.A.GetRotation();
+		const FQuat BodyB = P.B.GetRotation();
+		const FQuat CaliperA = CaliperRotation(BodyA, WheelA);
+		const FQuat CaliperB = CaliperRotation(BodyB, WheelB);
+		const FQuat Caliper = FQuat::Slerp(CaliperA, CaliperB, Alpha);
+		const double SpeedMps = (A.Status[Car].speed_mps + B.Status[Car].speed_mps) * 0.5;
+        const double LegacyOffset=P.Model ? 0. : Wheels->HubOffsetCm;
+        const FVector HubA = SimCoords::ToUeLocation(WA.position) + BodyA.GetForwardVector() * LegacyOffset;
+        const FVector HubB = SimCoords::ToUeLocation(WB.position) + BodyB.GetForwardVector() * LegacyOffset;
+		return {
+			FMath::Lerp(HubA, HubB, Alpha)+FVector(0,0,PitCrew.HubLiftCm(Car)),
+			WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
+                Alpha, SpeedMps*(1.-FMath::Max(A.BrakeSlip[Car][Binding.Corner],B.BrakeSlip[Car][Binding.Corner])/255.),
+                Binding.TyreRadiusCm),
+			Caliper};
+}
+
+/** Moves the separate meshes of a GT3 car: body, cabin, wheels, calipers. */
+void ARaceSpectatorGameMode::MoveCarParts(int32 C, const FCarPlacing& P, const FSimFrame& A, const FSimFrame& B, double Alpha)
+{
+	const bool bWithdrawn = A.Status[C].run_state == SIM_RUN_WITHDRAWN;
+	TOptional<FWheelVisualPose> WheelPoses[WheelsPerCar];
+	const FRotator BodyEuler = P.Rot.Rotator();
+	for (const FRenderPartBinding& Part : Wheels->RenderParts[C])
+	{
+		AActor* Actor = Part.Actor.Get();
+		if (!Actor) continue;
+		const FWheelPartBinding* Binding = Part.Wheel.IsSet() ? &Part.Wheel.GetValue() : nullptr;
+		UStaticMeshComponent* Visual = Part.Visual.Get();
+		FVector PartLoc = P.Loc;
+		FQuat PartRot = P.Rot;
+		if (Binding)
+		{
+			TOptional<FWheelVisualPose>& Pose = WheelPoses[Binding->Corner];
+			if (!Pose.IsSet()) Pose = WheelPoseAt(C, *Binding, P, A, B, Alpha);
+			PartRot = Binding->Part == EWheelPart::Caliper ? Pose->Caliper : Pose->Wheel;
+			PartLoc = Pose->Hub - PartRot.RotateVector(Binding->Pivot * Actor->GetActorScale3D());
+		}
+		if (Visual)
+		{
+			const FTransform& Current = Visual->GetComponentTransform();
+			if (Current.GetLocation() != PartLoc || !Current.GetRotation().Equals(PartRot, 1.e-6))
 			{
-				MovePart(Weak.Get(), WheelPlayback ? WheelPlayback->Parts.Find(Weak) : nullptr, nullptr);
+				Visual->SetWorldLocationAndRotationNoPhysics(PartLoc, Binding ? PartRot.Rotator() : BodyEuler);
 			}
 		}
+        const bool bWheelOff=Binding && (Binding->Part==EWheelPart::Tyre || Binding->Part==EWheelPart::Rim) &&
+            PitCrew.WheelOff(C,Binding->Corner);
+        const bool bHidePlaybackPart=bWithdrawn || bWheelOff || GarageHides(C);
+		if (Actor->IsHidden() != bHidePlaybackPart) { Actor->SetActorHiddenInGame(bHidePlaybackPart); }
 	}
 }
 
