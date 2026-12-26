@@ -367,8 +367,11 @@ class WorktreeRetention(unittest.TestCase):
         path, _ = self.linked()
         (path / "build" / "mine").mkdir()
         (path / "build" / "mine" / "edit.uasset").write_bytes(b"1")
+        (path / "build" / "race-pa").mkdir()
+        (path / "build" / "race-pa" / "green.wav").write_bytes(b"1")
         self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
         self.assertIn("build/mine", self.out.getvalue())
+        self.assertNotIn("race-pa", self.out.getvalue())  # every packaging makes it again
         self.assertTrue((path / "build" / "mine" / "edit.uasset").is_file() and (path / "build" / "Content").exists())
         self.assertEqual(self.prune("remove-worktree", "one", "--apply", "--discard", "build/mine"), 0, self.err.getvalue())
         self.assertFalse(path.exists())

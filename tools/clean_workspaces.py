@@ -792,7 +792,8 @@ def unpin(names: tuple[str, ...]) -> bool:
 
 
 # What a build leaves in a work folder. Anything else that git ignores there may be the only copy of something.
-WORK_OUTPUT = ("ue/Binaries", "ue/Intermediate", "ue/Saved", "ue/DerivedDataCache", "ue/Build", "target", ".session-env.ps1")
+WORK_OUTPUT = ("ue/Binaries", "ue/Intermediate", "ue/Saved", "ue/DerivedDataCache", "ue/Build", "target", ".session-env.ps1",
+               "build/race-pa")  # package_app.ps1 speaks these two announcements anew for every package
 
 
 def private_files(path: Path) -> list[str]:
@@ -806,7 +807,8 @@ def private_files(path: Path) -> list[str]:
             found.append(rel)
         elif not is_link(path / rel):
             for root, dirs, files in os.walk(path / rel):
-                dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d)) and d != "__pycache__"]
+                dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d)) and d != "__pycache__"
+                           and Path(root, d).relative_to(path).as_posix() not in WORK_OUTPUT]
                 if files:
                     found.append(Path(root).relative_to(path).as_posix())
                     dirs[:] = []
