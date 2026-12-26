@@ -34,11 +34,13 @@
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
+#include "RaceWheels.h"
 #include "PitComparison.h"
 #include "SeriesStore.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
+class UCineCameraComponent;
 class SRaceHud;
 class SRaceStartMenu;
 class SRaceBroadcastIntro;
@@ -46,6 +48,16 @@ class SRaceMenuReturnPrompt;
 class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
+
+/** The subject of one shot: where to aim and how wide. */
+struct FRaceFraming
+{
+	FVector CarLoc = FVector::ZeroVector, AimLoc = FVector::ZeroVector, FlatFwd = FVector::ForwardVector;
+	double WidthM = 0.;
+	float RaceDt = 0.f;       // race time since the last picture, for the smoothing
+	bool bTwo = false;        // the second car is in the picture too
+	bool bTripod = false;     // a fixed broadcast position (EBroadcastRig), not the traditional trackside eye
+};
 
 /**
  * APP1 M1/M2: real-time drive of the app's race setup. A dedicated worker thread (FSimWorker) owns the race and records
@@ -254,6 +266,18 @@ private:
 	float InstantReplayFocal = 45.f;
 	double InstantReplayNextSample = 0.;
 	void AimCamera(float DeltaSeconds, bool bSnap);
+	/** Who is in the picture and how wide it must be. */
+	FRaceFraming FrameSubject(const FShot& Shot, float DeltaSeconds) const;
+	/** Sets CamLoc, CamRot and CamFocal for the shot. True: seen from a cabin with a mirror. */
+	bool ComposeShot(const FShot& Shot, const FRaceFraming& In, float DeltaSeconds, bool bSnap);
+	void AimByKind(const FShot& Shot, const FRaceFraming& In, bool bSnap);
+	void AimTripod(const FShot& Shot, const FRaceFraming& In, FVector WantLoc, int32 Rig, bool bSnap);
+	void KeepCarInSight(const FShot& Shot, const FRaceFraming& In, float DeltaSeconds, bool bSnap);
+	bool AimFromCabin(const FShot& Shot, const FTransform& Car);
+	/** Puts the composed pose on the app camera, with its mirror, lens and grade. */
+	void ShowShot(const FShot& Shot, const FRaceFraming& In, bool bMirror, bool bSnap);
+	void UpdateBattlePip(const FShot& Shot);
+	void GradePicture(UCineCameraComponent& Cine, const FVector& AimLoc, int32 CabinCameraCar) const;
 	/** Lift [cm] a fixed rig eye needs to see Car (and Car2) over the look-ahead path of a shot (docs/camera-sightline.md). */
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
 	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
@@ -380,6 +404,7 @@ private:
 
 	TArray<TArray<TWeakObjectPtr<AActor>>> CarActors; // level actors, owned by the level
 	TArray<FTransform> CarTransforms; // last applied, per car
+	TUniquePtr<RaceWheels::FWheelPlayback> Wheels; // made when a race is prepared
 	int32 NumCarGroups = 0;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
