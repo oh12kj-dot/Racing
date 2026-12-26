@@ -12,6 +12,7 @@ build/vehicles/<model>.summary.json.
 Usage: UnrealEditor-Cmd.exe <uproject> -run=pythonscript -script=sync_vehicle_parts.py
 Env: UE_SPIKE_SUMMARY = JSON result path.
 """
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import json
 import os
 import traceback

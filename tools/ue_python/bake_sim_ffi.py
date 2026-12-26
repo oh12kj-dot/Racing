@@ -48,6 +48,7 @@ ue_env.REQUIRED_SUMMARY_KEYS) — JSON written to UE_SPIKE_SUMMARY on
 every exit path.
 """
 from __future__ import annotations
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 import ctypes
 import json

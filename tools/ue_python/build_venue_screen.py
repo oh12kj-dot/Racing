@@ -1,4 +1,5 @@
 """Bake the material of the spectators' information screens: a dark panel lit by the picture drawn at run time."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 
 m=u.MaterialEditingLibrary

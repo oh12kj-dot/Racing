@@ -297,6 +297,61 @@ class WorktreeRetention(unittest.TestCase):
         self.assertFalse(os.path.lexists(tree / "a" / "link"))
         self.assertTrue(clean.is_link(shared / "own"))  # a link inside the target is not ours to remove
 
+    def linked(self, name="wt-one"):
+        """A work folder as new_worktree.ps1 makes it: shared assets behind a junction, and build output."""
+        shared = self.build / "shared" / "ue-Content"
+        if not shared.exists():
+            shared.mkdir(parents=True)
+            (shared / "asset.bin").write_bytes(b"x" * 1000)
+        path = self.worktree(name, branch=f"{name}-branch")
+        (path / ".gitignore").write_text("build/\ndist/\n", encoding="utf-8")
+        (path / "build" / "out").mkdir(parents=True)
+        (path / "build" / "out" / "a.obj").write_bytes(b"o")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(path / "build" / "Content"), str(shared)], check=True, capture_output=True)
+        return path, shared
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_keeps_the_shared_assets_and_the_branch(self):
+        path, shared = self.linked()
+        pins = self.build / ".keep-workspaces.json"
+        pins.write_text(json.dumps({"keep_substrings": ["build/wt-one", "other"], "_note": "n"}), encoding="utf-8")
+        self.assertEqual(self.prune("remove-worktree", "one"), 0, self.out.getvalue())
+        self.assertTrue(path.is_dir())  # a dry run
+        self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 0, self.err.getvalue() + self.out.getvalue())
+        self.assertFalse(os.path.lexists(path))
+        self.assertEqual((shared / "asset.bin").read_bytes(), b"x" * 1000)
+        self.assertIn("same:", self.out.getvalue())
+        self.assertIn("wt-one-branch", self.sh("branch", "--list"))
+        self.assertEqual(json.loads(pins.read_text(encoding="utf-8")), {"keep_substrings": ["other"], "_note": "n"})
+
+    @unittest.skipUnless(sys.platform == "win32", "junctions are a Windows thing")
+    def test_remove_worktree_stops_at_work_that_would_be_lost(self):
+        path, _ = self.linked()
+
+        def stops(text):
+            self.out.truncate(0)
+            self.assertEqual(self.prune("remove-worktree", "one", "--apply"), 2)
+            self.assertIn(text, self.out.getvalue())
+            self.assertTrue((path / "build" / "Content").exists())
+        (path / "a.txt").write_text("changed\n", encoding="utf-8")
+        stops("tracked changes")
+        self.sh("checkout", "-q", "--", "a.txt", cwd=path)
+        (path / "new.py").write_text("x\n", encoding="utf-8")
+        stops("new.py")
+        (path / "new.py").unlink()
+        self.assertTrue(clean.content_lock.take("a test", path.resolve()))
+        stops("holds the mark")
+        self.assertTrue(clean.content_lock.release(path.resolve()))
+        self.sh("checkout", "-q", "--detach", cwd=path)
+        self.sh("commit", "-q", "--allow-empty", "-m", "nowhere else", cwd=path)
+        stops("commits would be lost")
+        self.assertEqual(self.prune("remove-worktree", "none", "--apply"), 2)
+
+    def test_a_worktree_answers_for_the_main_checkout(self):
+        path = self.worktree("wt-two", branch="two")
+        self.assertEqual(clean.content_lock.main_checkout(path), self.repo)
+        self.assertEqual(clean.content_lock.main_checkout(self.repo), self.repo)
+
     def test_dry_run_deletes_nothing(self):
         wt = self.worktree("wt-dry")
         self.age(wt)

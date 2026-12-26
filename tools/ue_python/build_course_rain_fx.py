@@ -1,5 +1,6 @@
 """Author M_CourseLensDrops (rain on a trackside camera) and M_CourseBrakeGlow (hot disc) (editor only).
 Both are functions of the parameters the app passes in; no Time node. Presentation only."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 mel=u.MaterialEditingLibrary; lib=u.EditorAssetLibrary
 folder='/Game/Spike/Materials'

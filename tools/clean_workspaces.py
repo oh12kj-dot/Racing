@@ -23,7 +23,14 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE / "tools" / "worktree"))
+import content_lock  # noqa: E402
+
+# build/ and dist/ are those of the main checkout, also when this file runs in
+# a linked worktree. Looking at the worktree's own (empty) build/ made `check`
+# pass whatever the real one held.
+REPO = content_lock.main_checkout(HERE)
 
 # Rollback generation. The live shortcut is resolved separately: its target
 # is not necessarily the canonical mirror and changes between checkouts.
@@ -47,6 +54,8 @@ def load_keep_extra() -> list[str]:
 
 
 def is_kept(path: Path) -> bool:
+    if HERE.is_relative_to(path.resolve()) and path.resolve() != REPO:
+        return True  # the checkout this file runs from
     text = path.as_posix()
     return any(k in text for k in KEEP_SUBSTRINGS + load_keep_extra())
 
@@ -108,7 +117,7 @@ def worktrees() -> list[dict]:
         path = Path(entry["path"])
         dirty = git("status", "--porcelain", "--untracked-files=no", cwd=path)
         entry["tracked_dirty"] = len([ln for ln in dirty.splitlines() if ln])
-        entry["kept"] = is_kept(path) or path.resolve() == REPO
+        entry["kept"] = is_kept(path) or path.resolve() in (REPO, HERE)
         if entry["kept"]:
             entry["class"] = "KEEP-PINNED"
         elif entry["tracked_dirty"]:
@@ -282,6 +291,9 @@ KEEP_BUILD_TOPS = {
     # (2026-12-15) made every later package ship without commentary, team
     # radio or subtitles, with only a warning at build time.
     "race-speech-generated",
+    # What every worktree links to (tools/worktree/new_worktree.ps1).
+    "shared",
+    "locks",
     # The permanent reflect worktree (tools/ue_build/reflect_to_desktop.ps1).
     # reflect only writes build/.keep-workspaces.json when that file does not
     # exist yet, so the pin has to live here; losing it reseeds ue/Content.
@@ -743,6 +755,99 @@ def cmd_prune_worktrees(args) -> int:
     return 2 if failed else 0
 
 
+def folder_state(path: Path) -> tuple[int, int]:
+    """(files, bytes) behind a path, following the path itself but no link below it."""
+    real = Path(os.path.realpath(path))
+    return sum(len(f) for _, _, f in walk_own(real)), dir_size(real)
+
+
+def walk_own(path: Path):
+    for root, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
+        yield root, dirs, files
+
+
+def links_in(path: Path) -> list[Path]:
+    out = []
+    for root, dirs, _ in os.walk(path, followlinks=False):
+        links = [d for d in dirs if is_link(os.path.join(root, d))]
+        out += [Path(root) / d for d in links]
+        dirs[:] = [d for d in dirs if d not in links]
+    return out
+
+
+def unpin(names: tuple[str, ...]) -> bool:
+    """Takes a removed worktree out of build/.keep-workspaces.json."""
+    pins = REPO / "build" / ".keep-workspaces.json"
+    if not pins.is_file():
+        return False
+    data = json.loads(pins.read_text(encoding="utf-8-sig"))
+    before = data.get("keep_substrings", [])
+    data["keep_substrings"] = [s for s in before if s not in names]
+    if data["keep_substrings"] == before:
+        return False
+    pins.write_text(json.dumps(data, ensure_ascii=False, indent=4), encoding="utf-8")
+    return True
+
+
+def cmd_remove_worktree(args) -> int:
+    """One session's own work folder, build/wt-<name>, with everything built in it. The branch stays."""
+    path = REPO / "build" / f"wt-{args.name}"
+    if path.resolve() not in {p.resolve() for p in registered_worktree_paths()}:
+        print(f"STOP: {path} is not a worktree of this repository")
+        return 2
+    if path.resolve() == HERE:
+        print("STOP: run this from another checkout, not from the folder to be removed")
+        return 2
+    why = worktree_removal_blocker(path, 0)
+    if why is None:
+        left = git("status", "--porcelain", cwd=path).splitlines()
+        if left:
+            why = f"{len(left)} files that git does not know, {left[0][3:]} for one"
+    mark = content_lock.holder(path)
+    if why is None and content_lock.is_mine(mark, path.resolve()):
+        why = f"it holds the mark for changing the shared assets ({mark['why']}); release it first"
+    if why is None and (n := content_lock.alive(path)):
+        why = f"{n} processes of this folder are running"
+    if why is not None:
+        print(f"STOP: {path}: {why}")
+        return 2
+    links = links_in(path)
+    shared = {p: folder_state(p) for p in links if p.exists()}
+    verb = "" if args.apply else "WOULD "
+    for p in links:
+        print(f"{verb}UNLINK {p.relative_to(path).as_posix()} -> {os.path.realpath(p)}")
+    for rel in ("ue/Binaries", "ue/Intermediate", "ue/Saved", "target"):
+        if (path / rel).is_dir() and not is_link(path / rel):
+            print(f"{verb}DELETE {rel} ({dir_size(path / rel) / 1e9:.2f} GB)")
+    print(f"{verb}DELETE {path} ({dir_size(path) / 1e9:.2f} GB); its branch stays")
+    if not args.apply:
+        print("(dry-run; pass --apply)")
+        return 0
+    targets = {Path(os.path.realpath(p)): s for p, s in shared.items()}
+    strip_links(path)
+    if links_in(path):
+        print("STOP: a link is still there; nothing else was deleted")
+        return 2
+    out = subprocess.run(["git", "worktree", "remove", "--force", str(path)],
+                         cwd=str(REPO), capture_output=True, text=True, check=False)
+    failures: list[str] = []
+    if path.exists():
+        rmtree_force(path, failures)
+    git("worktree", "prune")
+    unpin((f"build/wt-{args.name}", f"wt-{args.name}"))
+    for p, was in targets.items():
+        now = folder_state(p) if p.is_dir() else (0, 0)
+        print(f"{'same' if now == was else 'CHANGED'}: {p} {was[0]} files, {was[1]} bytes" + ("" if now == was else f" -> {now}"))
+        if now != was:
+            failures.append(str(p))
+    if path.exists() or failures:
+        print(f"NOT CLEAN: {out.stderr.strip()[:200]} {failures[:5]}", file=sys.stderr)
+        return 2
+    print(f"removed {path}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -764,6 +869,10 @@ def main() -> int:
                        help="keep worktrees changed within this many hours "
                             f"(default {WT_GRACE_HOURS_DEFAULT:g}; 0 disables)")
         p.set_defaults(fn=fn)
+    p_rm = sub.add_parser("remove-worktree", help="remove build/wt-NAME with its build output; keeps the branch and the shared assets")
+    p_rm.add_argument("name")
+    p_rm.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
+    p_rm.set_defaults(fn=cmd_remove_worktree)
     p_check = sub.add_parser("check")
     p_check.add_argument("--with-target", action="store_true", help="also report target/ size")
     p_check.set_defaults(fn=cmd_check)

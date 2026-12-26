@@ -2,6 +2,7 @@
 
 Two original filtered maps share all pavement and shoulder detail. The C++ caller supplies each authored color and mode.
 """
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from pathlib import Path
 import json, os, traceback
 import unreal as u

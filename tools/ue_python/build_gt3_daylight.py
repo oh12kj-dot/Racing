@@ -4,6 +4,7 @@ Keep this on specific slots: glass also contains opaque pillars and a roof;
 the rims share actors with the centre locks. Never replace the brake-light
 control or paint the cabin with a glass shader.
 """
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from collections import Counter, defaultdict
 from pathlib import Path
 import sys
