@@ -1,4 +1,4 @@
-metric,perspective,reference_count,reference,before,first,verdict
-centroid_hz,cabin,1,719,1511,1480,unmatched gear; diagnostic only
-sub_firing_db,cabin,1,3.10,-29.70,-27.86,unmatched gear; diagnostic only
-true_peak_dbtp,cabin,0,-1,-0.15,-0.22,fail
+metric,perspective,reference_count,reference,before,first,second,verdict
+centroid_hz,cabin,1,713,1465,1461,1186,fail
+sub_firing_db,cabin,1,-4.45,-28.59,-26.71,-26.64,fail
+true_peak_dbtp,cabin,0,-1,-0.15,-0.22,,first failed; final check pending

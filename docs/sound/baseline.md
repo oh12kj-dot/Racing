@@ -90,6 +90,20 @@ Mustang GT は同条件で車内・外を1回ずつ再録した。車内の主 W
 
 全車作業に使う基準は、ADD4 を含む `0497603c` を作業ブランチへ統合した `efc17e63`。旧表の基準からシミュレーションと車種構成が更新されているため、この基準のダイジェスト、録音、性能を比較に使う。旧表の値は以前の Mustang 作業の記録として残す。
 
-Development のビルドは成功。測定は `target/sound/baseline/roster27/` に保存。固定時間刻みの初回車内90秒の録音は26種類で成功し、Revuelto は270秒でタイムアウトした。Revuelto は同じシード・車内・ステムの条件で時間刻みを標準に戻して別フォルダで再録する。初回の測定時には別作業による CPU とメモリの負荷があり、性能結果には使わない。
+Development のビルドは成功。測定は `target/sound/baseline/roster27/` に保存。固定時間刻みの初回車内90秒の録音は26種類で成功し、Revuelto は270秒でタイムアウトした。Revuelto は同じ固定時間刻み・シード・車内・ステムで制限時間を延ばし、`retry-fixed/road/road_revuelto/` に90.000秒の再録が完了。合計27種類。初回の測定時には別作業による CPU とメモリの負荷があり、性能結果には使わない。
 
 先に読み込めた24種類の基準車内録音の最初の5秒を測定したところ、23種類が −1 dBTP を超えた。範囲は −3.18〜−0.13 dBTP。正式な全区間結果は別途測る。調整車だけで生じた差ではないことを確認するための基準値として `cabin-start-peaks.csv` に記録した。
+
+`cargo test --release` は既知の `formula_narrow_outward_wall_can_recover_when_clear` で中断。そこまでに1,035件合格、1件失敗、153件無視。後続のテストは未確認。ログは `roster27/cargo-test-release.log`。音の変更は `efc17e63` から crates、仕様データ、FFI に差分がない。
+
+| プリセット | ticks | 基準 digest |
+|---|---:|---|
+| legacy | 9000 | `de2849f867ef4b10` |
+| app5 | 30000 | `89e419731923fcdd` |
+| gt3_5 | 30000 | `ba68f18d7591ea8b` |
+| gt3_5_rain | 30000 | `59296da2ac3085b8` |
+| gt3_8 | 48000 | `96f3d22bae90d867` |
+| road | 30000 | `c4ce7b4b2b12b5e7` |
+| road_rain | 30000 | `d12127783ee421b4` |
+
+`gt3_5` は2回一致。仮の `audit_digest.rs` は削除済み。結果は `roster27/digest-results.txt`。

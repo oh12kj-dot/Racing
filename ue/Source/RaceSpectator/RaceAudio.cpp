@@ -193,13 +193,13 @@ namespace
     static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics RoadFamilies[]={
         {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f,1.f},
-        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,1.f},
+        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,.50f},
         {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f,1.f},
         {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f,.25f},
         {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f,1.f},
         {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f,1.f},
         {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f,1.f},
-        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,1.f},
+        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,.40f},
         {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f,1.f},
         {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f,1.f},
         {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f,1.f},
@@ -1317,8 +1317,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             float Blower=0.f;
             if(bRoadSport && V.Style==RoadSportRoster::Camaro)
             {
-                // Track crank speed (not boost spool). Belt/rotor harmonics stay phase-locked.
-                const float Rotor=Wrap(V.Phase*30.f);
+                // LT4 R1740: four lobes at about 3.125 times crank speed.
+                // The pulse table's phase wraps after two crank revolutions.
+                const float Rotor=Wrap(V.Phase*25.f);
                 const float PitchLevel=.023f*WorkingLoad*Ease(1900.f,5700.f,V.Rev)*FMath::Lerp(FMath::Lerp(.55f,1.25f,V.Front),.86f,V.TCabinMix);
                 Blower=PitchLevel*(.79f*Sample(Sine,Rotor)+.21f*Sample(Sine,Wrap(Rotor*2.f)));
             }
