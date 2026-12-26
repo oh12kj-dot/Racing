@@ -20,9 +20,9 @@
 | road_db11 | [2020 DB11 AMR POV](https://www.youtube.com/watch?v=tHVDxq8hZiQ)、[MarCar DB11 V12 AMR](https://www.youtube.com/watch?v=8PXsmK3JuVs) | [Aston Martin AMR Signature B-roll](https://media.astonmartin.com/db11-amr-signature-edition-b-roll/?lang=eng) |
 | road_mc20 | [AutoTopNL MC20](https://www.youtube.com/watch?v=bTLgeNl6Vyc) | [Hungarian Supercar Spotters / Commons](https://commons.wikimedia.org/wiki/File:Maserati_MC20_-_engine_and_exhaust_sound_(YouTube_IDmzyKfrAm4).opus)。CC BY 3.0 表記は Commons 未審査。 |
 | road_296gtb | [AutoTopNL 296 GTB 計時加速](https://www.youtube.com/watch?v=Mu6WyfMHcTE) | [Supercars and beyond / Commons](https://commons.wikimedia.org/wiki/File:Ferrari_296_-_engine_and_exhaust_sound_(YouTube_b9Qx9rpCsA0).opus)。CC BY 3.0 表記は Commons 未審査。 |
-| road_765lt | [765LT 車載の紹介](https://autonews.autoua.net/en/novosti/28719-video-mclaren-765lt-accelerates-to-326-km--h-on-the-autobahn.html) | [McLaren 公式映像](https://www.youtube.com/watch?v=tk5B4GSbgD4)。Commons の車外素材は Spider で、連続する高負荷区間とギアを確認できず採用保留。 |
+| road_765lt | [765LT 車載の紹介](https://autonews.autoua.net/en/novosti/28719-video-mclaren-765lt-accelerates-to-326-km--h-on-the-autobahn.html) | Commons の Spider 車外素材をRPM推定付きで倍音の暫定調整に使用。[測定の記録](cars/road_765lt.md) |
 | road_revuelto | [AutoTopNL Revuelto 車載](https://www.youtube.com/watch?v=icuYRWj6IoY)、[発進クリップ](https://www.youtube.com/watch?v=MXGPQIDQ66U) | 同じ走行が再編集されている可能性があるため、2本の測定幅には数えない。 |
-| road_charger70 | 6-71 実車の車載を選別中 | [CRG 1969 Charger R/T 440＋6-71](https://www.youtube.com/watch?v=2GdsEXUa4d4)。過給機の候補。同型式の1970年車の確認は継続。8-71 と映画音声は除外。 |
+| road_charger70 | 6-71 実車の車載を選別中 | [CRG 1969 Charger R/T 440＋6-71](https://www.youtube.com/watch?v=2GdsEXUa4d4)、[1969年の売主資料と動画](https://classiccars.com/listings/view/1749910/1969-dodge-charger-for-sale-in-san-luis-obispo-california-93401)、[1968年の売主資料と動画](https://www.seven82motors.com.au/sold-cars/1968-dodge-charger-blown/)。過給機の候補。8-71 と映画音声は除外。 |
 
 ## GT3
 
