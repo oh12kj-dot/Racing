@@ -7,12 +7,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "DrawDebugHelpers.h"
-#include "Misc/CommandLine.h"
 #include "VenueTracksideSites.h"
 #include "VenueSponsors.h"
 #include "VenueGround.h"
 #include "CourseLook.h"
-#include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -362,12 +360,12 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		return nullptr;
 	}
 
-    UMaterialInterface* TrackFinish = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
+    UMaterialInterface* TrackFinish = FSimAppOptions::Get().bNoAoyamaSurface
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
     UMaterialInterface* GravelFinish = TrackFinish ? VenueGround::Gravel() : nullptr;
     // World-space weathered concrete/painted cladding for barriers, rails and
     // hoardings that previously used the flat master material.
-    UMaterialInterface* Structure = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaStructure"))
+    UMaterialInterface* Structure = FSimAppOptions::Get().bNoAoyamaStructure
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaStructure.M_AoyamaStructure"));
     {
         // 0 = switched off or an old cooked material without the new parameters.
@@ -464,7 +462,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     // Pass signed metres from the measured rubber centre and bend activity on the
     // existing asphalt.  No raised duplicate surface, two wheel ribbons or extra draw.
     const bool bAoyamaRubber = TrackFinish && FMath::IsNearlyEqual(Track.Length,VenueRubber::LineLengthM,.50)
-        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRubberLine"));
+        && !FSimAppOptions::Get().bNoRubberLine;
     TArray<FVector2D> RubberUV;
     if (bAoyamaRubber)
     {
@@ -481,7 +479,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     }
 
     const bool bMarkPit = bVenueSurfaces && Track.PitEntry.Valid() &&
-        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitMarkings")) && Track.VenueSurfaces.ContainsByPredicate(
+        !FSimAppOptions::Get().bNoPitMarkings && Track.VenueSurfaces.ContainsByPredicate(
         [](const FVenueSurfaceStrip& Strip) { return Strip.bOverlay && Strip.bLeft; });
     TBitArray<> SkipPitEdge(false,N);
     if (bMarkPit)
@@ -563,7 +561,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     FStrip* const VenueBands[] = {&KerbRed, &KerbWhite, &Gravel, &PavedRunoff, &PitAsphalt, &PitLines, &PitVerge};
     int32 VenueSurfaceQuads = 0;
     FRoadEdgeArt EdgeArt;
-    const bool bEdgeArt=bVenueSurfaces && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRoadEdge"));
+    const bool bEdgeArt=bVenueSurfaces && !FSimAppOptions::Get().bNoRoadEdge;
 
     if (bVenueSurfaces)
     {
@@ -645,14 +643,14 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     }
     Barrier.AddStrip(VergeLo, BarLtop, Up, &SkipLeft);
     Barrier.AddStrip(VergeRo, BarRtop, Up, &SkipRight);
-    const bool bDebugWalls = FParse::Param(FCommandLine::Get(), TEXT("SimAppDebugVenue"));
+    const bool bDebugWalls = FSimAppOptions::Get().bDebugVenue;
     const bool bDressWalls=bVenueSurfaces && !bDebugWalls &&
-        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoWallArt"));
+        !FSimAppOptions::Get().bNoWallArt;
     FStrip BarrierParts[BarrierPartCount];
     FFurniture Furniture;
     FBarrierDressStats DressStats;
     int32 LegacyWallSegments=0;
-    const bool bNoFastRail=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoFastRail"));
+    const bool bNoFastRail=FSimAppOptions::Get().bNoFastRail;
     for (const FVenueWall& Wall : Track.VenueWalls)
     {
         const EBarrierFinish Finish=BarrierFinish(Wall,bDressWalls);
@@ -820,7 +818,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         }
     }
     FString EdgeArtFile;
-    if (FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadEdgeReport="),EdgeArtFile) && !EdgeArtFile.IsEmpty())
+    if (FSimAppOptions::Get().RoadEdgeReport.Read(EdgeArtFile) && !EdgeArtFile.IsEmpty())
     {
         const FRoadEdgeCounts& C=EdgeArt.Counts;
         const FString Report=FString::Printf(
@@ -847,7 +845,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         Bands.Add(FBand{&BarrierParts[I],BarrierColors[I],I==RailFace || I==RailShade ? 0.40f : (I==Steel || I==Wire ? 0.58f : 0.88f), -1, Mode});
     }
     FString ArtReportFile;
-    if (FParse::Value(FCommandLine::Get(),TEXT("SimAppWallArtReport="),ArtReportFile) && !ArtReportFile.IsEmpty())
+    if (FSimAppOptions::Get().WallArtReport.Read(ArtReportFile) && !ArtReportFile.IsEmpty())
     {
         int32 ArtQuads=0, FurnitureQuads=0;
         for (const FStrip& Part : BarrierParts) { ArtQuads+=Part.Verts.Num()/4; }

@@ -3,10 +3,8 @@
 #include "SimAppOptions.h"
 #include "RoadSportRoster.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Algo/Reverse.h"
-#include "Misc/Parse.h"
 #include "Engine/World.h"
 #include "SimCoords.h"
 #include "DriverPlayback.h"
@@ -3330,7 +3328,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadBrightMetal.M_RoadBrightMetal"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
     Cars.SetNum(SimMaxCars);
-    const bool StockFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadStockFinish"));
+    const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
     // The cooked trim path quantises to *linear* vertex bytes. The old
     // injection plastic (20 sRGB) was only two steps above actual black;
     // the G87 dash (35 sRGB) was four. Keep the recesses, illuminated ink,
@@ -3373,7 +3371,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
         // the archival shape adjustments belong only to the original nine.
         if(Id<RoadFamily::Zr1 && !Form) BodyBuck::Departure[Id].Form(Body.M,CabinStart);
         FinishCabin(Body.M,CabinStart);
-        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadBounds")))
+        if(FSimAppOptions::Get().bRoadBounds)
         {
             FBox PaintBox(ForceInit),All(ForceInit);
             for(int32 V=0;V<Body.M.P.Num();++V)
@@ -3572,7 +3570,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 PlateAt.X=Rear-1.04;
             }
             Registration(Trim,PlateAt,Index+1);
-            if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoEmblems")))
+            if(!FSimAppOptions::Get().bNoEmblems)
             {
                 if(Form) Emblems::Seated(Trim,*Form,Id);
                 else Emblems::Add(Trim,Body.M,Id);
@@ -3783,7 +3781,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             const auto& Options=FSimAppOptions::Get();
             return Options.Garage && Options.Garage->Equals(TEXT("road"),ESearchCase::IgnoreCase) &&
                 Options.GaragePhoto &&
-                FParse::Param(FCommandLine::Get(),TEXT("SimAppGaragePhotoBrake"));
+                FSimAppOptions::Get().bGaragePhotoBrake;
         }();
         const bool Lit=PhotoSubject!=INDEX_NONE ? bPhotoBrake && Index==PhotoSubject :
             FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)>.02;
@@ -3793,7 +3791,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         // In the garage the car stands still; a photograph can ask for an opening.
         static const float PhotoPedal=[]{
-            float V=0.f; FParse::Value(FCommandLine::Get(),TEXT("SimAppGaragePhotoThrottle="),V); return V;
+            float V=0.f; FSimAppOptions::Get().GaragePhotoThrottle.Read(V); return V;
         }();
         const auto Pose=RoadArt::BlowerFlaps::Pose(PhotoSubject!=INDEX_NONE ? double(PhotoPedal) :
             RoadArt::BlowerFlaps::Pedal(Recording,Frame,Next,Alpha,Index));

@@ -1,6 +1,7 @@
 // Included inside RoadArt. Work on the assembled painted shell, after every
 // panel has been emitted, so all thirteen coachworks share one treatment.
 #pragma once
+#include "SimAppOptions.h"
 namespace BodyFinish
 {
     // QA only: "-SimAppRoadMeshDump=<dir>" writes little-endian

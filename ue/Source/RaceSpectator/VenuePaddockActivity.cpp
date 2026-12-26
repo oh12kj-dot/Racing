@@ -5,8 +5,6 @@
 #include "TrackMesh.h"
 #include "VenueScene.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 namespace PaddockPlan
 {

@@ -7,8 +7,6 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 FSimWorker::FSimWorker(FSimRaceInputs InInputs, FSimRecording& InRecording)
 	: Inputs(MoveTemp(InInputs))

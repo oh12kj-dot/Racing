@@ -1,4 +1,5 @@
 #include "RaceWetVisuals.h"
+#include "SimAppOptions.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
 #include "CourseLook.h"
@@ -10,8 +11,6 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 
@@ -283,7 +282,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
 
     FCards Fog(SprayLimit,Cam);
     TArray<FMist,TInlineAllocator<SprayLimit>> Mist;
-    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray")) && !CourseLook::RoosterTail(); // CourseSmoke draws it
+    static const bool bTireSpray=!FSimAppOptions::Get().bNoTireSpray && !CourseLook::RoosterTail(); // CourseSmoke draws it
     if(bTireSpray && R.Get(Frame).bWheelAudio)
     {
         struct FNear { int32 Car; double D; };

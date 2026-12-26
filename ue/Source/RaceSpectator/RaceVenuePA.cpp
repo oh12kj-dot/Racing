@@ -1,11 +1,10 @@
 #include "RaceVenuePA.h"
+#include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
 #include "FieldFinish.h"
 #include "Dom/JsonObject.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -61,7 +60,7 @@ bool FRaceVenuePA::Load(const FString& Folder, TFunctionRef<void(const FString&,
     for (TArray<FLine>& L : Lines) { L.Reset(); }
     for (TArray<int32>* T : {&CarClip, &SurnameClip, &NumberClip, &MinuteClip, &SecondClip, &TenthClip}) { T->Reset(); }
     ResetHistory();
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenuePA"))) { return false; }
+    if (FSimAppOptions::Get().bNoVenuePA) { return false; }
     FString Text;
     if (!FFileHelper::LoadFileToString(Text, *(Folder / TEXT("pa-manifest.json")))) { return false; }
     TSharedPtr<FJsonObject> Root;
@@ -133,7 +132,7 @@ bool FRaceVenuePA::Load(const FString& Folder, TFunctionRef<void(const FString&,
     Table(TEXT("seconds"), SecondClip, 59);
     Table(TEXT("tenths"), TenthClip, 9);
     bLoaded = Wordings > 0;
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppVenuePATest")))
+    if (FSimAppOptions::Get().bVenuePATest)
     {
         UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue PA selftest ok=%d"), RunSelfTest() ? 1 : 0);
     }

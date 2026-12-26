@@ -1,4 +1,5 @@
 #include "PitCrewPlayback.h"
+#include "SimAppOptions.h"
 #include "PitCrewHull.h"
 #include "FormulaGrid.h"
 #include "RoadSportRoster.h"
@@ -14,9 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
@@ -587,8 +586,8 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
         }
     }
     bSingleSeater=bFormula && bFormulaPitStops;
-    bFixedProbe=FParse::Param(FCommandLine::Get(),TEXT("SimAppFixedPitProbe"));
-    if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
+    bFixedProbe=FSimAppOptions::Get().bFixedPitProbe;
+    if(!World || FSimAppOptions::Get().bNoPitCrew) return false;
     TSharedPtr<FJsonObject> Json;
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitJson),Json) || !Json) return false;
     double Count=0.,Lane=0.,Half=0.;

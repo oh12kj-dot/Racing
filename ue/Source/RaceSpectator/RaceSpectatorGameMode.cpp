@@ -51,7 +51,6 @@
 #include "GameFramework/SpectatorPawn.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericApplication.h"
@@ -59,7 +58,6 @@
 #include "SceneViewExtension.h"
 #include "SceneView.h"
 #include "DynamicResolutionState.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "RenderCore.h"
 #include "RHI.h"
@@ -121,7 +119,7 @@ namespace
         if(IsDisplayOffscreen())
         {
             // Deterministic extents for hidden runs; never change a real monitor mode.
-            const FIntPoint Virtual=FParse::Param(FCommandLine::Get(),TEXT("SimAppResolutionTestDesktop"))
+            const FIntPoint Virtual=FSimAppOptions::Get().bResolutionTestDesktop
                 ? FIntPoint(3840,2160) : FIntPoint(1920,1080);
             return {Virtual,Virtual};
         }
@@ -329,7 +327,7 @@ namespace
 	FString SimOutDir()
 	{
 		FString Dir;
-		if (FParse::Value(FCommandLine::Get(), TEXT("SimAppOut="), Dir))
+		if (FSimAppOptions::Get().Out.Read(Dir))
 		{
 			return FPaths::ConvertRelativePathToFull(Dir);
 		}
@@ -520,7 +518,7 @@ void ARaceSpectatorGameMode::BeginPlay()
         bControlsAutoHide=bBarAuto;
     }
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
-    { double Parsed=ExposureBias; if(FParse::Value(FCommandLine::Get(),TEXT("SimAppExposureBias="),Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
+    { double Parsed=ExposureBias; if(FSimAppOptions::Get().ExposureBias.Read(Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),ExposureBias);
     {
         const auto* HdrSettings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
@@ -529,58 +527,57 @@ void ARaceSpectatorGameMode::BeginPlay()
             IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),PaperWhite);
     }
 
-	const TCHAR* Cmd = FCommandLine::Get();
-    bRoadPhotoIsolate=FParse::Param(Cmd,TEXT("SimAppRoadPhotoIsolate"));
+    bRoadPhotoIsolate=FSimAppOptions::Get().bRoadPhotoIsolate;
 	// The circuit's walls, run-off and scenery are the product, so they are on unless
 	// -SimAppNoVenueWalls asks for the bare track. -SimAppVenueWalls is still accepted
 	// (desktop shortcuts and older scripts pass it) but no longer does anything.
-	bCmdVenueWalls = !FParse::Param(Cmd, TEXT("SimAppNoVenueWalls"));
+	bCmdVenueWalls = !FSimAppOptions::Get().bNoVenueWalls;
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue_walls=%d"), bCmdVenueWalls ? 1 : 0);
-	bCmdRaceReport = FParse::Param(Cmd, TEXT("SimAppRaceReport"));
-	bCmdSeconds = FParse::Value(Cmd, TEXT("SimAppSeconds="), CmdSecondsValue);
-	FParse::Value(Cmd, TEXT("SimAppRaceReport="), CmdRaceReportPath);
-	FParse::Value(Cmd, TEXT("SimAppGT3Report="), CmdGT3ReportPath);
-	bCmdGarageMenuTest = FParse::Param(Cmd, TEXT("SimAppGarageMenuTest"));
-	bCmdDriveInput = FParse::Value(Cmd, TEXT("SimAppDriveInput="), CmdDriveInput);
-	bCmdDriveLog = FParse::Param(Cmd, TEXT("SimAppDriveLog"));
-	bCmdRenderOffscreen = FParse::Param(Cmd, TEXT("RenderOffscreen"));
-	if (FParse::Param(Cmd, TEXT("SimAppDisplayPresetTest")))
+	bCmdRaceReport = FSimAppOptions::Get().bRaceReport;
+	bCmdSeconds = FSimAppOptions::Get().Seconds.Read(CmdSecondsValue);
+	FSimAppOptions::Get().RaceReport.Read(CmdRaceReportPath);
+	FSimAppOptions::Get().GT3Report.Read(CmdGT3ReportPath);
+	bCmdGarageMenuTest = FSimAppOptions::Get().bGarageMenuTest;
+	bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(CmdDriveInput);
+	bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
+	bCmdRenderOffscreen = FSimAppOptions::Get().bRenderOffscreen;
+	if (FSimAppOptions::Get().bDisplayPresetTest)
 	{
 		const bool bPass = RaceDisplayPresets::SelfTest();
 		FString Report;
-		if (FParse::Value(Cmd, TEXT("SimAppResolutionReport="), Report))
+		if (FSimAppOptions::Get().ResolutionReport.Read(Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
-	if (FParse::Param(Cmd, TEXT("SimAppHdrTest")))
+	if (FSimAppOptions::Get().bHdrTest)
 	{
 		const bool bPass = RaceHdrOutput::SelfTest();
 		FString Report;
-		if (FParse::Value(Cmd, TEXT("SimAppHdrReport="), Report))
+		if (FSimAppOptions::Get().HdrReport.Read(Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hdr_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
-	if (FParse::Param(Cmd, TEXT("SimAppHudAutoHideTest")))
+	if (FSimAppOptions::Get().bHudAutoHideTest)
 	{
 		const bool bPass = RaceHudAutoHide::SelfTest();
 		FString Report;
-		if (FParse::Value(Cmd, TEXT("SimAppHudAutoHideReport="), Report))
+		if (FSimAppOptions::Get().HudAutoHideReport.Read(Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hud_autohide_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
-	bForceBroadcastIntro = FParse::Param(Cmd, TEXT("SimAppEnableBroadcastIntro"));
-	FParse::Value(Cmd, TEXT("SimAppBroadcastIntroCapture="), BroadcastIntroCapturePath);
-	FParse::Value(Cmd, TEXT("SimAppBroadcastIntroReport="), BroadcastIntroReportPath);
-    FParse::Value(Cmd,TEXT("SimAppSettingsTest="),SettingsTest);
-    FParse::Value(Cmd,TEXT("SimAppSettingsReport="),SettingsTestReport);
-    FParse::Value(Cmd,TEXT("SimAppSettingsCapture="),SettingsTestCapture);
+	bForceBroadcastIntro = FSimAppOptions::Get().bEnableBroadcastIntro;
+	FSimAppOptions::Get().BroadcastIntroCapture.Read(BroadcastIntroCapturePath);
+	FSimAppOptions::Get().BroadcastIntroReport.Read(BroadcastIntroReportPath);
+    FSimAppOptions::Get().SettingsTest.Read(SettingsTest);
+    FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
+    FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
 	FString TestChoice;
-	if (FParse::Value(Cmd, TEXT("SimAppRaceMenuTest="), TestChoice))
+	if (FSimAppOptions::Get().RaceMenuTest.Read(TestChoice))
 	{
 		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) StartMenuTestLaps = 5;
 		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) StartMenuTestLaps = 8;
@@ -606,12 +603,12 @@ void ARaceSpectatorGameMode::BeginPlay()
 			return;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
-		bStartMenuTestRain = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestRain"));
-		bStartMenuTestDamage = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestDamage"));
-		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
-		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
+		bStartMenuTestRain = FSimAppOptions::Get().bRaceMenuTestRain;
+		bStartMenuTestDamage = FSimAppOptions::Get().bRaceMenuTestDamage;
+		FSimAppOptions::Get().RaceMenuReport.Read(StartMenuReportPath);
+		FSimAppOptions::Get().RaceHudCapture.Read(StartMenuHudCapturePath);
 	}
-    if(FParse::Value(Cmd,TEXT("SimAppMenuRoundTrip="),StartMenuReportPath))
+    if(FSimAppOptions::Get().MenuRoundTrip.Read(StartMenuReportPath))
     {
         bMenuRoundTripFirst=!UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned"));
         StartMenuTestLaps=bMenuRoundTripFirst?8:5;
@@ -619,7 +616,7 @@ void ARaceSpectatorGameMode::BeginPlay()
         bStartMenuTestDamage=false;
         bStartMenuTestMouse=bMenuRoundTripFirst;
     }
-	FParse::Value(Cmd, TEXT("SimAppRaceMenuCapture="), StartMenuCapturePath);
+	FSimAppOptions::Get().RaceMenuCapture.Read(StartMenuCapturePath);
 
 	// A plain start (double click or the desktop shortcut) shows the start menu. Explicit
 	// playback and headless tools must still start the race directly without needing interactive input.
@@ -639,15 +636,15 @@ void ARaceSpectatorGameMode::BeginPlay()
 	uint32 ExplicitLaps = 0;
 	double ExplicitSeconds = CmdSecondsValue;
 	FString ScriptArg;
-	const bool bAutomation = FParse::Param(Cmd, TEXT("SimAppFormula")) || FParse::Param(Cmd,TEXT("SimAppRoad")) || FParse::Value(Cmd, TEXT("SimAppLaps="), ExplicitLaps)
+	const bool bAutomation = FSimAppOptions::Get().bFormula || FSimAppOptions::Get().bRoad || FSimAppOptions::Get().Laps.Read(ExplicitLaps)
 		|| (bCmdSeconds && ExplicitSeconds > 0.)
-		|| FParse::Value(Cmd, TEXT("SimAppScript="), ScriptArg)
-		|| FParse::Param(Cmd, TEXT("SimAppNoHud")) || FParse::Param(Cmd, TEXT("RenderOffscreen"))
-		|| FParse::Param(Cmd, TEXT("nullrhi")) || FParse::Param(Cmd, TEXT("unattended"))
-		|| bCmdRaceReport || FParse::Param(Cmd, TEXT("SimAppStopAtFinish"))
-		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
-		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
-		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest")) || FParse::Param(Cmd, TEXT("SimAppLiveCameraTest"));
+		|| FSimAppOptions::Get().Script.Read(ScriptArg)
+		|| FSimAppOptions::Get().bNoHud || FSimAppOptions::Get().bRenderOffscreen
+		|| FSimAppOptions::Get().bNullRhi || FSimAppOptions::Get().bUnattended
+		|| bCmdRaceReport || FSimAppOptions::Get().bStopAtFinish
+		|| FSimAppOptions::Get().bDirectorTest || FSimAppOptions::Get().bVenueSightTest
+		|| FSimAppOptions::Get().bFacilityTest || FSimAppOptions::Get().bRoadDetailTest
+		|| FSimAppOptions::Get().bFieldFinishTest || FSimAppOptions::Get().bInstantReplayTest || FSimAppOptions::Get().bLiveCameraTest;
 	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
 		(bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
@@ -966,11 +963,10 @@ void ARaceSpectatorGameMode::GarageBegin()
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage begin class=%s entries=%d"), bRoadRace ? TEXT("road") : bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageSlots.Num());
     GarageDist = bFormulaRace ? 720. : 820.;
     // Explicit QA capture options only; absent options leave the normal viewer untouched.
-    const TCHAR* GarageCmd = FCommandLine::Get();
     bool bQaPose = false;
-    auto QaValue = [&](const TCHAR* Key, double Min, double Max, double& Out) {
+    auto QaValue = [&](const TSimAppValue<double>& Option, const TCHAR* Key, double Min, double Max, double& Out) {
         double Value = 0.;
-        if (!FParse::Value(GarageCmd, Key, Value)) return false;
+        if (!Option.Read(Value)) return false;
         if (!FMath::IsFinite(Value)) {
             UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP garage QA invalid %s"), Key);
             return false;
@@ -979,12 +975,12 @@ void ARaceSpectatorGameMode::GarageBegin()
         UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage QA %s%.4f"), Key, Out);
         return true;
     };
-    bQaPose |= QaValue(TEXT("SimAppGarageYaw="), -360., 360., GarageYaw);
-    bGarageQaPitch = QaValue(TEXT("SimAppGaragePitch="), -45., 75., GaragePitch);
-    bGarageQaDistance = QaValue(TEXT("SimAppGarageDistance="), 330., 10000., GarageDist);
+    bQaPose |= QaValue(FSimAppOptions::Get().GarageYaw, TEXT("SimAppGarageYaw="), -360., 360., GarageYaw);
+    bGarageQaPitch = QaValue(FSimAppOptions::Get().GaragePitch, TEXT("SimAppGaragePitch="), -45., 75., GaragePitch);
+    bGarageQaDistance = QaValue(FSimAppOptions::Get().GarageDistance, TEXT("SimAppGarageDistance="), 330., 10000., GarageDist);
     bQaPose |= bGarageQaPitch || bGarageQaDistance;
-    bGarageQaFocus = QaValue(TEXT("SimAppGarageFocus="), -100., 300., GarageQaFocus);
-    bGarageQaFocal = QaValue(TEXT("SimAppGarageFocal="), 10., 1200., GarageQaFocal);
+    bGarageQaFocus = QaValue(FSimAppOptions::Get().GarageFocus, TEXT("SimAppGarageFocus="), -100., 300., GarageQaFocus);
+    bGarageQaFocal = QaValue(FSimAppOptions::Get().GarageFocal, TEXT("SimAppGarageFocal="), 10., 1200., GarageQaFocal);
     if (bQaPose || bGarageQaFocus || bGarageQaFocal) bGarageAuto = false;
     // Paused at the stationary grid; the viewer never advances the race.
     bPaused = !bTestDrive;
@@ -1345,7 +1341,7 @@ void ARaceSpectatorGameMode::GarageSetStudio(bool bOn)
             }
         }
         float StudioCd = bPhoto ? 5.f : 300.f;
-        FParse::Value(FCommandLine::Get(), TEXT("SimAppStudioCd="), StudioCd);
+        FSimAppOptions::Get().StudioCd.Read(StudioCd);
         const FVector Lamps[] = {{-700,-650,H-40},{700,-650,H-40},{-700,650,H-40},{700,650,H-40},{0,0,H-40}};
         const auto AddLamp = [&](const FVector& At, float Intensity, float Radius, bool bShadow)
         {
@@ -1432,7 +1428,7 @@ void ARaceSpectatorGameMode::GarageAim(float DeltaSeconds)
             FRotator Look = (SeatTarget - SeatEye).Rotation();
             Look.Yaw = FMath::UnwindDegrees(Look.Yaw + GarageSeatYaw);
             // QA-only fixed seat-look offset (degrees); mouse drag adds to it.
-            static const double QaSeatPitch=[]{ double V=0.; FParse::Value(FCommandLine::Get(),TEXT("SimAppGarageSeatPitch="),V); return FMath::Clamp(V,-40.,40.); }();
+            static const double QaSeatPitch=[]{ double V=0.; FSimAppOptions::Get().GarageSeatPitch.Read(V); return FMath::Clamp(V,-40.,40.); }();
             Look.Pitch = FMath::Clamp(Look.Pitch + GarageSeatPitch + QaSeatPitch, -68., 63.);
             CamLoc = Body.TransformPosition(SeatEye);
             CamRot = Body.TransformRotation(Look.Quaternion()).Rotator();
@@ -1478,9 +1474,8 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 {
 	// Normal menu starts get the card. Existing unattended menu regressions stay
 	// fast and unchanged unless explicitly probing this presentation.
-	const TCHAR* Cmd = FCommandLine::Get();
 	if (!bForceBroadcastIntro && (StartMenuTestLaps || FApp::IsUnattended() ||
-		FParse::Param(Cmd, TEXT("RenderOffscreen")) || FParse::Param(Cmd, TEXT("NullRHI")))) return false;
+		FSimAppOptions::Get().bRenderOffscreen || FSimAppOptions::Get().bNullRhi)) return false;
 	auto* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
 	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
 
@@ -1603,8 +1598,8 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 {
 	if (bCmdSeconds) { RunSeconds = CmdSecondsValue; }
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreroll="), PrerollSeconds);
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeed="), Seed);
+	FSimAppOptions::Get().Preroll.Read(PrerollSeconds);
+	FSimAppOptions::Get().Seed.Read(Seed);
 	if (Seed == 0)
 	{
 		// Not given: a different race at every launch (wall clock mixed with the cycle counter;
@@ -1614,25 +1609,25 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	const bool bExpandedGrid = GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"));
     uint32 Preset = DefaultPreset, Mixed = bExpandedGrid ? 3 : 2, FollowGap = 1, Laps = DefaultLaps;
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
-	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
+	FSimAppOptions::Get().Preset.Read(Preset);
+	if(!FSimAppOptions::Get().Mixed.Read(Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
+	FSimAppOptions::Get().FollowGap.Read(FollowGap);
     if (!MenuLaps)
     {
-        bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
-        bRaceContactDamage = FParse::Param(FCommandLine::Get(),TEXT("SimAppContactDamage"));
+        bRaceRain = FSimAppOptions::Get().bLightRain;
+        bRaceContactDamage = FSimAppOptions::Get().bContactDamage;
     }
     if (!MenuLaps)
     {
-        bRoadRace=FParse::Param(FCommandLine::Get(),TEXT("SimAppRoad"));
-        bFormulaRace=!bRoadRace && FParse::Param(FCommandLine::Get(),TEXT("SimAppFormula"));
+        bRoadRace=FSimAppOptions::Get().bRoad;
+        bFormulaRace=!bRoadRace && FSimAppOptions::Get().bFormula;
         if(const auto& GarageClass=FSimAppOptions::Get().Garage)
         {
             bGarage=true;
-            bTestDrive=FParse::Param(FCommandLine::Get(),TEXT("SimAppTestDrive"));
+            bTestDrive=FSimAppOptions::Get().bTestDrive;
             bRoadRace=GarageClass->Equals(TEXT("road"),ESearchCase::IgnoreCase);
             bFormulaRace=GarageClass->Equals(TEXT("formula"),ESearchCase::IgnoreCase);
-            FParse::Value(FCommandLine::Get(),TEXT("SimAppGarageCar="),GarageStartIndex);
+            FSimAppOptions::Get().GarageCar.Read(GarageStartIndex);
         }
     }
     if (bRoadRace)
@@ -1657,14 +1652,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     RaceRain::SetTrailFix(bRaceRain);
     if (bRaceRain) RainStreaks = RaceRain::Configure(this);
     if (MenuLaps) Laps = MenuLaps;
-	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
+	else FSimAppOptions::Get().Laps.Read(Laps);
     if ((bRoadRace || bFormulaRace) && Laps != 8) Laps = 5;
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
     // The display car needs recorded frames in which its springs carry it.
     if (bGarage && !bTestDrive) PrerollSeconds = FMath::Max(PrerollSeconds, 1.5);
-	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
+	bNoHud = FSimAppOptions::Get().bNoHud;
 	FString ScriptText;
-	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppScript="), ScriptText, false))
+	if (FSimAppOptions::Get().Script.Read(ScriptText))
 	{
 		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
 		bScripted = Script.Num() > 0;
@@ -1682,11 +1677,11 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     }
 
     FString DisplayProbeReport;
-    if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
+    if(bScripted && FSimAppOptions::Get().ResolutionReport.Read(DisplayProbeReport))
         DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppTimingReport="), TimingReportPath);
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppLiveCameraReport="), LiveCameraReportPath);
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppLiveCameraTest")))
+	FSimAppOptions::Get().TimingReport.Read(TimingReportPath);
+	FSimAppOptions::Get().LiveCameraReport.Read(LiveCameraReportPath);
+	if (FSimAppOptions::Get().bLiveCameraTest)
 	{
 		const bool bPass = RaceCameraStabilizer::SelfTest();
 		if (!LiveCameraReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *LiveCameraReportPath);
@@ -1694,23 +1689,23 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		return;
 	}
 	if (!LiveCameraReportPath.IsEmpty()) LiveCameraReportRows.Reserve(262144);
-	const bool bReplayProbe = FParse::Param(FCommandLine::Get(), TEXT("SimAppEnableInstantReplay"));
-	bInstantReplayEnabled = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoInstantReplay"))
+	const bool bReplayProbe = FSimAppOptions::Get().bEnableInstantReplay;
+	bInstantReplayEnabled = !FSimAppOptions::Get().bNoInstantReplay
 		&& ((!bScripted && RunSeconds <= 0.0) || bReplayProbe);
-	bIncidentReplay = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoIncidentReplay"));
-	bReplayHold = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoReplayHold"));
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppInstantReplayReport="), InstantReplayReportPath);
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppFinishReviewReport="), FinishReviewReport);
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppInstantReplayTest")))
+	bIncidentReplay = !FSimAppOptions::Get().bNoIncidentReplay;
+	bReplayHold = !FSimAppOptions::Get().bNoReplayHold;
+	FSimAppOptions::Get().InstantReplayReport.Read(InstantReplayReportPath);
+	FSimAppOptions::Get().FinishReviewReport.Read(FinishReviewReport);
+	if (FSimAppOptions::Get().bInstantReplayTest)
 	{
 		const bool bPass = RunBroadcastReplaySelfTest();
 		if (!InstantReplayReportPath.IsEmpty()) FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *InstantReplayReportPath);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
 		return;
 	}
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastReport="), BroadcastReportPath);
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppSightReport="), SightReportPath);
-	bRigSight = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoRigSight"));
+	FSimAppOptions::Get().BroadcastReport.Read(BroadcastReportPath);
+	FSimAppOptions::Get().SightReport.Read(SightReportPath);
+	bRigSight = !FSimAppOptions::Get().bNoRigSight;
 	bCollectFrameStats = bScripted || RunSeconds > 0.0 || !TimingReportPath.IsEmpty()
 		|| bCmdRaceReport;
 	if (!TimingReportPath.IsEmpty()) { PlaybackTiming.Reserve(16384); }
@@ -1786,7 +1781,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
         return;
     }
     Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
-		FParse::Param(FCommandLine::Get(), TEXT("SimAppStopAtFinish"));
+		FSimAppOptions::Get().bStopAtFinish;
 	if (Laps < 1 || Laps > MaxLaps)
 	{
 		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP setup laps=%u out of range, clamped to [1, %u]"), Laps, MaxLaps);
@@ -1994,7 +1989,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	LapSectorSfIdx = INDEX_NONE;
 	LapSectorCount = 0;
 	bFreeCam = false;
-	bPipEnabled = FParse::Param(FCommandLine::Get(), TEXT("SimAppPip"));
+	bPipEnabled = FSimAppOptions::Get().bPip;
 	PipLastFrame = -1;
 	PipLastCar = INDEX_NONE;
 	HeliPhase = 0.0;
@@ -2003,12 +1998,12 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		Camera = *It;
 		break;
 	}
-	bUseDirector = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoDirector"));
+	bUseDirector = !FSimAppOptions::Get().bNoDirector;
 	{
 		Director = MakeUnique<FRaceDirectorV1>();
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_version=v1"));
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDirectorTest")))
+	if (FSimAppOptions::Get().bDirectorTest)
 	{
 		int32 Failed = 0;
 		FString Result;
@@ -2023,24 +2018,24 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 4);
 		return;
 	}
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueSightTest")))
+    if (FSimAppOptions::Get().bVenueSightTest)
     {
         const bool bPassed = FVenueScene::RunSightTest();
         UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP scenery sight test pass=%d"), bPassed ? 1 : 0);
         FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 4);
         return;
     }
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppFacilityTest")))
+    if (FSimAppOptions::Get().bFacilityTest)
     {
         FPlatformMisc::RequestExitWithStatus(false, FVenueFacilities::RunSelfTest() ? 0 : 4);
         return;
     }
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppRoadDetailTest")))
+    if (FSimAppOptions::Get().bRoadDetailTest)
     {
         FPlatformMisc::RequestExitWithStatus(false, RunVenueRoadDetailTest() ? 0 : 4);
         return;
     }
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppFieldFinishTest")))
+	if (FSimAppOptions::Get().bFieldFinishTest)
 	{
 		FString Report;
 		const bool bPass=FFieldFinish::SelfTest();
@@ -2081,7 +2076,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     PitComparison.Reset();
     PitCompareView={};
     LastPitCompareKey=LastPitSpokenKey=-1;
-    FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCompareReport="),PitCompareReport);
+    FSimAppOptions::Get().PitCompareReport.Read(PitCompareReport);
 
 	// A whole race must fit: about 70-85 s a lap here, so 120 s a lap plus 5 minutes for the field
 	// to finish. Chunks are allocated as they fill, so a large capacity costs nothing until used.
@@ -2193,7 +2188,7 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 		}
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wet glass slots=%d"), Wetted);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppNoLivery")))
+	if (FSimAppOptions::Get().bNoLivery)
 	{
 		return;
 	}
@@ -2924,14 +2919,13 @@ void ARaceSpectatorGameMode::CreateHud()
 	GEngine->GameViewport->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
 	// Playback bar auto-hide. Scripted verification runs keep the bar (their screenshots predate the
 	// feature); -SimAppBarAutoHide / -SimAppNoBarAutoHide force it either way, -SimAppBarIdle= sets the time.
-	const TCHAR* Cmd = FCommandLine::Get();
 	if (bScripted) bControlsAutoHide = false;
-	if (FParse::Param(Cmd, TEXT("SimAppBarAutoHide"))) bControlsAutoHide = true;
-	if (FParse::Param(Cmd, TEXT("SimAppNoBarAutoHide"))) bControlsAutoHide = false;
+	if (FSimAppOptions::Get().bBarAutoHide) bControlsAutoHide = true;
+	if (FSimAppOptions::Get().bNoBarAutoHide) bControlsAutoHide = false;
 	double IdleOverride = 0.0;
-	if (FParse::Value(Cmd, TEXT("SimAppBarIdle="), IdleOverride) && FMath::IsFinite(IdleOverride))
+	if (FSimAppOptions::Get().BarIdle.Read(IdleOverride) && FMath::IsFinite(IdleOverride))
 		ControlsIdleSeconds = FMath::Clamp(IdleOverride, 0.5, 600.0);
-	FParse::Value(Cmd, TEXT("SimAppBarLog="), ControlsLogPath);
+	FSimAppOptions::Get().BarLog.Read(ControlsLogPath);
 	HudActivity->Touch();
 	HudModel->ControlsOpacity = 1.f;
 	if (FSlateApplication::IsInitialized() && !HudActivityWatcher.IsValid())
@@ -3176,7 +3170,7 @@ void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
 	static const FString TracePath = []
 	{
 		FString Path;
-		FParse::Value(FCommandLine::Get(), TEXT("SimAppVenueScreenTrace="), Path);
+		FSimAppOptions::Get().VenueScreenTrace.Read(Path);
 		return Path;
 	}();
 	if (TracePath.IsEmpty()) { return; }
@@ -3695,7 +3689,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     else if(Op==TEXT("pitcrewstate"))
     {
         FString CrewReport;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport))
+        if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport))
             PitCrew.WriteReport(CrewReport+TEXT(".")+Arg);
     }
 	else if (Op == TEXT("seek")) { SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), PlaySeconds); }
@@ -3779,7 +3773,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     else if(Op==TEXT("settingsstate"))
     {
         FString Path;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppSettingsReport="),Path))
+        if(FSimAppOptions::Get().SettingsReport.Read(Path))
             FFileHelper::SaveStringToFile(SettingsReport(),*(Path+TEXT(".")+Arg));
     }
     else if(Op==TEXT("hudpoke")) { NoteHudActivity(); }
@@ -3787,7 +3781,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     {
         // Playback bar auto-hide state (and the bar's on-screen rectangle) for verification.
         FString Out;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppBarReport="),Out))
+        if(FSimAppOptions::Get().BarReport.Read(Out))
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s\tplay_s=%.2f\t%s\n"),*Arg,PlaySeconds,*BarAutoHideReport()),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     }
@@ -3813,7 +3807,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         const auto* S=GEngine ? GEngine->GetGameUserSettings() : nullptr;
         const FIntPoint P=S ? S->GetScreenResolution() : FIntPoint::ZeroValue;
         FString Out;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),Out))
+        if(FSimAppOptions::Get().ResolutionReport.Read(Out))
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s viewport=%dx%d chosen=%dx%d mode=%d scale=%.2f preset=%dx%d render=%dx%d upscale=%d view=%dx%d primary=%.4f secondary=%.4f desktop=%dx%d\n"),
                 *Arg,V.X,V.Y,P.X,P.Y,S ? int32(S->GetFullscreenMode()) : -1,IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))->GetFloat(),
                 DisplayPreset.X,DisplayPreset.Y,DisplayRenderSize.X,DisplayRenderSize.Y,bDisplayUpscaled?1:0,
@@ -3841,7 +3835,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     else if(Op==TEXT("cabinstate"))
     {
         FString Out;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppCockpitMouseReport="),Out))
+        if(FSimAppOptions::Get().CockpitMouseReport.Read(Out))
         {
             const auto* PC=GetWorld()->GetFirstPlayerController();
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s mode=%d capture=%d cursor=%d yaw=%.4f pitch=%.4f\n"),
@@ -3854,7 +3848,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     else if (Op == TEXT("broadcaststate"))
     {
         FString Out;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastHudReport="), Out))
+        if (FSimAppOptions::Get().BroadcastHudReport.Read(Out))
         {
             UpdateHud();
             const FHudModel& M = *HudModel;
@@ -3874,7 +3868,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("boardstate"))
 	{
 		FString Out;
-		if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBoardReport="), Out))
+		if (FSimAppOptions::Get().BoardReport.Read(Out))
 		{
 			UpdateHud();
 			const int64 I = ShownFrame();
@@ -4353,11 +4347,11 @@ void ARaceSpectatorGameMode::FinishRun()
     FString GT3Report;
     GT3Report = CmdGT3ReportPath; if(!GT3Report.IsEmpty()) { GT3Effects.WriteReport(GT3Report); }
     FString WetReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
+    if(FSimAppOptions::Get().WetVisualReport.Read(WetReport)) { WetVisuals.WriteReport(WetReport); }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
     UE_LOG(LogRaceSpectator, Display, TEXT("%s"), *CourseSmoke.Report());
     FString ModelReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppModelReport="),ModelReport))
+    if(FSimAppOptions::Get().ModelReport.Read(ModelReport))
     {
         FString Data=TEXT("car,style,body_xscale,axles_m,limiter,peak_rpm,shift_count\n");
         const auto* Models=WheelPlaybackByGameMode.Find(this);
@@ -4383,9 +4377,9 @@ void ARaceSpectatorGameMode::FinishRun()
         FFileHelper::SaveStringToFile(Data,*ModelReport);
     }
     FString CockpitReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3CockpitReport="),CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
+    if(FSimAppOptions::Get().GT3CockpitReport.Read(CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
     FString BrakeReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppBrakeSmokeReport="),BrakeReport))
+    if(FSimAppOptions::Get().BrakeSmokeReport.Read(BrakeReport))
     {
         int64 First=INDEX_NONE, Count=0, PeakFrame=INDEX_NONE;
         float Peak=0.f;
@@ -4412,9 +4406,9 @@ void ARaceSpectatorGameMode::FinishRun()
 			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y,RaceDust.DustLoggedGravelShare());
 	}
     FString CrewReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
+    if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport)) { PitCrew.WriteReport(CrewReport); }
     FString ImmersionReport;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppImmersionReport="),ImmersionReport))
+    if(FSimAppOptions::Get().ImmersionReport.Read(ImmersionReport))
     {
         // Immersion ideas 6, 8, 12, 15 and 17 (display and sound only). The census reads the recording.
         int64 YellowFrames=0; int32 YellowPeak=0; TSet<int32> YellowCars;
@@ -4611,24 +4605,24 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 	}
 
     FString VenueProbeFile;
-    FParse::Value(FCommandLine::Get(),TEXT("SimAppVenueProbe="),VenueProbeFile);
+    FSimAppOptions::Get().VenueProbe.Read(VenueProbeFile);
     auto MarkVenue = [&](const TCHAR* Step) {
         if (!VenueProbeFile.IsEmpty())
             FFileHelper::SaveStringToFile(FString(Step)+TEXT("\n"), *VenueProbeFile,
                 FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     };
     if (bCmdVenueWalls &&
-        !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenueScenery")))
+        !FSimAppOptions::Get().bNoVenueScenery)
     {
         MarkVenue(TEXT("terrain-start"));
-        const bool bPolish = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenuePolish"));
+        const bool bPolish = !FSimAppOptions::Get().bNoVenuePolish;
         if (!VenueScene.Build(GetWorld(), Track,bPolish))
         {
             Fail(TEXT("cannot create Aoyama background terrain"), 3);
             return false;
         }
         MarkVenue(TEXT("terrain-ready"));
-        bVenueSight = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoVenueSight"));
+        bVenueSight = !FSimAppOptions::Get().bNoVenueSight;
         FString PitJson;
         if (!FFileHelper::LoadFileToString(PitJson, *(Assets / TEXT("tracks/aoyama_ring.pit.json"))) ||
             !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Seed)))
@@ -4642,7 +4636,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
             VenueScreens.Build(GetWorld(),Track,VenueScene);
         VenueWind.Begin(GetWorld(),Seed);
-        if (!bRoadRace || (TotalLaps==8 && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))))
+        if (!bRoadRace || (TotalLaps==8 && !FSimAppOptions::Get().bNoPitCrew))
         {
             const bool bCrewReady=PitCrew.Build(GetWorld(),Track,PitJson,bFormulaRace,TotalLaps==8,bRoadRace,Assets);
             if (bRoadRace && !bCrewReady) { Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
@@ -6775,7 +6769,7 @@ void ARaceSpectatorGameMode::RefreshDisplayRenderScale()
 void ARaceSpectatorGameMode::ApplyDisplaySettings(EWindowMode::Type Mode)
 {
     auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    if(!Settings || IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(),TEXT("nullrhi"))) return;
+    if(!Settings || IsRunningDedicatedServer() || FSimAppOptions::Get().bNullRhi) return;
     if(DisplayPreset.X<=0 || DisplayPreset.Y<=0) ReadDisplayPreset();
     const FIntPoint Size=SelectOutputMode(DisplayPreset,Mode,GetDisplayExtents(*Settings));
     Settings->SetFullscreenMode(Mode);

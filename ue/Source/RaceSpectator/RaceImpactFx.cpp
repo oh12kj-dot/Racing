@@ -1,4 +1,5 @@
 #include "RaceImpactFx.h"
+#include "SimAppOptions.h"
 
 #include "CourseLook.h"
 #include "RaceSpectator.h"
@@ -16,9 +17,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -282,9 +281,9 @@ UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVe
 
 void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs)
 {
-	if (!Owner || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoImpactFx"))) { return; }
-	bGlow = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoBrakeGlow"));
-	bSparks = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoSparks"));
+	if (!Owner || FSimAppOptions::Get().bNoImpactFx) { return; }
+	bGlow = !FSimAppOptions::Get().bNoBrakeGlow;
+	bSparks = !FSimAppOptions::Get().bNoSparks;
 
 	UMaterialInterface* Lamp = bGlow ? LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"), nullptr, LOAD_NoWarn) : nullptr;

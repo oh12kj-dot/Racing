@@ -254,8 +254,8 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     int32 BackgroundTrees,int32 GroveTrees,int32 BackgroundTriangles,bool bTurf)
 {
     FString ReportPath;
-    const bool bReport=FParse::Value(FCommandLine::Get(),TEXT("SimAppLandscapeReport="),ReportPath) && !ReportPath.IsEmpty();
-    const bool bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoWoodland"));
+    const bool bReport=FSimAppOptions::Get().LandscapeReport.Read(ReportPath) && !ReportPath.IsEmpty();
+    const bool bEnabled=!FSimAppOptions::Get().bNoWoodland;
     FString Output=FString::Printf(TEXT(
         "enabled=%d\nbackground_trees=%d\nwooded_hill_trees=%d\nbackground_triangles=%d\nvertex_gradient_turf=%d\ncanopy_material=%d\n"),
         bEnabled ? 1 : 0,BackgroundTrees,GroveTrees,BackgroundTriangles,bTurf?1:0,

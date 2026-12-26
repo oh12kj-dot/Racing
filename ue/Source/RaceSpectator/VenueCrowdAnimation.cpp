@@ -4,8 +4,6 @@
 #include "RaceSpectator.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include <cmath>
 #include <limits>
 
@@ -22,7 +20,7 @@ namespace
 void UVenueCrowdAnimation::SetMesh(UVenueCrowdMesh* InMesh)
 {
     Mesh = InMesh;
-    bReaction = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCrowdReaction"));
+    bReaction = !FSimAppOptions::Get().bNoCrowdReaction;
     bFrozen = FSimAppOptions::Get().bFreezeCrowd;
 }
 

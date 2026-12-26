@@ -1,56 +1,54 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
+#include "SimAppOptions.h"
 
 // Look of the circuit against reference photographs (docs/course-vfx/design-contract.md). Drawing only.
 // Every group has a switch that brings the former picture back.
 namespace CourseLook
 {
-    // Values as good as constants: read once, nothing here depends on time or on the previous frame.
-    inline bool Off(const TCHAR* Name) { return FParse::Param(FCommandLine::Get(),Name); }
+    // As good as constants: nothing here depends on time or on the previous frame.
     // Daytime sun only: -SimAppSunPath=morning and sunset keep their own light and grading.
     inline bool DayLight()
     {
         static const bool b=[]
         {
             FString Sun;
-            FParse::Value(FCommandLine::Get(),TEXT("SimAppSunPath="),Sun);
-            return !Off(TEXT("SimAppLegacyDayLight")) && (Sun.IsEmpty() || Sun.Equals(TEXT("noon"),ESearchCase::IgnoreCase)
+            FSimAppOptions::Get().SunPath.Read(Sun);
+            return !FSimAppOptions::Get().bLegacyDayLight && (Sun.IsEmpty() || Sun.Equals(TEXT("noon"),ESearchCase::IgnoreCase)
                 || Sun.Equals(TEXT("default"),ESearchCase::IgnoreCase));
         }();
         return b;
     }
-    inline bool RoadFinish() { static const bool b=!Off(TEXT("SimAppLegacyRoadFinish")); return b; }
-    inline bool GroundTone() { static const bool b=!Off(TEXT("SimAppLegacyGroundTone")); return b; }
-    inline bool ClassTyreMarks() { static const bool b=!Off(TEXT("SimAppNoClassTyreMarks")); return b; }
+    inline bool RoadFinish() { return !FSimAppOptions::Get().bLegacyRoadFinish; }
+    inline bool GroundTone() { return !FSimAppOptions::Get().bLegacyGroundTone; }
+    inline bool ClassTyreMarks() { return !FSimAppOptions::Get().bNoClassTyreMarks; }
 
-    inline bool Haze() { static const bool b=!Off(TEXT("SimAppLegacyHaze")); return b; }
-    inline bool CanopyTone() { static const bool b=!Off(TEXT("SimAppLegacyCanopyTone")); return b; }
-    inline bool HeatShimmer() { static const bool b=!Off(TEXT("SimAppNoHeatShimmer")); return b; }
+    inline bool Haze() { return !FSimAppOptions::Get().bLegacyHaze; }
+    inline bool CanopyTone() { return !FSimAppOptions::Get().bLegacyCanopyTone; }
+    inline bool HeatShimmer() { return !FSimAppOptions::Get().bNoHeatShimmer; }
 
     // Rain on windscreens: road cars as well as GT3, and seen from outside as well as from the seat.
-    inline bool WetGlass() { static const bool b=!Off(TEXT("SimAppLegacyWetGlass")); return b; }
+    inline bool WetGlass() { return !FSimAppOptions::Get().bLegacyWetGlass; }
 
     // Stage 3: smoke, dust and sparks. Off means the former effect, except wheelspin, which had none.
-    inline bool LockSmoke() { static const bool b=!Off(TEXT("SimAppLegacyLockSmoke")); return b; }
-    inline bool WheelspinSmoke() { static const bool b=!Off(TEXT("SimAppNoWheelspinSmoke")); return b; }
-    inline bool Dust() { static const bool b=!Off(TEXT("SimAppLegacyDust")) && !Off(TEXT("SimAppNoDust")); return b; }
-    inline bool Sparks() { static const bool b=!Off(TEXT("SimAppLegacySparks")); return b; }
+    inline bool LockSmoke() { return !FSimAppOptions::Get().bLegacyLockSmoke; }
+    inline bool WheelspinSmoke() { return !FSimAppOptions::Get().bNoWheelspinSmoke; }
+    inline bool Dust() { return !FSimAppOptions::Get().bLegacyDust && !FSimAppOptions::Get().bNoDust; }
+    inline bool Sparks() { return !FSimAppOptions::Get().bLegacySparks; }
 
     // Stage 4: rain. Off means the former picture.
-    inline bool RoosterTail() { static const bool b=!Off(TEXT("SimAppNoRoosterTail")) && !Off(TEXT("SimAppNoTireSpray")); return b; }
-    inline bool WetRoad() { static const bool b=!Off(TEXT("SimAppLegacyWetRoad")); return b; }
-    inline bool RainSky() { static const bool b=!Off(TEXT("SimAppLegacyRainSky")); return b; }
-    inline bool RainTrailFix() { static const bool b=!Off(TEXT("SimAppLegacyRainTrail")); return b; }
-    inline bool LensDrops() { static const bool b=!Off(TEXT("SimAppNoLensDrops")); return b; }
+    inline bool RoosterTail() { return !FSimAppOptions::Get().bNoRoosterTail && !FSimAppOptions::Get().bNoTireSpray; }
+    inline bool WetRoad() { return !FSimAppOptions::Get().bLegacyWetRoad; }
+    inline bool RainSky() { return !FSimAppOptions::Get().bLegacyRainSky; }
+    inline bool RainTrailFix() { return !FSimAppOptions::Get().bLegacyRainTrail; }
+    inline bool LensDrops() { return !FSimAppOptions::Get().bNoLensDrops; }
     // Set once by RaceRain::Configure, before the venue is built.
     inline bool bWetGround=false;
 
     // Stage 5: heat of the cars.
-    inline bool ClassBrakeGlow() { static const bool b=!Off(TEXT("SimAppNoClassBrakeGlow")); return b; }
-    inline bool ClassExhaust() { static const bool b=!Off(TEXT("SimAppNoClassExhaust")); return b; }
+    inline bool ClassBrakeGlow() { return !FSimAppOptions::Get().bNoClassBrakeGlow; }
+    inline bool ClassExhaust() { return !FSimAppOptions::Get().bNoClassExhaust; }
 
     // Autumn turf: the measured trackside grass was greener than in the photographs.
     inline FLinearColor Turf(const FLinearColor& C)

@@ -90,7 +90,7 @@ struct FRoadEdgeArt
         double GravelLength=0.0;
         for (const FVenueSurfaceQuad& G : Surface.Quads)
             if (G.Material==2) { GravelLength+=FVector3d::Dist(G.P[0],G.P[2]); }
-        static const bool bRunoffWear=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRunoffWear"));
+        static const bool bRunoffWear=!FSimAppOptions::Get().bNoRunoffWear;
         if (bRunoffWear && !bLegacySurfaceMarks && GravelLength>40.0)
         {
             const uint32 Seed=static_cast<uint32>(Surface.Start*131.0)+(Surface.bLeft ? 7u : 3u);

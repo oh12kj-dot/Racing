@@ -1,4 +1,5 @@
 #include "GT3RearView.h"
+#include "SimAppOptions.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/GameViewportClient.h"
@@ -9,8 +10,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 struct FGT3MirrorPanel
 {
@@ -26,7 +25,7 @@ bool FGT3RearView::Create(UWorld* World)
     if(!bCmdChecked)
     {
         bCmdChecked=true;
-        bCmdDisabled=FParse::Param(FCommandLine::Get(),TEXT("nullrhi")) || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRearView"));
+        bCmdDisabled=FSimAppOptions::Get().bNullRhi || FSimAppOptions::Get().bNoRearView;
     }
     if(!Viewport || IsRunningDedicatedServer() || bCmdDisabled) return false;
     auto* Rig=World->SpawnActor<ASceneCapture2D>();

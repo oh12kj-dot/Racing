@@ -1,4 +1,5 @@
 #include "VenueScene.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
 #include "VenueSpectatorBanks.h"
@@ -12,9 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 
 namespace
 {
@@ -377,7 +376,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
             }
             TurfInstance->SetVectorParameterValue(TEXT("SeasonTone"),CourseLook::GroundTone() ? FLinearColor(1.40f,.99f,1.03f) : FLinearColor::White);
             TurfInstance->SetScalarParameterValue(TEXT("MownEnabled"),
-                FParse::Param(FCommandLine::Get(),TEXT("SimAppNoMown")) ? 0.f : 1.f);
+                FSimAppOptions::Get().bNoMown ? 0.f : 1.f);
         }
         TurfInstance->SetScalarParameterValue(TEXT("Wet"),CourseLook::bWetGround ? 1.f : 0.f);
         Mesh->SetMaterial(0,TurfInstance);

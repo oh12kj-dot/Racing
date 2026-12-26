@@ -13,9 +13,7 @@
 #include "VenueGround.h"
 #include "CourseLook.h"
 #include "VenueBackdropSites.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/Crc.h"
 #include "Dom/JsonObject.h"
@@ -794,7 +792,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     }
     // Spectators beyond the main stands: the first-bend terrace and the fence lines (stage 1 of the
     // venue-liveliness prompt). -SimAppNoTracksideCrowd restores the empty terrace and banks for A/B.
-    const bool bTracksideCrowd=bPolish && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTracksideCrowd"));
+    const bool bTracksideCrowd=bPolish && !FSimAppOptions::Get().bNoTracksideCrowd;
     FCrowdOut MainCrowd{CrowdBatch,CrowdMotions,&CrowdPeople};
     TArray<FCrowdSet> CrowdSets;
     FTracksideCrowdStats CrowdStats;
@@ -806,9 +804,9 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         const bool bTerrace=ApproachTerrace(Track,Scene,Batch,bTracksideCrowd ? &MainCrowd : nullptr,&CrowdStats.Seated);
         if (bTracksideCrowd) { BuildTracksideCrowd(Track,Scene,Batch,CrowdSets,CrowdStats); }
         // Stage 2: car parks and tents behind the banks, and flags that wave with the picture time.
-        if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoBackgroundFill")))
+        if (!FSimAppOptions::Get().bNoBackgroundFill)
             BuildBackgroundFill(Track,Scene,Fill,TentFeet);
-        if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenueFlags")))
+        if (!FSimAppOptions::Get().bNoVenueFlags)
         {
             FlagCloth=MakeShared<FVenueFlagCloth>();
             BuildVenueFlags(Track,Scene,Batch,TentFeet,*FlagCloth,Wind);
@@ -854,7 +852,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
 #if WITH_EDITOR
     // Offline geometry prototype only: export the fixed finish batches, excluding
     // start lights and the separately animated crowd. The live mesh is unchanged.
-    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppExportFacilityObj")))
+    if (FSimAppOptions::Get().bExportFacilityObj)
     {
         FString Obj(TEXT("# Facility geometry in Unreal centimetres; finish sections exclude lights and crowd\nmtllib FacilityGeometryPrototype.mtl\n"));
         FString Mtl(TEXT("# Flat colour preview only; original UE materials must be rebound by finish ID.\n"));
@@ -897,7 +895,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->RegisterComponent();
     UStaticMeshComponent* StaticPrototype=nullptr;
-    if (FParse::Param(FCommandLine::Get(),TEXT("SimAppFacilityStaticPrototype")))
+    if (FSimAppOptions::Get().bFacilityStaticPrototype)
     {
         UStaticMesh* Asset=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/FacilityPrototype/FacilityGeometryCorrected/StaticMeshes/FacilityGeometryCorrected.FacilityGeometryCorrected"));
         if (Asset)
@@ -974,7 +972,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     // the crowd materials. -SimAppNoCrowdSplit keeps the latter in one cell.
     const int32 TracksideZones=CrowdSets.Num();
     SplitCrowd(CrowdBatch,CrowdMotions,CrowdPeople,
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppNoCrowdSplit")) ? 0.0 : 6000.0,CrowdSets);
+        FSimAppOptions::Get().bNoCrowdSplit ? 0.0 : 6000.0,CrowdSets);
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP crowd split cells=%d people=%d"),
         CrowdSets.Num()-TracksideZones,CrowdPeople.Num());
     TracksideCrowds.Reset();
@@ -1077,7 +1075,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         bTracksideCrowd ? 1 : 0,CrowdStats.Zones,CrowdStats.Standing,CrowdStats.Seated,CrowdStats.SkippedGround,TracksideZones);
     // Staff working in the Aoyama paddock yard, which only the polished venue builds.
     if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1
-        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPaddockActivity")))
+        && !FSimAppOptions::Get().bNoPaddockActivity)
     {
         UVenuePaddockActivity* Paddock=NewObject<UVenuePaddockActivity>(Actor,TEXT("PaddockActivity"));
         Paddock->RegisterComponent();

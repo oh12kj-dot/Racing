@@ -130,7 +130,7 @@ int32 BuildFlagPosts(const FTrackGeometry& Track,FVenueScene& Scene,FBatch* Batc
     }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue flag_posts built=%d skipped=%d"),Built,Skipped);
     FString ReportPath;
-    if (FParse::Value(FCommandLine::Get(),TEXT("SimAppFlagPostReport="),ReportPath) && !ReportPath.IsEmpty())
+    if (FSimAppOptions::Get().FlagPostReport.Read(ReportPath) && !ReportPath.IsEmpty())
     {
         FFileHelper::SaveStringToFile(FString::Printf(TEXT("built=%d\nskipped=%d\n"),Built,Skipped)+Report,*ReportPath);
     }

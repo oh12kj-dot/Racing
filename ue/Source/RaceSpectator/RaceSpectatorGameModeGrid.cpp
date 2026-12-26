@@ -4,6 +4,7 @@
 // clock from -25 s to 0, so everything that moves passes 0 without a step. The cameras are a fixed table of their own;
 // the broadcast director takes its opening shot 2 s before the end and then goes on exactly as without the show.
 #include "RaceSpectatorGameMode.h"
+#include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "SimRecording.h"
 #include "CineCameraActor.h"
@@ -11,8 +12,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
 #include "Misc/App.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 namespace
 {
@@ -45,13 +44,12 @@ namespace
 
 bool ARaceSpectatorGameMode::WantsGridShow() const
 {
-    const TCHAR* Cmd = FCommandLine::Get();
-    if (bGarage || bTestDrive || !bUseDirector || !Director || !AppCam || FParse::Param(Cmd, TEXT("SimAppNoGridShow"))
+    if (bGarage || bTestDrive || !bUseDirector || !Director || !AppCam || FSimAppOptions::Get().bNoGridShow
         || FMath::Abs(Track.Length - 4139.087) > 1.0 || FMath::Abs(Track.StartFinishS) > 0.1) { return false; }
-    if (FParse::Param(Cmd, TEXT("SimAppEnableGridShow"))) { return true; }
+    if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
     return BroadcastIntro.IsValid() && !StartMenuTestLaps && !FApp::IsUnattended()
-        && !FParse::Param(Cmd, TEXT("RenderOffscreen")) && !FParse::Param(Cmd, TEXT("NullRHI"));
+        && !FSimAppOptions::Get().bRenderOffscreen && !FSimAppOptions::Get().bNullRhi;
 }
 
 void ARaceSpectatorGameMode::BeginGridShow()

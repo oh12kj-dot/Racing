@@ -1,4 +1,5 @@
 #include "RaceBattlePip.h"
+#include "SimAppOptions.h"
 
 #include "PitCrewPlayback.h"
 #include "RaceDirector.h"
@@ -11,8 +12,6 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "Slate/SceneViewport.h"
 
 namespace
@@ -85,7 +84,7 @@ FRaceBattlePip::EMode FRaceBattlePip::Choose(const FSimRecording& Rec, int64 Fra
 bool FRaceBattlePip::Create(UWorld* World)
 {
 	auto* Viewport = World ? World->GetGameViewport() : nullptr;
-	if (!Viewport || IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("nullrhi"))) { return false; }
+	if (!Viewport || IsRunningDedicatedServer() || FSimAppOptions::Get().bNullRhi) { return false; }
 	auto* Rig = World->SpawnActor<ASceneCapture2D>();
 	auto* Camera = Rig ? Rig->GetCaptureComponent2D() : nullptr;
 	if (!Camera) { return false; }
@@ -122,7 +121,7 @@ bool FRaceBattlePip::Create(UWorld* World)
 void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 {
 	// The command line does not change while the process runs: read -SimAppNoPip on the first update only.
-	if (!bCommandLineChecked) { bCommandLineChecked = true; bDisabledByCommandLine = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoPip")); }
+	if (!bCommandLineChecked) { bCommandLineChecked = true; bDisabledByCommandLine = FSimAppOptions::Get().bNoPip; }
 	if (!bEnabled || bDisabledByCommandLine || bCreateFailed || !In.bAllowed || !In.Recording || !In.Shot || !In.Cars || !In.Actors)
 	{
 		Hide();

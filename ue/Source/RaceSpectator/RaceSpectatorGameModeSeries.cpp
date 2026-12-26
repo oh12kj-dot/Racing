@@ -3,14 +3,13 @@
 // same with and without it. A race counts once the winner has been seen to finish and every other car has finished or
 // retired; a race left before that is not counted.
 #include "RaceSpectatorGameMode.h"
+#include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
 #include "SimRecording.h"
 #include "HAL/FileManager.h"
-#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
 namespace
@@ -20,7 +19,7 @@ namespace
     FString SeriesFile()
     {
         FString Path;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppSeries="), Path)) { return Path; }
+        if (FSimAppOptions::Get().Series.Read(Path)) { return Path; }
         return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Series.txt"));
     }
 
@@ -84,7 +83,7 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
 {
     Series.Reset();
     FString Forced;
-    if (bGarage || bTestDrive || TotalLaps == 0 || !(FParse::Value(FCommandLine::Get(), TEXT("SimAppSeries="), Forced) || (bFromMenu && SeriesChosen())))
+    if (bGarage || bTestDrive || TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || (bFromMenu && SeriesChosen())))
     {
         return Seed;
     }

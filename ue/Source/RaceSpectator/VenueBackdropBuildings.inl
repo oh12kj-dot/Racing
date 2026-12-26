@@ -108,7 +108,7 @@ void BuildBackdropBuildings(const FTrackGeometry& Track,FVenueScene& Scene,AActo
     UMaterialInterface* Structure,UMaterialInterface* Master)
 {
     using namespace VenueBackdrop;
-    if (FParse::Param(FCommandLine::Get(),TEXT("SimAppNoBackdropWoods"))) { return; }
+    if (FSimAppOptions::Get().bNoBackdropWoods) { return; }
     struct FNeighbourhood { int32 Key; FBatch Batch[BackParts]; };
     TArray<TUniquePtr<FNeighbourhood>> Groups;
     int32 Built=0, Skipped=0, Triangles=0;

@@ -1,4 +1,5 @@
 #include "GT3Cockpit.h"
+#include "SimAppOptions.h"
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
 #include "DriverPlayback.h"
@@ -13,9 +14,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -695,7 +694,7 @@ namespace
 void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry)
 {
     Track=&Geometry;
-    if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Cockpit"))) {return;}
+    if(!World || FSimAppOptions::Get().bNoGT3Cockpit) {return;}
     auto* Mat=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,

@@ -1,4 +1,5 @@
 #include "VenueScreens.h"
+#include "SimAppOptions.h"
 
 #include "RaceSpectator.h"
 #include "TrackMesh.h"
@@ -15,8 +16,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "Styling/CoreStyle.h"
 #include "TextureResource.h"
@@ -61,7 +60,7 @@ bool FVenueScreens::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene&
     Panels.Reset();
     DrawnSecond=INDEX_NONE;
     Owner=World;
-    if (FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenueScreens"))) { return true; }
+    if (FSimAppOptions::Get().bNoVenueScreens) { return true; }
     UMaterialInterface* Screen=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VenueScreen.M_VenueScreen"));
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
     if (!World || !Screen || !Master)
@@ -151,7 +150,7 @@ bool FVenueScreens::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene&
         UMaterialInstanceDynamic* Lit=UMaterialInstanceDynamic::Create(Screen,Face);
         Lit->SetTextureParameterValue(TEXT("Picture"),Target);
         float Brightness=3.0f;
-        FParse::Value(FCommandLine::Get(),TEXT("SimAppVenueScreenBrightness="),Brightness);
+        FSimAppOptions::Get().VenueScreenBrightness.Read(Brightness);
         Lit->SetScalarParameterValue(TEXT("Brightness"),Brightness);
         Face->SetMaterial(0,Lit);
         Scene.AddSightBarrier(Centre-Side*(HalfW+18.0)+Up*(HalfH+18.0),Centre+Side*(HalfW+18.0)+Up*(HalfH+18.0));
@@ -159,7 +158,7 @@ bool FVenueScreens::Build(UWorld* World,const FTrackGeometry& Track,FVenueScene&
         Triangles+=Frame.I.Num()/3+2;
     }
     FString Path;
-    bTrace=FParse::Value(FCommandLine::Get(),TEXT("SimAppVenueScreenTrace="),Path) && !Path.IsEmpty();
+    bTrace=FSimAppOptions::Get().VenueScreenTrace.Read(Path) && !Path.IsEmpty();
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue screens=%d triangles=%d picture=%dx%d"),Panels.Num(),Triangles,PictureW,PictureH);
     return true;
 }
