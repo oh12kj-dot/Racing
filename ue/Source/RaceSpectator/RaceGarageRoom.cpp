@@ -253,6 +253,11 @@ FText FRaceGarageRoom::GarageDetail() const
             : GarageView==1 ? TEXT("driver's seat") : TEXT("passenger's seat")));
 }
 
+bool FRaceGarageRoom::TakesKeys() const
+{
+    return Host.Run.bGarage && !Host.Screen.SettingsPanel;
+}
+
 void FRaceGarageRoom::GarageSubject()
 {
     if (!GarageSlots.IsValidIndex(GarageIndex)) return;
@@ -262,7 +267,7 @@ void FRaceGarageRoom::GarageSubject()
 
 void FRaceGarageRoom::GarageCyclePaint()
 {
-    if (!Host.Run.bGarage || Host.Run.bTestDrive || Host.Screen.SettingsPanel || !GarageSlots.IsValidIndex(GarageIndex)) return;
+    if (!TakesKeys() || Host.Run.bTestDrive || !GarageSlots.IsValidIndex(GarageIndex)) return;
     const int32 Slot=GarageSlots[GarageIndex];
     int32& Choice=GaragePaintChoices.FindOrAdd(Slot);
     Choice=(Choice+1)%6;
@@ -305,7 +310,7 @@ void FRaceGarageRoom::GarageCyclePaint()
 
 void FRaceGarageRoom::GarageStep(int32 Delta)
 {
-    if (!Host.Run.bGarage || Host.Run.bTestDrive || Host.Screen.SettingsPanel || GarageSlots.IsEmpty() || Host.Run.GaragePhotoCamera.bEnabled) return;
+    if (!TakesKeys() || Host.Run.bTestDrive || GarageSlots.IsEmpty() || Host.Run.GaragePhotoCamera.bEnabled) return;
     const int32 Count = GarageSlots.Num();
     GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
     GarageSubject();
@@ -313,7 +318,7 @@ void FRaceGarageRoom::GarageStep(int32 Delta)
 
 void FRaceGarageRoom::GarageResetView()
 {
-    if (!Host.Run.bGarage || Host.Screen.SettingsPanel) return;
+    if (!TakesKeys()) return;
     GarageYaw = 35.; GaragePitch = 12.; GarageDist = Host.Run.bFormulaRace ? 720. : 820.;
     bGarageQaFocus = bGarageQaFocal = bGarageQaPitch = bGarageQaDistance = false;
     GarageView = 0; GarageSeatYaw = GarageSeatPitch = 0.;
@@ -322,7 +327,7 @@ void FRaceGarageRoom::GarageResetView()
 
 void FRaceGarageRoom::GarageToggleAuto()
 {
-    if (!Host.Run.bGarage || Host.Screen.SettingsPanel) return;
+    if (!TakesKeys()) return;
     bGarageAuto = !bGarageAuto;
 }
 
@@ -367,14 +372,14 @@ void FRaceGarageRoom::RemoveGarageOverlay()
 
 void FRaceGarageRoom::GarageReload(bool bDrive)
 {
-    if (!Host.Run.bGarage || !GarageSlots.IsValidIndex(GarageIndex) || !GarageReloadOptions.IsEmpty() || Host.Screen.SettingsPanel) return;
+    if (!TakesKeys() || !GarageSlots.IsValidIndex(GarageIndex) || !GarageReloadOptions.IsEmpty()) return;
     GarageReloadOptions = FString::Printf(TEXT("SpectatorMenuReturned=1?SpectatorGarage=%s?GarageCar=%d%s"),
         Host.Run.bRoadRace ? TEXT("road") : Host.Run.bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageIndex, bDrive ? TEXT("?TestDrive=1") : TEXT(""));
 }
 
 void FRaceGarageRoom::GarageCycleView()
 {
-    if (!Host.Run.bGarage || Host.Screen.SettingsPanel) return;
+    if (!TakesKeys()) return;
     // GT3 and Formula cars have a driver's seat only.
     GarageView = (GarageView + 1) % (Host.Run.bRoadRace ? 3 : 2);
     GarageSeatYaw = GarageSeatPitch = 0.;
@@ -387,7 +392,7 @@ void FRaceGarageRoom::EndStudio()
 
 void FRaceGarageRoom::GarageSetStudio(bool bOn)
 {
-    if (!Host.Run.bGarage || Host.Screen.SettingsPanel || bGarageStudio==bOn) return;
+    if (!TakesKeys() || bGarageStudio==bOn) return;
     auto* World = GetWorld();
     if (!World) return;
     bGarageStudio = bOn;

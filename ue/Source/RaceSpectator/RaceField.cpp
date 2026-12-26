@@ -752,9 +752,9 @@ FString FRaceField::CountDust()
 
 bool FRaceField::PreparePitCrew(const FString& PitJson)
 {
-    if (!Host.Run.bRoadRace || (Host.Run.TotalLaps==8 && !FSimAppOptions::Get().bNoPitCrew))
+    if (!Host.Run.bRoadRace || (Host.Run.IsPitComparisonRace() && !FSimAppOptions::Get().bNoPitCrew))
     {
-        const bool bCrewReady=PitCrew.Build(GetWorld(),Host.Venue.Track,PitJson,Host.Run.bFormulaRace,Host.Run.TotalLaps==8,Host.Run.bRoadRace,SimAssetsDir());
+        const bool bCrewReady=PitCrew.Build(GetWorld(),Host.Venue.Track,PitJson,Host.Run.bFormulaRace,Host.Run.IsPitComparisonRace(),Host.Run.bRoadRace,SimAssetsDir());
         if (Host.Run.bRoadRace && !bCrewReady) { Host.Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
     }
 	return true;

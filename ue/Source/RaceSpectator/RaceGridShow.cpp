@@ -146,7 +146,7 @@ namespace
 bool FRaceGridShow::WantsGridShow() const
 {
     if (Host.Run.bGarage || Host.Run.bTestDrive || !Host.Run.bUseDirector || !Host.Desk.Director || !Host.AppCam || FSimAppOptions::Get().bNoGridShow
-        || FMath::Abs(Host.Venue.Track.Length - 4139.087) > 1.0 || FMath::Abs(Host.Venue.Track.StartFinishS) > 0.1) { return false; }
+        || !Host.Venue.Track.IsAoyamaRing()) { return false; }
     if (FSimAppOptions::Get().bEnableGridShow) { return true; }
     // As the opening card: a race chosen on the start menu gets it, measurements and tests do not.
     return Host.Screen.BroadcastIntro.IsValid() && !Host.Run.StartMenuTestLaps && !FApp::IsUnattended()

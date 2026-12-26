@@ -15,6 +15,8 @@ public:
 	double GarageRestSeconds(int64 Published) const;
 	void GarageStep(int32 Delta);
 	void GarageCyclePaint();
+	/** The garage listens to its keys: not while the settings are open. */
+	bool TakesKeys() const;
 	void GarageSubject();
 	void GarageResetView();
 	void GarageToggleAuto();

@@ -33,6 +33,7 @@
 #include "PitComparison.h"
 #include "SeriesStore.h"
 #include "SimAppOptions.h"
+#include "SmallView.h"
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
@@ -131,26 +132,9 @@ void FRacePipWindow::SpawnPip()
 		PipCapture->SetupAttachment(PipCamActor->GetRootComponent());
 		PipCapture->RegisterComponent();
 		PipCapture->TextureTarget = PipRT.Get();
-		PipCapture->CaptureSource = SCS_FinalColorLDR;
 		PipCapture->FOVAngle = 55.f;
-		PipCapture->bCaptureEveryFrame = false;
-		PipCapture->bCaptureOnMovement = false;
-		// Same lean setup as FRaceBattlePip: without it every capture is a full second view (shadows, Lumen).
-		PipCapture->bAlwaysPersistRenderingState = false;
+		MakeSmallView(*PipCapture);
 		PipCapture->MaxViewDistanceOverride = 12000.f;
-		PipCapture->LODDistanceFactor = 2.f;
-		PipCapture->ShowFlags.SetDynamicShadows(false);
-		PipCapture->ShowFlags.SetMotionBlur(false);
-		PipCapture->ShowFlags.SetEyeAdaptation(false);
-		PipCapture->ShowFlags.SetBloom(false);
-		PipCapture->ShowFlags.SetScreenSpaceReflections(false);
-		PipCapture->ShowFlags.SetAmbientOcclusion(false);
-		PipCapture->ShowFlags.SetVolumetricFog(false);
-		PipCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
-		PipCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
-		PipCapture->PostProcessSettings.bOverride_ReflectionMethod = true;
-		PipCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
-		PipCapture->PostProcessBlendWeight = 1.f;
 	}
 	else
 	{

@@ -144,7 +144,7 @@ void FRaceFacts::ResetFacts()
 
 void FRaceFacts::UpdatePitCompare()
 {
-	PitCompareView = Host.Run.TotalLaps==8 ? PitComparison.Update(*Host.Playback.Recording,Host.Playback.ShownFrame(),Host.Venue.Track.Length)
+	PitCompareView = Host.Run.IsPitComparisonRace() ? PitComparison.Update(*Host.Playback.Recording,Host.Playback.ShownFrame(),Host.Venue.Track.Length)
 		: FPitComparison::FView{};
 }
 
@@ -448,7 +448,7 @@ void FRaceFacts::ScanLaps()
 
 float FRaceFacts::LastLapAt(int32 Car, int64 Frame) const
 {
-	if (Car < 0 || Car >= SimMaxCars || Frame < 0)
+	if (!HasCar(Car, Frame))
 	{
 		return NAN;
 	}
@@ -465,7 +465,7 @@ float FRaceFacts::LastLapAt(int32 Car, int64 Frame) const
 float FRaceFacts::BestLapAt(int32 Car, int64 Frame) const
 {
 	float Best = NAN;
-	if (Car < 0 || Car >= SimMaxCars || Frame < 0)
+	if (!HasCar(Car, Frame))
 	{
 		return Best;
 	}
@@ -482,7 +482,7 @@ float FRaceFacts::BestLapAt(int32 Car, int64 Frame) const
 float FRaceFacts::BestSectorAt(int32 Car, int64 Frame, int32 Sector) const
 {
 	float Best = NAN;
-	if (Car < 0 || Car >= SimMaxCars || Frame < 0)
+	if (!HasCar(Car, Frame))
 	{
 		return Best;
 	}

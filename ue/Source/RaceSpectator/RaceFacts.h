@@ -26,6 +26,7 @@ public:
 	void FindSectorBounds();
 	TArray<uint32> FinishOrderAt(int64 FrameIdx) const;
 	void ScanLaps();
+	static bool HasCar(int32 Car, int64 Frame) { return Car >= 0 && Car < SimMaxCars && Frame >= 0; }
 	float LastLapAt(int32 Car, int64 Frame) const;
 	float BestLapAt(int32 Car, int64 Frame) const;
 	float BestSectorAt(int32 Car, int64 Frame, int32 Sector) const;

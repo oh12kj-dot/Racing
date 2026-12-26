@@ -24,6 +24,8 @@ public:
 	// picks a new random seed so every launch is a different race (user 2026-12-09).
 	uint64 Seed = 0;
 	uint32 TotalLaps = 0;
+	/** The 8-lap race, the one with a pit stop to compare: road cars get a crew and the pit comparison runs. */
+	bool IsPitComparisonRace() const { return TotalLaps == 8; }
 	double CgHeightM = 0.42;    // read from the vehicle spec; body pose is the CG, the mesh origin is on the ground
 	bool bNoHud = false;
 	bool bScripted = false;

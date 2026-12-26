@@ -156,7 +156,7 @@ bool FRaceVenueStage::BuildVenue(FString& PitJson)
     }
     MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
     MarkVenue(TEXT("facilities-ready"));
-    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+    if (bPolish && Track.IsAoyamaRing())
         VenueScreens.Build(GetWorld(),Track,VenueScene);
     VenueWind.Begin(GetWorld(),Host.Run.Seed);
 	return true;
