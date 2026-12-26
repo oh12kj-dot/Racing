@@ -58,6 +58,15 @@ def write_pcm(path, audio):
         destination.writeframes(samples.astype("<i2").tobytes())
 
 
+def alternating_pair(reference, candidate):
+    """Join two level-matched takes in real/simulation/real/simulation order."""
+    clips = [prepare_clip(take, normalize=True) for take in (reference, candidate)]
+    stereo = [np.repeat(take, 2, axis=1) if take.shape[1] == 1 else take for take in clips]
+    gap = np.zeros((RATE // 3, 2))
+    real, simulated = stereo
+    return np.concatenate((real, gap, simulated, gap, real, gap, simulated))
+
+
 def make_pack(manifest, output, seconds):
     if output.exists():
         raise FileExistsError(output)
