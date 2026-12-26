@@ -50,6 +50,14 @@ class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
 
+/** What the recording adds up to at the end of a run. */
+struct FRaceTotals
+{
+	int64 HashFrames = 0, NonFinite = 0;
+	uint64 Digest = 0;
+	uint32 Cars = 0;
+};
+
 /** The shown moment and what the shot is like: the effects read this instead of the camera's state. */
 struct FPictureMoment
 {
@@ -258,6 +266,20 @@ private:
 	void UpdateCamera(float DeltaSeconds);
 	void LogCoordSample(int64 FrameIndex);
 	void FinishRun();
+	FRaceTotals HashRecording() const;
+	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
+	void LogPasses(uint64 LastTick) const;
+	int64 FindFinishFrame() const;
+	void WriteCarReports();
+	void WriteModelReport() const;
+	void WriteBrakeReport() const;
+	FString CountDust();
+	void WriteSceneReports();
+	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
+	void WriteCameraReports() const;
+	void WriteTimingReport() const;
+	void LogDirector() const;
+	void LogFlagFrames() const;
 	void Fail(const FString& What, int32 ExitCode);
 	void ShutdownWorker();
 
@@ -273,6 +295,15 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+	void FillControls(FHudModel& M) const;
+	FString ReplayBanner() const;
+	void FillRowTimes(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row) const;
+	void FillRowMoves(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row, bool bNoTiming) const;
+	void FillMap(FHudModel& M, const FSimFrame& F) const;
+	void FillTicker(FHudModel& M) const;
+	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
+	double CurrentLapAt(int32 PanelCar, int64 FrameIdx) const;
+	FString BestSectorsText(int32 PanelCar, int64 FrameIdx) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
 	// The time before the race (RaceSpectatorGameModeGrid.cpp): -25 s up to 0 while the recording's first frame is

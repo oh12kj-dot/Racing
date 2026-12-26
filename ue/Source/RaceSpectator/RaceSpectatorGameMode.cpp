@@ -3105,6 +3105,61 @@ void ARaceSpectatorGameMode::UpdateVenueScreens(double PictureSeconds)
 void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
+	FillControls(M);
+	const int64 FrameIdx = ShownFrame();
+	if (FrameIdx < 0)
+	{
+		M.NumRows = 0;
+		M.Header = TEXT("RACE");
+		M.Banner.Reset();
+		M.bPanelVisible = false;
+		M.TickerText.Reset();
+		M.bMapVisible = false;
+		M.Yellow.Reset();
+		return;
+	}
+	const FSimFrame& F = Recording->Get(FrameIdx);
+	M.Banner = F.SimTick <= BannerUntilTick ? BannerText : FString();
+	if (InstantReplay.OnAir().IsSet()) M.Banner = ReplayBanner();
+	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
+    UpdateBroadcastHud(M,FrameIdx,F,bFinal);
+    M.Yellow = bFinal ? FString() : YellowFlags.HudText(*Recording, FrameIdx, LeaderFinishFrame);
+	if (GridShow < 0.0)
+	{
+		M.RedLights = 0;
+		M.bAtLive = false;
+		if (!bPaused) { M.StateText = TEXT("GRID"); }
+		if (GridShow < -GridShowLength() + 6.0) { M.Banner = TEXT("ANY KEY: START THE RACE"); }
+	}
+    const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
+        && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
+	UpdateSeriesHud(M);
+	const int32 Row = FillTower(FrameIdx, M);
+	if (bFinal && M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
+	{
+		M.Banner = TEXT("CHEQUERED FLAG");
+	}
+	FillRowTimes(M, F, FrameIdx, Row);
+	M.NumRows = Row;
+	FillRowMoves(M, F, FrameIdx, Row, bFinal || !bTimingAvailable);
+
+	// Focus-car panel, incident ticker and track map: facts of the shown frame only,
+	// so seeking back shows the same values (scan histories are absolute-frame marks).
+	M.bPanelVisible = false;
+	M.TickerText.Reset();
+	FillMap(M, F);
+	FillTicker(M);
+	FillPanel(M, F, FrameIdx);
+	M.ShownRow = INDEX_NONE;
+	for (int32 I = 0; I < M.NumRows; ++I)
+	{
+		if (M.Rows[I].Car == M.MapFocusCar) { M.ShownRow = I; break; }
+	}
+}
+
+/** The state of the app itself: what is switched on, the clock, the seek bar. */
+void ARaceSpectatorGameMode::FillControls(FHudModel& M) const
+{
     M.bShowRaceHud = bShowRaceHud;
     M.Subtitle = bPaused ? FRaceSubtitleText{} : RaceAudio.CurrentSubtitle();
     M.bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
@@ -3140,55 +3195,25 @@ void ARaceSpectatorGameMode::UpdateHud()
 		: bWaiting ? FString(TEXT("WAITING"))
 		: M.bAtLive ? FString(TEXT("LIVE"))
 		: FString::Printf(TEXT("x%g"), Speed);
+}
 
-	const int64 FrameIdx = ShownFrame();
-	if (FrameIdx < 0)
+FString ARaceSpectatorGameMode::ReplayBanner() const
+{
+	const auto& C = *InstantReplay.OnAir();
+	if (C.Kind != FReplayIncident::Pass)
 	{
-		M.NumRows = 0;
-		M.Header = TEXT("RACE");
-		M.Banner.Reset();
-		M.bPanelVisible = false;
-		M.TickerText.Reset();
-		M.bMapVisible = false;
-		M.Yellow.Reset();
-		return;
+		const FString Name = RaceRoster::Label(C.Pass.Car);
+		const FString What = C.Kind == FReplayIncident::Contact ? FString::Printf(TEXT("%s and %s touch"), *Name, *RaceRoster::Label(C.Pass.Opp))
+			: Name + (C.Kind == FReplayIncident::Spin ? TEXT(" spins") : TEXT(" goes off"));
+		return FString::Printf(TEXT("REPLAY  |  %s  |  LIVE %s"), *What, *Clock(PlaySeconds));
 	}
-	const FSimFrame& F = Recording->Get(FrameIdx);
-	M.Banner = F.SimTick <= BannerUntilTick ? BannerText : FString();
-	if (InstantReplay.OnAir().IsSet())
-	{
-		const auto& C = *InstantReplay.OnAir();
-		if (C.Kind != FReplayIncident::Pass)
-		{
-			const FString Name = RaceRoster::Label(C.Pass.Car);
-			const FString What = C.Kind == FReplayIncident::Contact ? FString::Printf(TEXT("%s and %s touch"), *Name, *RaceRoster::Label(C.Pass.Opp))
-				: Name + (C.Kind == FReplayIncident::Spin ? TEXT(" spins") : TEXT(" goes off"));
-			M.Banner = FString::Printf(TEXT("REPLAY  |  %s  |  LIVE %s"), *What, *Clock(PlaySeconds));
-		}
-		else M.Banner = FString::Printf(TEXT("%s  |  %s passes %s  |  %s %s"),
-			bFinishReviewClip ? TEXT("RACE RECAP") : TEXT("REPLAY"), *RaceRoster::Label(C.Pass.Car), *RaceRoster::Label(C.Pass.Opp),
-			bFinishReviewClip ? TEXT("RACE CLOCK") : TEXT("LIVE"), *Clock(PlaySeconds));
-	}
+	return FString::Printf(TEXT("%s  |  %s passes %s  |  %s %s"),
+		bFinishReviewClip ? TEXT("RACE RECAP") : TEXT("REPLAY"), *RaceRoster::Label(C.Pass.Car), *RaceRoster::Label(C.Pass.Opp),
+		bFinishReviewClip ? TEXT("RACE CLOCK") : TEXT("LIVE"), *Clock(PlaySeconds));
+}
 
-	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
-	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
-    UpdateBroadcastHud(M,FrameIdx,F,bFinal);
-    M.Yellow = bFinal ? FString() : YellowFlags.HudText(*Recording, FrameIdx, LeaderFinishFrame);
-	if (GridShow < 0.0)
-	{
-		M.RedLights = 0;
-		M.bAtLive = false;
-		if (!bPaused) { M.StateText = TEXT("GRID"); }
-		if (GridShow < -GridShowLength() + 6.0) { M.Banner = TEXT("ANY KEY: START THE RACE"); }
-	}
-    const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
-        && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
-	UpdateSeriesHud(M);
-	const int32 Row = FillTower(FrameIdx, M);
-	if (bFinal && M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
-	{
-		M.Banner = TEXT("CHEQUERED FLAG");
-	}
+void ARaceSpectatorGameMode::FillRowTimes(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row) const
+{
 	// Use the shown recording frame, not the live worker or the car being filmed.
 	// This also supplies the speed for finished cars still on their cooling lap.
 	for (int32 I = 0; I < Row; ++I)
@@ -3200,9 +3225,11 @@ void ARaceSpectatorGameMode::UpdateHud()
 			: FString(TEXT("-"));
 		R.LapTime = LapClock(LastLapAt(R.Car, FrameIdx));
 	}
-	M.NumRows = Row;
+}
 
-	// Places won or lost and close intervals, from the shown frame and the one five seconds before.
+/** Places won or lost and close intervals, from the shown frame and the one five seconds before. */
+void ARaceSpectatorGameMode::FillRowMoves(FHudModel& M, const FSimFrame& F, int64 FrameIdx, int32 Row, bool bNoTiming) const
+{
 	const FSimFrame& Earlier = Recording->Get(FMath::Max<int64>(0, FrameIdx - 5 * SimFrameHz));
 	for (int32 I = 0; I < Row; ++I)
 	{
@@ -3210,7 +3237,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 		R.PosDelta = 0;
 		R.bClose = false;
 		const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
-		if (bFinal || !bTimingAvailable || !S || S->run_state != SIM_RUN_RUNNING) { continue; }
+		if (bNoTiming || !S || S->run_state != SIM_RUN_RUNNING) { continue; }
 		for (uint32 J = 0; J < Earlier.ClassCount; ++J)
 		{
 			if (Earlier.Classification[J] == static_cast<uint32>(R.Car)) { R.PosDelta = static_cast<int32>(J) - I; break; }
@@ -3219,11 +3246,10 @@ void ARaceSpectatorGameMode::UpdateHud()
 		R.bClose = Ahead && LapsDown(*Ahead, *S) == 0
 			&& TimeBehind(FrameIdx, static_cast<uint32>(M.Rows[I - 1].Car), *S) < 1.0;
 	}
+}
 
-	// Focus-car panel, incident ticker and track map: facts of the shown frame only,
-	// so seeking back shows the same values (scan histories are absolute-frame marks).
-	M.bPanelVisible = false;
-	M.TickerText.Reset();
+void ARaceSpectatorGameMode::FillMap(FHudModel& M, const FSimFrame& F) const
+{
 	M.bMapVisible = bMapReady;
 	M.MapFocusCar = INDEX_NONE;
 	if (M.bMapVisible)
@@ -3240,90 +3266,93 @@ void ARaceSpectatorGameMode::UpdateHud()
 			M.MapCars[S.car] = FVector2D((X - MapMinX) * MapInvX, (Z - MapMinZ) * MapInvZ);
 		}
 	}
+}
+
+/** The two newest incidents of the last ten seconds. */
+void ARaceSpectatorGameMode::FillTicker(FHudModel& M) const
+{
+	FString Parts[2];
+	int32 Found = 0;
+	for (int32 I = Incidents.Num() - 1; I >= 0 && Found < 2; --I)
 	{
-		FString Parts[2];
-		int32 Found = 0;
-		for (int32 I = Incidents.Num() - 1; I >= 0 && Found < 2; --I)
-		{
-			const FDirectorIncident& E = Incidents[I];
-			if (E.StartT > PlaySeconds || PlaySeconds - E.StartT > 10.0) { continue; }
-			if (E.Kind == 0 && E.bMinor) { continue; }
-			const TCHAR* What = E.Kind == 1 ? TEXT("SPIN") : E.Kind == 2 ? TEXT("SLOW") : E.Kind == 3 ? TEXT("DNF") : TEXT("OFF TRACK");
-			Parts[Found++] = FString::Printf(TEXT("#%d %s"), E.Car + 1, What);
-		}
-		if (Found == 2) { M.TickerText = Parts[1] + TEXT("   |   ") + Parts[0]; }
-		else if (Found == 1) { M.TickerText = Parts[0]; }
+		const FDirectorIncident& E = Incidents[I];
+		if (E.StartT > PlaySeconds || PlaySeconds - E.StartT > 10.0) { continue; }
+		if (E.Kind == 0 && E.bMinor) { continue; }
+		const TCHAR* What = E.Kind == 1 ? TEXT("SPIN") : E.Kind == 2 ? TEXT("SLOW") : E.Kind == 3 ? TEXT("DNF") : TEXT("OFF TRACK");
+		Parts[Found++] = FString::Printf(TEXT("#%d %s"), E.Car + 1, What);
 	}
+	if (Found == 2) { M.TickerText = Parts[1] + TEXT("   |   ") + Parts[0]; }
+	else if (Found == 1) { M.TickerText = Parts[0]; }
+}
+
+void ARaceSpectatorGameMode::FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const
+{
+	int32 PanelCar = FocusCar;
+	if (PanelCar < 0 || FindCarIndex(F, static_cast<uint32>(PanelCar)) < 0)
 	{
-		int32 PanelCar = FocusCar;
-		if (PanelCar < 0 || FindCarIndex(F, static_cast<uint32>(PanelCar)) < 0)
+		PanelCar = bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
+	}
+	if ((PanelCar < 0 || FindCarIndex(F, static_cast<uint32>(PanelCar)) < 0) && F.ClassCount > 0)
+	{
+		PanelCar = static_cast<int32>(F.Classification[0]);
+	}
+	const int32 Idx = PanelCar >= 0 ? FindCarIndex(F, static_cast<uint32>(PanelCar)) : INDEX_NONE;
+	if (Idx < 0) return;
+	const SimCarStatus& S = F.Status[Idx];
+	M.bPanelVisible = true;
+	M.MapFocusCar = PanelCar;
+	const uint32 CurLap = RacingLaps(S.laps) + 1;
+	M.PanelTitle = TotalLaps > 0
+		? FString::Printf(TEXT("#%d  P%u  LAP %u/%u"), PanelCar + 1, S.position, FMath::Min(CurLap, TotalLaps), TotalLaps)
+		: FString::Printf(TEXT("#%d  P%u  LAP %u"), PanelCar + 1, S.position, CurLap);
+	M.PanelLapText = FString::Printf(TEXT("LAST %s  BEST %s  CUR %s"),
+		*LapClock(LastLapAt(PanelCar, FrameIdx)), *LapClock(BestLapAt(PanelCar, FrameIdx)), *LapClock(CurrentLapAt(PanelCar, FrameIdx)));
+	const FString Compound = S.compound_id == 1 ? TEXT("MEDIUM") : S.compound_id == 2 ? TEXT("RAIN")
+		: S.compound_id == 3 ? TEXT("ROAD") : FString::Printf(TEXT("C%u"), S.compound_id);
+	auto TempText = [](double T) { return FMath::IsFinite(T) ? FString::Printf(TEXT("%.0fC"), T) : FString(TEXT("--C")); };
+	M.PanelTyreText = FString::Printf(TEXT("TYRE %s  STINT %u  F %s  R %s"),
+		*Compound, S.stint_laps, *TempText(S.tyre_temp_c[0]), *TempText(S.tyre_temp_c[1]));
+	M.PanelFuelText = FMath::IsFinite(S.fuel_kg)
+		? FString::Printf(TEXT("FUEL %.1f KG  STOPS %u"), S.fuel_kg, S.stops)
+		: FString::Printf(TEXT("FUEL --  STOPS %u"), S.stops);
+	const int32 Gear = F.Gear[Idx];
+	const FString GearText = Gear > 0 ? FString::Printf(TEXT("%d"), Gear) : Gear == 0 ? TEXT("N") : TEXT("R");
+	const double Kmh = FMath::IsFinite(S.speed_mps) ? 3.6 * FMath::Max(0.0, S.speed_mps) : 0.0;
+	M.PanelTeleText = FString::Printf(TEXT("%.0f KM/H  G%s  %.0f RPM"), Kmh, *GearText,
+		FMath::IsFinite(F.EngineRpm[Idx]) ? F.EngineRpm[Idx] : 0.0);
+	M.PanelThrottle = FMath::IsFinite(F.Pedals[Idx].throttle) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].throttle), 0.f, 1.f) : 0.f;
+	M.PanelBrake = FMath::IsFinite(F.Pedals[Idx].brake) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].brake), 0.f, 1.f) : 0.f;
+	M.PanelSectorText = BestSectorsText(PanelCar, FrameIdx);
+}
+
+/** Seconds since this car last crossed the line, or NaN. */
+double ARaceSpectatorGameMode::CurrentLapAt(int32 PanelCar, int64 FrameIdx) const
+{
+	double CurLapS = NAN;
+	if (LapSectorCount > 0 && LapSectorSfIdx != INDEX_NONE)
+	{
+		const int32 LastSector = (LapSectorSfIdx + LapSectorCount - 1) % LapSectorCount;
+		for (int32 I = SectorEvents[PanelCar].Num() - 1; I >= 0; --I)
 		{
-			PanelCar = bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
-		}
-		if ((PanelCar < 0 || FindCarIndex(F, static_cast<uint32>(PanelCar)) < 0) && F.ClassCount > 0)
-		{
-			PanelCar = static_cast<int32>(F.Classification[0]);
-		}
-		const int32 Idx = PanelCar >= 0 ? FindCarIndex(F, static_cast<uint32>(PanelCar)) : INDEX_NONE;
-		if (Idx >= 0)
-		{
-			const SimCarStatus& S = F.Status[Idx];
-			M.bPanelVisible = true;
-			M.MapFocusCar = PanelCar;
-			const uint32 CurLap = RacingLaps(S.laps) + 1;
-			M.PanelTitle = TotalLaps > 0
-				? FString::Printf(TEXT("#%d  P%u  LAP %u/%u"), PanelCar + 1, S.position, FMath::Min(CurLap, TotalLaps), TotalLaps)
-				: FString::Printf(TEXT("#%d  P%u  LAP %u"), PanelCar + 1, S.position, CurLap);
-			double CurLapS = NAN;
-			if (LapSectorCount > 0 && LapSectorSfIdx != INDEX_NONE)
-			{
-				const int32 LastSector = (LapSectorSfIdx + LapSectorCount - 1) % LapSectorCount;
-				for (int32 I = SectorEvents[PanelCar].Num() - 1; I >= 0; --I)
-				{
-					const FSectorEvent& E = SectorEvents[PanelCar][I];
-					if (E.Frame > FrameIdx || E.Completed != LastSector) { continue; }
-					CurLapS = static_cast<double>(FrameIdx - E.Frame) / SimFrameHz;
-					break;
-				}
-			}
-			M.PanelLapText = FString::Printf(TEXT("LAST %s  BEST %s  CUR %s"),
-				*LapClock(LastLapAt(PanelCar, FrameIdx)), *LapClock(BestLapAt(PanelCar, FrameIdx)), *LapClock(CurLapS));
-			if (LapSectorCount > 0)
-			{
-				FString Sec;
-				for (int32 I = 0; I < LapSectorCount; ++I)
-				{
-					Sec += FString::Printf(TEXT("%sS%d %s"), I > 0 ? TEXT("  ") : TEXT(""), I + 1,
-						*LapClock(BestSectorAt(PanelCar, FrameIdx, I)));
-				}
-				M.PanelSectorText = Sec;
-			}
-			else
-			{
-				M.PanelSectorText = TEXT("SECTORS --");
-			}
-			const FString Compound = S.compound_id == 1 ? TEXT("MEDIUM") : S.compound_id == 2 ? TEXT("RAIN")
-				: S.compound_id == 3 ? TEXT("ROAD") : FString::Printf(TEXT("C%u"), S.compound_id);
-			auto TempText = [](double T) { return FMath::IsFinite(T) ? FString::Printf(TEXT("%.0fC"), T) : FString(TEXT("--C")); };
-			M.PanelTyreText = FString::Printf(TEXT("TYRE %s  STINT %u  F %s  R %s"),
-				*Compound, S.stint_laps, *TempText(S.tyre_temp_c[0]), *TempText(S.tyre_temp_c[1]));
-			M.PanelFuelText = FMath::IsFinite(S.fuel_kg)
-				? FString::Printf(TEXT("FUEL %.1f KG  STOPS %u"), S.fuel_kg, S.stops)
-				: FString::Printf(TEXT("FUEL --  STOPS %u"), S.stops);
-			const int32 Gear = F.Gear[Idx];
-			const FString GearText = Gear > 0 ? FString::Printf(TEXT("%d"), Gear) : Gear == 0 ? TEXT("N") : TEXT("R");
-			const double Kmh = FMath::IsFinite(S.speed_mps) ? 3.6 * FMath::Max(0.0, S.speed_mps) : 0.0;
-			M.PanelTeleText = FString::Printf(TEXT("%.0f KM/H  G%s  %.0f RPM"), Kmh, *GearText,
-				FMath::IsFinite(F.EngineRpm[Idx]) ? F.EngineRpm[Idx] : 0.0);
-			M.PanelThrottle = FMath::IsFinite(F.Pedals[Idx].throttle) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].throttle), 0.f, 1.f) : 0.f;
-			M.PanelBrake = FMath::IsFinite(F.Pedals[Idx].brake) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].brake), 0.f, 1.f) : 0.f;
+			const FSectorEvent& E = SectorEvents[PanelCar][I];
+			if (E.Frame > FrameIdx || E.Completed != LastSector) { continue; }
+			CurLapS = static_cast<double>(FrameIdx - E.Frame) / SimFrameHz;
+			break;
 		}
 	}
-	M.ShownRow = INDEX_NONE;
-	for (int32 I = 0; I < M.NumRows; ++I)
+	return CurLapS;
+}
+
+FString ARaceSpectatorGameMode::BestSectorsText(int32 PanelCar, int64 FrameIdx) const
+{
+	if (LapSectorCount <= 0) return TEXT("SECTORS --");
+	FString Sec;
+	for (int32 I = 0; I < LapSectorCount; ++I)
 	{
-		if (M.Rows[I].Car == M.MapFocusCar) { M.ShownRow = I; break; }
+		Sec += FString::Printf(TEXT("%sS%d %s"), I > 0 ? TEXT("  ") : TEXT(""), I + 1,
+			*LapClock(BestSectorAt(PanelCar, FrameIdx, I)));
 	}
+	return Sec;
 }
 
 void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame& F, bool bFinal)
@@ -4238,20 +4267,44 @@ void ARaceSpectatorGameMode::FinishRun()
     RaceAudio.Save();
 	Phase = EPhase::Done;
 	const double PlayWall = FPlatformTime::Seconds() - PlayWallStart;
+	const FRaceTotals Totals = HashRecording();
+	ShutdownWorker(); // joins: worker fields below are final
+	const uint64 LastTick = Recording->Get(Totals.HashFrames - 1).SimTick;
+	LogTotals(Totals, PlayWall);
+	LogPasses(LastTick);
+	const int64 FinishFrame = FindFinishFrame();
+	WriteCarReports();
+	const FString DustLine = CountDust();
+	WriteSceneReports();
+	WriteRaceReport(Totals, FinishFrame, DustLine);
+	WriteCameraReports();
+	WriteTimingReport();
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld hud_finish_frame=%lld"), FinishFrame, LeaderFinishFrame);
+	if (bUseDirector) LogDirector();
+	LogFlagFrames();
+	for (int64 Frame : {int64(600), int64(3000), int64(9000)})
+	{
+		LogCoordSample(Frame);
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP done exit=0"));
+	FPlatformMisc::RequestExitWithStatus(false, 0);
+}
 
+/** Hashes the recorded body poses (the determinism digest) and counts what is not a number. */
+FRaceTotals ARaceSpectatorGameMode::HashRecording() const
+{
+	FRaceTotals T;
 	// Determinism evidence: FNV-1a 64 over the recorded body-pose bytes of frames 0..N
 	// (same as tools/ue_build/ref_digest.py --mode frames).
 	// Without -SimAppSeconds (scripted or interactive runs) every computed frame is hashed.
-	const int64 HashFrames = RunSeconds > 0.0
+	T.HashFrames = RunSeconds > 0.0
 		? FMath::Min<int64>(static_cast<int64>(FMath::RoundToDouble(RunSeconds * SimFrameHz)) + 1, Recording->NumPublished())
 		: Recording->NumPublished();
 	uint64 Digest = 0xcbf29ce484222325ull;
-	int64 NonFinite = 0;
-	uint32 Cars = 0;
-	for (int64 I = 0; I < HashFrames; ++I)
+	for (int64 I = 0; I < T.HashFrames; ++I)
 	{
 		const FSimFrame& F = Recording->Get(I);
-		Cars = F.CarCount;
+		T.Cars = F.CarCount;
 		const uint8* Bytes = reinterpret_cast<const uint8*>(F.Body);
 		const int64 N = static_cast<int64>(F.CarCount) * sizeof(SimPose);
 		for (int64 B = 0; B < N; ++B)
@@ -4261,26 +4314,30 @@ void ARaceSpectatorGameMode::FinishRun()
 		}
 		for (uint32 C = 0; C < F.CarCount; ++C)
 		{
-			for (double V : F.Body[C].position) { NonFinite += FMath::IsFinite(V) ? 0 : 1; }
-			for (double V : F.Body[C].orientation) { NonFinite += FMath::IsFinite(V) ? 0 : 1; }
+			for (double V : F.Body[C].position) { T.NonFinite += FMath::IsFinite(V) ? 0 : 1; }
+			for (double V : F.Body[C].orientation) { T.NonFinite += FMath::IsFinite(V) ? 0 : 1; }
 		}
 		for (uint32 W = 0; W < F.CarCount * 4; ++W)
 		{
-			for (double V : F.Wheel[W].position) { NonFinite += FMath::IsFinite(V) ? 0 : 1; }
-			for (double V : F.Wheel[W].orientation) { NonFinite += FMath::IsFinite(V) ? 0 : 1; }
+			for (double V : F.Wheel[W].position) { T.NonFinite += FMath::IsFinite(V) ? 0 : 1; }
+			for (double V : F.Wheel[W].orientation) { T.NonFinite += FMath::IsFinite(V) ? 0 : 1; }
 		}
 	}
-	const FSimFrame& Last = Recording->Get(HashFrames - 1);
+	T.Digest = Digest;
+	return T;
+}
 
-	ShutdownWorker(); // joins: worker fields below are final
+void ARaceSpectatorGameMode::LogTotals(const FRaceTotals& T, double PlayWall) const
+{
+	const FSimFrame& Last = Recording->Get(T.HashFrames - 1);
 	const double SimSecondsComputed = static_cast<double>(Recording->NumPublished() - 1) / SimFrameHz;
 	const double Compute = Worker ? Worker->GetComputeSeconds() : 0.0;
 
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP abi=%u"), Worker ? Worker->GetAbi() : 0u);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP cars=%u"), Cars);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP frames_hashed=%lld last_sim_tick=%llu"), HashFrames, Last.SimTick);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP nan=%lld"), NonFinite);
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP digest=0x%016llx"), Digest);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP cars=%u"), T.Cars);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP frames_hashed=%lld last_sim_tick=%llu"), T.HashFrames, Last.SimTick);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP nan=%lld"), T.NonFinite);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP digest=0x%016llx"), T.Digest);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP worker sim_s=%.2f compute_s=%.2f realtime_factor=%.2f"),
 		SimSecondsComputed, Compute, Compute > 0.0 ? SimSecondsComputed / Compute : 0.0);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback race_s=%.2f wall_s=%.2f starved_frames=%d"),
@@ -4295,7 +4352,10 @@ void ARaceSpectatorGameMode::FinishRun()
 		Top += FString::Printf(TEXT("%s%u"), I ? TEXT(",") : TEXT(""), Last.Classification[I]);
 	}
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP class=%s"), *Top);
+}
 
+void ARaceSpectatorGameMode::LogPasses(uint64 LastTick) const
+{
 	// Passes completed within the hashed range (the worker may have computed further).
 	TArray<SimPassEvent> AllPasses;
 	if (Worker)
@@ -4305,14 +4365,17 @@ void ARaceSpectatorGameMode::FinishRun()
 	int32 Shown = 0;
 	for (const SimPassEvent& P : AllPasses)
 	{
-		if (P.tick <= Last.SimTick)
+		if (P.tick <= LastTick)
 		{
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pass tick=%llu car=%u opp=%d"), P.tick, P.car, P.opponent);
 			++Shown;
 		}
 	}
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP passes=%d (worker total %d)"), Shown, AllPasses.Num());
+}
 
+int64 ARaceSpectatorGameMode::FindFinishFrame() const
+{
 	// Finish: the first recorded frame in which the leader has completed TotalLaps.
 	int64 FinishFrame = -1;
 	if (TotalLaps > 0)
@@ -4326,57 +4389,70 @@ void ARaceSpectatorGameMode::FinishRun()
 			}
 		}
 	}
-	FString ReportPath;
-    FString GT3Report;
-    GT3Report = CmdGT3ReportPath; if(!GT3Report.IsEmpty()) { GT3Effects.WriteReport(GT3Report); }
+	return FinishFrame;
+}
+
+void ARaceSpectatorGameMode::WriteCarReports()
+{
+    if(!CmdGT3ReportPath.IsEmpty()) { GT3Effects.WriteReport(CmdGT3ReportPath); }
     FString WetReport;
     if(FSimAppOptions::Get().WetVisualReport.Read(WetReport)) { WetVisuals.WriteReport(WetReport); }
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
     UE_LOG(LogRaceSpectator, Display, TEXT("%s"), *CourseSmoke.Report());
-    FString ModelReport;
-    if(FSimAppOptions::Get().ModelReport.Read(ModelReport))
-    {
-        FString Data=TEXT("car,style,body_xscale,axles_m,limiter,peak_rpm,shift_count\n");
-        const auto* Models=Wheels.Get();
-        if(Models && Models->bModelledGT3)
-            for(int32 C=0;C<SimMaxCars;++C)
-            {
-                const int32 S=GT3Cockpit.BodyStyle(C);
-                double Peak=0.; int32 Shifts=0, PreviousGear=0;
-                for(int64 J=0;J<Recording->NumPublished();++J)
-                {
-                    const auto& Frame=Recording->Get(J);
-                    Peak=FMath::Max(Peak,Frame.EngineRpm[C]);
-                    const int32 New=Frame.Gear[C];
-                    Shifts+=PreviousGear>0 && New>0 && New!=PreviousGear; PreviousGear=New;
-                }
-                const auto& F=Recording->Get(0);
-                const double W=FVector::DotProduct(
-                    SimCoords::ToUeLocation(F.Wheel[C*4].position)-SimCoords::ToUeLocation(F.Wheel[C*4+2].position),
-                    SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector())*.01;
-                Data+=FString::Printf(TEXT("%d,%d,%.6f,%.6f,%.0f,%.1f,%d\n"),C+1,S,CarTransforms[C].GetScale3D().X,
-                    W,Models->Style[S].Limiter,Peak,Shifts);
-            }
-        FFileHelper::SaveStringToFile(Data,*ModelReport);
-    }
+	WriteModelReport();
     FString CockpitReport;
     if(FSimAppOptions::Get().GT3CockpitReport.Read(CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
-    FString BrakeReport;
-    if(FSimAppOptions::Get().BrakeSmokeReport.Read(BrakeReport))
-    {
-        int64 First=INDEX_NONE, Count=0, PeakFrame=INDEX_NONE;
-        float Peak=0.f;
-        for (int64 I=0; I<Recording->NumPublished(); ++I)
+	WriteBrakeReport();
+}
+
+void ARaceSpectatorGameMode::WriteModelReport() const
+{
+    FString ModelReport;
+    if(!FSimAppOptions::Get().ModelReport.Read(ModelReport)) return;
+    FString Data=TEXT("car,style,body_xscale,axles_m,limiter,peak_rpm,shift_count\n");
+    const auto* Models=Wheels.Get();
+    if(Models && Models->bModelledGT3)
+        for(int32 C=0;C<SimMaxCars;++C)
         {
-            const auto& F=Recording->Get(I);
-            if (F.LockCount && First==INDEX_NONE) First=I;
-            Count+=F.LockCount;
-            for (int32 E=0; E<F.LockCount; ++E)
-                if (F.LockSmoke[E].Level>Peak) {Peak=F.LockSmoke[E].Level; PeakFrame=I;}
+            const int32 S=GT3Cockpit.BodyStyle(C);
+            double Peak=0.; int32 Shifts=0, PreviousGear=0;
+            for(int64 J=0;J<Recording->NumPublished();++J)
+            {
+                const auto& Frame=Recording->Get(J);
+                Peak=FMath::Max(Peak,Frame.EngineRpm[C]);
+                const int32 New=Frame.Gear[C];
+                Shifts+=PreviousGear>0 && New>0 && New!=PreviousGear; PreviousGear=New;
+            }
+            const auto& F=Recording->Get(0);
+            const double W=FVector::DotProduct(
+                SimCoords::ToUeLocation(F.Wheel[C*4].position)-SimCoords::ToUeLocation(F.Wheel[C*4+2].position),
+                SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector())*.01;
+            Data+=FString::Printf(TEXT("%d,%d,%.6f,%.6f,%.0f,%.1f,%d\n"),C+1,S,CarTransforms[C].GetScale3D().X,
+                W,Models->Style[S].Limiter,Peak,Shifts);
         }
-        FFileHelper::SaveStringToFile(FString::Printf(TEXT("bound=%d events=%lld first=%lld peak=%f peak_frame=%lld"),
-            BrakeLockSmoke.IsBound(),Count,First,Peak,PeakFrame),*BrakeReport);
+    FFileHelper::SaveStringToFile(Data,*ModelReport);
+}
+
+void ARaceSpectatorGameMode::WriteBrakeReport() const
+{
+    FString BrakeReport;
+    if(!FSimAppOptions::Get().BrakeSmokeReport.Read(BrakeReport)) return;
+    int64 First=INDEX_NONE, Count=0, PeakFrame=INDEX_NONE;
+    float Peak=0.f;
+    for (int64 I=0; I<Recording->NumPublished(); ++I)
+    {
+        const auto& F=Recording->Get(I);
+        if (F.LockCount && First==INDEX_NONE) First=I;
+        Count+=F.LockCount;
+        for (int32 E=0; E<F.LockCount; ++E)
+            if (F.LockSmoke[E].Level>Peak) {Peak=F.LockSmoke[E].Level; PeakFrame=I;}
     }
+    FFileHelper::SaveStringToFile(FString::Printf(TEXT("bound=%d events=%lld first=%lld peak=%f peak_frame=%lld"),
+        BrakeLockSmoke.IsBound(),Count,First,Peak,PeakFrame),*BrakeReport);
+}
+
+FString ARaceSpectatorGameMode::CountDust()
+{
 	FString DustLine;
 	if (RaceDust.IsBound() && Recording->NumPublished()>1)
 	{
@@ -4388,37 +4464,49 @@ void ARaceSpectatorGameMode::FinishRun()
 			RaceDust.DustPuffsSeen(),RaceDust.SmokePuffsSeen(),RaceDust.PuffPeak(),RaceDust.FirstDustFrame(),RaceDust.FirstSmokeFrame(),
 			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y,RaceDust.DustLoggedGravelShare());
 	}
+	return DustLine;
+}
+
+void ARaceSpectatorGameMode::WriteSceneReports()
+{
     FString CrewReport;
     if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport)) { PitCrew.WriteReport(CrewReport); }
     FString ImmersionReport;
-    if(FSimAppOptions::Get().ImmersionReport.Read(ImmersionReport))
+    if(!FSimAppOptions::Get().ImmersionReport.Read(ImmersionReport)) return;
+    // Immersion ideas 6, 8, 12, 15 and 17 (display and sound only). The census reads the recording.
+    int64 YellowFrames=0; int32 YellowPeak=0; TSet<int32> YellowCars;
+    TArray<FRaceYellowFlags::FHazard> Hazards;
+    for(int64 F=0; F<Recording->NumPublished(); F+=30)
     {
-        // Immersion ideas 6, 8, 12, 15 and 17 (display and sound only). The census reads the recording.
-        int64 YellowFrames=0; int32 YellowPeak=0; TSet<int32> YellowCars;
-        TArray<FRaceYellowFlags::FHazard> Hazards;
-        for(int64 F=0; F<Recording->NumPublished(); F+=30)
-        {
-            YellowFlags.Scan(*Recording,F,LeaderFinishFrame,Hazards);
-            YellowFrames+=Hazards.Num()>0;
-            YellowPeak=FMath::Max(YellowPeak,Hazards.Num());
-            for(const auto& H:Hazards) YellowCars.Add(H.Car);
-        }
-        const FString Head=FString::Printf(TEXT("roster_enabled=%d\nyellow_census_samples_30f=%lld\nyellow_census_peak_cars=%d\nyellow_census_cars=%d\n"),
-            RaceRoster::Enabled()?1:0,YellowFrames,YellowPeak,YellowCars.Num());
-        FFileHelper::SaveStringToFile(Head+FRaceImpactFx::Census(*Recording)+BattlePip.Report()+RaceAudio.SurroundReport(),*ImmersionReport);
-        YellowFlags.WriteReport(ImmersionReport);
-        ImpactFx.WriteReport(ImmersionReport);
+        YellowFlags.Scan(*Recording,F,LeaderFinishFrame,Hazards);
+        YellowFrames+=Hazards.Num()>0;
+        YellowPeak=FMath::Max(YellowPeak,Hazards.Num());
+        for(const auto& H:Hazards) YellowCars.Add(H.Car);
     }
-	if (!(ReportPath = CmdRaceReportPath).IsEmpty())
+    const FString Head=FString::Printf(TEXT("roster_enabled=%d\nyellow_census_samples_30f=%lld\nyellow_census_peak_cars=%d\nyellow_census_cars=%d\n"),
+        RaceRoster::Enabled()?1:0,YellowFrames,YellowPeak,YellowCars.Num());
+    FFileHelper::SaveStringToFile(Head+FRaceImpactFx::Census(*Recording)+BattlePip.Report()+RaceAudio.SurroundReport(),*ImmersionReport);
+    YellowFlags.WriteReport(ImmersionReport);
+    ImpactFx.WriteReport(ImmersionReport);
+}
+
+void ARaceSpectatorGameMode::WriteRaceReport(const FRaceTotals& T, int64 FinishFrame, const FString& DustLine) const
+{
+	const double Compute = Worker ? Worker->GetComputeSeconds() : 0.0;
+	if (!CmdRaceReportPath.IsEmpty())
 	{
 		const FString Report=FString::Printf(TEXT(
 			"cars=%u\nframes=%lld\nfinish_frame=%lld\nhud_finish_frame=%lld\nplay_s=%.3f\n"
 			"compute_s=%.3f\nstarved_frames=%d\nnon_finite=%lld\n%s\n%s\n%s\n%s\n"),
-			Cars,Recording->NumPublished(),FinishFrame,LeaderFinishFrame,PlaySeconds,Compute,
-			StarvedFrames,NonFinite,*Stats(TEXT("frame"),FrameMs),*Stats(TEXT("game"),GameMs),
+			T.Cars,Recording->NumPublished(),FinishFrame,LeaderFinishFrame,PlaySeconds,Compute,
+			StarvedFrames,T.NonFinite,*Stats(TEXT("frame"),FrameMs),*Stats(TEXT("game"),GameMs),
 			*Stats(TEXT("render"),RenderMs),*Stats(TEXT("gpu"),GpuMs));
-		FFileHelper::SaveStringToFile(Report+DustLine,*ReportPath);
+		FFileHelper::SaveStringToFile(Report+DustLine,*CmdRaceReportPath);
 	}
+}
+
+void ARaceSpectatorGameMode::WriteCameraReports() const
+{
 	if (!InstantReplayReportPath.IsEmpty())
 	{
 		const FString Summary = FString::Printf(TEXT("replays_started=%d completed=%d interrupted=%d deferred=%d live_end=%.3f\n"),
@@ -4447,62 +4535,61 @@ void ARaceSpectatorGameMode::FinishRun()
 		FFileHelper::SaveStringToFile(FString(TEXT("t,rig,rig_kind,car,car2,lift_cm,car_s,car_t,speed,env_cm\n")) + SightQueryRows,
 			*(SightReportPath + TEXT(".queries.csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
-	if (!TimingReportPath.IsEmpty())
+}
+
+void ARaceSpectatorGameMode::WriteTimingReport() const
+{
+	if (TimingReportPath.IsEmpty()) return;
+	// Wall/engine counters precede this tick; subsystem columns measure this tick.
+	FString CSV(TEXT("race_s,frame,published,cut,camera,rig,car,waiting,paused,wall_ms,game_ms,render_ms,gpu_ms,scan_ms,parts_ms,director_ms,effects_ms,audio_ms,hud_ms\n"));
+	CSV.Reserve(PlaybackTiming.Num() * 128);
+	for (const FPlaybackTiming& P : PlaybackTiming)
 	{
-		// Wall/engine counters precede this tick; subsystem columns measure this tick.
-		FString CSV(TEXT("race_s,frame,published,cut,camera,rig,car,waiting,paused,wall_ms,game_ms,render_ms,gpu_ms,scan_ms,parts_ms,director_ms,effects_ms,audio_ms,hud_ms\n"));
-		CSV.Reserve(PlaybackTiming.Num() * 128);
-		for (const FPlaybackTiming& P : PlaybackTiming)
-		{
-			CSV += FString::Printf(TEXT("%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
-				P.RaceT, P.Frame, P.Published, int32(P.bCut), P.Camera, P.Rig, P.Car, int32(P.bWaiting), int32(P.bPaused),
-				P.Wall, P.Game, P.Render, P.GPU, P.Scan, P.Parts, P.Director, P.Effects, P.Audio, P.HUD);
-		}
-		FFileHelper::SaveStringToFile(CSV, *TimingReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		CSV += FString::Printf(TEXT("%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
+			P.RaceT, P.Frame, P.Published, int32(P.bCut), P.Camera, P.Rig, P.Car, int32(P.bWaiting), int32(P.bPaused),
+			P.Wall, P.Game, P.Render, P.GPU, P.Scan, P.Parts, P.Director, P.Effects, P.Audio, P.HUD);
 	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld hud_finish_frame=%lld"), FinishFrame, LeaderFinishFrame);
-	if (bUseDirector)
+	FFileHelper::SaveStringToFile(CSV, *TimingReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+/** What the director showed: passes seen, air time, cuts. */
+void ARaceSpectatorGameMode::LogDirector() const
+{
+	int32 SwapPlayed = 0, SwapSeen = 0, DonePlayed = 0, DoneSeen = 0;
+	for (int32 I = 0; I < PassSeen.Num(); ++I)
 	{
-		int32 SwapPlayed = 0, SwapSeen = 0, DonePlayed = 0, DoneSeen = 0;
-		for (int32 I = 0; I < PassSeen.Num(); ++I)
-		{
-			const uint8 B = PassSeen[I];
-			SwapPlayed += (B & 1) ? 1 : 0; SwapSeen += (B & 2) ? 1 : 0;
-			DonePlayed += (B & 4) ? 1 : 0; DoneSeen += (B & 8) ? 1 : 0;
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pass_cover car=%d opp=%d swap_t=%.2f done_t=%.2f swap_played=%d swap_seen=%d done_played=%d done_seen=%d"),
-				DirPasses[I].Car, DirPasses[I].Opp, DirPasses[I].SwapT, DirPasses[I].DoneT, (B & 1) ? 1 : 0, (B & 2) ? 1 : 0, (B & 4) ? 1 : 0, (B & 8) ? 1 : 0);
-		}
-		{
-			int32 DistinctCars = 0;
-			for (double A : AirByCar) { DistinctCars += A >= 3.0 ? 1 : 0; }
-			int32 Seen = 0;
-			for (uint8 B : IncidentSeen) { Seen += B ? 1 : 0; }
-			int32 ByKind[5] = {0, 0, 0, 0, 0};
-			for (const FDirectorIncident& E : Incidents) { ++ByKind[E.bMinor ? 4 : FMath::Min<int32>(E.Kind, 3)]; }
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident_kinds off=%d spin=%d slow=%d retired=%d minor_off=%d ref_ready_t=%.1f"),
-				ByKind[0], ByKind[1], ByKind[2], ByKind[3], ByKind[4], RefReadyT);
-			const double Race = FMath::Max(AirRace, 1e-9);
-			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_air version=%s race_s=%.1f battle_avail=%.3f air_battle=%.3f air_leader=%.3f air_onboard=%.3f distinct_cars=%d pingpong=%d mean_shot_s=%.2f wide_shots=%d wide_early=%d incidents=%d incident_seen=%d"),
-				TEXT("v1"), AirRace, AirBattleAvail / Race, AirBattle / Race, AirLeader / Race, AirOnboard / Race,
-				DistinctCars, AirPingPong, AirShots > 0 ? AirShotSum / AirShots : 0.0, AirWide, AirWideEarly, Incidents.Num(), Seen);
-		}
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director cuts=%d short_cuts=%d shortest_cut_shot_s=%.2f longest_shot_s=%.2f pass_swap_seen=%d/%d pass_done_seen=%d/%d"),
-			CutsCounted, CutsShort, CutsCounted > 0 ? ShortestCutShot : 0.0, LongestShot, SwapSeen, SwapPlayed, DoneSeen, DonePlayed);
+		const uint8 B = PassSeen[I];
+		SwapPlayed += (B & 1) ? 1 : 0; SwapSeen += (B & 2) ? 1 : 0;
+		DonePlayed += (B & 4) ? 1 : 0; DoneSeen += (B & 8) ? 1 : 0;
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pass_cover car=%d opp=%d swap_t=%.2f done_t=%.2f swap_played=%d swap_seen=%d done_played=%d done_seen=%d"),
+			DirPasses[I].Car, DirPasses[I].Opp, DirPasses[I].SwapT, DirPasses[I].DoneT, (B & 1) ? 1 : 0, (B & 2) ? 1 : 0, (B & 4) ? 1 : 0, (B & 8) ? 1 : 0);
 	}
 	{
-		FString Flags;
-		for (int32 C = 0; C < SimMaxCars; ++C)
-		{
-			Flags += FString::Printf(TEXT("%s%lld"), C ? TEXT(",") : TEXT(""), FlagFrame[C]);
-		}
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP flag_frames=%s"), *Flags);
+		int32 DistinctCars = 0;
+		for (double A : AirByCar) { DistinctCars += A >= 3.0 ? 1 : 0; }
+		int32 Seen = 0;
+		for (uint8 B : IncidentSeen) { Seen += B ? 1 : 0; }
+		int32 ByKind[5] = {0, 0, 0, 0, 0};
+		for (const FDirectorIncident& E : Incidents) { ++ByKind[E.bMinor ? 4 : FMath::Min<int32>(E.Kind, 3)]; }
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP incident_kinds off=%d spin=%d slow=%d retired=%d minor_off=%d ref_ready_t=%.1f"),
+			ByKind[0], ByKind[1], ByKind[2], ByKind[3], ByKind[4], RefReadyT);
+		const double Race = FMath::Max(AirRace, 1e-9);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_air version=%s race_s=%.1f battle_avail=%.3f air_battle=%.3f air_leader=%.3f air_onboard=%.3f distinct_cars=%d pingpong=%d mean_shot_s=%.2f wide_shots=%d wide_early=%d incidents=%d incident_seen=%d"),
+			TEXT("v1"), AirRace, AirBattleAvail / Race, AirBattle / Race, AirLeader / Race, AirOnboard / Race,
+			DistinctCars, AirPingPong, AirShots > 0 ? AirShotSum / AirShots : 0.0, AirWide, AirWideEarly, Incidents.Num(), Seen);
 	}
-	for (int64 Frame : {int64(600), int64(3000), int64(9000)})
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director cuts=%d short_cuts=%d shortest_cut_shot_s=%.2f longest_shot_s=%.2f pass_swap_seen=%d/%d pass_done_seen=%d/%d"),
+		CutsCounted, CutsShort, CutsCounted > 0 ? ShortestCutShot : 0.0, LongestShot, SwapSeen, SwapPlayed, DoneSeen, DonePlayed);
+}
+
+void ARaceSpectatorGameMode::LogFlagFrames() const
+{
+	FString Flags;
+	for (int32 C = 0; C < SimMaxCars; ++C)
 	{
-		LogCoordSample(Frame);
+		Flags += FString::Printf(TEXT("%s%lld"), C ? TEXT(",") : TEXT(""), FlagFrame[C]);
 	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP done exit=0"));
-	FPlatformMisc::RequestExitWithStatus(false, 0);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP flag_frames=%s"), *Flags);
 }
 
 void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
