@@ -40,6 +40,7 @@
 #include "RaceRunConfig.h"
 #include "RaceReports.h"
 #include "RaceScreen.h"
+#include "RacePlayback.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -52,8 +53,6 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
-
-enum class ERacePhase : uint8 { Preroll, Playing, Done };
 
 /** The shot on air before the cameras moved, to notice a cut. */
 struct FRaceShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
@@ -130,6 +129,7 @@ public:
 	FRaceRunConfig Run{*this};
 	FRaceReports Reports{*this};
 	FRaceScreen Screen{*this};
+	FRacePlayback Playback{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -152,16 +152,6 @@ public:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	void SetPaused(bool bPause);
-	void ShowAt(double Seconds);
-	void SetGridClock(double Seconds);
-	void ShowBanner(const FString& Text, uint64 UntilTick);
-	void StartPlayback();
-	void EndPlayback();
-	void ReleaseRecording();
-	void AdvancePicture(double RaceSeconds);
-	void HoldAtLiveEdge(bool bDrive);
-	void ClearWaiting();
 	void ResetReplayNotes();
 	void ResetAirTime();
 	bool TakeCabinCut(int32 Car);
@@ -202,7 +192,6 @@ public:
 	void ShowPreroll(int64 Published, int64 Target);
 	void BeginPlayback(int64 Published, int64 Target);
 	void BeginMenuTestReport();
-	void NoteScan(FRaceFrameTimer& Timer);
 	void AdvanceClock(float DeltaSeconds);
 	void TickReplay(float DeltaSeconds, bool bWasReplay);
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
@@ -304,13 +293,7 @@ public:
 	void LogDirector();
 	void LogFlagFrames() const;
 	void Fail(const FString& What, int32 ExitCode);
-	void ShutdownWorker();
 
-	// Playback control (M3). Only the read position moves; nothing is recomputed or written back.
-	double LiveEdgeSeconds() const;
-	void TogglePause();
-	void SetSpeed(float NewSpeed);
-	void StepSpeed(int32 Dir);
 	void SkipSeconds(double Delta);
 	void SeekSeconds(double Seconds);
 	void GoLive();
@@ -329,9 +312,6 @@ public:
 	FString BestSectorsText(int32 PanelCar, int64 FrameIdx) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
-	// The time before the race (RaceSpectatorGameModeGrid.cpp): -25 s up to 0 while the recording's first frame is
-	// shown; 0 at every other time.
-	double GridShow = 0.0;
 	int32 GridShot = INDEX_NONE;
 	bool bGridOpening = false;
 	float GridLensFocal = 0.f;
@@ -368,10 +348,7 @@ public:
     int64 LastPitCompareKey=-1;
     int64 LastPitSpokenKey=-1;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
-	void RefreshPasses();
-	int64 OvertakeFrame(const SimPassEvent& P) const;
 	void ScanFlags();
-	int64 ShownFrame() const;
 	uint64 PoseHash() const;
 	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
 	void RunScript(float DeltaSeconds);
@@ -532,12 +509,6 @@ public:
 	void ToggleHdr();
 	void SetHdrPaperWhite(int32 Index);
 
-	TUniquePtr<FSimRecording> Recording;
-	TUniquePtr<FSimWorker> Worker;
-	void* FfiDllHandle = nullptr;
-
-	ERacePhase Phase = ERacePhase::Preroll;
-	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
@@ -563,17 +534,9 @@ public:
 	float CameraHomeFocal = 50.f;
 	bool bViewTargetSet = false;
 
-	int32 StarvedFrames = 0;
 	int32 NextCoordSample = 0;
 
-	// Playback state (M3).
-	bool bPaused = false;
-	float Speed = 1.f;
-	bool bWaiting = false;      // clamped at the computed edge while the worker is still running
 	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
-	uint64 BannerUntilTick = 0;
-	FString BannerText;
-	TArray<SimPassEvent> PassCache; // copy of the worker's list, oldest first
 
 	// Free camera (X): the picture poses AppCam directly, the director is only resumed on exit.
 	// No mouse capture: WASD/QE flies, and the view turns from MouseX/MouseY axis deltas
@@ -756,7 +719,6 @@ public:
 	FShot AppliedShot;             // last shot the camera was set up for
 	bool bHasAppliedShot = false;
 	bool bJumpedSinceDirector = false;
-	TArray<FDirectorPass> DirPasses; // parallel to PassCache
 	FVector CamLoc = FVector::ZeroVector;
 	FRotator CamRot = FRotator::ZeroRotator;
 	float CamFocal = 35.f;

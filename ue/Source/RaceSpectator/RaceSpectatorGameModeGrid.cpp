@@ -52,7 +52,7 @@ bool ARaceSpectatorGameMode::WantsGridShow() const
 
 void ARaceSpectatorGameMode::BeginGridShow()
 {
-    SetGridClock(-GridShowLength());
+    Playback.SetGridClock(-GridShowLength());
     GridShot = INDEX_NONE;
     bGridOpening = false;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP grid show seconds=%.0f shots=%d"), GridShowLength(), int32(UE_ARRAY_COUNT(GridShots)));
@@ -73,18 +73,18 @@ double ARaceSpectatorGameMode::AdvanceGridShow(double DeltaSeconds)
         for (const FKey& Key : Keep) { bKept |= PC->WasInputKeyJustPressed(Key); }
         if (!bKept && PC->WasInputKeyJustPressed(EKeys::AnyKey)) { EndGridShow(); return 0.0; }
     }
-    SetGridClock(GridShow + DeltaSeconds);
-    if (GridShow < 0.0) { return 0.0; }
-    const double Left = GridShow;
+    Playback.SetGridClock(Playback.GridShow + DeltaSeconds);
+    if (Playback.GridShow < 0.0) { return 0.0; }
+    const double Left = Playback.GridShow;
     EndGridShow();
     return Left;
 }
 
 void ARaceSpectatorGameMode::EndGridShow()
 {
-    if (GridShow >= 0.0 && bGridOpening) { SetGridClock(0.0); return; }
-    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP grid show skipped at=%.3f"), GridShow);
-    SetGridClock(0.0);
+    if (Playback.GridShow >= 0.0 && bGridOpening) { Playback.SetGridClock(0.0); return; }
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP grid show skipped at=%.3f"), Playback.GridShow);
+    Playback.SetGridClock(0.0);
     if (!bGridOpening) { OpenRacePicture(); }
 }
 
@@ -107,13 +107,13 @@ void ARaceSpectatorGameMode::OpenRacePicture()
 int32 ARaceSpectatorGameMode::GridShownCar(double& Since, double& Left) const
 {
     Since = Left = 0.0;
-    if (GridShow >= -OpeningSeconds || !Recording) { return INDEX_NONE; }
-    double In = GridShow + GridShowLength();
+    if (Playback.GridShow >= -OpeningSeconds || !Playback.Recording) { return INDEX_NONE; }
+    double In = Playback.GridShow + GridShowLength();
     for (const FGridShot& Shot : GridShots)
     {
         if (In < Shot.Seconds)
         {
-            const FSimFrame& GridFrame = Recording->Get(0);
+            const FSimFrame& GridFrame = Playback.Recording->Get(0);
             if (!Shot.bPoleCar || GridFrame.ClassCount == 0) { return INDEX_NONE; }
             Since = In; Left = Shot.Seconds - In;
             return int32(GridFrame.Classification[0]);
@@ -125,16 +125,16 @@ int32 ARaceSpectatorGameMode::GridShownCar(double& Since, double& Left) const
 
 void ARaceSpectatorGameMode::UpdateGridCamera()
 {
-    if (GridShow >= -OpeningSeconds)
+    if (Playback.GridShow >= -OpeningSeconds)
     {
         if (!bGridOpening) { OpenRacePicture(); }
         return;
     }
     UCineCameraComponent* Lens = AppCam->GetCineCameraComponent();
-    const FSimFrame& GridFrame = Recording->Get(0);
+    const FSimFrame& GridFrame = Playback.Recording->Get(0);
     const int32 Pole = GridFrame.ClassCount > 0 ? int32(GridFrame.Classification[0]) : 0;
     if (!Lens || !CarTransforms.IsValidIndex(Pole)) { return; }
-    double In = GridShow + GridShowLength();
+    double In = Playback.GridShow + GridShowLength();
     int32 Shot = 0;
     while (Shot + 1 < int32(UE_ARRAY_COUNT(GridShots)) && In >= GridShots[Shot].Seconds) { In -= GridShots[Shot].Seconds; ++Shot; }
     const FGridShot& Now = GridShots[Shot];

@@ -101,7 +101,7 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
 // The order at a frame after the leader's finish: the cars that have taken the flag, those still running, the retired.
 void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const
 {
-    const FSimFrame& F = Recording->Get(Frame);
+    const FSimFrame& F = Playback.Recording->Get(Frame);
     const TArray<uint32> Flagged = FinishOrderAt(Frame);
     Out = RaceSeries::FRace();
     Out.Laps = int32(Run.TotalLaps);
@@ -118,7 +118,7 @@ void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out
             Out.bDnf[Car] = bOut;
             Running += !bOut;
         }
-    const FSimFrame& GridFrame = Recording->Get(0);
+    const FSimFrame& GridFrame = Playback.Recording->Get(0);
     for (uint32 I = 0; I < GridFrame.ClassCount; ++I)
         if (GridFrame.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[GridFrame.Classification[I]] = int32(I) + 1; }
     bAll = Running == 0;
@@ -129,7 +129,7 @@ void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out
 void ARaceSpectatorGameMode::UpdateSeries()
 {
     if (!Series) { return; }
-    const int64 Frame = ShownFrame();
+    const int64 Frame = Playback.ShownFrame();
     Series->bFinished = Series->bTopTen = Series->bAll = false;
     if (Frame >= 0 && LeaderFinishFrame >= 0 && Frame >= LeaderFinishFrame)
     {
@@ -143,8 +143,8 @@ void ARaceSpectatorGameMode::UpdateSeries()
 // Leaving after the winner's finish: the race counts when the rest of the field is already known.
 void ARaceSpectatorGameMode::LeaveSeries()
 {
-    if (!Series || !Recording || Series->bSaved || LeaderFinishFrame < 0 || ShownFrame() < LeaderFinishFrame) { return; }
-    const int64 Edge = Recording->NumPublished() - 1;
+    if (!Series || !Playback.Recording || Series->bSaved || LeaderFinishFrame < 0 || Playback.ShownFrame() < LeaderFinishFrame) { return; }
+    const int64 Edge = Playback.Recording->NumPublished() - 1;
     ScanFlags();
     if (Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
@@ -157,8 +157,8 @@ void ARaceSpectatorGameMode::SaveSeries(int64 Frame)
     Series->bSaved = true;
     RaceSeries::FStore& Store = Series->After;
     Store.AddRace(Series->Now);
-    const uint64 Tick0 = Recording->Get(0).SimTick;
-    for (const SimPassEvent& P : PassCache)
+    const uint64 Tick0 = Playback.Recording->Get(0).SimTick;
+    for (const SimPassEvent& P : Playback.PassCache)
         if (int64(P.tick - Tick0) <= Frame) { Store.NotePass(int32(P.car), int32(P.opponent)); }
     for (const FRaceIncidentNote& Note : IncidentNotes)
         if (Note.Kind == FRaceIncidentNote::Contact && Note.Frame <= Frame) { Store.NoteContact(Note.Car, Note.Car2); }
@@ -172,7 +172,7 @@ void ARaceSpectatorGameMode::UpdateSeriesHud(FHudModel& M) const
     M.SeriesTitle.Reset();
     M.SeriesRows.Reset();
     if (!Series) { return; }
-    const bool bBefore = GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !InstantReplay.OnAir().IsSet();
+    const bool bBefore = Playback.GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !InstantReplay.OnAir().IsSet();
     if (!bBefore && !bAfter) { return; }
     const RaceSeries::FStore& Store = bAfter ? Series->After : Series->Before;
     M.SeriesTitle = bBefore ? FString::Printf(TEXT("SERIES   ROUND %d OF %d"), Store.Races + 1, RaceSeries::Length)
