@@ -48,6 +48,7 @@ class SRaceMenuReturnPrompt;
 class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
+struct FRaceStartActions;
 
 /** The race to run, as decided before the simulation is loaded. */
 struct FRacePlan
@@ -115,7 +116,17 @@ private:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	void TickStartMenu();
+	enum class EStartMenuStep : uint8 { Busy, Open, StartRace };
+	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
+	EStartMenuStep TickStartMenu(uint32& RaceLaps);
+	FRaceStartActions StartMenuActions();
+	void TickMenuTests();
+	void ReadSavedSettings();
+	void ReadCommandLine();
+	bool RunSettingsSelfTests();
+	bool ReadMenuTests();
+	void ReadGarageTravel();
+	bool WantsStartMenu() const;
 	void RemoveStartMenu();
 	bool QueueBroadcastIntro(uint32 Laps);
 	void RemoveBroadcastIntro();

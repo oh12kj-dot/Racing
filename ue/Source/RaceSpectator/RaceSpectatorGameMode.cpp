@@ -147,6 +147,21 @@ void ARaceSpectatorGameMode::BeginPlay()
 	Super::BeginPlay();
 	RaceClearSky::Apply(GetWorld());
 	RaceClearSky::FreezeCloudWind(GetWorld());
+	ReadSavedSettings();
+	ReadCommandLine();
+	if (RunSettingsSelfTests()) return;
+	bForceBroadcastIntro = FSimAppOptions::Get().bEnableBroadcastIntro;
+	FSimAppOptions::Get().BroadcastIntroCapture.Read(BroadcastIntroCapturePath);
+	FSimAppOptions::Get().BroadcastIntroReport.Read(BroadcastIntroReportPath);
+	if (!ReadMenuTests()) return;
+	ReadGarageTravel();
+	bWaitingForRaceChoice = WantsStartMenu();
+	if (!bWaitingForRaceChoice) StartRace();
+}
+
+/** What the viewer chose last time: display, sound, cockpit motion, battle window, control bar. */
+void ARaceSpectatorGameMode::ReadSavedSettings()
+{
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
@@ -167,7 +182,10 @@ void ARaceSpectatorGameMode::BeginPlay()
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP hdr available=%d enabled=%d nits=%d paper_white=%.0f"),
             IsHdrAvailable()?1:0,IsHdrEnabled()?1:0,HdrPeakNits(),PaperWhite);
     }
+}
 
+void ARaceSpectatorGameMode::ReadCommandLine()
+{
     bRoadPhotoIsolate=FSimAppOptions::Get().bRoadPhotoIsolate;
 	// The circuit's walls, run-off and scenery are the product, so they are on unless
 	// -SimAppNoVenueWalls asks for the bare track. -SimAppVenueWalls is still accepted
@@ -182,6 +200,11 @@ void ARaceSpectatorGameMode::BeginPlay()
 	bCmdDriveInput = FSimAppOptions::Get().DriveInput.Read(CmdDriveInput);
 	bCmdDriveLog = FSimAppOptions::Get().bDriveLog;
 	bCmdRenderOffscreen = FSimAppOptions::Get().bRenderOffscreen;
+}
+
+/** The checks that need no race. True: one was asked for and the app is ending. */
+bool ARaceSpectatorGameMode::RunSettingsSelfTests()
+{
 	if (FSimAppOptions::Get().bDisplayPresetTest)
 	{
 		const bool bPass = RaceDisplayPresets::SelfTest();
@@ -189,7 +212,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		if (FSimAppOptions::Get().ResolutionReport.Read(Report))
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return;
+		return true;
 	}
 	if (FSimAppOptions::Get().bHdrTest)
 	{
@@ -199,7 +222,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hdr_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return;
+		return true;
 	}
 	if (FSimAppOptions::Get().bHudAutoHideTest)
 	{
@@ -209,11 +232,14 @@ void ARaceSpectatorGameMode::BeginPlay()
 			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP hud_autohide_test=%s"), bPass ? TEXT("pass") : TEXT("fail"));
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
-		return;
+		return true;
 	}
-	bForceBroadcastIntro = FSimAppOptions::Get().bEnableBroadcastIntro;
-	FSimAppOptions::Get().BroadcastIntroCapture.Read(BroadcastIntroCapturePath);
-	FSimAppOptions::Get().BroadcastIntroReport.Read(BroadcastIntroReportPath);
+	return false;
+}
+
+/** What the start menu and settings checks have to press. False: the request was not understood. */
+bool ARaceSpectatorGameMode::ReadMenuTests()
+{
     FSimAppOptions::Get().SettingsTest.Read(SettingsTest);
     FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
     FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
@@ -241,7 +267,7 @@ void ARaceSpectatorGameMode::BeginPlay()
         if (!StartMenuTestLaps)
         {
 			Fail(TEXT("Race menu test expects 5, 8, formula, formula8, road or road8 followed by -key or -click"), 4);
-			return;
+			return false;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
 		bStartMenuTestRain = FSimAppOptions::Get().bRaceMenuTestRain;
@@ -258,22 +284,28 @@ void ARaceSpectatorGameMode::BeginPlay()
         bStartMenuTestMouse=bMenuRoundTripFirst;
     }
 	FSimAppOptions::Get().RaceMenuCapture.Read(StartMenuCapturePath);
+	return true;
+}
 
-	// A plain start (double click or the desktop shortcut) shows the start menu. Explicit
-	// playback and headless tools must still start the race directly without needing interactive input.
+void ARaceSpectatorGameMode::ReadGarageTravel()
+{
+	// Back from a test drive, or into one: the garage and the drive are entered by level reload.
+	const FString GarageOpt = UGameplayStatics::ParseOption(OptionsString, TEXT("SpectatorGarage"));
+	if (!GarageOpt.IsEmpty())
 	{
-		// Back from a test drive, or into one: the garage and the drive are entered by level reload.
-		const FString GarageOpt = UGameplayStatics::ParseOption(OptionsString, TEXT("SpectatorGarage"));
-		if (!GarageOpt.IsEmpty())
-		{
-			bGarage = true;
-			bRoadRace = GarageOpt.Equals(TEXT("road"), ESearchCase::IgnoreCase);
-			bFormulaRace = GarageOpt.Equals(TEXT("formula"), ESearchCase::IgnoreCase);
-			GarageStartIndex = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GarageCar")));
-			bTestDrive = UGameplayStatics::HasOption(OptionsString, TEXT("TestDrive"));
-			PendingMenuLaps = 5;
-		}
+		bGarage = true;
+		bRoadRace = GarageOpt.Equals(TEXT("road"), ESearchCase::IgnoreCase);
+		bFormulaRace = GarageOpt.Equals(TEXT("formula"), ESearchCase::IgnoreCase);
+		GarageStartIndex = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GarageCar")));
+		bTestDrive = UGameplayStatics::HasOption(OptionsString, TEXT("TestDrive"));
+		PendingMenuLaps = 5;
 	}
+}
+
+/** A plain start (double click or the desktop shortcut) shows the start menu. Explicit playback and
+ *  headless tools must still start the race directly without needing interactive input. */
+bool ARaceSpectatorGameMode::WantsStartMenu() const
+{
 	uint32 ExplicitLaps = 0;
 	double ExplicitSeconds = CmdSecondsValue;
 	FString ScriptArg;
@@ -286,10 +318,9 @@ void ARaceSpectatorGameMode::BeginPlay()
 		|| FSimAppOptions::Get().bDirectorTest || FSimAppOptions::Get().bVenueSightTest
 		|| FSimAppOptions::Get().bFacilityTest || FSimAppOptions::Get().bRoadDetailTest
 		|| FSimAppOptions::Get().bFieldFinishTest || FSimAppOptions::Get().bInstantReplayTest || FSimAppOptions::Get().bLiveCameraTest;
-	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
+	return UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
 		(bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
-	if (!bWaitingForRaceChoice) StartRace();
 }
 
 void ARaceSpectatorGameMode::FocusStartMenu()
@@ -480,7 +511,7 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
     SettingsTestFinishedAt=MenuAge;
 }
 
-void ARaceSpectatorGameMode::TickStartMenu()
+ARaceSpectatorGameMode::EStartMenuStep ARaceSpectatorGameMode::TickStartMenu(uint32& RaceLaps)
 {
 	if (PendingMenuLaps)
 	{
@@ -488,67 +519,21 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		if (bGarage)
 		{
 			// The race build below blocks for seconds: put the loading card on screen first.
-			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return; }
-			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return; }
+			if (!LoadingOverlay.IsValid()) { ShowLoading(bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return EStartMenuStep::Busy; }
+			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return EStartMenuStep::Busy; }
 		}
 		bWaitingForRaceChoice = false;
 		RemoveStartMenu();
 		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
-		if (bGarage || !QueueBroadcastIntro(Laps)) StartRace(Laps);
-		return;
+		if (!bGarage && QueueBroadcastIntro(Laps)) return EStartMenuStep::Busy;
+		RaceLaps = Laps;
+		return EStartMenuStep::StartRace;
 	}
 	if (!StartMenu)
 	{
 		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return;
-		FRaceStartActions Actions;
-		Actions.Formula = [this](uint32 Laps)
-        {
-            if (PendingMenuLaps) return;
-            bFormulaRace = true; bRoadRace = false;
-            PendingMenuLaps = Laps;
-        };
-        Actions.Road = [this](uint32 Laps)
-        {
-            if (PendingMenuLaps) return;
-            bFormulaRace = false; bRoadRace = true;
-            PendingMenuLaps = Laps;
-        };
-        Actions.Garage = [this](int32 ClassIndex)
-        {
-            if (PendingMenuLaps) return;
-            bGarage = true;
-            bFormulaRace = ClassIndex==1; bRoadRace = ClassIndex==2;
-            PendingMenuLaps = 5;
-        };
-        Actions.Start = [this](uint32 Laps)
-        {
-            if (PendingMenuLaps) return;
-            bFormulaRace = bRoadRace = false;
-            PendingMenuLaps = Laps;
-        };
-		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
-        Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
-		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
-        Actions.Settings=[this](){ToggleSettings();};
-        Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) ChooseSeries(bOn); };
-        Actions.NewSeries = [this]() { if (!PendingMenuLaps) RestartSeries(); };
-        Actions.SeriesProgress = [this](FString& Text) { return SeriesProgress(Text); };
-        Actions.bSeries = SeriesChosen();
-		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
-		Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
-		Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
-		Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
-		Actions.DisplayStatus = [this]()
-		{
-			const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-			const EWindowMode::Type Mode = Settings ? Settings->GetFullscreenMode() : EWindowMode::Windowed;
-			const TCHAR* ModeText = Mode == EWindowMode::Fullscreen ? TEXT("Fullscreen") :
-				Mode == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed");
-			return FText::FromString(FString::Printf(TEXT("DISPLAY   /   %d x %d%s   /   %s"),
-				DisplayPreset.X, DisplayPreset.Y, bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
-		};
-		SAssignNew(StartMenu, SRaceStartMenu, MoveTemp(Actions));
+		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return EStartMenuStep::Busy;
+		SAssignNew(StartMenu, SRaceStartMenu, StartMenuActions());
 		Viewport->AddViewportWidgetContent(StartMenu.ToSharedRef(), 20);
 		StartMenuShownAt = FPlatformTime::Seconds();
 		bRefocusStartMenu = true;
@@ -558,6 +543,65 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		if(!SettingsPanel) FocusStartMenu();
 		bRefocusStartMenu = false;
 	}
+	return EStartMenuStep::Open;
+}
+
+/** What the buttons and keys of the start menu do. */
+FRaceStartActions ARaceSpectatorGameMode::StartMenuActions()
+{
+	FRaceStartActions Actions;
+	Actions.Formula = [this](uint32 Laps)
+    {
+        if (PendingMenuLaps) return;
+        bFormulaRace = true; bRoadRace = false;
+        PendingMenuLaps = Laps;
+    };
+    Actions.Road = [this](uint32 Laps)
+    {
+        if (PendingMenuLaps) return;
+        bFormulaRace = false; bRoadRace = true;
+        PendingMenuLaps = Laps;
+    };
+    Actions.Garage = [this](int32 ClassIndex)
+    {
+        if (PendingMenuLaps) return;
+        bGarage = true;
+        bFormulaRace = ClassIndex==1; bRoadRace = ClassIndex==2;
+        PendingMenuLaps = 5;
+    };
+    Actions.Start = [this](uint32 Laps)
+    {
+        if (PendingMenuLaps) return;
+        bFormulaRace = bRoadRace = false;
+        PendingMenuLaps = Laps;
+    };
+	Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
+    Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
+	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
+    Actions.Settings=[this](){ToggleSettings();};
+    Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) ChooseSeries(bOn); };
+    Actions.NewSeries = [this]() { if (!PendingMenuLaps) RestartSeries(); };
+    Actions.SeriesProgress = [this](FString& Text) { return SeriesProgress(Text); };
+    Actions.bSeries = SeriesChosen();
+	Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
+	Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
+	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
+	Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
+	Actions.DisplayStatus = [this]()
+	{
+		const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+		const EWindowMode::Type Mode = Settings ? Settings->GetFullscreenMode() : EWindowMode::Windowed;
+		const TCHAR* ModeText = Mode == EWindowMode::Fullscreen ? TEXT("Fullscreen") :
+			Mode == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed");
+		return FText::FromString(FString::Printf(TEXT("DISPLAY   /   %d x %d%s   /   %s"),
+			DisplayPreset.X, DisplayPreset.Y, bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
+	};
+	return Actions;
+}
+
+/** Verification: presses what a user would press, once the menu has been open for a moment. */
+void ARaceSpectatorGameMode::TickMenuTests()
+{
 	const double MenuAge = FPlatformTime::Seconds() - StartMenuShownAt;
     if(!SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
 	if (!bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
@@ -2081,7 +2125,10 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	RefreshDisplayRenderScale();
 	if (bWaitingForRaceChoice)
 	{
-		TickStartMenu();
+		uint32 Laps = 0;
+		const EStartMenuStep Step = TickStartMenu(Laps);
+		if (Step == EStartMenuStep::StartRace) StartRace(Laps);
+		else if (Step == EStartMenuStep::Open) TickMenuTests();
 		return;
 	}
 	if (BroadcastIntroPendingLaps)
