@@ -56,6 +56,7 @@ def digest(pkg, out, cases="S1,S2,S3,S4", fast=False):
 
     def go(s):
         d = fresh(out / s)
+        bench.room()
         subprocess.run([str(exe), "RaceSpectator", f"-UserDir={d}", "-nullrhi", "-nosound", "-unattended", "-NoSplash", *BASE, *CLASS[s], "-SimAppLaps=2",
                         *(["-benchmark", "-fps=10"] if fast else []), f"-abslog={d / 'run.log'}", "-SimAppScript=waitframes:99999999;quit"], cwd=exe.parent, timeout=1800)
         t = (d / "run.log").read_text("utf-8", "replace")

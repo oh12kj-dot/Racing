@@ -27,6 +27,7 @@ def record(pkg, d, case, seconds):
     d.mkdir(parents=True)
     exe = next(pkg.glob("RaceSpectator/Binaries/Win64/RaceSpectator*.exe"))
     opts = [o for o in scenes.BASE if o != "-SimAppAudioSilentDeviceCheck"]
+    scenes.bench.room()
     subprocess.run([str(exe), "RaceSpectator", f"-UserDir={d / 'user'}", "-nullrhi", "-nosound", "-unattended", "-NoSplash", "-benchmark", "-fps=60", *opts,
                     *scenes.CLASS[case], f"-SimAppPreroll={seconds + 15}", f"-SimAppAudioCapture={d / 'mix.wav'}", f"-SimAppAudioCaptureSeconds={seconds}",
                     f"-SimAppVoiceCastReport={d / 'voice.txt'}", f"-SimAppScript=waitplay:{seconds + 5};quit"], cwd=exe.parent, timeout=900)

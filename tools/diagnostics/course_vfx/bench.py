@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from ctypes import wintypes as W
@@ -121,6 +122,35 @@ def crowd(seconds=3):
     return [f"load:{use:.0f}%"] if use > CROWD else []
 
 
+def free_commit_gb():
+    """Memory Windows can still promise (RAM and page file) to all programs together."""
+    m = (C.c_ulonglong * 8)(); C.cast(m, C.POINTER(W.DWORD))[0] = 64
+    k32.GlobalMemoryStatusEx(C.byref(m))
+    return m[4] / 2**30
+
+
+def room(gb=6, wait=1800):
+    """Waits until there is memory for one more run (a race uses up to about 5 GB). When it runs out, any program of any session
+    dies, not only the last one to start. Starts of the last minute count too: they have not taken their share yet."""
+    f = Path(tempfile.gettempdir()) / "racespectator-starts.txt"
+    said, end = False, time.monotonic() + wait
+    while True:
+        try:
+            recent = [t for t in map(float, f.read_text().split()) if 0 <= time.time() - t < 60]
+        except (OSError, ValueError):
+            recent = []
+        if free_commit_gb() >= gb * (1 + len(recent)) or time.monotonic() > end:
+            try:
+                f.write_text(" ".join(map(str, [*recent, time.time()])))
+            except OSError:
+                pass
+            return
+        if not said:
+            print(f"waiting for memory: {free_commit_gb():.0f} GB free", file=sys.stderr, flush=True)
+            said = True
+        time.sleep(3 + os.getpid() % 5)
+
+
 def proc_times():
     out = {}
     for pid, _, name in processes():
@@ -216,6 +246,7 @@ def run(exe_dir, out, args, script, timeout=600, watch=None, userdir=None, env=N
     a = [str(game), "RaceSpectator", f"-UserDir={udir}", f"-SimAppOut={out}"] + list(args)
     if script:
         a.append(f"-SimAppScript={script}")
+    room()
     before = busy() or crowd(1)
     smi_rows = []
     smi = subprocess.Popen(["nvidia-smi", "--query-gpu=memory.used,utilization.gpu,clocks.sm", "--format=csv,noheader,nounits", "-lms", "1000"],
