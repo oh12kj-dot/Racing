@@ -172,7 +172,7 @@ void ARaceSpectatorGameMode::UpdateSeriesHud(FHudModel& M) const
     M.SeriesTitle.Reset();
     M.SeriesRows.Reset();
     if (!Series) { return; }
-    const bool bBefore = Playback.GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !InstantReplay.OnAir().IsSet();
+    const bool bBefore = Playback.GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !Replay.InstantReplay.OnAir().IsSet();
     if (!bBefore && !bAfter) { return; }
     const RaceSeries::FStore& Store = bAfter ? Series->After : Series->Before;
     M.SeriesTitle = bBefore ? FString::Printf(TEXT("SERIES   ROUND %d OF %d"), Store.Races + 1, RaceSeries::Length)

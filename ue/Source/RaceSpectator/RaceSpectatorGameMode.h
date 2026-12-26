@@ -52,6 +52,7 @@
 #include "RaceCameraRig.h"
 #include "RaceGarageRoom.h"
 #include "RaceDirectorDesk.h"
+#include "RaceReplayDesk.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -124,6 +125,7 @@ public:
 	FRaceCameraRig View{*this};
 	FRaceGarageRoom Garage{*this};
 	FRaceDirectorDesk Desk{*this};
+	FRaceReplayDesk Replay{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -139,11 +141,9 @@ public:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	void ResetReplayNotes();
 	void AskReturnToStart();
 	void SetWaitingForChoice(bool bWait);
 	void ReadIntroOptions();
-	void CancelReplay();
 	void StartControlsBar();
 	void RemoveHud();
 	void TickGarageLoading();
@@ -283,29 +283,6 @@ public:
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
 	void DrawTrackMap();
-	void UpdateInstantReplay(float DeltaSeconds);
-	bool StartFinishReview(int64 FrameIdx);
-	void TraceFinishReview(const TCHAR* Stage) const;
-	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
-	double FinishReviewTime = 0.;
-	bool bFinishReviewShown = false, bFinishReviewClip = false;
-	void AimInstantReplay(float DeltaSeconds, bool bSnap);
-	FBroadcastReplay InstantReplay;
-	bool bInstantReplayEnabled = false;
-	bool bReplayHold = true;              // -SimAppNoReplayHold: inserts neither wait for a line nor hold against small news
-	double InstantReplayLive = 0.;        // live clock and leader when the insert now on air began
-	uint32 InstantReplayLeader = 0;
-	int32 InstantReplayBroke = 0; // why the last insert ended early: 0 it did not, 1 an incident, 2 a new leader, 3 the finish, 4 any live action (only with -SimAppNoReplayHold)
-	int32 BreaksReplay(const FSimFrame& Frame) const;
-	// Incidents worth a replay, gathered from the commentary notes as the live clock passes them (-SimAppNoIncidentReplay).
-	bool bIncidentReplay = true;
-	TArray<FReplayIncident> ReplayIncidents;
-	int32 ReplayNoteAt = 0;               // next note to look at
-	void GatherReplayIncidents(int64 Live);
-	FVector InstantReplayEye = FVector::ZeroVector;
-	FRotator InstantReplayRotation = FRotator::ZeroRotator;
-	float InstantReplayFocal = 45.f;
-	double InstantReplayNextSample = 0.;
 	void KeyCamera();
 	void KeyInspect();
 	void KeyCockpit();
