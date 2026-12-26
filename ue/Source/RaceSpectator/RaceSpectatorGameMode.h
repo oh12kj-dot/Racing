@@ -55,6 +55,7 @@
 #include "RaceReplayDesk.h"
 #include "RaceGridShow.h"
 #include "RaceDisplayControl.h"
+#include "RaceSeriesDesk.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -130,6 +131,7 @@ public:
 	FRaceReplayDesk Replay{*this};
 	FRaceGridShow Grid{*this};
 	FRaceDisplayControl Display{*this};
+	FRaceSeriesDesk SeriesDesk{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -237,24 +239,6 @@ public:
 	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
-	// The series (RaceSpectatorGameModeSeries.cpp). Series is empty when the race stands on its own.
-	struct FSeriesRace
-	{
-		RaceSeries::FStore Before, After;   // the results without and, once bSaved, with this race
-		RaceSeries::FRace Now;              // the order at the shown frame, from the leader's finish on
-		bool bFinished = false, bTopTen = false, bAll = false, bSaved = false;
-	};
-	TUniquePtr<FSeriesRace> Series;
-	bool SeriesChosen() const;
-	void ChooseSeries(bool bOn);
-	void RestartSeries();
-	int32 SeriesProgress(FString& Text) const; // races done in the saved series
-	uint64 BeginSeriesRace(bool bFromMenu);
-	void ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const;
-	void UpdateSeries();
-	void LeaveSeries();
-	void SaveSeries(int64 Frame);
-	void UpdateSeriesHud(FHudModel& M) const;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */

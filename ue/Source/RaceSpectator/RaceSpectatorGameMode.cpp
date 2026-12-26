@@ -578,10 +578,10 @@ FRaceStartActions ARaceSpectatorGameMode::StartMenuActions()
     Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) Run.bRaceContactDamage = bEnable; };
 	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
     Actions.Settings=[this](){ToggleSettings();};
-    Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) ChooseSeries(bOn); };
-    Actions.NewSeries = [this]() { if (!PendingMenuLaps) RestartSeries(); };
-    Actions.SeriesProgress = [this](FString& Text) { return SeriesProgress(Text); };
-    Actions.bSeries = SeriesChosen();
+    Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) SeriesDesk.ChooseSeries(bOn); };
+    Actions.NewSeries = [this]() { if (!PendingMenuLaps) SeriesDesk.RestartSeries(); };
+    Actions.SeriesProgress = [this](FString& Text) { return SeriesDesk.SeriesProgress(Text); };
+    Actions.bSeries = SeriesDesk.SeriesChosen();
 	Actions.CycleResolution = [this]() { Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
 	Actions.CycleWindowMode = [this]() { Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { Display.SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
@@ -1129,7 +1129,7 @@ void ARaceSpectatorGameMode::StartRaceAudio(uint32 MenuLaps)
     // This race's drivers are drawn from the common-name pool by the race seed (display only;
     // the sim never sees them). Set before the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
-    RaceRoster::SetSeed(BeginSeriesRace(MenuLaps!=0));
+    RaceRoster::SetSeed(SeriesDesk.BeginSeriesRace(MenuLaps!=0));
     RaceAudio.Init(this,Venue.Track,SimAssetsDir(),SoundStyles,Run.Seed,Run.bFormulaRace,Run.bRoadRace);
     Facts.PitComparison.Reset();
     Facts.PitCompareView={};
@@ -1492,7 +1492,7 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
     const bool bShown=bOnAir && Desk.bHasAppliedShot;
     RaceAudio.SetBroadcastContext(bShown ? TConstArrayView<FRaceAudioOnAir>(Desk.OnAirRing,Desk.OnAirRingSize) : TConstArrayView<FRaceAudioOnAir>(),
         bShown ? Desk.NewestOnAir : -1,IncidentLog.IncidentNotes);
-    UpdateSeries();
+    SeriesDesk.UpdateSeries();
     RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,Playback.PlaySeconds,Replay.bFinishReviewClip,Replay.InstantReplayBroke);
     RaceAudio.Update(*Playback.Recording,P.Seconds,DeltaSeconds,Playback.Speed,!Playback.bPaused && !Playback.bWaiting,
         P.View->GetActorTransform(),CabinCar,bReplay ? -1 : Facts.LeaderFinishFrame,
@@ -1907,7 +1907,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 	}
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
-	UpdateSeriesHud(M);
+	SeriesDesk.UpdateSeriesHud(M);
 	const int32 Row = FillTower(FrameIdx, M);
 	if (bFinal && M.Banner.IsEmpty() && FrameIdx < Facts.LeaderFinishFrame + 5 * SimFrameHz)
 	{
@@ -2921,7 +2921,7 @@ void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Saved results first, then what draws or plays, the widgets, and last the worker with its recording.
-	LeaveSeries();
+	SeriesDesk.LeaveSeries();
 	Garage.EndStudio();
 	Field.GT3RearView.Stop(GetWorld());
 	Pip.BattlePip.Stop();
