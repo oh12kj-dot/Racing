@@ -53,6 +53,7 @@
 #include "RaceGarageRoom.h"
 #include "RaceDirectorDesk.h"
 #include "RaceReplayDesk.h"
+#include "RaceGridShow.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -126,6 +127,7 @@ public:
 	FRaceGarageRoom Garage{*this};
 	FRaceDirectorDesk Desk{*this};
 	FRaceReplayDesk Replay{*this};
+	FRaceGridShow Grid{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -233,17 +235,6 @@ public:
 	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
-	int32 GridShot = INDEX_NONE;
-	bool bGridOpening = false;
-	float GridLensFocal = 0.f;
-	FCameraFocusSettings GridLensFocus;
-	static double GridShowLength() { return 25.0; }
-	bool WantsGridShow() const;
-	void BeginGridShow();
-	double AdvanceGridShow(double DeltaSeconds);
-	void EndGridShow();
-	// The car the grid camera shows as its subject, since when and for how much longer (seconds).
-	int32 GridShownCar(double& Since, double& Left) const;
 	// The series (RaceSpectatorGameModeSeries.cpp). Series is empty when the race stands on its own.
 	struct FSeriesRace
 	{
@@ -262,8 +253,6 @@ public:
 	void LeaveSeries();
 	void SaveSeries(int64 Frame);
 	void UpdateSeriesHud(FHudModel& M) const;
-	void OpenRacePicture();
-	void UpdateGridCamera();
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */

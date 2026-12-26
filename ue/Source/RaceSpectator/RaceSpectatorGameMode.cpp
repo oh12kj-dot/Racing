@@ -1394,7 +1394,7 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 	Field.ApplyPlayback(0.0);
     // The subject transform is first populated by the recorded grid pose.
     if (Run.GaragePhotoCamera.bEnabled) Garage.GarageSetStudio(true);
-	if (WantsGridShow()) { BeginGridShow(); UpdateGridCamera(); }
+	if (Grid.WantsGridShow()) { Grid.BeginGridShow(); Grid.UpdateGridCamera(); }
 	if (Screen.BroadcastIntro)
 	{
 		// Cut from the graphic to the actual stationary grid at frame zero,
@@ -1423,7 +1423,7 @@ void ARaceSpectatorGameMode::BeginMenuTestReport()
 void ARaceSpectatorGameMode::AdvanceClock(float DeltaSeconds)
 {
 	Playback.ClearWaiting();
-	if (!Playback.bPaused) Playback.AdvancePicture((Playback.GridShow < 0.0 ? AdvanceGridShow(DeltaSeconds) : double(DeltaSeconds)) * Playback.Speed);
+	if (!Playback.bPaused) Playback.AdvancePicture((Playback.GridShow < 0.0 ? Grid.AdvanceGridShow(DeltaSeconds) : double(DeltaSeconds)) * Playback.Speed);
 	Playback.HoldAtLiveEdge(Run.bTestDrive);
 	if (Run.bTestDrive) Drive.TickDrive(DeltaSeconds);
 }
@@ -1451,7 +1451,7 @@ void ARaceSpectatorGameMode::MoveCamera(float DeltaSeconds, bool bReplay, bool b
 	}
 	else if (Playback.GridShow < 0.0)
 	{
-		if (Run.VenueOverview.IsEmpty()) { UpdateGridCamera(); }
+		if (Run.VenueOverview.IsEmpty()) { Grid.UpdateGridCamera(); }
 	}
 	else if (Run.bUseDirector)
 	{
@@ -1501,8 +1501,8 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
     if(Playback.GridShow<0.0)
     {
         double Since=0., Left=0.;
-        const int32 Shown=GridShownCar(Since,Left);
-        RaceAudio.UpdateGridShow(Playback.GridShow,GridShowLength(),Playback.Recording->Get(0),Run.TotalLaps,Shown,Since,Left);
+        const int32 Shown=Grid.GridShownCar(Since,Left);
+        RaceAudio.UpdateGridShow(Playback.GridShow,Grid.GridShowLength(),Playback.Recording->Get(0),Run.TotalLaps,Shown,Since,Left);
     }
     // Screen match measurement: while a clip about a car plays, is that car in the picture?
     FRaceAudio::FSpeakingSubject Said;
@@ -1524,7 +1524,7 @@ void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
 		return;
 	}
 	// Before the race every jump goes to its start.
-	if (Playback.GridShow < 0.0) { EndGridShow(); return; }
+	if (Playback.GridShow < 0.0) { Grid.EndGridShow(); return; }
 	Playback.ShowAt(FMath::Clamp(Seconds, 0.0, Playback.LiveEdgeSeconds()));
 	Desk.NoteDirectorJump();
 	if (Replay.InstantReplay.OnAir().IsSet()) { View.MarkReplayCameraCut(); Desk.ForgetShot(); }
@@ -1904,7 +1904,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 		M.RedLights = 0;
 		M.bAtLive = false;
 		if (!Playback.bPaused) { M.StateText = TEXT("GRID"); }
-		if (Playback.GridShow < -GridShowLength() + 6.0) { M.Banner = TEXT("ANY KEY: START THE RACE"); }
+		if (Playback.GridShow < -Grid.GridShowLength() + 6.0) { M.Banner = TEXT("ANY KEY: START THE RACE"); }
 	}
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
@@ -2328,7 +2328,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(cons
 	}
 	else if (Op == TEXT("live")) { GoLive(); }
 	else if (Op == TEXT("waitgrid")) { if (Playback.GridShow < FCString::Atod(*Arg)) { return EScriptStep::Repeat; } }
-	else if (Op == TEXT("seekgrid")) { if (Playback.GridShow < 0.0) { Playback.SetGridClock(FMath::Clamp(FCString::Atod(*Arg), -GridShowLength(), -0.001)); } }
+	else if (Op == TEXT("seekgrid")) { if (Playback.GridShow < 0.0) { Playback.SetGridClock(FMath::Clamp(FCString::Atod(*Arg), -Grid.GridShowLength(), -0.001)); } }
 	else if (Op == TEXT("select")) { Desk.SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
 	else if (Op == TEXT("venueview")) { Run.VenueOverview = Arg; }
