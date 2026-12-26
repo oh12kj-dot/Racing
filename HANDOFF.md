@@ -1,14 +1,19 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 走行の刷新（2026-12-26、ブランチ `driving-v2-20261226`、段階2の入れ替わりの行だけ不合格、KJ の判断待ち）
-- 依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`、契約 `docs/driving/DESIGN-CONTRACT.md`（3.2b が今の経路の形）、経過と数字 `docs/driving/notes.md`、基準 `docs/driving/baseline.md`。
-- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットはすべて切で、切のときの digest 7件（最初の 6000 tick）は基準と同じ。
-- 検証の決まり（KJ）: ログ・CSV で答えられることは走らせない。短い場面だけ走らせ、外れたら打ち切る。フルレースは最後に master へ入れる前の1回だけ。
-- 設計を見直し、経路を「道幅の分け合い」（`share.rs`）に替えた。短い確認でスピンと動けない渋滞はほぼ消え、一列の走りは半分以下。
-- 不合格: 1周目の入れ替わり F5 23（線 25.5）、G5W 25（線 28）。見直しから5回直したので止めた。
-- 残り: 上の判断 → 段階2の独立点検 → 段階3・4 → 段階5（フルレースはここで1回）。R5W の詰まりの1件は、攻め（`Engagement`）の経路が道の外へふくらんだのが原因（段階4の対象）。
-- 計測の道具は `target/driving/`（Git 管理外）: `pick.sh`（選んだレースの最初だけ）、`win.py`・`pace.py`・`why.py`・`hit.py`・`spins.py`（保存した表を読む）。`drive_review` は判断の理由を `*.why.csv` に残す。
-- master へのマージ、push、配布はしていない。
+## 走行の刷新（2026-12-27、ブランチ `driving-v2-20261226`、段階5の途中で一時中断。KJ がコード整理を先にするため）
+- 依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`、契約 `docs/driving/DESIGN-CONTRACT.md`、経過と数字 `docs/driving/notes.md`、基準 `docs/driving/baseline.md`。コードの最後は `fcc43c7a`。動いている計算はない。
+- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットはすべて切（切の digest 7件・6000 tick と1台走りは基準と同じ、`fcc43c7a` と同じ中身で確認）。master へのマージ、push、配布はしていない。
+- 段階 1b〜4 は終わり、独立点検も済み。段階5で見つけて直した2件（まだ独立点検を受けていない）:
+  - `91cc6672`（契約 3.5 F）: 動かない車の後ろで全員が止まり続ける。GT3 雨 seed 8 の完走 14 → 23。
+  - `fcc43c7a`（契約 3.5 G）: 強いブレーキで後輪がロックしたまま回る。GT3 の悪い 8 場面のうち 7 つでスピンが消えた。残る seed 873 は後ろから当てられたもの。
+- 確認済み（`fcc43c7a`）: `sim-driver` 589 件、ブレーキの格子 4/4。`91cc6672` では WASM とネイティブがスイッチありで 12,000 tick 一致。
+- **57 レースの表（`target/driving/v2final`、`final_cmp2.txt`）は `fcc43c7a` より前の版**。参考値で、合否には使えない。
+- 途中で止めた: `collision_eval gt3 836 40 v2`（`fcc43c7a` の版 `target/driving/bin/collision_eval_g3.exe`、結果なし）。直す前は不合格（1周 92.07 秒、線 89.41。リタイア 10、動けない車 16）。Road（`91cc6672` の版）はリタイア 0・動けない車 0 で合格の線の内、Formula はリタイア 1（基準 0）。
+- 直す前の 57 本で外れていた行: 要らないブレーキ −70%、順番待ち −50%、R5W の「抜きにいかない」、F5W の1周目の入れ替わり 21（線 24）、F・G5W の低速群、GT3 の抜きの数、ヘアピン以外の割合、守りの接触 10 件（線 2）。GT3 は 2〜5 周目の横並びも減った（67 → 24 台組・秒）。
+- 再開したらこの順: ① `collision_eval` GT3（と Road・Formula） → ② 57 レースを1回（`run_races.sh`、`dr_g3.exe`）と `driving_compare.py` → ③ `cargo test --release`、全長の digest 7件・1台走り、決定性、WASM、CPU → ④ 動画と並べた比較（`record2.ps1`） → ⑤ `docs/driving/results.md`、TODO、原因台帳 → ⑥ 独立点検1回（上の2件を含む） → ⑦ KJ へ報告。
+- コード整理が master に入ったら、再開の前に取り込みが要る。このブランチは `crates/sim-driver`（`driver.rs`・`interaction.rs`・`predictive.rs` ほか）と `sim-session`・`sim-core` を変えている。動きが変わらない整理なら、切の digest が同じことで確かめられる。
+- 未解決で記録だけ: ピット入口の手前の緊急回避で入口を逃し、ピットの壁のコース側を進むことがある（notes の段階5。前からある規則）。
+- 計測の道具は `target/driving/`（Git 管理外。消すと再開時に作り直しになる）。
 
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master `110d1744`・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
