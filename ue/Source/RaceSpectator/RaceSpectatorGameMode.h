@@ -57,6 +57,7 @@
 #include "RaceDisplayControl.h"
 #include "RaceSeriesDesk.h"
 #include "RaceHudDesk.h"
+#include "RaceMenuFlow.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -69,8 +70,6 @@ class SRaceGarageOverlay;
 class SRaceLoadingOverlay;
 class SRaceSettings;
 struct FRaceStartActions;
-
-enum class ERaceMenuStep : uint8 { Busy, Open, StartRace };
 
 /** What the recording adds up to at the end of a run. */
 struct FRaceTotals
@@ -134,6 +133,7 @@ public:
 	FRaceDisplayControl Display{*this};
 	FRaceSeriesDesk SeriesDesk{*this};
 	FRaceHudDesk HudDesk{*this};
+	FRaceMenuFlow Menu{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -149,16 +149,8 @@ public:
 	void StartRaceAudio(uint32 MenuLaps);
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
-	void AskReturnToStart();
-	void SetWaitingForChoice(bool bWait);
-	void ReadIntroOptions();
-	void TickGarageLoading();
-	bool TickGarageReload();
-	bool TickReturnToStart();
-	uint32 TakeIntroLaps();
 	bool TickMenuTestReport();
 	void TickPreroll();
-	void ShowPreroll(int64 Published, int64 Target);
 	void BeginPlayback(int64 Published, int64 Target);
 	void BeginMenuTestReport();
 	void AdvanceClock(float DeltaSeconds);
@@ -166,9 +158,6 @@ public:
 	void MoveCamera(float DeltaSeconds, bool bReplay, bool bWasReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
-	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
-	ERaceMenuStep TickStartMenu(uint32& RaceLaps);
-	FRaceStartActions StartMenuActions();
 	void TickMenuTests();
 	void ReadSavedSettings();
 	void ReadCommandLine();
@@ -176,34 +165,15 @@ public:
 	bool ReadMenuTests();
 	void ReadGarageTravel();
 	bool WantsStartMenu() const;
-	void RemoveStartMenu();
-	bool QueueBroadcastIntro(uint32 Laps);
-	void RemoveBroadcastIntro();
-	void TraceBroadcastIntro(const TCHAR* Stage, int64 Published=0, int64 Target=0);
-	uint32 BroadcastIntroPendingLaps = 0;
-	uint64 BroadcastIntroQueuedFrame = 0;
-	bool bGridPreviewShown = false;
-	bool bForceBroadcastIntro = false;
-	void FocusStartMenu();
-    void ToggleSettings();
-    void CloseSettings(bool bRestore=true);
-    void FocusSettings();
     void TickSettingsTest(double MenuAge);
     FString SettingsReport() const;
-    bool bSettingsPriorPaused=false, bSettingsPriorCapture=false, bSettingsPriorCursor=true;
 	FString SettingsTestReport, SettingsTestCapture;
     double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
     int32 SettingsTestExit=0;
 	void ReportStartMenuTest();
-	bool bWaitingForRaceChoice = false;
-	bool bRefocusStartMenu = false;
-	bool bStartMenuCaptureRequested = false;
-	bool bStartMenuTestInputSent = false;
-	uint32 PendingMenuLaps = 0;
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
     bool bStartMenuTestDamage = false;
-	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
 	FString StartMenuCapturePath;
 	FString StartMenuHudCapturePath;
@@ -250,13 +220,6 @@ public:
 	void KeyInspect();
 	void KeyCockpit();
     void HandleEscape();
-    void OpenStartMenuPrompt();
-    void CloseStartMenuPrompt(bool bRestore);
-    void ChooseStartMenuReturn(bool bReturn);
-    bool bReturnToStartPending=false;
-    bool bReturnPromptPriorPaused=false;
-    bool bReturnPromptPriorCapture=false;
-    bool bReturnPromptPriorCursor=false;
     bool bMenuRoundTripFirst=false;
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
@@ -283,11 +246,6 @@ public:
 	double ScriptWaitUntil = 0.0;
 	FKey PendingRelease;
 	bool bShiftHeld = false;
-
-    int32 LoadingHoldFrames = 0;     // frames the card must be drawn before a blocking load starts
-    int32 LoadingShownFrames = 0;    // frames since the garage / drive became playable
-    void ShowLoading(const TCHAR* Subtitle);
-    void HideLoading();
 
     void KeyScreenshot();
 	UPROPERTY()

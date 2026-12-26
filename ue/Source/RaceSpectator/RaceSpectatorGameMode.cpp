@@ -139,11 +139,11 @@ void ARaceSpectatorGameMode::BeginPlay()
 	ReadSavedSettings();
 	ReadCommandLine();
 	if (RunSettingsSelfTests()) return;
-	ReadIntroOptions();
+	Menu.ReadIntroOptions();
 	if (!ReadMenuTests()) return;
 	ReadGarageTravel();
-	SetWaitingForChoice(WantsStartMenu());
-	if (!bWaitingForRaceChoice) StartRace();
+	Menu.SetWaitingForChoice(WantsStartMenu());
+	if (!Menu.bWaitingForRaceChoice) StartRace();
 }
 
 /** What the viewer chose last time: display, sound, cockpit motion, battle window, control bar. */
@@ -285,7 +285,7 @@ void ARaceSpectatorGameMode::ReadGarageTravel()
 		Run.bFormulaRace = GarageOpt.Equals(TEXT("formula"), ESearchCase::IgnoreCase);
 		Run.GarageStartIndex = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GarageCar")));
 		Run.bTestDrive = UGameplayStatics::HasOption(OptionsString, TEXT("TestDrive"));
-		PendingMenuLaps = 5;
+		Menu.PendingMenuLaps = 5;
 	}
 }
 
@@ -308,149 +308,6 @@ bool ARaceSpectatorGameMode::WantsStartMenu() const
 	return UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
         !Run.SettingsTest.IsEmpty() || Run.StartMenuTestLaps > 0 ||
 		(Run.bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
-}
-
-void ARaceSpectatorGameMode::FocusStartMenu()
-{
-	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (!PC || !Screen.StartMenu) return;
-	PC->bShowMouseCursor = true;
-	FInputModeGameAndUI Mode;
-	Mode.SetWidgetToFocus(Screen.StartMenu);
-	Mode.SetHideCursorDuringCapture(false);
-	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	PC->SetInputMode(Mode);
-	if (FSlateApplication::IsInitialized())
-	{
-		FSlateApplication::Get().SetKeyboardFocus(Screen.StartMenu, EFocusCause::SetDirectly);
-	}
-}
-
-void ARaceSpectatorGameMode::FocusSettings()
-{
-    auto* PC=GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-    if(!Screen.SettingsPanel || !PC) return;
-    PC->bShowMouseCursor=true;
-    FInputModeUIOnly Mode;
-    Mode.SetWidgetToFocus(Screen.SettingsPanel);
-    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-    PC->SetInputMode(Mode);
-    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Screen.SettingsPanel,EFocusCause::SetDirectly);
-}
-
-void ARaceSpectatorGameMode::ToggleSettings()
-{
-    if(Screen.SettingsPanel) { CloseSettings(); return; }
-    auto* World=GetWorld();
-    auto* Viewport=World ? World->GetGameViewport() : nullptr;
-    auto* PC=World ? World->GetFirstPlayerController() : nullptr;
-    if(!PC || !Viewport) return;
-    bSettingsPriorPaused=Playback.bPaused;
-    bSettingsPriorCapture=Cabin.bCockpitMouseCaptured;
-    bSettingsPriorCursor=PC->bShowMouseCursor;
-    if(bSettingsPriorCapture) Cabin.SetCockpitMouseCapture(false);
-    Playback.SetPaused(true);
-
-    FRaceSettingsActions Actions;
-    Actions.Choice=[this](ERaceSetting Id)
-    {
-        const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-        switch(Id)
-        {
-        case ERaceSetting::Resolution: return RaceDisplayPresets::Find(Display.DisplayPreset,Display.bDisplayUpscaled);
-        case ERaceSetting::Window:
-        {
-            const auto Mode=GS ? GS->GetFullscreenMode() : EWindowMode::Windowed;
-            return Mode==EWindowMode::Windowed?0:Mode==EWindowMode::WindowedFullscreen?1:2;
-        }
-        case ERaceSetting::HdrPaperWhite: return Display.HdrPaperWhiteIndex();
-        default: return int32(INDEX_NONE);
-        }
-    };
-    Actions.Choose=[this](ERaceSetting Id,int32 I)
-    {
-        static const EWindowMode::Type Modes[]={EWindowMode::Windowed,EWindowMode::WindowedFullscreen,EWindowMode::Fullscreen};
-        if(Id==ERaceSetting::Resolution && I>=0 && I<RaceDisplayPresets::Count)
-            Display.SetDisplayResolution(RaceDisplayPresets::Table[I].Output,RaceDisplayPresets::Table[I].bUpscaled);
-        if(Id==ERaceSetting::Window && I>=0 && I<UE_ARRAY_COUNT(Modes)) Display.SetDisplayWindowMode(Modes[I]);
-        if(Id==ERaceSetting::HdrPaperWhite) Display.SetHdrPaperWhite(I);
-        FocusSettings(); // a changed window takes the focus away
-    };
-    Actions.Enabled=[this](ERaceSetting Id)
-    {
-        switch(Id)
-        {
-        case ERaceSetting::Hdr: return Display.IsHdrEnabled();
-        case ERaceSetting::MasterSound: return !RaceAudio.IsMuted();
-        case ERaceSetting::TeamRadio: return RaceAudio.IsRadioEnabled();
-        case ERaceSetting::Commentary: return RaceAudio.IsCommentaryEnabled();
-        case ERaceSetting::SubtitleEnglish: return RaceAudio.SubtitleEnabled(ERaceSubtitle::English);
-        case ERaceSetting::SubtitleJapanese: return RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
-        case ERaceSetting::BattlePip: return Pip.BattlePip.IsEnabled();
-        case ERaceSetting::Surround: return RaceAudio.IsSurround();
-        case ERaceSetting::ControlsAutoHide: return HudDesk.bControlsAutoHide;
-        default: return false;
-        }
-    };
-    Actions.Toggle=[this](ERaceSetting Id)
-    {
-        switch(Id)
-        {
-        case ERaceSetting::Hdr: Display.ToggleHdr(); FocusSettings(); break;
-        case ERaceSetting::MasterSound: RaceAudio.ToggleMute(); break;
-        case ERaceSetting::TeamRadio: RaceAudio.ToggleRadio(); break;
-        case ERaceSetting::Commentary: RaceAudio.ToggleCommentary(); break;
-        case ERaceSetting::SubtitleEnglish: RaceAudio.ToggleSubtitle(ERaceSubtitle::English); break;
-        case ERaceSetting::SubtitleJapanese: RaceAudio.ToggleSubtitle(ERaceSubtitle::Japanese); break;
-        case ERaceSetting::BattlePip:
-            Pip.BattlePip.SetEnabled(!Pip.BattlePip.IsEnabled());
-            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),Pip.BattlePip.IsEnabled(),GGameUserSettingsIni);
-            break;
-        case ERaceSetting::Surround: RaceAudio.SetSurround(!RaceAudio.IsSurround()); break;
-        case ERaceSetting::ControlsAutoHide: HudDesk.SetControlsAutoHide(!HudDesk.bControlsAutoHide); break;
-        default: break;
-        }
-    };
-    // The four volume rows are in the order of ERaceAudioBus.
-    static const auto Bus=[](ERaceSetting Id) { return static_cast<ERaceAudioBus>(int32(Id)-int32(ERaceSetting::RadioVolume)); };
-    static_assert(int32(ERaceSetting::LiveVolume)-int32(ERaceSetting::RadioVolume)==int32(ERaceAudioBus::Live));
-    Actions.Level=[this](ERaceSetting Id) { return Id==ERaceSetting::CabinMotion ? Cabin.CabinMotionStrength : RaceAudio.GetVolume(Bus(Id)); };
-    Actions.SetLevel=[this](ERaceSetting Id,float V) { if(Id==ERaceSetting::CabinMotion) Cabin.SetCabinMotion(V); else RaceAudio.SetVolume(Bus(Id),V); };
-    Actions.HdrAvailable=[this]() { return Display.IsHdrAvailable(); };
-    Actions.DisplayStatus=[this]()
-    {
-        const auto* ViewportClient=GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
-        const FIntPoint ViewSize=ViewportClient && ViewportClient->Viewport ? ViewportClient->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-        return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
-            ViewSize.X,ViewSize.Y,Display.DisplayRenderSize.X,Display.DisplayRenderSize.Y));
-    };
-    Actions.Flush=[this](){RaceAudio.SaveSettings();};
-    Actions.Close=[this](){CloseSettings();};
-    SAssignNew(Screen.SettingsPanel,SRaceSettings,MoveTemp(Actions));
-    Viewport->AddViewportWidgetContent(Screen.SettingsPanel.ToSharedRef(),90);
-    FocusSettings();
-}
-
-void ARaceSpectatorGameMode::CloseSettings(bool bRestore)
-{
-    if(!Screen.SettingsPanel) return;
-    RaceAudio.SaveSettings();
-    if(GetWorld() && GetWorld()->GetGameViewport())
-        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Screen.SettingsPanel.ToSharedRef());
-    Screen.SettingsPanel.Reset();
-    if(!bRestore || !GetWorld()) return;
-    Playback.SetPaused(bSettingsPriorPaused);
-    if(Screen.StartMenu) { FocusStartMenu(); return; }
-    if(Cabin.bCockpit && bSettingsPriorCapture) { Cabin.SetCockpitMouseCapture(true); return; }
-    if(auto* PC=GetWorld()->GetFirstPlayerController())
-    {
-        PC->bShowMouseCursor=bSettingsPriorCursor;
-        FInputModeGameAndUI Mode;
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        PC->SetInputMode(Mode);
-        if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
-    }
 }
 
 FString ARaceSpectatorGameMode::SettingsReport() const
@@ -498,197 +355,33 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
     SettingsTestFinishedAt=MenuAge;
 }
 
-void ARaceSpectatorGameMode::SetWaitingForChoice(bool bWait)
-{
-	bWaitingForRaceChoice = bWait;
-}
-
-void ARaceSpectatorGameMode::ReadIntroOptions()
-{
-	bForceBroadcastIntro = FSimAppOptions::Get().bEnableBroadcastIntro;
-	FSimAppOptions::Get().BroadcastIntroCapture.Read(Reports.BroadcastIntroCapturePath);
-	FSimAppOptions::Get().BroadcastIntroReport.Read(Reports.BroadcastIntroReportPath);
-}
-
-ERaceMenuStep ARaceSpectatorGameMode::TickStartMenu(uint32& RaceLaps)
-{
-	if (PendingMenuLaps)
-	{
-		const uint32 Laps = PendingMenuLaps;
-		if (Run.bGarage)
-		{
-			// The race build below blocks for seconds: put the loading card on screen first.
-			if (!Screen.LoadingOverlay.IsValid()) { ShowLoading(Run.bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; return ERaceMenuStep::Busy; }
-			if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return ERaceMenuStep::Busy; }
-		}
-		bWaitingForRaceChoice = false;
-		RemoveStartMenu();
-		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
-		if (!Run.bGarage && QueueBroadcastIntro(Laps)) return ERaceMenuStep::Busy;
-		RaceLaps = Laps;
-		return ERaceMenuStep::StartRace;
-	}
-	if (!Screen.StartMenu)
-	{
-		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return ERaceMenuStep::Busy;
-		SAssignNew(Screen.StartMenu, SRaceStartMenu, StartMenuActions());
-		Viewport->AddViewportWidgetContent(Screen.StartMenu.ToSharedRef(), 20);
-		StartMenuShownAt = FPlatformTime::Seconds();
-		bRefocusStartMenu = true;
-	}
-	if (bRefocusStartMenu)
-	{
-		if(!Screen.SettingsPanel) FocusStartMenu();
-		bRefocusStartMenu = false;
-	}
-	return ERaceMenuStep::Open;
-}
-
-/** What the buttons and keys of the start menu do. */
-FRaceStartActions ARaceSpectatorGameMode::StartMenuActions()
-{
-	FRaceStartActions Actions;
-	Actions.Formula = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Run.bFormulaRace = true; Run.bRoadRace = false;
-        PendingMenuLaps = Laps;
-    };
-    Actions.Road = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Run.bFormulaRace = false; Run.bRoadRace = true;
-        PendingMenuLaps = Laps;
-    };
-    Actions.Garage = [this](int32 ClassIndex)
-    {
-        if (PendingMenuLaps) return;
-        Run.bGarage = true;
-        Run.bFormulaRace = ClassIndex==1; Run.bRoadRace = ClassIndex==2;
-        PendingMenuLaps = 5;
-    };
-    Actions.Start = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Run.bFormulaRace = Run.bRoadRace = false;
-        PendingMenuLaps = Laps;
-    };
-	Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) Run.bRaceRain = bRain; };
-    Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) Run.bRaceContactDamage = bEnable; };
-	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
-    Actions.Settings=[this](){ToggleSettings();};
-    Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) SeriesDesk.ChooseSeries(bOn); };
-    Actions.NewSeries = [this]() { if (!PendingMenuLaps) SeriesDesk.RestartSeries(); };
-    Actions.SeriesProgress = [this](FString& Text) { return SeriesDesk.SeriesProgress(Text); };
-    Actions.bSeries = SeriesDesk.SeriesChosen();
-	Actions.CycleResolution = [this]() { Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
-	Actions.CycleWindowMode = [this]() { Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
-	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { Display.SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
-	Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { Display.SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
-	Actions.DisplayStatus = [this]()
-	{
-		const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-		const EWindowMode::Type Mode = Settings ? Settings->GetFullscreenMode() : EWindowMode::Windowed;
-		const TCHAR* ModeText = Mode == EWindowMode::Fullscreen ? TEXT("Fullscreen") :
-			Mode == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed");
-		return FText::FromString(FString::Printf(TEXT("DISPLAY   /   %d x %d%s   /   %s"),
-			Display.DisplayPreset.X, Display.DisplayPreset.Y, Display.bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
-	};
-	return Actions;
-}
-
 /** Verification: presses what a user would press, once the menu has been open for a moment. */
 void ARaceSpectatorGameMode::TickMenuTests()
 {
-	const double MenuAge = FPlatformTime::Seconds() - StartMenuShownAt;
+	const double MenuAge = FPlatformTime::Seconds() - Menu.StartMenuShownAt;
     if(!Run.SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
-	if (!bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
+	if (!Menu.bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
 	{
 		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
-		bStartMenuCaptureRequested = true;
+		Menu.bStartMenuCaptureRequested = true;
 	}
 	// Verification: press the menu's own Garage key (V), as a user would.
-	if (bCmdGarageMenuTest && !bStartMenuTestInputSent && MenuAge >= 1.)
+	if (bCmdGarageMenuTest && !Menu.bStartMenuTestInputSent && MenuAge >= 1.)
 	{
-		bStartMenuTestInputSent = true;
+		Menu.bStartMenuTestInputSent = true;
 		const FKeyEvent Event(EKeys::V, FModifierKeysState(), 0, false, 0, 0);
 		Screen.StartMenu->OnKeyDown(Screen.StartMenu->GetCachedGeometry(), Event);
 	}
-	if (Run.StartMenuTestLaps && !bStartMenuTestInputSent && MenuAge >= 1.)
+	if (Run.StartMenuTestLaps && !Menu.bStartMenuTestInputSent && MenuAge >= 1.)
 	{
-		bStartMenuTestInputSent = true;
-		if (Playback.Worker || Playback.Recording || PendingMenuLaps ||
+		Menu.bStartMenuTestInputSent = true;
+		if (Playback.Worker || Playback.Recording || Menu.PendingMenuLaps ||
 			!Screen.StartMenu->RunInputCheck(Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage, bStartMenuTestFormula, bStartMenuTestRoad)
-            || Run.bRoadRace != bStartMenuTestRoad || Run.bFormulaRace != bStartMenuTestFormula || PendingMenuLaps != Run.StartMenuTestLaps || Run.bRaceRain != bStartMenuTestRain || Run.bRaceContactDamage != bStartMenuTestDamage)
+            || Run.bRoadRace != bStartMenuTestRoad || Run.bFormulaRace != bStartMenuTestFormula || Menu.PendingMenuLaps != Run.StartMenuTestLaps || Run.bRaceRain != bStartMenuTestRain || Run.bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
 		}
 	}
-}
-
-void ARaceSpectatorGameMode::ShowLoading(const TCHAR* Subtitle)
-{
-    if (Screen.LoadingOverlay.IsValid()) return;
-    auto* World = GetWorld();
-    if (!World || !World->GetGameViewport()) return;
-    SAssignNew(Screen.LoadingOverlay, SRaceLoadingOverlay, FString(Subtitle));
-    World->GetGameViewport()->AddViewportWidgetContent(Screen.LoadingOverlay.ToSharedRef(), 100);
-    LoadingShownFrames = 0;
-}
-
-void ARaceSpectatorGameMode::HideLoading()
-{
-    if (!Screen.LoadingOverlay.IsValid()) return;
-    if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen.LoadingOverlay.ToSharedRef());
-    Screen.LoadingOverlay.Reset();
-}
-
-void ARaceSpectatorGameMode::RemoveStartMenu()
-{
-	if (Screen.StartMenu && GetWorld() && GetWorld()->GetGameViewport())
-	{
-		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Screen.StartMenu.ToSharedRef());
-	}
-	Screen.StartMenu.Reset();
-}
-
-bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
-{
-	// Normal menu starts get the card. Existing unattended menu regressions stay
-	// fast and unchanged unless explicitly probing this presentation.
-	if (!bForceBroadcastIntro && (Run.StartMenuTestLaps || FApp::IsUnattended() ||
-		FSimAppOptions::Get().bRenderOffscreen || FSimAppOptions::Get().bNullRhi)) return false;
-	auto* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
-	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
-
-	SAssignNew(Screen.BroadcastIntro, SRaceBroadcastIntro, Laps, Run.bRaceRain, Run.bFormulaRace, Run.bRoadRace)
-		.Visibility(EVisibility::HitTestInvisible);
-	Viewport->AddViewportWidgetContent(Screen.BroadcastIntro.ToSharedRef(), 30);
-	BroadcastIntroPendingLaps = Laps;
-	BroadcastIntroQueuedFrame = GFrameCounter;
-	TraceBroadcastIntro(TEXT("card"));
-	return true;
-}
-
-void ARaceSpectatorGameMode::TraceBroadcastIntro(const TCHAR* Stage, int64 Published, int64 Target)
-{
-	if (Reports.BroadcastIntroReportPath.IsEmpty()) return;
-	const FRaceSubtitleText IntroSubtitle = RaceAudio.CurrentSubtitle();
-	FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s frame=%llu painted=%d published=%lld target=%lld live_s=%.3f subtitle=%d\n"),
-		Stage, static_cast<unsigned long long>(GFrameCounter), Screen.BroadcastIntro && Screen.BroadcastIntro->HasPainted(),
-		static_cast<long long>(Published), static_cast<long long>(Target), Playback.PlaySeconds,
-			!IntroSubtitle.English.IsEmpty() || !IntroSubtitle.Japanese.IsEmpty()),
-		*Reports.BroadcastIntroReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
-		&IFileManager::Get(), FILEWRITE_Append);
-}
-
-void ARaceSpectatorGameMode::RemoveBroadcastIntro()
-{
-	BroadcastIntroPendingLaps = 0;
-	if (Screen.BroadcastIntro && GetWorld() && GetWorld()->GetGameViewport())
-		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Screen.BroadcastIntro.ToSharedRef());
-	Screen.BroadcastIntro.Reset();
 }
 
 void ARaceSpectatorGameMode::ReportStartMenuTest()
@@ -748,7 +441,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         }
         FKeyEvent Cancel(EKeys::Escape,FModifierKeysState(),0,false,0,0);
         Screen.StartMenuPrompt->OnKeyDown(Screen.StartMenuPrompt->GetCachedGeometry(),Cancel);
-        if(Screen.StartMenuPrompt || Playback.bPaused!=bWasPaused || bReturnToStartPending)
+        if(Screen.StartMenuPrompt || Playback.bPaused!=bWasPaused || Menu.bReturnToStartPending)
         {
             Fail(TEXT("Cancel did not restore playback"),4);
             return;
@@ -761,7 +454,7 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
         }
         FKeyEvent Confirm(EKeys::Enter,FModifierKeysState(),0,false,0,0);
         Screen.StartMenuPrompt->OnKeyDown(Screen.StartMenuPrompt->GetCachedGeometry(),Confirm);
-        if(!bReturnToStartPending)
+        if(!Menu.bReturnToStartPending)
         {
             Fail(TEXT("Confirm did not queue a return to the start menu"),4);
             return;
@@ -1181,23 +874,23 @@ void ARaceSpectatorGameMode::SaveLastRaceSetup(const FRacePlan& Plan) const
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	TickGarageLoading();
-	if (TickGarageReload() || TickReturnToStart()) return;
+	Menu.TickGarageLoading();
+	if (Menu.TickGarageReload() || Menu.TickReturnToStart()) return;
 	Display.RefreshDisplayRenderScale();
-	if (bWaitingForRaceChoice)
+	if (Menu.bWaitingForRaceChoice)
 	{
 		uint32 Laps = 0;
-		const ERaceMenuStep Step = TickStartMenu(Laps);
+		const ERaceMenuStep Step = Menu.TickStartMenu(Laps);
 		if (Step == ERaceMenuStep::StartRace) StartRace(Laps);
 		else if (Step == ERaceMenuStep::Open) TickMenuTests();
 		return;
 	}
-	if (BroadcastIntroPendingLaps)
+	if (Menu.BroadcastIntroPendingLaps)
 	{
-		const uint32 Laps = TakeIntroLaps();
+		const uint32 Laps = Menu.TakeIntroLaps();
 		if (!Laps) return;
 		StartRace(Laps);
-		if (Screen.BroadcastIntro && Playback.Worker) TraceBroadcastIntro(TEXT("worker"));
+		if (Screen.BroadcastIntro && Playback.Worker) Menu.TraceBroadcastIntro(TEXT("worker"));
 	}
 	if (Playback.Phase == ERacePhase::Done || !Playback.Worker) return;
 	if (Playback.Worker->HasFailed())
@@ -1264,72 +957,6 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	else if (Run.RunSeconds > 0.0 && Playback.PlaySeconds >= Run.RunSeconds - 1e-9) FinishRun();
 }
 
-void ARaceSpectatorGameMode::TickGarageLoading()
-{
-    if (Run.bGarage && !Run.GaragePhotoCamera.bEnabled)
-    {
-        if (!Screen.LoadingOverlay.IsValid() && LoadingShownFrames == 0 && !Screen.GarageOverlay.IsValid()) { ShowLoading(Run.bTestDrive ? TEXT("Test drive") : TEXT("Garage")); LoadingHoldFrames = 3; }
-        if (Screen.LoadingOverlay.IsValid() && Screen.GarageOverlay.IsValid() && Garage.GarageReloadOptions.IsEmpty()
-            && Playback.Recording && Playback.Recording->NumPublished() > 0 && ++LoadingShownFrames > 20)
-        {
-            HideLoading();
-            LoadingShownFrames = -1; // done: never show again in this world
-        }
-    }
-}
-
-/** Another garage class or the test drive was asked for. True: this world is about to be replaced. */
-bool ARaceSpectatorGameMode::TickGarageReload()
-{
-	if (Garage.GarageReloadOptions.IsEmpty()) return false;
-    // Draw the loading card first: the level load below blocks, and the last drawn frame stays up.
-    if (!Screen.LoadingOverlay.IsValid())
-    {
-        ShowLoading(Run.bTestDrive || Garage.GarageReloadOptions.Contains(TEXT("TestDrive=1")) ? TEXT("Test drive") : TEXT("Garage"));
-        LoadingHoldFrames = 3;
-        return true;
-    }
-    if (LoadingHoldFrames > 0) { --LoadingHoldFrames; return true; }
-    const FString Options=Garage.TakeGarageReload();
-    const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
-    if(!Map.IsEmpty())
-    {
-        RaceAudio.SaveSettings();
-        UGameplayStatics::OpenLevel(this,FName(*Map),true,Options);
-    }
-    return true;
-}
-
-/** True: the viewer goes back to the start menu and this world is about to be replaced. */
-bool ARaceSpectatorGameMode::TickReturnToStart()
-{
-	if (!bReturnToStartPending) return false;
-    bReturnToStartPending=false;
-    const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
-    if(Map.IsEmpty())
-    {
-        CloseStartMenuPrompt(true);
-        return true;
-    }
-    RaceAudio.SaveSettings();
-    // Non-seamless travel gives the next race a new world, worker, replay and widget tree.
-    // EndPlay releases the current recording, render actors and input before the new menu.
-    UGameplayStatics::OpenLevel(this,FName(*Map),true,TEXT("SpectatorMenuReturned=1"));
-    return true;
-}
-
-/** The laps of the race waiting behind the opening card, or 0 while the card is not on screen yet. */
-uint32 ARaceSpectatorGameMode::TakeIntroLaps()
-{
-	// Give Slate a render opportunity before synchronous map preparation. A
-	// minimized or unattached window must not wait indefinitely for a paint.
-	if (!Screen.BroadcastIntro->HasPainted() && GFrameCounter <= BroadcastIntroQueuedFrame) return 0;
-	const uint32 Laps = BroadcastIntroPendingLaps;
-	BroadcastIntroPendingLaps = 0;
-	TraceBroadcastIntro(TEXT("setup"));
-	return Laps;
-}
-
 bool ARaceSpectatorGameMode::TickMenuTestReport()
 {
 	if (!(Run.StartMenuTestLaps && StartMenuHudCaptureAt > 0. && FPlatformTime::Seconds() - StartMenuHudCaptureAt > .5)) return false;
@@ -1343,34 +970,8 @@ void ARaceSpectatorGameMode::TickPreroll()
 	const int64 Published = Playback.Recording->NumPublished();
 	const int64 Needed = static_cast<int64>(Run.PrerollSeconds * SimFrameHz) + 1;
 	const int64 Target = FMath::Min(Needed, Playback.Recording->MaxFrames());
-	if (Screen.BroadcastIntro) ShowPreroll(Published, Target);
+	if (Screen.BroadcastIntro) Menu.ShowPreroll(Published, Target);
 	if (Published >= Target || (Playback.Worker->IsFinished() && Published > 0)) BeginPlayback(Published, Target);
-}
-
-void ARaceSpectatorGameMode::ShowPreroll(int64 Published, int64 Target)
-{
-	// Loading only prepares the card. The first Playing tick owns the grid call.
-	Screen.BroadcastIntro->SetPrerollProgress(Published, Target);
-	if (Published > 0)
-	{
-		const auto& GridFrame = Playback.Recording->Get(0);
-		if (!bGridPreviewShown && GridFrame.ClassCount >= 5)
-		{
-			FString Line = FString::Printf(TEXT("FRONT ROW   #%u / #%u      WATCH   #%u  (P5)"),
-				GridFrame.Classification[0]+1, GridFrame.Classification[1]+1, GridFrame.Classification[4]+1);
-			if (RaceRoster::Enabled())
-			{
-				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
-				for (int32 P = 0; P < 5; ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
-			}
-			Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
-			bGridPreviewShown = true;
-			TraceBroadcastIntro(TEXT("grid_preview"), Published, Target);
-			if (!Reports.BroadcastIntroCapturePath.IsEmpty())
-				FScreenshotRequest::RequestScreenshot(Reports.BroadcastIntroCapturePath, true, false);
-		}
-	}
 }
 
 /** From the opening card (or the first recorded frame) to the first picture. The order matters. */
@@ -1400,8 +1001,8 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 		// never to an uninitialized view or to an already-running race.
 		if (Run.bUseDirector && Desk.Director && AppCam && Playback.GridShow >= 0.0) Desk.UpdateDirector(0.f);
 		if (!Screen.Hud && !Run.bNoHud) { CreateHud(); BindKeys(); }
-		TraceBroadcastIntro(TEXT("live"), Published, Target);
-		RemoveBroadcastIntro();
+		Menu.TraceBroadcastIntro(TEXT("live"), Published, Target);
+		Menu.RemoveBroadcastIntro();
 	}
 	if (Run.StartMenuTestLaps) BeginMenuTestReport();
 }
@@ -1496,7 +1097,7 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
     RaceAudio.SetReplay(bReplay ? &*Insert : nullptr,Playback.PlaySeconds,Replay.bFinishReviewClip,Replay.InstantReplayBroke);
     RaceAudio.Update(*Playback.Recording,P.Seconds,DeltaSeconds,Playback.Speed,!Playback.bPaused && !Playback.bWaiting,
         P.View->GetActorTransform(),CabinCar,bReplay ? -1 : Facts.LeaderFinishFrame,
-        bOnAir, Run.TotalLaps, Playback.PassCache, bGridPreviewShown && P.Seconds<.75 && Playback.GridShow>=0.0);
+        bOnAir, Run.TotalLaps, Playback.PassCache, Menu.bGridPreviewShown && P.Seconds<.75 && Playback.GridShow>=0.0);
     if(Playback.GridShow<0.0)
     {
         double Since=0., Left=0.;
@@ -1596,8 +1197,8 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudDesk.HudActions->ToggleHelp = [this]() { HudDesk.ToggleHelp(); };
 	HudDesk.HudActions->ToggleBoard = [this]() { HudDesk.ToggleBoard(); };
 	HudDesk.HudActions->ToggleTower = [this]() { HudDesk.ToggleTower(); };
-    HudDesk.HudActions->ToggleSettings = [this]() { ToggleSettings(); };
-    HudDesk.HudActions->OpenStartMenu = [this]() { OpenStartMenuPrompt(); };
+    HudDesk.HudActions->ToggleSettings = [this]() { Menu.ToggleSettings(); };
+    HudDesk.HudActions->OpenStartMenu = [this]() { Menu.OpenStartMenuPrompt(); };
 	HudDesk.HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { Display.SetDisplayResolution(Size,bUpscaled); };
 	HudDesk.HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { Display.SetDisplayWindowMode(Mode); };
 	SAssignNew(Screen.Hud, SRaceHud, Screen.HudModel, HudDesk.HudActions).Visibility(EVisibility::Visible);
@@ -1666,7 +1267,7 @@ void ARaceSpectatorGameMode::BindKeys()
 		Press(EKeys::R, [this]() { Garage.GarageResetView(); });
 		Press(EKeys::I, [this]() { Garage.GarageCycleView(); });
 		Press(EKeys::L, [this]() { Garage.GarageSetStudio(!Garage.bGarageStudio); });
-		Press(EKeys::F8, [this]() { ToggleSettings(); });
+		Press(EKeys::F8, [this]() { Menu.ToggleSettings(); });
 		Press(EKeys::Escape, [this]() { HandleEscape(); });
 		Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
 		Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
@@ -1682,7 +1283,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	Press(EKeys::Home, [this]() { SeekSeconds(0.0); });
 	Press(EKeys::L, [this]() { GoLive(); });
 	Press(EKeys::N, [this]() { NextPass(); });
-    Press(EKeys::F8, [this]() { ToggleSettings(); });
+    Press(EKeys::F8, [this]() { Menu.ToggleSettings(); });
     Press(EKeys::M, [this]() { ToggleRaceAudio(); });
     Press(EKeys::J, [this]() { ToggleTeamRadio(); });
     Press(EKeys::K, [this]() { ToggleCommentary(); });
@@ -1904,7 +1505,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const F
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op key=%s"), *Arg);
 		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
 	}
-	else if (Op==TEXT("settingspanel")) { ToggleSettings(); }
+	else if (Op==TEXT("settingspanel")) { Menu.ToggleSettings(); }
 	else if (Op==TEXT("hudsettings"))
 	{
         if (Screen.Hud && HudDesk.PlaybackBarVisible() && !Cabin.bCockpitMouseCaptured && HudDesk.HudActions->ToggleSettings)
@@ -2401,8 +2002,8 @@ void ARaceSpectatorGameMode::WriteCameraReports() const
 
 void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 {
-	if (Screen.BroadcastIntro) TraceBroadcastIntro(TEXT("failed"));
-	RemoveBroadcastIntro();
+	if (Screen.BroadcastIntro) Menu.TraceBroadcastIntro(TEXT("failed"));
+	Menu.RemoveBroadcastIntro();
 	Playback.EndPlayback();
 	UE_LOG(LogRaceSpectator, Error, TEXT("SIMAPP error %s"), *What);
 	if (!FApp::IsUnattended())
@@ -2423,15 +2024,15 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Garage.EndStudio();
 	Field.GT3RearView.Stop(GetWorld());
 	Pip.BattlePip.Stop();
-	CloseStartMenuPrompt(false);
-	if (Screen.SettingsPanel) CloseSettings(false);
+	Menu.CloseStartMenuPrompt(false);
+	if (Screen.SettingsPanel) Menu.CloseSettings(false);
 	RaceAudio.Stop();
 	Field.PitCrew.Stop();
 	Garage.RemoveGarageOverlay();
-	HideLoading(); // the next world draws its own card from its first tick
+	Menu.HideLoading(); // the next world draws its own card from its first tick
 	Field.ReleaseWheels();
-	RemoveStartMenu();
-	RemoveBroadcastIntro();
+	Menu.RemoveStartMenu();
+	Menu.RemoveBroadcastIntro();
 	HudDesk.RemoveHud();
 	Playback.ReleaseRecording();
 	Super::EndPlay(EndPlayReason);
@@ -2510,70 +2111,13 @@ void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
     Cine->CurrentFocalLength = FMath::Clamp(Cine->CurrentFocalLength * FMath::Pow(1.18f, Delta), 8.f, 300.f);
 }
 
-void ARaceSpectatorGameMode::AskReturnToStart()
-{
-    bReturnToStartPending=true;
-}
-
-void ARaceSpectatorGameMode::OpenStartMenuPrompt()
-{
-    if(Screen.StartMenu || Screen.SettingsPanel || Screen.StartMenuPrompt || bReturnToStartPending || !Playback.Worker || Playback.Phase==ERacePhase::Done) return;
-    auto* World=GetWorld();
-    auto* Viewport=World?World->GetGameViewport():nullptr;
-    auto* PC=World?World->GetFirstPlayerController():nullptr;
-    if(!Viewport || !PC) return;
-    bReturnPromptPriorPaused=Playback.bPaused;
-    bReturnPromptPriorCapture=Cabin.bCockpitMouseCaptured;
-    bReturnPromptPriorCursor=PC->bShowMouseCursor;
-    if(bReturnPromptPriorCapture) Cabin.SetCockpitMouseCapture(false);
-    Playback.SetPaused(true);
-    SAssignNew(Screen.StartMenuPrompt,SRaceMenuReturnPrompt,TFunction<void(bool)>(
-        [this](bool bReturn) { ChooseStartMenuReturn(bReturn); }));
-    Viewport->AddViewportWidgetContent(Screen.StartMenuPrompt.ToSharedRef(),95);
-    PC->bShowMouseCursor=true;
-    FInputModeUIOnly Mode;
-    Mode.SetWidgetToFocus(Screen.StartMenuPrompt);
-    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-    PC->SetInputMode(Mode);
-    if(FSlateApplication::IsInitialized())
-        FSlateApplication::Get().SetKeyboardFocus(Screen.StartMenuPrompt,EFocusCause::SetDirectly);
-}
-
-void ARaceSpectatorGameMode::CloseStartMenuPrompt(bool bRestore)
-{
-    if(!Screen.StartMenuPrompt) return;
-    if(GetWorld() && GetWorld()->GetGameViewport())
-        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Screen.StartMenuPrompt.ToSharedRef());
-    Screen.StartMenuPrompt.Reset();
-    if(!bRestore || !GetWorld()) return;
-    Playback.SetPaused(bReturnPromptPriorPaused);
-    if(Cabin.bCockpit && bReturnPromptPriorCapture) { Cabin.SetCockpitMouseCapture(true); return; }
-    if(auto* PC=GetWorld()->GetFirstPlayerController())
-    {
-        PC->bShowMouseCursor=bReturnPromptPriorCursor;
-        FInputModeGameAndUI Mode;
-        Mode.SetHideCursorDuringCapture(false);
-        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        PC->SetInputMode(Mode);
-        if(FSlateApplication::IsInitialized())
-            FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
-    }
-}
-
-void ARaceSpectatorGameMode::ChooseStartMenuReturn(bool bReturn)
-{
-    if(!Screen.StartMenuPrompt || bReturnToStartPending) return;
-    if(bReturn) bReturnToStartPending=true;
-    else CloseStartMenuPrompt(true);
-}
-
 void ARaceSpectatorGameMode::HandleEscape()
 {
-    if(Screen.SettingsPanel) { CloseSettings(); return; }
-    if(Screen.StartMenuPrompt) { ChooseStartMenuReturn(false); return; }
+    if(Screen.SettingsPanel) { Menu.CloseSettings(); return; }
+    if(Screen.StartMenuPrompt) { Menu.ChooseStartMenuReturn(false); return; }
     // The garage holds no race worth confirming: Esc goes straight back to the menu.
     if(Run.bGarage && Run.bTestDrive) { Garage.GarageReload(false); return; }
-    if(Run.bGarage) { AskReturnToStart(); return; }
+    if(Run.bGarage) { Menu.AskReturnToStart(); return; }
     // Free camera holds no mouse capture, so Esc leaves it in one press.
     if(FreeCam.bFreeCam) { ExitFreeCam(); return; }
     // In the cockpit, give mouse control back before opening a menu.
@@ -2582,7 +2126,7 @@ void ARaceSpectatorGameMode::HandleEscape()
         Cabin.SetCockpitMouseCapture(false);
         return;
     }
-    OpenStartMenuPrompt();
+    Menu.OpenStartMenuPrompt();
 }
 
 void ARaceSpectatorGameMode::KeyCockpit()
