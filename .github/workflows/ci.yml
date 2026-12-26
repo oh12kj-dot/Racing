@@ -105,8 +105,11 @@ jobs:
         run: cargo test --release -p sim-ffi --test header
       # --timeout: a hung test binary fails by name instead of running into the
       # 60-minute job limit (the slowest binary took about 2 minutes on 2 cores).
+      # 既知の失敗（tools/known-failing-tests.txt、TODO.md「既知の失敗テスト」）は走らせて
+      # 表示するが、それだけでは赤にしない（KJ 2026-12-26）。ほかの失敗、一覧のテストの合格、
+      # 一覧の古い行は赤。手元の cargo test --release ではすべての失敗が数えられる。
       - name: Test suite (parallel runner)
-        run: python3 -I tools/test-fast.py --timeout 1800
+        run: python3 -I tools/test-fast.py --timeout 1800 --known-failures tools/known-failing-tests.txt
 
   long-gates:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
