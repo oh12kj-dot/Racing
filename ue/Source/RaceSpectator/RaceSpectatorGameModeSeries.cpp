@@ -102,7 +102,7 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
 void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const
 {
     const FSimFrame& F = Playback.Recording->Get(Frame);
-    const TArray<uint32> Flagged = FinishOrderAt(Frame);
+    const TArray<uint32> Flagged = Facts.FinishOrderAt(Frame);
     Out = RaceSeries::FRace();
     Out.Laps = int32(Run.TotalLaps);
     int32 Place = 0, Running = 0;
@@ -131,7 +131,7 @@ void ARaceSpectatorGameMode::UpdateSeries()
     if (!Series) { return; }
     const int64 Frame = Playback.ShownFrame();
     Series->bFinished = Series->bTopTen = Series->bAll = false;
-    if (Frame >= 0 && LeaderFinishFrame >= 0 && Frame >= LeaderFinishFrame)
+    if (Frame >= 0 && Facts.LeaderFinishFrame >= 0 && Frame >= Facts.LeaderFinishFrame)
     {
         Series->bFinished = true;
         ReadSeriesOrder(Frame, Series->Now, Series->bTopTen, Series->bAll);
@@ -143,9 +143,9 @@ void ARaceSpectatorGameMode::UpdateSeries()
 // Leaving after the winner's finish: the race counts when the rest of the field is already known.
 void ARaceSpectatorGameMode::LeaveSeries()
 {
-    if (!Series || !Playback.Recording || Series->bSaved || LeaderFinishFrame < 0 || Playback.ShownFrame() < LeaderFinishFrame) { return; }
+    if (!Series || !Playback.Recording || Series->bSaved || Facts.LeaderFinishFrame < 0 || Playback.ShownFrame() < Facts.LeaderFinishFrame) { return; }
     const int64 Edge = Playback.Recording->NumPublished() - 1;
-    ScanFlags();
+    Facts.ScanFlags();
     if (Venue.Track.Stations.Num() >= 2 && Run.bUseDirector) { ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
     if (Series->bAll) { SaveSeries(Edge); }

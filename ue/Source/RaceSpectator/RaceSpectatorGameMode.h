@@ -43,6 +43,7 @@
 #include "RacePlayback.h"
 #include "RaceVenueStage.h"
 #include "RaceField.h"
+#include "RaceFacts.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -58,10 +59,6 @@ struct FRaceStartActions;
 
 /** The shot on air before the cameras moved, to notice a cut. */
 struct FRaceShotMark { bool bShot; double StartT; int32 Rig, Car; ECamKind Kind; };
-
-struct FRaceLapMark { int64 Frame = -1; float Seconds = 0.f; };
-
-struct FRaceSectorEvent { int64 Frame = -1; int32 Completed = INDEX_NONE; float Seconds = 0.f; };
 
 enum class ERaceMenuStep : uint8 { Busy, Open, StartRace };
 
@@ -123,6 +120,7 @@ public:
 	FRacePlayback Playback{*this};
 	FRaceVenueStage Venue{*this};
 	FRaceField Field{*this};
+	FRaceFacts Facts{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -133,7 +131,6 @@ public:
 	bool FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs);
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
-	void ResetFacts();
 	void ResetViews();
 	bool RunSelfTests();
 	void ResetIncidents();
@@ -167,7 +164,6 @@ public:
 	void StartControlsBar();
 	void RemoveHud();
 	void EndStudio();
-	void UpdatePitCompare();
 	void TickGarageLoading();
 	bool TickGarageReload();
 	bool TickReturnToStart();
@@ -187,7 +183,6 @@ public:
 	void ReportLiveCamera(double MotionSeconds, float DeltaSeconds, bool bReplay);
 	FPictureMoment DescribePicture(double PictureSeconds, double MotionSeconds) const;
 	void UpdateSound(const FPictureMoment& P, float DeltaSeconds);
-	void ReportPitCompare();
 	void SpeakPitCompare(bool bReplay);
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
 	ERaceMenuStep TickStartMenu(uint32& RaceLaps);
@@ -243,12 +238,10 @@ public:
 	FRaceTotals HashRecording() const;
 	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
 	void LogPasses(uint64 LastTick) const;
-	int64 FindFinishFrame() const;
 	void WriteSceneReports();
 	void WriteRaceReport(const FRaceTotals& Totals, int64 FinishFrame, const FString& DustLine) const;
 	void WriteCameraReports() const;
 	void LogDirector();
-	void LogFlagFrames() const;
 	void Fail(const FString& What, int32 ExitCode);
 
 	void SkipSeconds(double Delta);
@@ -265,8 +258,6 @@ public:
 	void FillMap(FHudModel& M, const FSimFrame& F) const;
 	void FillTicker(FHudModel& M) const;
 	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
-	double CurrentLapAt(int32 PanelCar, int64 FrameIdx) const;
-	FString BestSectorsText(int32 PanelCar, int64 FrameIdx) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
 	int32 GridShot = INDEX_NONE;
@@ -300,13 +291,8 @@ public:
 	void UpdateSeriesHud(FHudModel& M) const;
 	void OpenRacePicture();
 	void UpdateGridCamera();
-    FPitComparison PitComparison;
-    FPitComparison::FView PitCompareView;
-    int64 LastPitCompareKey=-1;
     int64 LastPitSpokenKey=-1;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
-	void ScanFlags();
-	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
 	void RunScript(float DeltaSeconds);
 	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
 	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
@@ -328,13 +314,11 @@ public:
 	void GiveRigsTo(IRaceDirector& Chooser);
 	bool SpawnAppCamera();
 	void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo) const;
-	void FindSectorBounds();
 	void DrawTrackMap();
 	void SpawnPip();
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
 	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
 	void UpdateInstantReplay(float DeltaSeconds);
-	TArray<uint32> FinishOrderAt(int64 FrameIdx) const;
 	bool StartFinishReview(int64 FrameIdx);
 	void TraceFinishReview(const TCHAR* Stage) const;
 	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
@@ -431,10 +415,6 @@ public:
 	void TogglePip();
 	int32 OnboardWindowCar() const;
 	void UpdatePipPicture(int32 Subject);
-	void ScanLaps();
-	float LastLapAt(int32 Car, int64 Frame) const;
-	float BestLapAt(int32 Car, int64 Frame) const;
-	float BestSectorAt(int32 Car, int64 Frame, int32 Sector) const;
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
@@ -502,36 +482,10 @@ public:
 	int32 PipLastCar = INDEX_NONE;
 	double HeliPhase = 0.0;
 
-	// Lap/sector facts derived from the recording (seek-safe absolute frame marks,
-	// the same shape as FlagFrame): completed-lap values and sector boundary events.
-	TArray<FRaceLapMark> LapHist[SimMaxCars];
-	TArray<FRaceSectorEvent> SectorEvents[SimMaxCars];
-	int64 LapScanFrame = 0;
-	float PrevLastLap[SimMaxCars] = {};
-	bool bPrevLapInit[SimMaxCars] = {};
-	TArray<double> LapSectorBounds; // absolute s of every bound incl. S/F, ascending
-	int32 LapSectorSfIdx = INDEX_NONE;
-	int32 LapSectorCount = 0;
-	double SecU[SimMaxCars] = {};
-	double SecPrevRaw[SimMaxCars] = {};
-	double SecNextBoundU[SimMaxCars] = {};
-	int32 SecNextIdx[SimMaxCars] = {};
-	int32 SecCur[SimMaxCars] = {};
-	int64 SecBoundFrame[SimMaxCars] = {};
-	bool SecInit[SimMaxCars] = {};
-	bool SecHonest[SimMaxCars] = {};
-
 	// Track map: centreline normalized to [0,1]^2 once the track is loaded.
 	TArray<FVector2D> MapLinePts;
 	double MapMinX = 0.0, MapMinZ = 0.0, MapInvX = 0.0, MapInvZ = 0.0;
 	bool bMapReady = false;
-
-	// Chequered flag, derived from the recording only (so rewinding shows the same result).
-	int64 LeaderFinishFrame = -1;
-	TArray<int64> FlagFrame;       // per car: frame in which it took the flag, -1 = not yet
-	TArray<uint32> FlagLaps;       // per car: laps completed when flagged
-	TArray<uint32> LapsAtFinish;   // per car: laps at the leader's finish frame
-	int64 ScannedFrames = 0;
 
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
     bool bShowRaceInfoDuringCleanView = false;
