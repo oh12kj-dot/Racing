@@ -519,22 +519,9 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 	}
 }
 
-void FRaceMenuFlow::ShowGridEarly()
-{
-	if (!Host.Screen.BroadcastIntro) return;
-	const double GiveUp = FPlatformTime::Seconds() + 2.0;
-	while (Host.Playback.Recording->NumPublished() == 0 && !Host.Playback.Worker->HasFailed() && FPlatformTime::Seconds() < GiveUp) FPlatformProcess::Sleep(0.005f);
-	const int64 Target = static_cast<int64>(Host.Run.PrerollSeconds * SimFrameHz) + 1;
-	ShowPreroll(FMath::Min(Host.Playback.Recording->NumPublished(), Target), Target);
-	// The game thread builds the venue next and draws nothing meanwhile: this is the picture that stays up.
-	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	const TSharedPtr<SWindow> Window = Viewport ? Viewport->GetWindow() : nullptr;
-	if (Window && FSlateApplication::IsInitialized()) FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
-}
-
 bool FRaceMenuFlow::GridWasRead() const
 {
-	return !bGridPreviewShown || Host.Run.bGarage || (FPlatformTime::Seconds() - GridShownAt >= 3.0 && GFrameCounter > GridShownFrame + 1);
+	return !bGridPreviewShown || Host.Run.bGarage || (FPlatformTime::Seconds() - GridShownAt >= 2.7 && GFrameCounter > GridShownFrame + 1);
 }
 
 void FRaceMenuFlow::AskReturnToStart()

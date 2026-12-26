@@ -20,9 +20,8 @@ public:
 	bool TickReturnToStart();
 	uint32 TakeIntroLaps();
 	void ShowPreroll(int64 Published, int64 Target);
-	/** Puts the first five of the grid on the opening card before the venue is built, so that there is time to read them. */
-	void ShowGridEarly();
-	/** False while the opening card with the grid has not been on screen long enough to read. */
+	/** False while the opening card has not shown the first five of the grid long enough to read. They are known with the
+	 *  first frame of the race; the 2.7 s are what they had when the race was computed only after the venue was built. */
 	bool GridWasRead() const;
 	/** Shows and steps the start menu. StartRace: the choice is made and RaceLaps holds its laps. */
 	ERaceMenuStep TickStartMenu(uint32& RaceLaps);

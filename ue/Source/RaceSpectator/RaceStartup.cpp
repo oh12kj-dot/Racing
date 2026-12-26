@@ -228,11 +228,7 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
 	const bool bDrive = Inputs.bPlayerDrive;
 	DrawNames(MenuLaps);
-	if (!bDrive)
-	{
-		if (!StartWorker(MoveTemp(Inputs))) return;
-		Host.Menu.ShowGridEarly();
-	}
+	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
 	Host.Desk.ResetAirTime();
