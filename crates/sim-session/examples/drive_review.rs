@@ -1,6 +1,7 @@
 //! Matched spectator-preset driving review. No vehicle input or scenario overrides.
 //! See docs/driving-review.md for invocation and metric definitions.
 use sim_core::VehicleId;
+use sim_driver::LateralPath;
 use sim_session::{Pb2Config, RaceSession, StrategyArm, CARS};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -54,25 +55,35 @@ struct Measures {
 }
 
 fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std::error::Error>> {
-    let (mut config, spec, arm) = match mode {
+    // A trailing C turns on the severe-contact consequence, as the app and collision_eval do.
+    let (mode, consequence) = match mode.strip_suffix('C') {
+        Some(rest) => (rest, true),
+        None => (mode, false),
+    };
+    // A trailing W runs the same preset in the wet (W5/W8 stay the GT3 names).
+    let (base, wet) = match mode.strip_suffix('W') {
+        Some(base) => (base, true),
+        None => (mode, mode.starts_with('W')),
+    };
+    let (mut config, spec, arm) = match base {
         "F5" | "F8" => (
-            Pb2Config::app(false, mode[1..].parse()?),
+            Pb2Config::app(false, base[1..].parse()?),
             "formula_x",
             StrategyArm::All,
         ),
         "G5" | "G8" | "W5" | "W8" => (
-            Pb2Config::app_gt3(true, mode[1..].parse()?),
+            Pb2Config::app_gt3(true, base[1..].parse()?),
             "gt_proto_a",
             StrategyArm::All,
         ),
         "R5" | "R8" => (
-            Pb2Config::app_road_laps(mode[1..].parse()?),
+            Pb2Config::app_road_laps(base[1..].parse()?),
             "road_supra",
             StrategyArm::None,
         ),
-        _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8".into()),
+        _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8, with W added for the wet (F5W) and C for the contact consequence (G5C)".into()),
     };
-    if mode.starts_with('W') {
+    if wet {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
     let read = |path: &str| std::fs::read_to_string(assets.join(path));
@@ -85,6 +96,7 @@ fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std
         &config.with_desktop_pits(),
     )?;
     session.configure_venue_walls(&read("tracks/aoyama_ring.venue.json")?)?;
+    session.configure_contact_consequence(consequence);
     Ok(session)
 }
 
@@ -115,7 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut log = std::fs::File::create(format!("{base}.log"))?;
     let mut csv = if step != 0 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.csv"))?);
-        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint")?;
+        writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint,vfree,vgap,fpCap,fpCorner,fpHorizon,fpPace,fpPath,limiter,rpeer,pds,pt,pv,phase,held,lawKind,lawH,owner,pathKind,latTarget,tTarget,avoid,blue,hl,hw,cx")?;
         Some(out)
     } else {
         None
@@ -249,10 +261,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     write!(out, "{tick},{},{},{},{s:.3},{t:.3},{speed:.3},{heading:.4},{:.4},{:.4},{:.4},{:.4},{},{:.1},",
                         i+1,car.laps_completed,st.position,input.throttle,input.brake,input.steer,input.clutch,input.gear,state.engine_rpm)?;
-                    writeln!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{},{paint:.3}",
+                    write!(out, "{:.5},{:.5},{:.3},{},{:.3},{:?},{:?},{:?},{:?},{profile:.3},{edge:.3},{force:.1},{},{},{},{},{},{paint:.3},",
                         axle(0),axle(2),plan.safe_v*3.6,d.safe_bound().1.map_or(0,|id|id+1),plan.v_target*3.6,
                         d.target_restriction(),pedals.throttle,pedals.brake,d.intent().mode,engagement.decision,engagement.setup_decision,
                         engagement.return_decision,engagement.decision_opponent.map_or(0,|id|id+1),st.pit_phase)?;
+                    // Read-only cause columns (docs/driving/baseline.md): speeds in km/h, car
+                    // numbers from 1 (0 is none), the peer as this driver saw it.
+                    let peer = d.target_restriction_peer().or(d.safe_bound().1);
+                    let seen = peer.and_then(|p| d.traffic().car(p, w.track()));
+                    let (law_h, law_kind) = d.gap_law_for_tests();
+                    let lateral = plan.offset.as_ref();
+                    let kind = lateral.map_or("-", |o| match o.lateral {
+                        LateralPath::Offset(_) => "Offset",
+                        LateralPath::Settling(_) => "Settling",
+                        LateralPath::Lane(_) => "Lane",
+                    });
+                    let owner = lateral.map_or("-".into(), |o| format!("{:?}", o.owner));
+                    let target = lateral.map_or(0., |o| o.lateral.target());
+                    let bound = car.vehicle.params().collision_box();
+                    let kmh = |v: f64| v * 3.6;
+                    write!(
+                        out,
+                        "{:.2},{:.2},",
+                        kmh(d.gap_speeds().0),
+                        kmh(d.gap_speeds().1)
+                    )?;
+                    for v in d.free_parts() {
+                        write!(out, "{:.2},", kmh(v))?;
+                    }
+                    write!(
+                        out,
+                        "{},{},{:.2},{:.2},{:.2},{},{:.2},{law_kind},{law_h:.2},",
+                        d.limiter_debug().0,
+                        d.target_restriction_peer().map_or(0, |id| id + 1),
+                        seen.map_or(f64::NAN, |c| c.ds),
+                        seen.map_or(f64::NAN, |c| c.t),
+                        seen.map_or(f64::NAN, |c| kmh(c.s_dot)),
+                        engagement
+                            .belief
+                            .map_or("-".into(), |b| format!("{:?}", b.phase)),
+                        engagement.held_up_fraction.unwrap_or(f64::NAN)
+                    )?;
+                    writeln!(
+                        out,
+                        "{owner},{kind},{target:.2},{:.2},{},{},{:.3},{:.3},{:.3}",
+                        plan.t_target,
+                        d.intent()
+                            .avoidance
+                            .map_or("-", |a| if a.lateral_target.is_some() {
+                                "Lateral"
+                            } else {
+                                "BrakeOnly"
+                            }),
+                        u8::from(r.last_blue_flags().get(i).is_some_and(|f| f.is_some())),
+                        0.5 * bound.length,
+                        0.5 * bound.width,
+                        bound.center_x
+                    )?;
                 }
             }
         }
