@@ -3,6 +3,7 @@
 **まず `HANDOFF.md` を読むこと。**
 現在地・実装済み API・環境・次作業・既知の落とし穴はそこから確認し、他の文書は必要なものだけ開く。
 
+- AI のセッションは本体のフォルダでブランチを切り替えず、`tools/worktree/new_worktree.ps1` で作った作業フォルダで作業する（[docs/worktrees.md](docs/worktrees.md)）。
 - セッション開始時に `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば作業前に容量を是正する（保持規則の正本は [docs/retention.md](docs/retention.md)。素の `python` はWindowsAppsスタブを掴む場合があるため `py` を使う）。
 - QA候補は `target/app1/package_Shipping_*` アーカイブに置く。`dist/` への名前付き手動ミラーは禁止（保持は現行ショートカット先＋ロールバック＋正規の3個まで）。クリーンな作業ツリーはセッション終了時に除去する（ブランチ参照は残る）。
 
@@ -134,3 +135,16 @@ milestone、test成功、commit、Opus audit完了、HANDOFF更新、TODO完了�
   結果は JSON summary file で返す。
 - Bash の長い heredoc は失敗することがある。長文は Write tool を使う。
 - PowerShell は 5.1。`if` 式・`&&`・`||` は使えない。
+
+## 9. 観戦アプリ（`ue/Source`）の作り方
+
+部品の地図、毎フレームの順番、置き場所の決め方の正本は [docs/ue-architecture.md](docs/ue-architecture.md)。
+
+- 新しい機能は GameMode に足さず、部品かその外のファイルに置く。状態を書くのは持ち主の部品だけ。
+- 起動オプションは登録表（`SimAppOptionTable.inl`）に足す。ほかの場所でコマンドラインを読まない。
+- 検証のためだけの処理は QA の部品に置く。
+- 前の動きに戻すスイッチには、入れた日と消してよい条件を書く。
+- 目安は 1 ファイル 1,200 行、1 関数 150 行。`py -I tools/check_ue_structure.py` を通す。検査は、理由を書けば外せる。
+- 描画・読み込み・パッケージを変える作業は、master に入れる前に `tools/perf/check_budget.py` を通す。
+- 確認は `py -X utf8 tools/check/run_checks.py` から回す: 変えるたびに `--level quick`、master の前に `merge`、配布の前に `release`。
+- 素材（`ue/Content`）を変えるときは、先に印を取り（`tools/worktree/content_lock.py take`）、終わったら目録を書き直す。

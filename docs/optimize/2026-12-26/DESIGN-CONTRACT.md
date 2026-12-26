@@ -53,10 +53,10 @@ UObject の持ち方: 強い参照（`UPROPERTY`）は `Camera` と `AppCam` の
 | 11 | `HudDesk` FRaceHudDesk | HUD の中身を毎フレーム作る。操作バーの自動非表示。場内の画面に出す中身 |
 | 12 | `Menu` FRaceMenuFlow | 開始メニュー、設定画面の開閉、導入画面、読み込み表示、戻る確認 |
 | 13 | `Controls` FRaceControls | 見る人の操作のうち、いくつもの部品にまたがるもの |
-| 14 | `Qa` FRaceSpectatorQa | スクリプト、自己テスト、メニューと設定の試験 |
 | 14 | `Summary` FRaceRunSummary | 終わりのまとめ: ダイジェスト、速さ、各部品の報告の書き出し |
-| 15 | `Startup` FRaceStartup | レースの準備の順番 |
-| 16 | `GM` ARaceSpectatorGameMode | 部品を作り、決まった順で呼ぶ。GC に見せる参照 |
+| 15 | `Qa` FRaceSpectatorQa | スクリプト、自己テスト、メニューと設定の試験 |
+| 16 | `Startup` FRaceStartup | レースの準備の順番 |
+| 17 | `GM` ARaceSpectatorGameMode | 部品を作り、決まった順で呼ぶ。GC に見せる参照 |
 
 今のコードでこの向きに逆らう所と、ほどき方（全部。これ以外に見つかったら、ここに足してから直す）:
 
@@ -86,12 +86,12 @@ GameMode の窓口（どの段からも使ってよいもの）は次だけ: `Ge
 | 部品 | 持つ状態 |
 |---|---|
 | `Run` | `bFormulaRace`, `bRoadRace`, `bRaceRain`, `bRaceContactDamage`, `RunSeconds`, `PrerollSeconds`, `Seed`, `TotalLaps`, `bGarage`, `bTestDrive`, `DriveSlot`, `bNoHud`, `bScripted`, `bCmdVenueWalls`, `CgHeightM`, `GaragePhotoCamera`, `bRoadPhotoIsolate`, `VenueOverview`, `StartMenuTestLaps`, `GarageStartIndex`, `bUseDirector`, `SettingsTest`, `bCmdRenderOffscreen` |
-| `Reports` | `TimingReportPath`, `PlaybackTiming`, `bCollectFrameStats`, `FrameMs`, `GameMs`, `RenderMs`, `GpuMs`, `PlayWallStart`, `CmdRaceReportPath`, `CmdGT3ReportPath`, `LiveCameraReportPath`, `LiveCameraReportRows`, `LiveCameraSamples`, `SightReportPath`, `SightReportRows`, `SightQueryRows`, `SightMsTotal`, `SightMsMax`, `SightQueries`, `BroadcastReportPath`, `BroadcastReportRows`, `InstantReplayReportPath`, `InstantReplaySamples`, `PitCompareReport`, `FinishReviewReport`, `BroadcastIntroCapturePath`, `BroadcastIntroReportPath`, `ControlsLogPath` |
+| `Reports` | `TimingReportPath`, `PlaybackTiming`, `bCollectFrameStats`, `FrameMs`, `GameMs`, `RenderMs`, `GpuMs`, `PlayWallStart`, `CmdRaceReportPath`, `CmdGT3ReportPath`, `LiveCameraReportPath`, `LiveCameraReportRows`, `LiveCameraSamples`, `SightReportPath`, `SightReportRows`, `SightQueryRows`, `SightMsTotal`, `SightMsMax`, `SightQueries`, `BroadcastReportPath`, `BroadcastReportRows`, `InstantReplayReportPath`, `InstantReplaySamples`, `PitCompareReport`, `FinishReviewReport`, `BroadcastIntroCapturePath`, `BroadcastIntroReportPath`, `ControlsLogPath`, `LastFrameWall` |
 | `Screen` | `HudModel`, `Hud`, `bShowRaceHud`, `bCabinHudReleased`, `SettingsPanel`, `StartMenu`, `StartMenuPrompt`, `BroadcastIntro`, `GarageOverlay`, `LoadingOverlay`, `bShowRaceInfo` |
-| `Playback` | `Recording`, `Worker`, `FfiDllHandle`, `Phase`, `PlaySeconds`, `bPaused`, `Speed`, `bWaiting`, `PassCache`, `DirPasses`, `BannerUntilTick`, `BannerText`, `LastFrameWall`, `StarvedFrames`, `GridShow` |
+| `Playback` | `Recording`, `Worker`, `FfiDllHandle`, `Phase`, `PlaySeconds`, `bPaused`, `Speed`, `bWaiting`, `PassCache`, `DirPasses`, `BannerUntilTick`, `BannerText`, `StarvedFrames`, `GridShow` |
 | `Venue` | `Track`, `VenueScene`, `VenueFacilities`, `VenueWind`, `VenueScreens`, `bVenueSight` |
-| `Field` | `CarActors`, `CarTransforms`, `NumCarGroups`, `BrakeLockSmoke`, `RainStreaks`, `WetVisuals`, `GT3Effects`, `ClassMarks`, `RaceDust`, `CourseSmoke`, `HeatShimmer`, `LensDrops`, `YellowFlags`, `ImpactFx`, `GT3Cockpit`, `FormulaGrid`, `RoadGrid`, `GT3RearView`, `PitCrew`, `NextCoordSample` |
-| `Facts` | `LeaderFinishFrame`, `FlagFrame`, `FlagLaps`, `LapsAtFinish`, `ScannedFrames`, `LapHist`, `SectorEvents`, `LapScanFrame`, `PrevLastLap`, `bPrevLapInit`, `LapSectorBounds`, `LapSectorSfIdx`, `LapSectorCount`, `SecU`, `SecPrevRaw`, `SecNextBoundU`, `SecNextIdx`, `SecCur`, `SecBoundFrame`, `SecInit`, `SecHonest`, `PitComparison`, `PitCompareView`, `LastPitCompareKey`, `LastPitSpokenKey` |
+| `Field` | `CarActors`, `CarTransforms`, `NumCarGroups`, `BrakeLockSmoke`, `RainStreaks`, `WetVisuals`, `GT3Effects`, `ClassMarks`, `RaceDust`, `CourseSmoke`, `HeatShimmer`, `LensDrops`, `YellowFlags`, `ImpactFx`, `GT3Cockpit`, `FormulaGrid`, `RoadGrid`, `GT3RearView`, `PitCrew`, `NextCoordSample`, `Wheels`, `OnlyCar` |
+| `Facts` | `LeaderFinishFrame`, `FlagFrame`, `FlagLaps`, `LapsAtFinish`, `ScannedFrames`, `LapHist`, `SectorEvents`, `LapScanFrame`, `PrevLastLap`, `bPrevLapInit`, `LapSectorBounds`, `LapSectorSfIdx`, `LapSectorCount`, `SecU`, `SecPrevRaw`, `SecNextBoundU`, `SecNextIdx`, `SecCur`, `SecBoundFrame`, `SecInit`, `SecHonest`, `PitComparison`, `PitCompareView`, `LastPitCompareKey` |
 | `IncidentLog` | `Incidents`, `IncidentScanned`, `GreenT`, `OffRun`, `LastIncident`, `IncidentOpen`, `IncidentNotes`, `IncidentNoted`, `ContactNoted`, `YellowNoted`, `YellowScratch`, `LastRunState`, `SlowRun`, `RefLastBin`, `RefBinM`, `RefBins`, `RefBinsReady`, `RefReadyT` |
 | `Cabin` | `bCockpit`, `bCabinCameraCutPending`, `LastCabinCameraCar`, `CabinYaw`, `CabinPitch`, `CabinMotionStrength`, `CabinMotionNow`, `CabinMotionAngle`, `bCockpitMouseCaptured`, `CaptureStartedAt` |
 | `FreeCam` | `bFreeCam`, `FreeLoc`, `FreeRot` |
@@ -99,7 +99,7 @@ GameMode の窓口（どの段からも使ってよいもの）は次だけ: `Ge
 | `Drive` | `DriveInput`, `bDriveAuto`, `bCmdDriveInput`, `CmdDriveInput`, `bCmdDriveLog` |
 | `View` | `CamLoc`, `CamRot`, `CamFocal`, `CameraRot`, `CameraHomeRot`, `CameraHomeFocal`, `bViewTargetSet`, `HeliPhase`, `bInspect`, `InspectAngle`, `ExposureBias`, `VenueBaseEye`, `VenueCameraLift`, `bVenueBaseEye`, `bRigSight`, `RigLoc`, `LowRigLoc`, `RigS`, `BroadcastEye`, `RoadEnvelopeCache`, `BroadcastSightLift`, `BroadcastAim`, `BroadcastStartFocal`, `StableCameraOperator`, `bLiveCameraCut` |
 | `Garage` | `GarageSlots`, `GarageIndex`, `GarageYaw`, `GaragePitch`, `GarageDist`, `GarageQaFocus`, `GarageQaFocal`, `bGarageQaFocus`, `bGarageQaFocal`, `bGarageQaPitch`, `bGarageQaDistance`, `GarageIdleUntil`, `bGarageAuto`, `GaragePaintChoices`, `GarageOriginalPaint`, `ChaseFlat`, `bChaseInit`, `GarageReloadOptions`, `GarageView`, `GarageSeatYaw`, `GarageSeatPitch`, `bGarageStudio`, `StudioRoom`, `StudioMuted`, `StudioHiddenScenery` |
-| `Desk` | `Director`, `DirectorStepped`, `OnAirRingSize`, `OnAirRing`, `NewestOnAir`, `FocusCar`, `AppliedShot`, `bHasAppliedShot`, `bJumpedSinceDirector`, `DigitBuffer`, `DigitDeadline`, `CutsCounted`, `CutsShort`, `ShortestCutShot`, `LongestShot`, `PassSeen`, `AirRace`, `AirBattleAvail`, `AirBattle`, `AirLeader`, `AirOnboard`, `AirShotSum`, `AirShots`, `AirPingPong`, `AirWide`, `AirWideEarly`, `AirByCar`, `AirStoryEnd`, `AirCarEnd`, `IncidentSeen`, `BroadcastReportNext` |
+| `Desk` | `Director`, `DirectorStepped`, `OnAirRingSize`, `OnAirRing`, `NewestOnAir`, `FocusCar`, `AppliedShot`, `bHasAppliedShot`, `bJumpedSinceDirector`, `DigitBuffer`, `DigitDeadline`, `CutsCounted`, `CutsShort`, `ShortestCutShot`, `LongestShot`, `PassSeen`, `AirRace`, `AirBattleAvail`, `AirBattle`, `AirLeader`, `AirOnboard`, `AirShotSum`, `AirShots`, `AirPingPong`, `AirWide`, `AirWideEarly`, `AirByCar`, `AirStoryEnd`, `AirCarEnd`, `IncidentSeen`, `BroadcastReportNext`, `LastPitSpokenKey` |
 | `Replay` | `FinishReviewWinner`, `FinishReviewMover`, `FinishReviewMove`, `FinishReviewTime`, `bFinishReviewShown`, `bFinishReviewClip`, `InstantReplay`, `bInstantReplayEnabled`, `bReplayHold`, `InstantReplayLive`, `InstantReplayLeader`, `InstantReplayBroke`, `bIncidentReplay`, `ReplayIncidents`, `ReplayNoteAt`, `InstantReplayEye`, `InstantReplayRotation`, `InstantReplayFocal`, `InstantReplayNextSample` |
 | `Grid` | `GridShot`, `bGridOpening`, `GridLensFocal`, `GridLensFocus` |
 | `Display` | `DisplayPreset`, `LastDisplayViewport`, `DisplayRenderSize`, `bDisplayUpscaled`, `DisplayProbe` |
@@ -113,7 +113,7 @@ GameMode の窓口（どの段からも使ってよいもの）は次だけ: `Ge
 | `GM` | `Camera`, `AppCam`, `RaceAudio` |
 
 - 書いてよいのは**持ち主だけ**。ほかの部品は、持ち主の関数を呼んで頼む。
-- 決めておく例外: (1) `Startup` は始める前に 1 回だけ中身を入れる。(2) `Qa` は試験のために状態を作る。(3) 入れ物の部品 `Screen`・`Reports`・`Run` は、下の表の部品が書く。
+- 決めておく例外: (0) `View` が `AppCam` を作る（窓口に置く参照を、使う所が最初に作る 1 件だけ）。(1) `Startup` は始める前に 1 回だけ中身を入れる。(2) `Qa` は試験のために状態を作る。(3) 入れ物の部品 `Screen`・`Reports`・`Run` は、下の表の部品が書く。
 
 | 入れ物 | 書く部品 |
 |---|---|
@@ -209,15 +209,22 @@ SIMAPP_LINE  (Script,               "SimAppScript=",          Check,    "なし"
 2. **変える**コミット: 逆向きの組をほどく、長い関数を分ける、同じ条件を 1 つにする。1 種類ずつ。
 3. 純粋な計算の切り出し（2e）は最後。期待値は、切り出す前のコードで出した値。
 
-まとめる条件: 青山リングの判定（12 か所。`RaceAudio` の 1 か所は残す）、キャプチャの表示フラグ（2）、8 周の特例（3）、ガレージでパネルが開いているか（3）、車とフレームの番号の範囲（3）。
+まとめる条件: 青山リングの判定（12 か所。`RaceAudio` の 1 か所は残す）、小窓の絵を撮る部品の作り方（3）、8 周の特例（3）、ガレージでパネルが開いているか（3）、車とフレームの番号の範囲（3）。
 
 目標: GameMode.cpp 1,500 行以下、`Tick` 100 行以下、関数 150 行以下。
 
 ## 9. 確かめ方
 
-部品ごとに: Development のビルド（新しい警告なし）、S1〜S4 のダイジェスト、自己テスト 16 種、画面の一式とキー操作、晴れの固定視点 6 か所、オプションの検査、CI の Python の検査。
+部品ごとに: Development と Shipping のビルド（新しい警告なし）、S1〜S4 のダイジェスト、自己テスト 16 種、画面の一式とキー操作、晴れの固定視点 6 か所、オプションの検査、CI の Python の検査。
 
-ダイジェストはレースの計算、固定視点は止まった絵しか見ないので、「1 フレーム遅れたカット」や「レース前の場面が出ない」を見逃す。そのため `tools/perf/screens.py flow` を足し、部品ごとに基準と比べる:
+1 部品あたりの時間を短くするため、次のまとめ方をする。どれも基準の版で元のやり方と並べて走らせ、同じ値・同じ判定になることを見てから使った（証拠は [03b-faster-checks.md](03b-faster-checks.md)）。
+- C++ だけの変更なので、クックはやり直さず、exe だけを差し替えたパッケージで確かめる。段の終わりに全部作り直したパッケージと比べる。
+- 画像は 1 回の起動でまとめて撮る（`tools/diagnostics/visual_check/`）。基準も同じ撮り方で 3 組撮り直した。
+- 絵の要らない自己テスト 8 種は `-nullrhi`。基準も同じ条件で 2 回取った。
+- 音は S1・S4 の 60 秒を固定の刻みで録ると基準の 2 回が全サンプル同じなので、完全一致で比べる。音の順番に触る部品だけで行う。
+- 移すだけで、画面・自己テストに出る処理に触らないもの（s01、s03 など）は、ダイジェストとカメラの記録だけ。
+
+ダイジェストはレースの計算、固定視点は止まった絵しか見ないので、「1 フレーム遅れたカット」や「レース前の場面が出ない」を見逃す。そのため `tools/diagnostics/visual_check/app_checks.py flow`（Development 版）を足し、部品ごとに基準と比べる:
 - カメラの記録（`-SimAppLiveCameraReport`、`-SimAppBroadcastReport`、`-SimAppInstantReplayReport`）を、時間の刻みを固定して取る。基準の 2 回が同じなら 1 文字も違わないこと。違うなら、カットの列（種類・櫓・車・始まった時刻）を基準の揺れの範囲で比べる。
 - 導入の画面とレース前の場面を出す 1 回と、途中で飛ばす 1 回。
 - `Desk`・`Replay`・音の順番に触ったあとは、S1 の録音も比べる。
@@ -229,3 +236,11 @@ SIMAPP_LINE  (Script,               "SimAppScript=",          Check,    "なし"
 ## 10. 点検の記録
 
 2026-12-26、別の Opus による点検: **APPROVED WITH NOTES**。必須の指摘 5 つ（状態の表が無い、Tick の表の 3 行のずれ、逆向きになる割り当て、オプションの型の不足、見逃す間違い）は全部採用し、この文書を直した。採らなかった指摘は無い。
+
+## 11. 決めたあとに直した所
+
+| 直した所 | 理由 |
+|---|---|
+| `Summary` を 14、`Qa` を 15、`Startup` を 16、GameMode を 17 段に | 自己テストが終わりのまとめを呼ぶため。同じ段どうしは触らない決まりに合わせた |
+| `LastFrameWall` は `Reports`、`LastPitSpokenKey` は `Desk`、`Wheels`・`OnlyCar` は `Field` | 書く部品が 1 つになる場所へ |
+| 小窓の絵を撮る部品の作り方は 2 か所でなく 3 か所 | 後方の画面も同じ形だった |

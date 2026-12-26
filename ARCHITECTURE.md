@@ -419,6 +419,8 @@ pub struct WeatherState {
 
 ## 10. Presentation Layer
 
+> UE アプリの中の部品・向き・毎フレームの順番・新しい物の置き場所は [docs/ue-architecture.md](docs/ue-architecture.md)。この節はシミュレーションとの境界と、画の作り方の考えだけを書く。
+
 ### Simulation との境界（実装の現状、2026-12-21）
 
 設計時は `WorldSnapshot { cars, race: RaceSnapshot, weather: WeatherState, events: Vec<SimEvent> }` を唯一の境界としたが、**これらの型は実装されていない（予定のまま）**。実際の境界は次のとおり。
