@@ -1,0 +1,5 @@
+metric,perspective,reference_count,reference,before,first,second,third,verdict
+order_1.5_db,cabin,1,-0.17,-22.93,-13.19,-6.84,-6.86,matched-window median; complete order gate pending
+sub_firing_db,cabin,1,1.50,-21.76,-13.15,-6.81,-6.83,fail
+centroid_hz,cabin,1,543,1471,1559,1661,1082,fail
+true_peak_dbtp,cabin,0,-1,-0.29,-0.20,-0.45,-0.45,fail

@@ -78,6 +78,11 @@
 
 ## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
 
+- 2026-12-26 に KJ が全車を連続で調整し、比較試聴を最後にまとめるよう指示した。作業ツリーは開始時 `abf21e23` でクリーン。ADD4 を含む `origin/master` の `0497603c` を作業ブランチに取り込み、比較の基準を統合コミット `efc17e63` に固定した。既存の Mustang 試聴承認を引き継ぐ。 [全車の参考候補](docs/sound/reference-roster.md)
+- 統合後の Development ベースラインはビルド成功。27種類の基準録音は `target/sound/baseline/roster27/`。Revuelto の車内は初回に270秒のタイムアウトがあり、別ディレクトリで再録する。別作業も動いている時間のため性能判定には使わない。
+- [BMW M2](docs/sound/cars/road_m2.md)、[GR86](docs/sound/cars/road_gr86.md)、[Nissan Z](docs/sound/cars/road_z.md)、[Civic Type R](docs/sound/cars/road_fl5.md) の調整候補を Development で再録した。M2 は同じ3速で1.5次が −22.93 から −6.86 dB、重心が 1,471 から 1,082 Hz へ近づいた。GR86 は最初の外の通過で4次と6次が実車値に約1 dBまで近づいた。Z と Civic は低い成分と重心に差が残る。各車の `check.csv` に未達と確認範囲を記載。最終合否と全車の試聴セットは未確定。
+- 試聴用の区間は `tools/sound/match_listening_take.py` で RPM・負荷・ギアの条件を合わせ、`--listen` で実車→アプリ→実車→アプリを出力できる。参考が推定値の場合は車別の資料に記録する。解析自己テスト23件は合格。最終確認では統合基準との7ダイジェスト、Cargo release、Development と Shipping、車内外、ミックス、性能を確認する。
+
 - `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。
 - KJ の追記に従い公開動画と個人・第三者の録音も対象にした。Ford の B-roll のクーペとコンバーチブルから車外の通過波形を確保した。負荷・変速比の照合に必要な情報が不足している。Daily Motor の6速MT車内候補は公開ページで確認し、波形は未取得。Mustang7G の直接配布は停止中のエンジンまたはペダル近接。較正の適格録音は車内0・外0。出典と用途は [sources.csv](docs/sound/cars/road_mustang/sources.csv) を参照。提供元への問い合わせは行っていない。
 - CarExpert の純正6速MTの「Pure Sound」を174秒取得。映像で車内走行とシフト操作の候補を確認した。速度・ギアの表示を確認できず、点火周波数からの回転推定は変速比で照合できていない。較正条件の緩和が必要なら KJ に確認する。詳細は [車別ノート](docs/sound/cars/road_mustang.md#carexpert-の6速mt車内走行)。

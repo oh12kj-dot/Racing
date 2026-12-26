@@ -77,15 +77,18 @@ namespace
     constexpr FProfile RoadEngine[]={
         {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{-.002f,.004f,-.002f,.001f,-.003f,.003f},
           382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
+        // Nissan Z: retain the turbo paths and soften the in-cabin response
+        // against the loaded third-gear recording.
         {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
-          438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
+          438.f,1080.f,.72f,.94f,710.f,.20f,.59f,.048f,.10f,.087f},
         // Mustang GT: stronger low orders from the loaded cabin reference.
         // These are effective exhaust-path weights over the 720-degree cycle.
         {8,{2.12f,.48f,.34f,.86f,1.08f,1.71f,.85f,.55f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
           270.f,850.f,.71f,1.02f,610.f,.16f,.57f,.046f,.12f,.084f},
-        // M2: higher midrange than the Supra, with distinct paired turbo paths.
-        {6,{1.13f,.91f,.97f,1.09f,.94f,.96f},{-.005f,.006f,-.004f,.003f,-.006f,.006f},
-          409.f,1040.f,.79f,.97f,925.f,.23f,.60f,.040f,.085f,.102f},
+        // M2: the two turbo paths alternate on the even-firing S58. The
+        // loaded cabin reference has a strong 1.5 order below the firing tone.
+        {6,{1.39f,.67f,1.32f,.69f,1.29f,.64f},{0.f,0.f,0.f,0.f,0.f,0.f},
+          155.f,1040.f,.60f,.97f,755.f,.23f,.60f,.040f,.085f,.102f},
         // Cayman: naturally aspirated flat-six behind the cabin.
         {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
           486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
@@ -99,13 +102,14 @@ namespace
         // modest rear transaxle component, not the Nissan Z resonance.
         {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
             356.f,940.f,.69f,.97f,887.f,.14f,.65f,.045f,.095f,.092f},
-        // Civic FL5 K20C: turbo inline-four, slightly brighter intake.
+        // Civic FL5 K20C: bright intake outside, with less upper-order energy
+        // reaching the cabin in the loaded reference.
         {4,{1.09f,.94f,1.01f,.96f},{-.002f,.004f,-.005f,.003f},
-            318.f,1210.f,.79f,.88f,1090.f,.26f,.52f,.045f,.078f,.090f},
-        // GR86 FA24: naturally aspirated front boxer-four; close to
-        // even-fired but with deliberately unequal exhaust path coloration.
+            318.f,1210.f,.79f,.88f,680.f,.26f,.52f,.045f,.078f,.090f},
+        // GR86 FA24: boxer-four. The loaded approach recording has a strong
+        // fourth order near 440 Hz and a similar overall brightness.
         {4,{1.17f,.88f,1.09f,.86f},{-.009f,.007f,-.004f,.006f},
-            268.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f},
+            430.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f},
         // ZR1 LT7: eight nearly equal pulses, higher resonance and turbo damping.
         {8,{1.04f,.97f,1.01f,.98f,1.03f,.96f,1.02f,.99f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
             601.f,1470.f,.82f,1.07f,1260.f,.25f,.56f,.046f,.081f,.110f},
@@ -166,44 +170,45 @@ namespace
     struct FFamilyAcoustics
     {
         float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
+        float CabinBoostHiss;
     };
     // Relative directivity and resonances reflect the vehicle layouts:
     // side pipes (AMG and BMW), low front-engine V8 (Ford), rear flat-six
     // (Porsche), bright mid-engine V10 (Lamborghini). Not measured impulse responses.
     constexpr FFamilyAcoustics Families[]={
-       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f},
-       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f},
-       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f},
-       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f},
-       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f}
+       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f,1.f},
+       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f,1.f},
+       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f,1.f},
+       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f,1.f},
+       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(Families)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics FormulaFamilies[]={
-        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f},
-        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f},
-        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f},
-        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f},
-        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f}
+        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f,1.f},
+        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f,1.f},
+        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f,1.f},
+        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f,1.f},
+        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics RoadFamilies[]={
-        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f},
-        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f},
-        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f},
-        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f},
-        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f},
-        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f},
-        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f},
-        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f},
-        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f},
-        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f},
-        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f},
-        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f},
-        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f},
-        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f},
-        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f},
-        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f},
-        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f}
+        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f,1.f},
+        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,1.f},
+        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f,1.f},
+        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f,.25f},
+        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f,1.f},
+        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f,1.f},
+        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f,1.f},
+        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,1.f},
+        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f,1.f},
+        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f,1.f},
+        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f,1.f},
+        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f,1.f},
+        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f,1.f},
+        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f,1.f},
+        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f,1.f},
+        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f,1.f},
+        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -1306,7 +1311,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             const float Grit=V.Texture*P.Texture*(.26f+.74f*WorkingLoad)*Gate*FMath::Lerp(2.35f,1.25f,V.TCabinMix);
             const float Overrun=P.Lift*V.Lift*(.30f*V.Noise+.70f*V.Texture)*Gate*(.35f+.65f*Ease(2100.f,5600.f,V.Rev));
             Approach(V.Intake,(HardMix-SoftMix)*P.Intake*(.10f+.90f*SoundLoad),.39f);
-            const float Turbo=V.Spool*(.027f*(Text-V.Texture)+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
+            const float BoostHiss=.027f*FMath::Lerp(1.f,Family.CabinBoostHiss,V.TCabinMix)*(Text-V.Texture);
+            const float Turbo=V.Spool*(BoostHiss+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
                 .055f*V.Spool*V.Lift*(Text-V.Texture);
             float Blower=0.f;
             if(bRoadSport && V.Style==RoadSportRoster::Camaro)

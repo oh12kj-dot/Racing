@@ -12,7 +12,7 @@
 - **車内**: 車体を通った低い音、ギアのうなり、タイヤと路面、風。**最近の市販車は車内でスピーカーから音を足すものが多い**（Supra、GR86、Civic Type R など。車ごとに要確認）。車内で録った参考録音にはその音も入っている。
 - **外**: 排気の向き（後ろが大きい）、距離による減衰と高音の空気吸収、ドップラー、反射。
 
-## Road Sport（今の master の13台）
+## Road Sport（基本の13台）
 
 | 番号 | アプリの車 | エンジン | 点火順序・間隔 | 吸気 | アプリの spec（max/limiter rpm） | 音の特徴（確かめること） |
 |---|---|---|---|---|---|---|
@@ -30,26 +30,26 @@
 | 11 | Aston Martin DB11 AMR | AE31 5.2 L 60° V12 | 等間隔 60°（順序は要確認） | ツインターボ | 6,500 / 7,200 | 12気筒の高くなめらかな音、ターボで丸い |
 | 12 | Maserati MC20 | Nettuno 3.0 L 90° V6 | 1-6-3-4-2-5（[Maserati](https://maserati.com/ca/en/news/nettuno-engine-mc20-reveal-9-september-modena)）。**90° V6 なので等間隔か不等間隔かはクランクの作りで決まる（要確認）** | ツインターボ、副燃焼室 | 7,500 / 8,000 | 公式: 630 CV/7,500 rpm、レッドライン 8,000 rpm |
 
-## ADD4 で足す4台（draft PR #84、master に入っていれば対象）
+## Road Sport の追加4台（ADD4）
 
 | アプリの車 | エンジン | 確かめること |
 |---|---|---|
-| Ferrari 296 GTB | 2.9 L **120° V6** ツインターボ＋モーター（MGU-K） | 120° のバンク角で等間隔。「小さな V12」と呼ばれる高い音。8,500 rpm。モーターだけで走るモードの音 |
-| McLaren 765LT | M840T 4.0 L フラットプレーン V8 ツインターボ | 等間隔の高い音、ターボの音、チタンの排気 |
-| Lamborghini Revuelto | 6.5 L 自然吸気 V12（9,500 rpm）＋モーター3基 | 高回転の V12。モーターのうなり。電動だけで発進するときの音 |
+| Ferrari 296 GTB | 2,992 cc **120° V6** ツインターボ＋後輪駆動系のモーター | [Ferrari の仕様書](https://cdn.ferrari.com/cms/network/media/pdf/CS_296_GTB_final_gbr.pdf)。実車とアプリの上限は 8,500 rpm。エンジン動作と電動走行の録音を区別する |
+| McLaren 765LT | M840T 4.0 L フラットプレーン V8 ツインターボ | 等間隔の高い音、ターボの音、チタンの排気。[765LT 製品資料](https://www.mclarentampabay.com/static/dealer-18342/Brochures/McLaren_765LT_Product_Brochure__1_.pdf) |
+| Lamborghini Revuelto | 6.5 L 自然吸気 V12（9,500 rpm）＋モーター3基 | [Lamborghini の仕様](https://www.lamborghini.com/en-en/models/revuelto-models/revuelto)。高回転の V12 と電動走行を区別する。アプリのリミッターは 9,500 rpm |
 | 1970 Charger R/T（映画の見た目、900 hp） | クロスプレーン V8 ＋ ルーツ式 6-71 スーパーチャージャー | 大排気量 V8 のドロドロ＋過給機のうなり。**映画の音は使わない**（著作物で、効果音として作られた音のため）。実在の 6-71 付き V8 の録音で校正する |
 
-## GT3（今の master は架空の名前の5台。形の元になった車）
+## GT3（内部IDと対応する車）
 
 | アプリの車 | 元の車（コードの注記より） | エンジン | 確かめること |
 |---|---|---|---|
 | Crest | Mercedes-AMG GT3 | 6.2/6.3 L 自然吸気 V8（クランクの形は要確認） | 横出しの排気 |
-| Flare | Porsche 911 GT3 R（992） | 4.2 L 自然吸気 水平対向6、約 9,400 rpm（要確認） | アプリの spec は 9,000 / 9,250 |
-| Ridge | BMW M4 GT3 EVO | P58 3.0 L 直列6 ツインターボ | 横出しの排気 |
-| Mesa | Ford Mustang GT3 | 5.4 L 自然吸気 V8（Coyote 系、クランクの形は要確認） | 低い V8 |
+| Flare | Porsche 911 GT3 R（992） | 4,194 cc 自然吸気 水平対向6、最高 9,250 rpm | [Porsche の競技車発表](https://newsroom.porsche.com/en/2022/motorsports/porsche-911-gt3-r-generation-992-customer-racing-car-premiere-29201.html)。アプリの spec は 9,000 / 9,250。Rennsport の回転上限は別仕様 |
+| Ridge | BMW M4 GT3 EVO | P58 3.0 L 直列6 ツインターボ | 横出しの排気。[BMW Motorsport](https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html) |
+| Mesa | Ford Mustang GT3 EVO | 5.4 L 自然吸気 V8（Coyote 系、クランクの形は要確認） | [Ford の車両仕様](https://www.fordracing.com/motorsport/sports-car-racing/mustang-gt3)。[EVO の公表変更](https://www.fordracing.com/articles/series/road-racing/2025/12/evolution-mustang-gt3.html) は空力・足回り・制動。排気経路の仕様は未確認 |
 | Ion | Lamborghini Huracán GT3 EVO2 | 5.2 L 自然吸気 V10（R8 と同じ系統、点火間隔は要確認） | 高い V10 |
 
-GT3 を実在の名前とロゴにするかは、別の作り直し（draft PR #72）で決める。音はエンジンの形で決まるので、名前とは独立に進められる。
+統合後は `GT3Roster.h` の表示名を使用し、音の表と測定ファイルには従来の内部IDを使う。Mesa は表示上 Mustang GT3 EVO。2024年の初期仕様を参考にするときは、EVO と共通する機関の根拠と差を確認する。
 
 ## Formula（今の master は架空の AX-26、5種類の音を24台に配っている）
 

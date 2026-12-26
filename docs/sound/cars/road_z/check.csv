@@ -1,0 +1,4 @@
+metric,perspective,reference_count,reference,before,first,verdict
+centroid_hz,cabin,1,798,1456,1472,fail
+sub_firing_db,cabin,1,-4.16,-19.77,-18.92,fail
+true_peak_dbtp,cabin,0,-1,-0.34,-0.42,fail
