@@ -455,6 +455,10 @@ pub struct Planner {
     lane_release: Option<f64>,
     /// True only through the uninterrupted hand-off to ordinary side clearance.
     launch_challenge: bool,
+    /// Racecraft v2: the present path was started for the racecraft and can be interrupted.
+    racecraft_path: bool,
+    /// Racecraft v2: the road closes in on the present offset after this distance [m].
+    racecraft_within: Option<f64>,
     /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
     start_s0: Option<f64>,
     /// APP1 S10: distance run since the grid lane started [m] and the previous station.
@@ -865,6 +869,16 @@ impl Planner {
         self.last_target_cause.peer
     }
 
+    /// Racecraft v2: see [`crate::racecraft::Reach`].
+    pub(crate) fn set_racecraft_within(&mut self, within: Option<f64>) {
+        self.racecraft_within = within;
+    }
+
+    /// Racecraft v2: the path in progress may be interrupted in any tick.
+    pub(crate) fn interruptible(&self) -> bool {
+        self.racecraft_path
+    }
+
     /// 現在の横経路とその所有者（なければ `None`）。
     pub fn lateral_path(&self) -> Option<(PathOwner, LateralPath)> {
         self.lateral.map(|p| (self.owner, p))
@@ -942,6 +956,76 @@ impl Planner {
         outcome
     }
 
+    /// Racecraft v2 (contract 3.2): a path started for the racecraft can be interrupted in the same
+    /// tick, from its present offset, slope and bend: by a new choice, by the side clearance that
+    /// needs other room, or by a higher owner. Nothing runs without such a path or request.
+    #[allow(clippy::too_many_arguments)]
+    fn racecraft_interrupt(
+        &mut self,
+        s: f64,
+        v: f64,
+        trajectory: &Trajectory,
+        profile: &SpeedProfile,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        reaction_time: f64,
+        target: f64,
+    ) {
+        let wanted = self.target_owner == PathOwner::Racecraft;
+        if !self.initialised || !(wanted || self.racecraft_path) {
+            return;
+        }
+        if matches!(self.lateral, Some(LateralPath::Lane(_))) && !wanted {
+            return;
+        }
+        // Finished: the ordinary rules hold the offset, or start the next owner's path from it.
+        if !wanted && self.lateral.is_none_or(|p| p.is_complete(track, s)) {
+            self.racecraft_path = false;
+            return;
+        }
+        let laned = matches!(self.lateral, Some(LateralPath::Lane(_)));
+        let going_to = self.lateral.map_or(0.0, |p| p.target());
+        if !laned && (target - going_to).abs() < crate::racecraft::RETARGET_M {
+            if wanted {
+                self.owner = PathOwner::Racecraft;
+                self.racecraft_path = true;
+            }
+            return;
+        }
+        let q = self.lateral.map_or((0.0, 0.0, 0.0), |p| {
+            (p.dt(track, s), p.dt1(track, s), p.dt2(track, s))
+        });
+        let reach = crate::racecraft::Reach {
+            within: self.racecraft_within.filter(|_| wanted),
+            remaining: match self.lateral {
+                Some(LateralPath::Settling(p))
+                    if (target - going_to).abs() < crate::racecraft::SAME_MOVE_M =>
+                {
+                    Some(p.span() - track.signed_delta_s(p.start_s(), s)).filter(|r| *r > 0.0)
+                }
+                _ => None,
+            },
+        };
+        if let Some(p) = crate::racecraft::plan_steer(
+            track,
+            trajectory,
+            profile,
+            envelope,
+            s,
+            q,
+            target,
+            v,
+            reaction_time,
+            reach,
+            true,
+        ) {
+            self.lateral = Some(LateralPath::Settling(p));
+            self.owner = self.target_owner;
+            self.racecraft_path = true;
+            self.launch_challenge = false;
+        }
+    }
+
     /// 1 tick 分の [`Plan`] を作る。順序（横位置 → 目標速度 → 先読み距離）を変えないこと。
     ///
     /// `interaction` は他車との関係（in-path の先行車と安全上限 `v_S`。ADR-0011 §2）、
@@ -1008,6 +1092,16 @@ impl Planner {
         };
         let s = track.wrap_s(perceived.s);
         let t_ref = trajectory.t_at(s);
+        self.racecraft_interrupt(
+            s,
+            perceived.speed.max(0.0),
+            trajectory,
+            speed_profile,
+            track,
+            envelope,
+            model.reaction_time,
+            target_offset,
+        );
 
         // --- 0. オフセット状態遷移（TASK-4-4 A-3。横位置ブロックの前）---
         // `Offset` 経路の分岐は従来と逐語で同じ。R5B settling は完了するまで目標変化を
@@ -1129,7 +1223,10 @@ impl Planner {
                 Some(LateralPath::Offset(p)) if p.is_complete(track, s) => {
                     if p.target == 0.0 && target_offset == 0.0 {
                         self.lateral = None;
-                    } else if target_offset != p.target {
+                    } else if target_offset != p.target
+                        && !(self.racecraft_path
+                            && (target_offset - p.target).abs() < crate::racecraft::RETARGET_M)
+                    {
                         self.lateral = Some(LateralPath::Offset(start_offset_path(
                             s,
                             p.target,
@@ -1221,7 +1318,8 @@ impl Planner {
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
-        let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
+        let engaged = (self.lateral.is_some()
+            && matches!(self.owner, PathOwner::Engagement | PathOwner::Racecraft))
             .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
@@ -1537,7 +1635,8 @@ impl Planner {
 
         // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
         let owner = self.owner;
-        let aim_engaged = (owner == PathOwner::Engagement).then_some(self.ego_half_width);
+        let aim_engaged = matches!(owner, PathOwner::Engagement | PathOwner::Racecraft)
+            .then_some(self.ego_half_width);
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let engaged = aim_engaged;

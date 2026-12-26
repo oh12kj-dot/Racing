@@ -1,5 +1,5 @@
 //! One car alone from its grid slot, on the shipped presets: the bit reference of solo driving
-//! (`docs/driving/baseline.md`). `solo_hash <F|G|R> <dry|wet> <car from 1> <laps> [CSV]` hashes the
+//! (`docs/driving/baseline.md`). `solo_hash <F|G|R> <dry|wet> <car from 1> <laps> [CSV] [v2]` hashes the
 //! vehicle state and the inputs of every sim tick after green. The other cars are withdrawn at
 //! green; race control and the strategist do not tick after that.
 use sim_core::VehicleId;
@@ -16,6 +16,7 @@ fn main() {
         "R" => (Pb2Config::app_road_laps(5), "road_supra", StrategyArm::None),
         _ => panic!("F, G or R"),
     };
+    cfg.racecraft_v2 = a.iter().any(|x| x == "v2");
     if a[2] == "wet" {
         cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
@@ -45,7 +46,7 @@ fn main() {
     for i in (0..CARS).filter(|&i| i != ego) {
         w.withdraw(VehicleId(i));
     }
-    let mut csv = a.get(5).map(|p| {
+    let mut csv = a.get(5).filter(|p| *p != "v2").map(|p| {
         let mut f = std::io::BufWriter::new(std::fs::File::create(p).unwrap());
         writeln!(f, "tick,lap,s,t,v,vfree,profile").unwrap();
         f

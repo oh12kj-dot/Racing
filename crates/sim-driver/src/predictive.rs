@@ -62,6 +62,11 @@ pub(crate) const ANOMALY_CLEAR_TICKS: u32 = 120;
 /// alone that still moves at this share of the reference speed or more is a slow car (a
 /// mistake), not a breakdown.
 pub(crate) const MISTAKE_MOVING_RATIO: f64 = 0.5;
+/// Racecraft v2: a running car brakes no harder than this [m/s^2].
+const RUNNING_DECEL_MPS2: f64 = 6.0;
+/// Racecraft v2: how far ahead a braking zone is followed to its lowest speed, and the step [m].
+const CORNER_REACH_M: f64 = 150.0;
+const CORNER_STEP_M: f64 = 10.0;
 /// Distance behind the car that the anticipation window reaches [m] (Amendment 1).
 pub(crate) const WINDOW_BEHIND_M: f64 = 30.0;
 /// How early a driver starts braking before the profile's braking point [s]; the window
@@ -166,6 +171,22 @@ pub(crate) fn window_stats(profile: &SpeedProfile, track: &Track, s: f64, v: f64
     }
 }
 
+/// Racecraft v2: the lowest reference speed of the braking zone at `s` (the speed at `s` itself
+/// where the profile does not fall), at most [`CORNER_REACH_M`] ahead.
+fn braking_zone_min_v(profile: &SpeedProfile, track: &Track, s: f64) -> f64 {
+    let mut v = profile.v_at(track.wrap_s(s));
+    let mut x = CORNER_STEP_M;
+    while x <= CORNER_REACH_M {
+        let next = profile.v_at(track.wrap_s(s + x));
+        if next >= v {
+            break;
+        }
+        v = next;
+        x += CORNER_STEP_M;
+    }
+    v.max(V_REF_FLOOR_MPS)
+}
+
 /// Per-car state of one observer.
 #[derive(Clone, Copy, Debug)]
 struct CarState {
@@ -191,6 +212,11 @@ struct CarState {
     breakdown: bool,
     /// Contract M2: the latest speed over the reference speed.
     ratio: f64,
+    /// Racecraft v2: moves forward, points forward, on the track, not flagged, not braking hard.
+    running: bool,
+    /// Racecraft v2: the latest speed over the lowest speed of the braking zone it is in (0 when
+    /// it is in none): a car that slowed early behind others is on its way into the corner.
+    corner_ratio: f64,
 }
 
 /// Read-only telemetry of the lead model.
@@ -243,6 +269,11 @@ pub(crate) struct LeadModel {
     /// Contract M2: a latched car that is only slow and still moving counts as a slow normal
     /// car. `false` keeps the detector's consumers bitwise.
     mistake_not_breakdown: bool,
+    /// Racecraft v2: a running car that is quick enough or gaining speed is not a breakdown.
+    running_not_broken: bool,
+    /// Racecraft v2: the ego's planned braking at 0, 10, ... 100 m/s [m/s^2]. `None`: the braking
+    /// at the present speed is assumed all the way down.
+    brakes: Option<[f64; 11]>,
 }
 
 impl LeadModel {
@@ -255,6 +286,8 @@ impl LeadModel {
             slow_accel_waiver: false,
             suspended: false,
             mistake_not_breakdown: false,
+            running_not_broken: false,
+            brakes: None,
             onsets_by_reason: [0; 4],
             last_onset: None,
         }
@@ -265,7 +298,9 @@ impl LeadModel {
     /// (it is predicted to stay slow).
     pub(crate) fn pace(&self, id: u32) -> f64 {
         self.state(id).map_or(1.0, |s| {
-            if self.slow_not_broken(s) {
+            if self.slow_not_broken(s)
+                || (self.racing(s) && s.anomalous && -s.decel < SLOW_ACCEL_WAIVER_MPS2)
+            {
                 s.pace.min(s.ratio)
             } else {
                 s.pace
@@ -276,6 +311,40 @@ impl LeadModel {
     /// Contract M2: latched by hard braking or slowness only, nothing worse seen, still moving.
     fn slow_not_broken(&self, s: &CarState) -> bool {
         self.mistake_not_breakdown && s.anomalous && !s.breakdown && s.ratio >= MISTAKE_MOVING_RATIO
+    }
+
+    /// Racecraft v2 (contract 3.5 A): running, and at half the reference speed or gaining speed.
+    fn racing(&self, s: &CarState) -> bool {
+        self.running_not_broken
+            && s.running
+            && (s.ratio.max(s.corner_ratio) >= MISTAKE_MOVING_RATIO
+                || -s.decel >= SLOW_ACCEL_WAIVER_MPS2)
+    }
+
+    /// Racecraft v2: whether `id` is a running car (false with the switch off).
+    pub(crate) fn is_running(&self, id: u32) -> bool {
+        self.running_not_broken && self.state(id).is_some_and(|s| s.running)
+    }
+
+    /// Racecraft v2: whether `id` races normally however slow it is (false with the switch off).
+    pub(crate) fn is_racing(&self, id: u32) -> bool {
+        self.state(id).is_some_and(|s| self.racing(s))
+    }
+
+    /// Racecraft v2: the most `id` is expected to accelerate: a car below half the reference
+    /// speed only as much as it is seen to (`+inf` for every other car).
+    pub(crate) fn accel_limit(&self, id: u32) -> f64 {
+        self.state(id)
+            .filter(|s| self.racing(s) && s.anomalous && s.ratio < MISTAKE_MOVING_RATIO)
+            .map_or(f64::INFINITY, |s| (-s.decel).max(0.0))
+    }
+
+    pub(crate) fn set_brakes(&mut self, brakes: Option<[f64; 11]>) {
+        self.brakes = brakes;
+    }
+
+    pub(crate) fn set_running_not_broken(&mut self, on: bool) {
+        self.running_not_broken = on;
     }
 
     /// Contract M2: a latched car that is only slow and still moving is a slow normal car.
@@ -311,7 +380,7 @@ impl LeadModel {
     /// Whether the anomaly flag of `id` is latched.
     pub(crate) fn is_anomalous(&self, id: u32) -> bool {
         self.state(id)
-            .is_some_and(|s| s.anomalous && !self.slow_not_broken(s))
+            .is_some_and(|s| s.anomalous && !self.slow_not_broken(s) && !self.racing(s))
     }
 
     /// Test hook (the G2 rows): releases every anomaly latch. The first ticks after a rolling
@@ -342,6 +411,8 @@ impl LeadModel {
             speed_only: false,
             breakdown: false,
             ratio: 1.0,
+            running: false,
+                corner_ratio: 0.0,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -366,7 +437,7 @@ impl LeadModel {
                 .cars
                 .iter()
                 .flatten()
-                .filter(|s| s.anomalous && !self.slow_not_broken(s))
+                .filter(|s| s.anomalous && !self.slow_not_broken(s) && !self.racing(s))
                 .count() as u32,
             onsets_by_reason: self.onsets_by_reason,
             latched_by_reason: {
@@ -404,6 +475,8 @@ impl LeadModel {
                 speed_only: false,
                 breakdown: false,
                 ratio: 1.0,
+                running: false,
+                corner_ratio: 0.0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -444,6 +517,15 @@ impl LeadModel {
                 && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
+            st.running = self.running_not_broken
+                && !outside
+                && st.decel <= RUNNING_DECEL_MPS2
+                && crate::decision::points_forward(&c, ctx.ego_s, ctx.hazard);
+            st.corner_ratio = if st.running {
+                v_c / braking_zone_min_v(ctx.profile, ctx.track, s_abs)
+            } else {
+                0.0
+            };
             if self.suspended {
                 st.anomalous = false;
                 st.clear_ticks = 0;
@@ -626,6 +708,21 @@ pub(crate) fn lead_trajectory_braking(
     mode: LeadMode,
     decel: f64,
 ) -> [f64; PREDICT_STEPS + 1] {
+    lead_trajectory_limited(ctx, track, s0, v_c, pace, mode, decel, f64::INFINITY)
+}
+
+/// [`lead_trajectory_braking`] for a lead that gains speed at `a_max` at most.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lead_trajectory_limited(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    s0: f64,
+    v_c: f64,
+    pace: f64,
+    mode: LeadMode,
+    decel: f64,
+    a_max: f64,
+) -> [f64; PREDICT_STEPS + 1] {
     let keep = match mode {
         LeadMode::Normal => decel > 0.0,
         LeadMode::Mirror { .. } => decel > OWN_BRAKING_DECEL_MPS2,
@@ -660,7 +757,8 @@ pub(crate) fn lead_trajectory_braking(
         let a_acc = ctx
             .envelope
             .drive_accel(v_acc, 0.0, 1.0, ctx.trajectory.curvature_at(s))
-            .max(0.0);
+            .max(0.0)
+            .min(a_max);
         v_acc += a_acc * PREDICT_STEP_S;
     }
     x
@@ -793,11 +891,18 @@ pub(crate) fn min_predicted_gap(
     k_from: usize,
 ) -> f64 {
     let mut x = 0.0_f64;
+    let mut braked = u;
     let mut min_gap = if k_from == 0 { gap } else { f64::INFINITY };
     for k in 0..PREDICT_STEPS {
         let t = k as f64 * PREDICT_STEP_S;
         let v_e = if t < tau {
             u
+        } else if let Some(table) = &ctx.model.brakes {
+            let n = (braked / 10.0).clamp(0.0, 10.0 - 1e-9);
+            let (i, f) = (n as usize, n - n.floor());
+            let a = table[i] + f * (table[i + 1] - table[i]);
+            braked = (braked - a * (t - tau).min(PREDICT_STEP_S)).max(0.0);
+            braked.min(ctx.profile.v_at(track.wrap_s(ego_s + x)))
         } else {
             (u - a_brake * (t - tau))
                 .max(0.0)
@@ -832,7 +937,7 @@ pub(crate) fn expected_bound(
         None => (LeadMode::Normal, D_PRED_M),
         Some(p) => (LeadMode::Mirror { k_b: p.k_b }, p.d_pair),
     };
-    let xc = lead_trajectory_braking(
+    let xc = lead_trajectory_limited(
         ctx,
         track,
         s_c,
@@ -840,6 +945,7 @@ pub(crate) fn expected_bound(
         ctx.model.pace(c.id),
         mode,
         ctx.model.decel(c.id),
+        ctx.model.accel_limit(c.id),
     );
     expected_bound_xc(ctx, track, ego_s, &xc, gap, a_brake, tau, d_req)
 }
@@ -913,7 +1019,7 @@ pub(crate) fn conflict_bound(
     mode: LeadMode,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
-    let xc = lead_trajectory_braking(
+    let xc = lead_trajectory_limited(
         ctx,
         track,
         s_c,
@@ -921,6 +1027,7 @@ pub(crate) fn conflict_bound(
         ctx.model.pace(c.id),
         mode,
         ctx.model.decel(c.id),
+        ctx.model.accel_limit(c.id),
     );
     let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
         return f64::INFINITY;

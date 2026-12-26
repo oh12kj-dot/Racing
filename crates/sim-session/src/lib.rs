@@ -814,6 +814,9 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. Off in every
+    /// product preset until it is accepted.
+    pub racecraft_v2: bool,
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
     pub tow_look: u8,
@@ -856,6 +859,7 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
             spectator_road: false,
@@ -901,6 +905,7 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
             spectator_road: false,
@@ -945,6 +950,7 @@ impl Pb2Config {
         Pb2Config {
             spectator_gt3: true,
             spectator_gt3_expanded: expanded,
+            racecraft_v2: false,
             tow_look: 3,
             ..Self::app(true, total_laps)
         }
@@ -959,6 +965,7 @@ impl Pb2Config {
     pub fn app_road_laps(laps: u32) -> Self {
         Self {
             spectator_road: true,
+            racecraft_v2: false,
             tow_look: 3,
             // Drivers need road-tyre braking and turn-in margin instead of
             // carrying the theoretical limit into every corner.
@@ -1052,6 +1059,9 @@ impl Pb2Config {
         }
         if self.start_lanes {
             world.set_start_lanes(true);
+        }
+        if self.racecraft_v2 {
+            world.set_racecraft_v2(true);
         }
         if self.tow_look != 0 {
             world.set_tow_look(self.tow_look);
@@ -1258,6 +1268,7 @@ impl RaceSession {
                 follow_gap_dr: config.follow_gap_dr,
                 follow_gap_geom: config.follow_gap_geom,
                 surface_condition: config.surface_condition,
+                racecraft_v2: config.racecraft_v2,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -2087,6 +2098,12 @@ impl RaceSession {
         &self.world
     }
 
+    /// Test hook: only some parts of racecraft v2 (`World::set_racecraft_parts`).
+    #[doc(hidden)]
+    pub fn set_racecraft_parts(&mut self, parts: u32) {
+        self.world.set_racecraft_parts(parts);
+    }
+
     /// The track hazard flags delivered on the last tick (one per car): a car retired on the
     /// track (including a failed stop adjudicated after rejoining) until recovery.
     pub fn track_hazards(&self) -> &[bool] {
@@ -2570,6 +2587,7 @@ mod tests {
         let stripped = Pb2Config {
             spectator_gt3: false,
             spectator_gt3_expanded: false,
+            racecraft_v2: false,
             tow_look: 0,
             ..gt3
         };

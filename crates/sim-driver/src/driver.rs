@@ -409,6 +409,8 @@ pub struct Driver {
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
     look: crate::look::Look,
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`). Off by default: nothing runs.
+    racecraft: crate::racecraft::Racecraft,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
@@ -584,6 +586,8 @@ impl Driver {
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
         let risk = risk_appetite(model.risk_tolerance, model.aggression);
+        let mut racecraft = crate::racecraft::Racecraft::default();
+        racecraft.set_line(model.cornering_skill, rng.derive("line_pref"));
         Ok(Driver {
             blue_flag: BlueFlagTransport::new(preview_delay),
             model,
@@ -611,6 +615,7 @@ impl Driver {
             follow_gap_fix: (false, false),
             start_lanes: false,
             look: crate::look::Look::default(),
+            racecraft,
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
             diag_yield: (0, None),
@@ -953,6 +958,18 @@ impl Driver {
             self.model.braking_skill,
             obs.own_aero_wake,
         );
+        // Racecraft v2: the brakes weaken as the car slows (less downforce, less drag).
+        if self.racecraft.on(crate::racecraft::part::BRAKES) {
+            self.lead_model.set_brakes(Some(std::array::from_fn(|n| {
+                brake_accel(
+                    envelope,
+                    (10.0 * n as f64).min(v_p.max(10.0)),
+                    obs.trajectory.curvature_at(s_p),
+                    self.model.braking_skill,
+                    obs.own_aero_wake,
+                )
+            })));
+        }
         // 直線の制動能力（`a_ref`）: 見る範囲（assess の horizon、監査 N2）を決める。
         let a_brake_straight = brake_accel(
             envelope,
@@ -1365,6 +1382,8 @@ impl Driver {
         self.last_law = (law.h, law_kind);
 
         // Decision → Planner → Controller。
+        self.decision
+            .set_path_interruptible(self.planner.interruptible());
         let intent = self.decision.update(
             &self.model,
             &perceived,
@@ -1437,7 +1456,10 @@ impl Driver {
                     < 2,
                 mode: intent.mode,
                 lead: interaction.lead.map(|l| l.id),
-                suppressed: intent.avoidance.is_some()
+                suppressed: (intent.avoidance.is_some()
+                    && !self.decision.brake_watch_car().is_some_and(|id| {
+                        self.lead_model.is_running(id) && view.car(id, obs.track).is_some()
+                    }))
                     || self.yielding.is_active()
                     || pit_cmd.is_some()
                     || retire.is_some()
@@ -1616,7 +1638,72 @@ impl Driver {
             self.engagement.target_offset(),
             scenario_offset,
         );
+        // Racecraft v2: compare the lateral options among the cars around, below every owner above.
+        let racecraft_cars: Vec<crate::perception::PerceivedCar> =
+            if self.racecraft.on(crate::racecraft::part::LATERAL) {
+                view.relative_cars(obs.track).collect()
+            } else {
+                Vec::new()
+            };
+        let lead_model = &self.lead_model;
+        let racecraft_decel = |id| lead_model.raw_decel_pace(id).map_or(0.0, |(d, _)| d);
+        let racecraft_input = self
+            .racecraft
+            .on(crate::racecraft::part::LATERAL)
+            .then(|| crate::racecraft::RacecraftInput {
+                tick: obs.sim_tick,
+                id: obs.ego_id,
+                track: obs.track,
+                trajectory: obs.trajectory,
+                corridor: obs.corridor,
+                profile: obs.speed_profile,
+                envelope,
+                s: perceived.s,
+                v: v_p,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+                reaction_time: self.model.reaction_time,
+                delay: self.perception.preview_delay_ticks() as f64 * SIM_DT,
+                own_scale: corner_margin(&self.model)
+                    .min(pace_scale(&self.model, self.state.confidence)),
+                risk_weight: crate::racecraft::risk_weight(
+                    self.model.aggression,
+                    self.model.risk_tolerance,
+                ),
+                change_cost: crate::racecraft::change_cost(
+                    self.model.overtaking_skill,
+                    self.model.racecraft,
+                ),
+                lateral: self.planner.lateral_path().map(|(_, p)| p),
+                cars: &racecraft_cars,
+                decel: &racecraft_decel,
+                frozen: !view_fresh
+                    || !view.is_complete()
+                    || near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
+                    || (intent.avoidance.is_some()
+                        && !self
+                            .decision
+                            .brake_watch_car()
+                            .is_some_and(|id| self.lead_model.is_running(id))),
+                blocked: target_owner != PathOwner::Scenario
+                    || scenario_offset != 0.0
+                    || self.yielding.is_active()
+                    || pit_cmd.is_some()
+                    || retire.is_some()
+                    || rejoin_cmd.is_some()
+                    || self
+                        .engagement
+                        .belief()
+                        .is_some_and(|b| b.phase.in_attack())
+                    || self.engagement.needs_return(),
+            });
+        let racecraft = racecraft_input
+            .as_ref()
+            .map_or_else(Default::default, |i| self.racecraft.step(i));
         let (target_offset, target_owner) = match (target_owner, defence_target) {
+            (PathOwner::Scenario, _) if racecraft.target.is_some() => {
+                (racecraft.target.unwrap_or(0.0), PathOwner::Racecraft)
+            }
             (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
             _ => (target_offset, target_owner),
         };
@@ -1725,16 +1812,30 @@ impl Driver {
             } else {
                 room.bounds
             };
-            let clamped = side_clearance_target_with_room(
-                view.relative_cars(obs.track),
-                &ego_body,
-                perceived.t,
-                perceived.speed,
-                wanted,
-                room_bounds,
-                &pair,
-            );
-            let (target_offset, target_owner) = if clamped == wanted {
+            // Among other cars the racecraft keeps the room itself, against the line ahead.
+            let own_room = racecraft_input.as_ref().filter(|_| {
+                racecraft.active
+                    && matches!(target_owner, PathOwner::Racecraft | PathOwner::Scenario)
+            });
+            let clamped = if own_room.is_some() {
+                wanted
+            } else {
+                side_clearance_target_with_room(
+                    view.relative_cars(obs.track),
+                    &ego_body,
+                    perceived.t,
+                    perceived.speed,
+                    wanted,
+                    room_bounds,
+                    &pair,
+                )
+            };
+            let (target_offset, target_owner) = if let Some(i) = own_room {
+                let chosen = (target_owner == PathOwner::Racecraft).then_some(target_offset);
+                self.racecraft
+                    .beside(i, &ego_body, perceived.t, room_bounds, chosen)
+                    .map_or((target_offset, target_owner), |q| (q, PathOwner::Racecraft))
+            } else if clamped == wanted {
                 (target_offset, target_owner)
             } else {
                 let (t, owner) =
@@ -1807,7 +1908,18 @@ impl Driver {
                 (target_offset, target_owner)
             };
         self.planner.set_target_owner(target_owner);
-        if self.start_lanes {
+        self.planner.set_racecraft_within(self.racecraft.within());
+        if self.start_lanes && racecraft.active {
+            // Among other cars the merge is one of the compared options: neither its speed or
+            // distance trigger nor the yield to an imagined merge is used (contract 3.4).
+            self.planner.set_lane_release(None);
+            self.planner.set_start_yield_cap(None);
+            self.planner.set_start_yield_coast(false);
+            self.start_yield_over |= self
+                .planner
+                .start_distance(obs.track, perceived.s)
+                .is_some_and(|x| x >= START_YIELD_RANGE_M);
+        } else if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
@@ -3391,6 +3503,27 @@ impl Driver {
     /// only, 2 on.
     pub fn set_tow_look(&mut self, mode: u8) {
         self.look.set_mode(mode);
+    }
+
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`): compare lateral options among other cars,
+    /// treat a slow but racing car as racing. `false` (default) is bitwise the previous driver.
+    pub fn set_racecraft_v2(&mut self, on: bool) {
+        self.set_racecraft_parts(if on { crate::racecraft::part::ALL } else { 0 });
+    }
+
+    /// Test hook: only some parts of racecraft v2 ([`crate::racecraft::part`]).
+    #[doc(hidden)]
+    pub fn set_racecraft_parts(&mut self, parts: u32) {
+        self.racecraft.set_parts(parts);
+        self.lead_model
+            .set_running_not_broken(parts & crate::racecraft::part::RUNNING != 0);
+        self.lead_model.set_brakes(None);
+    }
+
+    /// Racecraft v2 telemetry.
+    #[doc(hidden)]
+    pub fn racecraft_counters(&self) -> crate::racecraft::RacecraftCounters {
+        self.racecraft.counters
     }
 
     fn look_mode_on(&self) -> bool {

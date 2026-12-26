@@ -267,6 +267,18 @@ pub(crate) fn stop_or_spin(
     hazard_4_1_entry(c, &g, v_self) || hazard_4_2_entry(&g)
 }
 
+/// Racecraft v2 (contract 3.5): moves forward at 15 km/h or more, points forward, does not slide
+/// and is not flagged. The road and the braking are checked by the lead model.
+pub(crate) fn points_forward(c: &PerceivedCar, perceived_s: f64, ctx: &HazardContext<'_>) -> bool {
+    let h = ctx
+        .trajectory
+        .heading_offset_at(ctx.track.wrap_s(perceived_s + c.ds));
+    c.s_dot >= 15.0 / 3.6
+        && !flagged(ctx.hazards, c.id)
+        && wrap_angle(c.yaw_rel - h).abs() < YAW_SPIN_THRESHOLD_RAD
+        && (c.t_dot - c.s_dot * h.dtan()).abs() <= T_DOT_SPIN_THRESHOLD_MPS
+}
+
 /// 緊急の進入: `v_S` を満たすのに `0.9 a_b` を超える減速度が要る、または停止車（4-1）・
 /// スピン車（4-2）が見える範囲（[`look_ahead`]。`v^2 / (2 * 4 m/s^2) + 20 m`、すなわち
 /// 余裕を持った停止距離）の内側にいる（ADR-0011 §4）。範囲を `d0 + v tau + v^2 / (2 a_b)`
@@ -285,7 +297,8 @@ fn emergency_entry(
     // bound `v_P`, which keeps a gap far inside the worst-case room by design.
     (ia.worst_case.contains(c.id)
         && required_decel(c.s_dot, bumper, v_self, ia.tau) > CLOSING_SAFETY_FACTOR * ia.a_brake)
-        || (c.ds <= look_ahead(v_self) && (hazard_4_1_entry(c, g, v_self) || hazard_4_2_entry(g)))
+        || (c.ds <= look_ahead(v_self)
+            && ((!ia.races(c.id) && hazard_4_1_entry(c, g, v_self)) || hazard_4_2_entry(g)))
 }
 
 /// 緊急の保持（`EXIT_MARGIN` のヒステリシス）。
@@ -301,7 +314,7 @@ fn emergency_hold(
         && required_decel(c.s_dot, bumper, v_self, ia.tau)
             > (CLOSING_SAFETY_FACTOR / EXIT_MARGIN) * ia.a_brake)
         || (c.ds <= EXIT_MARGIN * look_ahead(v_self)
-            && (hazard_4_1_hold(c, g) || hazard_4_2_hold(g)))
+            && ((!ia.races(c.id) && hazard_4_1_hold(c, g)) || hazard_4_2_hold(g)))
 }
 
 /// 対象車の矩形を基準線の座標で見たときの横方向の半幅（Q3 裁定 3）。`yaw_line = 0`
@@ -525,6 +538,8 @@ pub struct Decision {
     latch: Option<AvoidLatch>,
     /// The flagged car the Driver passes by eye (A1.3): no lateral target is evaluated for it.
     eye_id: Option<u32>,
+    /// Racecraft v2: see `set_path_interruptible`.
+    path_interruptible: bool,
 }
 
 impl Default for Decision {
@@ -541,6 +556,7 @@ impl Decision {
             ticks_in_mode: 0,
             latch: None,
             eye_id: None,
+            path_interruptible: false,
         }
     }
 
@@ -552,6 +568,11 @@ impl Decision {
 
     /// The perceived car responsible for an active brake-only avoidance.
     /// A lateral avoidance request is a different steering authority.
+    /// Racecraft v2: whether the path in progress may be interrupted (an evasion does not wait).
+    pub(crate) fn set_path_interruptible(&mut self, on: bool) {
+        self.path_interruptible = on;
+    }
+
     pub(crate) fn brake_watch_car(&self) -> Option<u32> {
         self.latch
             .filter(|l| l.lateral_target.is_none())
@@ -693,7 +714,10 @@ impl Decision {
         if self.mode == DriverMode::Avoiding {
             let committed_ready = match ctx.committed_offset {
                 None => true,
-                Some(p) => p.is_complete(ctx.track, ctx.track.wrap_s(perceived.s)),
+                Some(p) => {
+                    self.path_interruptible
+                        || p.is_complete(ctx.track, ctx.track.wrap_s(perceived.s))
+                }
             };
             if committed_ready {
                 if let Some(latch) = self.latch {
@@ -878,6 +902,7 @@ mod emergency_tests {
             worst_case: WorstCase::ALL,
             v_x: f64::INFINITY,
             v_safe_car: None,
+            racing: 0,
             mirror_pair: false,
         }
     }

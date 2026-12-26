@@ -41,6 +41,8 @@ mod launch_line;
 mod launch_sweep;
 mod lock_release;
 mod look;
+#[doc(hidden)]
+pub mod racecraft;
 mod model;
 mod ownership;
 mod pace_decision;

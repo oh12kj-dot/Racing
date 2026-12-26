@@ -1,5 +1,13 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 走行の刷新（2026-12-26、ブランチ `driving-v2-20261226`、段階2で不合格のまま停止、KJ の判断待ち）
+- 依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`、契約 `docs/driving/DESIGN-CONTRACT.md`、経過と数字 `docs/driving/notes.md`、基準 `docs/driving/baseline.md`。KJ の指示は「止まらずに最後まで」だが、「同じ段階で5回直しても合格しなければ止まる」に当たった。
+- スイッチは `Pb2Config::racecraft_v2`（`World::set_racecraft_v2`）。製品のプリセットはすべて切で、切のときの digest 7件は基準と同じ。
+- 段階 1b（Formula の復帰）は合格・点検済み（`eea9eff4`）。段階 2 のコードは動くが、独立点検はまだ。
+- 段階 2 の不合格: 1周目の順位の入れ替わり（F5W・G5・G5W）、一列度（R5W、F5W の 1000 m）、F5 の1周目のブレーキ件数、R5 の 100 kN 超、リタイア4台（G5/137、G5W/88579、R5W/42）。ほかに Formula・GT3 の1周平均が約 2% 遅い（段階 3 の行に響く）。
+- 次: KJ が続け方を決める → 続けるなら、先に Opus の設計の見直しと、リタイア4台・2% の遅れの原因の確認。シャッフルの値だけを狙った直しは効かなかった（o〜u の7版で揺れの中）。
+- master へのマージ、push、配布はしていない。計測の道具は `target/driving/`（Git 管理外）。
+
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master `110d1744`・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
 - 配布版は `c4985d06`（master に含まれる）。

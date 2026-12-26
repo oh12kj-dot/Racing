@@ -122,6 +122,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .checked_mul(HZ)
         .ok_or("Invalid simulation duration")?;
     let mut r = race(mode, seed, assets)?;
+    // A TAG that starts with "v2" turns racecraft v2 on; "v2m5..." only the parts of the mask 5.
+    let v2 = tag.starts_with("v2");
+    if v2 {
+        let digits: String = tag
+            .strip_prefix("v2m")
+            .unwrap_or("")
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        r.set_racecraft_parts(digits.parse().unwrap_or(u32::MAX));
+    }
     std::fs::create_dir_all("target/exp")?;
     let base = format!("target/exp/{tag}-{mode}-{seed}");
     let mut log = std::fs::File::create(format!("{base}.log"))?;
@@ -380,6 +391,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.pit_entry_laps(),
         r.car_status().iter().map(|x| x.stops).collect::<Vec<_>>()
     )?;
+    if v2 {
+        for i in 0..CARS {
+            if let Some(d) = r.world().driver(VehicleId(i)) {
+                writeln!(log, "racecraft {} {:?}", i + 1, d.racecraft_counters())?;
+            }
+        }
+    }
     println!("{base}.log");
     Ok(())
 }

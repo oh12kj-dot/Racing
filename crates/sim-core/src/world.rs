@@ -344,6 +344,8 @@ pub struct World {
     start_lanes: bool,
     /// A1: see [`World::set_tow_look`].
     tow_look: u8,
+    /// Racecraft v2: see [`World::set_racecraft_v2`].
+    racecraft_parts: u32,
     /// Contract OV1: see [`World::set_overlap_track`].
     overlap_track: bool,
     /// Contract AF1: see [`World::set_abort_feasible`].
@@ -500,6 +502,7 @@ impl World {
             follow_gap_fix: (false, false),
             start_lanes: false,
             tow_look: 0,
+            racecraft_parts: 0,
             overlap_track: false,
             abort_feasible: false,
             brake_with_lead: false,
@@ -1319,6 +1322,22 @@ impl World {
         }
     }
 
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`): the drivers compare their lateral options
+    /// among other cars. `false` (default) is bitwise the previous behaviour. Applies to existing
+    /// and later drivers.
+    pub fn set_racecraft_v2(&mut self, on: bool) {
+        self.set_racecraft_parts(if on { u32::MAX } else { 0 });
+    }
+
+    /// Test hook: only some parts of racecraft v2.
+    #[doc(hidden)]
+    pub fn set_racecraft_parts(&mut self, parts: u32) {
+        self.racecraft_parts = parts;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_racecraft_parts(parts);
+        }
+    }
+
     /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
     /// only, 2 on. Applies to existing and later drivers.
     pub fn set_tow_look(&mut self, mode: u8) {
@@ -1726,6 +1745,9 @@ impl World {
             d.set_follow_gap_fix(self.follow_gap_fix.0, self.follow_gap_fix.1);
             if self.start_lanes {
                 d.set_start_lanes(true);
+            }
+            if self.racecraft_parts != 0 {
+                d.set_racecraft_parts(self.racecraft_parts);
             }
             if self.tow_look != 0 {
                 d.set_tow_look(self.tow_look);

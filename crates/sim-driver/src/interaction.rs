@@ -161,6 +161,9 @@ pub struct Interaction {
     pub(crate) v_safe_car: Option<u32>,
     /// The pair opponent was bounded with the mirror braking model this tick (G1).
     pub(crate) mirror_pair: bool,
+    /// Racecraft v2: the cars (bit per id) that race normally however slow they are; the
+    /// stopped-car test of the Avoidance does not apply to them. 0 with the switch off.
+    pub(crate) racing: u64,
 }
 
 /// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
@@ -208,6 +211,11 @@ impl WorstCase {
 }
 
 impl Interaction {
+    /// Racecraft v2: whether `id` races normally however slow it is.
+    pub(crate) fn races(&self, id: u32) -> bool {
+        id < 64 && self.racing >> id & 1 == 1
+    }
+
     /// Would another response interval of coasting already violate the
     /// ordinary braking-distance bound? The expected trajectory can rely on
     /// the lead picking up speed again. While its braking is observed and
@@ -260,6 +268,7 @@ impl Interaction {
             v_x: f64::INFINITY,
             v_safe_car: None,
             mirror_pair: false,
+            racing: 0,
         }
     }
 }
@@ -924,6 +933,9 @@ pub(crate) fn assess_with_fix(
         Vec::new()
     };
     for c in paired_traffic.iter().copied().chain(cars) {
+        if c.id < 64 && pred.is_some_and(|p| p.model.is_racing(c.id)) {
+            out.racing |= 1 << c.id;
+        }
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
             // no longer ahead has nothing to conflict about (the waiver releases the bound).

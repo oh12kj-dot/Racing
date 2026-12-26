@@ -36,6 +36,9 @@ pub enum PathOwner {
     /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside before a heavy braking
     /// zone. Below Avoidance, BlueFlag and Engagement, above Scenario.
     Defence,
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`): the option chosen among other cars.
+    /// Below Engagement, above Defence.
+    Racecraft,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the
