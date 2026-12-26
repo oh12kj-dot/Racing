@@ -179,7 +179,7 @@ void ARaceSpectatorGameMode::ReadSavedSettings()
 {
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
-    if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
+    if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),Cabin.CabinMotionStrength,GGameUserSettingsIni);
     {
         bool bPip=true;
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),bPip,GGameUserSettingsIni);
@@ -188,7 +188,7 @@ void ARaceSpectatorGameMode::ReadSavedSettings()
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("ControlsAutoHide"),bBarAuto,GGameUserSettingsIni);
         bControlsAutoHide=bBarAuto;
     }
-    CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
+    Cabin.CabinMotionStrength=FMath::IsFinite(Cabin.CabinMotionStrength)?FMath::Clamp(Cabin.CabinMotionStrength,0.f,1.f):.65f;
     { double Parsed=ExposureBias; if(FSimAppOptions::Get().ExposureBias.Read(Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),ExposureBias);
     {
@@ -374,9 +374,9 @@ void ARaceSpectatorGameMode::ToggleSettings()
     auto* PC=World ? World->GetFirstPlayerController() : nullptr;
     if(!PC || !Viewport) return;
     bSettingsPriorPaused=Playback.bPaused;
-    bSettingsPriorCapture=bCockpitMouseCaptured;
+    bSettingsPriorCapture=Cabin.bCockpitMouseCaptured;
     bSettingsPriorCursor=PC->bShowMouseCursor;
-    if(bSettingsPriorCapture) SetCockpitMouseCapture(false);
+    if(bSettingsPriorCapture) Cabin.SetCockpitMouseCapture(false);
     Playback.SetPaused(true);
 
     FRaceSettingsActions Actions;
@@ -442,8 +442,8 @@ void ARaceSpectatorGameMode::ToggleSettings()
     // The four volume rows are in the order of ERaceAudioBus.
     static const auto Bus=[](ERaceSetting Id) { return static_cast<ERaceAudioBus>(int32(Id)-int32(ERaceSetting::RadioVolume)); };
     static_assert(int32(ERaceSetting::LiveVolume)-int32(ERaceSetting::RadioVolume)==int32(ERaceAudioBus::Live));
-    Actions.Level=[this](ERaceSetting Id) { return Id==ERaceSetting::CabinMotion ? CabinMotionStrength : RaceAudio.GetVolume(Bus(Id)); };
-    Actions.SetLevel=[this](ERaceSetting Id,float V) { if(Id==ERaceSetting::CabinMotion) SetCabinMotion(V); else RaceAudio.SetVolume(Bus(Id),V); };
+    Actions.Level=[this](ERaceSetting Id) { return Id==ERaceSetting::CabinMotion ? Cabin.CabinMotionStrength : RaceAudio.GetVolume(Bus(Id)); };
+    Actions.SetLevel=[this](ERaceSetting Id,float V) { if(Id==ERaceSetting::CabinMotion) Cabin.SetCabinMotion(V); else RaceAudio.SetVolume(Bus(Id),V); };
     Actions.HdrAvailable=[this]() { return IsHdrAvailable(); };
     Actions.DisplayStatus=[this]()
     {
@@ -469,7 +469,7 @@ void ARaceSpectatorGameMode::CloseSettings(bool bRestore)
     if(!bRestore || !GetWorld()) return;
     Playback.SetPaused(bSettingsPriorPaused);
     if(Screen.StartMenu) { FocusStartMenu(); return; }
-    if(bCockpit && bSettingsPriorCapture) { SetCockpitMouseCapture(true); return; }
+    if(Cabin.bCockpit && bSettingsPriorCapture) { Cabin.SetCockpitMouseCapture(true); return; }
     if(auto* PC=GetWorld()->GetFirstPlayerController())
     {
         PC->bShowMouseCursor=bSettingsPriorCursor;
@@ -485,7 +485,7 @@ FString ARaceSpectatorGameMode::SettingsReport() const
 {
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\nhdr_available=%d\nhdr=%d\nhdr_nits=%d\nhdr_paper_white=%.0f\n"),
-        Screen.SettingsPanel.IsValid(),Playback.bPaused,bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
+        Screen.SettingsPanel.IsValid(),Playback.bPaused,Cabin.bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
         GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
         RaceAudio.SubtitleEnabled(ERaceSubtitle::English),RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
         RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
@@ -1670,7 +1670,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		BindKeys();
 	}
 	if (Screen.Hud) TickControlsAutoHide();
-	CheckCockpitMouse();
+	Cabin.CheckCockpitMouse();
 	if (TickMenuTestReport()) return;
 	if (Playback.Phase == ERacePhase::Preroll)
 	{
@@ -1804,19 +1804,6 @@ void ARaceSpectatorGameMode::TakeViewTarget()
 			bViewTargetSet = true;
 		}
 	}
-}
-
-/** Gives the mouse back when the window lost the capture. */
-void ARaceSpectatorGameMode::CheckCockpitMouse()
-{
-    if(bCockpitMouseCaptured && !Run.bCmdRenderOffscreen &&
-        FPlatformTime::Seconds()-CaptureStartedAt>.25)
-    {
-        const auto* VP=GetWorld()->GetGameViewport();
-        if(!VP || !VP->Viewport || !VP->Viewport->HasMouseCapture() ||
-            !FSlateApplication::Get().IsActive())
-            SetCockpitMouseCapture(false);
-    }
 }
 
 bool ARaceSpectatorGameMode::TickMenuTestReport()
@@ -1991,11 +1978,11 @@ FPictureMoment ARaceSpectatorGameMode::DescribePicture(double PictureSeconds, do
 	P.Focal = CamFocal;
 	P.Rig = AppliedShot.Cam;
 	P.FinishFrame = Facts.LeaderFinishFrame;
-	P.bCloseUp = bCockpit || bInspect || bFreeCam
+	P.bCloseUp = Cabin.bCockpit || bInspect || bFreeCam
 		|| (Run.VenueOverview.IsEmpty() && bHasAppliedShot && (AppliedShot.Kind == ECamKind::Onboard || AppliedShot.Kind == ECamKind::Chase));
-	P.bTrackside = !bCockpit && !bInspect && !bFreeCam && Playback.GridShow >= 0.0 && Run.VenueOverview.IsEmpty()
+	P.bTrackside = !Cabin.bCockpit && !bInspect && !bFreeCam && Playback.GridShow >= 0.0 && Run.VenueOverview.IsEmpty()
 		&& Run.bUseDirector && bHasAppliedShot && AppliedShot.Kind == ECamKind::Trackside;
-	P.Cabin = bCockpit && !bInspect && Run.VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
+	P.Cabin = Cabin.bCockpit && !bInspect && Run.VenueOverview.IsEmpty() ? Cabin.LastCabinCameraCar : INDEX_NONE;
 	return P;
 }
 
@@ -2003,7 +1990,7 @@ void ARaceSpectatorGameMode::UpdateSound(const FPictureMoment& P, float DeltaSec
 {
 	const auto& Insert = InstantReplay.OnAir();
 	const bool bReplay = Insert.IsSet();
-    const int32 CabinCar=bCockpit && !bInspect && Director && Run.VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
+    const int32 CabinCar=Cabin.bCockpit && !bInspect && Director && Run.VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
 	// Replay pictures and engine position share one clock; the live HUD uses PlaySeconds.
     const bool bOnAir=!bReplay && IsLiveBroadcastView();
     const bool bShown=bOnAir && bHasAppliedShot;
@@ -2062,7 +2049,7 @@ void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
 	if (InstantReplay.OnAir().IsSet()) { MarkReplayCameraCut(); ForgetShot(); }
 	CancelReplay();
     RaceAudio.Discontinuity();
-    NoteCabinJump();
+    Cabin.NoteCabinJump();
 	IsolatePhotoCar();
 	Field.ApplyPlayback(Playback.PlaySeconds);
 	UpdateHud();
@@ -2223,7 +2210,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	Press(EKeys::C, [this]() { KeyCamera(); });
 	Press(EKeys::V, [this]() { KeyInspect(); });
 	Press(EKeys::I, [this]() { KeyCockpit(); });
-    Press(EKeys::R, [this]() { ResetCockpitLook(); });
+    Press(EKeys::R, [this]() { Cabin.ResetCockpitLook(); });
     Press(EKeys::Tab, [this]() { ToggleRaceHud(); });
     Move(EKeys::MouseX, [this](float Value) { CabinMouseX(Value); });
     Move(EKeys::MouseY, [this](float Value) { CabinMouseY(Value); });
@@ -2963,7 +2950,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const F
 	else if (Op==TEXT("settingspanel")) { ToggleSettings(); }
 	else if (Op==TEXT("hudsettings"))
 	{
-        if (Screen.Hud && PlaybackBarVisible() && !bCockpitMouseCaptured && HudActions->ToggleSettings)
+        if (Screen.Hud && PlaybackBarVisible() && !Cabin.bCockpitMouseCaptured && HudActions->ToggleSettings)
             HudActions->ToggleSettings();
 	}
 	else if (Op==TEXT("hudpoke")) { NoteHudActivity(); }
@@ -2980,7 +2967,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const F
 	}
 	else if (Op==TEXT("cabmotion"))
 	{
-        SetCabinMotion(FCString::Atof(*Arg));
+        Cabin.SetCabinMotion(FCString::Atof(*Arg));
         RaceAudio.SaveSettings();
 	}
 	else if (Op == TEXT("f12"))
@@ -3061,9 +3048,9 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunStateReportStep(c
         {
             const auto* PC=GetWorld()->GetFirstPlayerController();
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s mode=%d capture=%d cursor=%d yaw=%.4f pitch=%.4f\n"),
-                *Arg,bCockpit,bCockpitMouseCaptured,PC && PC->bShowMouseCursor,CabinYaw,CabinPitch)+
+                *Arg,Cabin.bCockpit,Cabin.bCockpitMouseCaptured,PC && PC->bShowMouseCursor,Cabin.CabinYaw,Cabin.CabinPitch)+
                 FString::Printf(TEXT(" frame=%lld travel=%s angle=%s strength=%.2f "),Playback.ShownFrame(),
-                    *CabinMotionNow.ToString(),*CabinMotionAngle.ToString(),CabinMotionStrength)+Field.GT3RearView.Report()+TEXT("\n"),
+                    *Cabin.CabinMotionNow.ToString(),*Cabin.CabinMotionAngle.ToString(),Cabin.CabinMotionStrength)+Field.GT3RearView.Report()+TEXT("\n"),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
         }
 	}
@@ -3094,7 +3081,7 @@ ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunHudReportStep(con
             Line+=FString::Printf(TEXT("\tsub_en=%s\tsub_ja=%s"),*M.Subtitle.English,*M.Subtitle.Japanese);
             if(Screen.Hud) Line+=TEXT("\t")+Screen.Hud->RightRailReport();
             Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
-                bCockpitMouseCaptured, PC && PC->bShowMouseCursor, Screen.SettingsPanel.IsValid());
+                Cabin.bCockpitMouseCaptured, PC && PC->bShowMouseCursor, Screen.SettingsPanel.IsValid());
             FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
         }
 	}
@@ -3293,13 +3280,6 @@ void ARaceSpectatorGameMode::UpdateCamera(float DeltaSeconds)
 			: FMath::Clamp(static_cast<float>(Cine->Filmback.SensorWidth * (BestDist / 100.0) / CameraFrameWidthM), 24.f, 600.f);
 		Cine->CurrentFocalLength = FMath::FInterpTo(Cine->CurrentFocalLength, Want, DeltaSeconds, 2.0f);
 	}
-}
-
-void ARaceSpectatorGameMode::SetCabinMotion(float Value)
-{
-    if(!FMath::IsFinite(Value)) return;
-    CabinMotionStrength=FMath::Clamp(Value,0.f,1.f);
-    if(GConfig) GConfig->SetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
 }
 
 void ARaceSpectatorGameMode::ToggleTeamRadio()
@@ -4399,7 +4379,7 @@ void ARaceSpectatorGameMode::RecordSightSample(const FShot& Shot, const FVector&
 {
 	// -SimAppSightReport: is the car (and the second car) hidden from the camera that is actually on air this frame?
 	// need_* = the extra eye height [cm] the wall/hill model says is still missing (0 = the car is in view).
-	if (Reports.SightReportPath.IsEmpty() || !Venue.VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || bCockpit
+	if (Reports.SightReportPath.IsEmpty() || !Venue.VenueScene.IsReady() || RaceDt <= 0.0 || bInspect || Cabin.bCockpit
 		|| Shot.Kind == ECamKind::Onboard || !Run.VenueOverview.IsEmpty())
 	{
 		return;
@@ -4465,7 +4445,7 @@ FRaceFraming ARaceSpectatorGameMode::FrameSubject(const FShot& Shot, float Delta
 	// Smoothing runs on race time so a fast-forward does not drag the camera behind.
 	Out.RaceDt = static_cast<float>(DeltaSeconds * (Playback.bPaused ? 0.0 : Playback.Speed));
 	Out.bTripod = Shot.BroadcastRig != EBroadcastRig::Traditional &&
-		Shot.Kind == ECamKind::Trackside && !bInspect && !bCockpit;
+		Shot.Kind == ECamKind::Trackside && !bInspect && !Cabin.bCockpit;
 	return Out;
 }
 
@@ -4495,7 +4475,7 @@ bool ARaceSpectatorGameMode::ComposeShot(const FShot& Shot, const FRaceFraming& 
 	}
 	if (Venue.bVenueSight && !In.bTripod) KeepCarInSight(Shot, In, DeltaSeconds, bSnap);
     if((Run.bScripted && Run.VenueOverview==TEXT("pitwork")) ||
-        (!bCockpit && !bInspect && Run.VenueOverview.IsEmpty() && Shot.Kind==ECamKind::Chase))
+        (!Cabin.bCockpit && !bInspect && Run.VenueOverview.IsEmpty() && Shot.Kind==ECamKind::Chase))
     {
         FVector CrewEye,CrewTarget;
         if(Field.PitCrew.Camera(Shot.Car,CrewEye,CrewTarget,Run.bScripted && Run.VenueOverview==TEXT("pitwork")))
@@ -4760,19 +4740,19 @@ void ARaceSpectatorGameMode::KeepCarInSight(const FShot& Shot, const FRaceFramin
 bool ARaceSpectatorGameMode::AimFromCabin(const FShot& Shot, const FTransform& Car)
 {
     bool bMirror=false;
-    RestInCabin();
-    if (bCockpit)
+    Cabin.RestInCabin();
+    if (Cabin.bCockpit)
     {
         FVector Eye,Target;
         if (Run.bRoadRace ? FRoadCarGrid::View(Shot.Car,true,Eye,Target) :
             Run.bFormulaRace ? FFormulaGrid::View(Eye,Target) : Field.GT3Cockpit.View(Shot.Car,Eye,Target))
         {
             bMirror=!Run.bFormulaRace && !Run.bRoadRace && !bInspect && !Screen.SettingsPanel && Run.VenueOverview.IsEmpty();
-            FollowCabinMotion(Shot.Car);
-            CamLoc=Car.TransformPosition(Eye+CabinMotionNow);
-            FRotator LocalLook=(Target-Eye).Rotation()+CabinMotionAngle;
-            LocalLook.Yaw=FMath::UnwindDegrees(LocalLook.Yaw+CabinYaw);
-            LocalLook.Pitch=FMath::Clamp(LocalLook.Pitch+CabinPitch,-68.,63.);
+            Cabin.FollowCabinMotion(Shot.Car);
+            CamLoc=Car.TransformPosition(Eye+Cabin.CabinMotionNow);
+            FRotator LocalLook=(Target-Eye).Rotation()+Cabin.CabinMotionAngle;
+            LocalLook.Yaw=FMath::UnwindDegrees(LocalLook.Yaw+Cabin.CabinYaw);
+            LocalLook.Pitch=FMath::Clamp(LocalLook.Pitch+Cabin.CabinPitch,-68.,63.);
             CamRot=Car.TransformRotation(LocalLook.Quaternion()).Rotator();
             CamFocal=15.4f;
         }
@@ -4782,8 +4762,8 @@ bool ARaceSpectatorGameMode::AimFromCabin(const FShot& Shot, const FTransform& C
 
 void ARaceSpectatorGameMode::ShowShot(const FShot& Shot, const FRaceFraming& In, bool bMirror, bool bSnap)
 {
-    const int32 CabinCameraCar=bCockpit && !bInspect && Run.VenueOverview.IsEmpty() ? Shot.Car : INDEX_NONE;
-    if(TakeCabinCut(CabinCameraCar))
+    const int32 CabinCameraCar=Cabin.bCockpit && !bInspect && Run.VenueOverview.IsEmpty() ? Shot.Car : INDEX_NONE;
+    if(Cabin.TakeCabinCut(CabinCameraCar))
     {
         if(const APlayerController* PC=GetWorld()->GetFirstPlayerController())
         {
@@ -4904,7 +4884,7 @@ void ARaceSpectatorGameMode::GradePicture(UCineCameraComponent& Cine, const FVec
 
 bool ARaceSpectatorGameMode::IsLiveBroadcastView() const
 {
-	return Run.bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && Run.VenueOverview.IsEmpty();
+	return Run.bUseDirector && Director && !Director->IsManual() && !bInspect && !Cabin.bCockpit && Run.VenueOverview.IsEmpty();
 }
 
 bool ARaceSpectatorGameMode::IsOnScreen(int32 Car) const
@@ -4969,56 +4949,6 @@ void ARaceSpectatorGameMode::KeyDigit(int32 Digit)
 	}
 }
 
-void ARaceSpectatorGameMode::ResetCockpitLook()
-{
-    CabinYaw=CabinPitch=0.;
-}
-
-void ARaceSpectatorGameMode::LookCockpit(FVector2D Delta)
-{
-    if(!bCockpitMouseCaptured || Delta.IsNearlyZero() || !FMath::IsFinite(Delta.X) || !FMath::IsFinite(Delta.Y)) return;
-    // Mouse delta is in pixels, not degrees per second. Independent of replay speed.
-    CabinYaw=FMath::UnwindDegrees(CabinYaw+Delta.X*.22);
-    CabinPitch=FMath::Clamp(CabinPitch-Delta.Y*.20,-72.,68.);
-}
-
-/** True once each time the picture enters, leaves or changes the cabin. */
-bool ARaceSpectatorGameMode::TakeCabinCut(int32 Car)
-{
-    if(!bCabinCameraCutPending && LastCabinCameraCar==Car) return false;
-    bCabinCameraCutPending=false;
-    LastCabinCameraCar=Car;
-    return true;
-}
-
-void ARaceSpectatorGameMode::NoteCabinJump()
-{
-    bCabinCameraCutPending|=bCockpit;
-}
-
-void ARaceSpectatorGameMode::RestInCabin()
-{
-    CabinMotionNow=FVector::ZeroVector;
-    CabinMotionAngle=FRotator::ZeroRotator;
-}
-
-/** The head moves with the car (GT3 only). */
-void ARaceSpectatorGameMode::FollowCabinMotion(int32 Car)
-{
-    if(Run.bFormulaRace || Run.bRoadRace || !Playback.Recording || CabinMotionStrength<=.001f) return;
-    CabinMotionNow=Field.GT3Cockpit.PassengerMotion(*Playback.Recording,Playback.PlaySeconds,Car,CabinMotionAngle)*CabinMotionStrength;
-    CabinMotionAngle=CabinMotionAngle*CabinMotionStrength;
-}
-
-void ARaceSpectatorGameMode::SetCockpitLook(bool bEnabled)
-{
-    bCabinCameraCutPending|=(bCockpit!=bEnabled);
-    bCockpit=bEnabled;
-    Screen.HudModel->bCockpitLook=bEnabled;
-    ResetCockpitLook();
-    SetCockpitMouseCapture(bEnabled && !Screen.SettingsPanel && (!Screen.bShowRaceHud || (!Screen.HudModel->bShowHelp && !Screen.bCabinHudReleased)));
-}
-
 void ARaceSpectatorGameMode::CabinMouseX(float)
 {
     const auto* PC=GetWorld()->GetFirstPlayerController();
@@ -5036,8 +4966,8 @@ void ARaceSpectatorGameMode::CabinMouseX(float)
             GarageLook(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
         return;
     }
-    if(!bCockpitMouseCaptured) return;
-    LookCockpit(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
+    if(!Cabin.bCockpitMouseCaptured) return;
+    Cabin.LookCockpit(FVector2D(PC->PlayerInput->GetRawKeyValue(EKeys::MouseX),0.));
 }
 
 void ARaceSpectatorGameMode::CabinMouseY(float)
@@ -5056,8 +4986,8 @@ void ARaceSpectatorGameMode::CabinMouseY(float)
             GarageLook(FVector2D(0.,PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
         return;
     }
-    if(!bCockpitMouseCaptured) return;
-    LookCockpit(FVector2D(0.,-PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
+    if(!Cabin.bCockpitMouseCaptured) return;
+    Cabin.LookCockpit(FVector2D(0.,-PC->PlayerInput->GetRawKeyValue(EKeys::MouseY)));
 }
 
 void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
@@ -5073,33 +5003,9 @@ void ARaceSpectatorGameMode::FreeMouseWheel(float Delta)
     Cine->CurrentFocalLength = FMath::Clamp(Cine->CurrentFocalLength * FMath::Pow(1.18f, Delta), 8.f, 300.f);
 }
 
-void ARaceSpectatorGameMode::SetCockpitMouseCapture(bool bCapture)
-{
-    if(bCockpitMouseCaptured==bCapture) return;
-    bCockpitMouseCaptured=bCapture;
-    Screen.HudModel->bCockpitMouseCaptured=bCapture;
-    if(APlayerController* PC=GetWorld()->GetFirstPlayerController())
-    {
-        PC->bShowMouseCursor=!bCapture;
-        if(bCapture)
-        {
-            // Applies high-precision capture immediately; no button press required.
-            PC->SetInputMode(FInputModeGameOnly());
-            CaptureStartedAt=FPlatformTime::Seconds();
-        }
-        else
-        {
-            FInputModeGameAndUI Mode;
-            Mode.SetHideCursorDuringCapture(false);
-            Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-            PC->SetInputMode(Mode);
-        }
-    }
-}
-
 bool ARaceSpectatorGameMode::PlaybackBarVisible() const
 {
-    return Screen.bShowRaceHud && (!bCockpit || bInspect || !Run.VenueOverview.IsEmpty() || !bCockpitMouseCaptured);
+    return Screen.bShowRaceHud && (!Cabin.bCockpit || bInspect || !Run.VenueOverview.IsEmpty() || !Cabin.bCockpitMouseCaptured);
 }
 
 // The bar is on screen while the mode allows it and auto-hide has not faded it out.
@@ -5205,10 +5111,10 @@ void ARaceSpectatorGameMode::ToggleRaceHud()
     if (Screen.StartMenu || Screen.SettingsPanel) return;
     Screen.bShowRaceHud = !Screen.bShowRaceHud;
     if (!Screen.bShowRaceHud) bShowRaceInfoDuringCleanView = false;
-    if (bCockpit && !bInspect && Run.VenueOverview.IsEmpty())
+    if (Cabin.bCockpit && !bInspect && Run.VenueOverview.IsEmpty())
     {
         Screen.bCabinHudReleased = Screen.bShowRaceHud;
-        SetCockpitMouseCapture(!Screen.bShowRaceHud);
+        Cabin.SetCockpitMouseCapture(!Screen.bShowRaceHud);
     }
     Screen.HudModel->bShowRaceHud = Screen.bShowRaceHud;
     Screen.HudModel->bShowBoard = (Screen.bShowRaceHud ? Screen.bShowRaceInfo : bShowRaceInfoDuringCleanView);
@@ -5229,9 +5135,9 @@ void ARaceSpectatorGameMode::OpenStartMenuPrompt()
     auto* PC=World?World->GetFirstPlayerController():nullptr;
     if(!Viewport || !PC) return;
     bReturnPromptPriorPaused=Playback.bPaused;
-    bReturnPromptPriorCapture=bCockpitMouseCaptured;
+    bReturnPromptPriorCapture=Cabin.bCockpitMouseCaptured;
     bReturnPromptPriorCursor=PC->bShowMouseCursor;
-    if(bReturnPromptPriorCapture) SetCockpitMouseCapture(false);
+    if(bReturnPromptPriorCapture) Cabin.SetCockpitMouseCapture(false);
     Playback.SetPaused(true);
     SAssignNew(Screen.StartMenuPrompt,SRaceMenuReturnPrompt,TFunction<void(bool)>(
         [this](bool bReturn) { ChooseStartMenuReturn(bReturn); }));
@@ -5253,7 +5159,7 @@ void ARaceSpectatorGameMode::CloseStartMenuPrompt(bool bRestore)
     Screen.StartMenuPrompt.Reset();
     if(!bRestore || !GetWorld()) return;
     Playback.SetPaused(bReturnPromptPriorPaused);
-    if(bCockpit && bReturnPromptPriorCapture) { SetCockpitMouseCapture(true); return; }
+    if(Cabin.bCockpit && bReturnPromptPriorCapture) { Cabin.SetCockpitMouseCapture(true); return; }
     if(auto* PC=GetWorld()->GetFirstPlayerController())
     {
         PC->bShowMouseCursor=bReturnPromptPriorCursor;
@@ -5283,9 +5189,9 @@ void ARaceSpectatorGameMode::HandleEscape()
     // Free camera holds no mouse capture, so Esc leaves it in one press.
     if(bFreeCam) { ExitFreeCam(); return; }
     // In the cockpit, give mouse control back before opening a menu.
-    if(bCockpit && bCockpitMouseCaptured)
+    if(Cabin.bCockpit && Cabin.bCockpitMouseCaptured)
     {
-        SetCockpitMouseCapture(false);
+        Cabin.SetCockpitMouseCapture(false);
         return;
     }
     OpenStartMenuPrompt();
@@ -5294,9 +5200,9 @@ void ARaceSpectatorGameMode::HandleEscape()
 void ARaceSpectatorGameMode::KeyCockpit()
 {
     if(!Run.bUseDirector || !Director || bFreeCam) {return;}
-    SetCockpitLook(!bCockpit);
+    Cabin.SetCockpitLook(!Cabin.bCockpit);
     SetInspect(false);
-    if(bCockpit)
+    if(Cabin.bCockpit)
     {
         Director->SetManual(Director->Shot().Car,ECamKind::Onboard,Playback.PlaySeconds);
     }
@@ -5305,7 +5211,7 @@ void ARaceSpectatorGameMode::KeyCockpit()
 void ARaceSpectatorGameMode::KeyInspect()
 {
     if (bFreeCam) { return; }
-    SetCockpitLook(false);
+    Cabin.SetCockpitLook(false);
 	SetInspect(!bInspect);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op inspect=%d"), bInspect ? 1 : 0);
 }
@@ -5316,7 +5222,7 @@ void ARaceSpectatorGameMode::KeyCamera()
 	{
 		return;
 	}
-	SetCockpitLook(false);
+	Cabin.SetCockpitLook(false);
 	const ECamKind K = Director->Shot().Kind;
 	const ECamKind Next = K == ECamKind::Trackside ? ECamKind::Chase
 		: K == ECamKind::Chase ? ECamKind::Onboard
@@ -5504,10 +5410,10 @@ void ARaceSpectatorGameMode::ToggleTower()
 void ARaceSpectatorGameMode::ToggleHelp()
 {
 	Screen.HudModel->bShowHelp = !Screen.HudModel->bShowHelp;
-    if(Screen.HudModel->bShowHelp) SetCockpitMouseCapture(false);
-    else if (bCockpit && !bInspect && Run.VenueOverview.IsEmpty() && !Screen.SettingsPanel
+    if(Screen.HudModel->bShowHelp) Cabin.SetCockpitMouseCapture(false);
+    else if (Cabin.bCockpit && !bInspect && Run.VenueOverview.IsEmpty() && !Screen.SettingsPanel
         && !Screen.bCabinHudReleased)
-        SetCockpitMouseCapture(true);
+        Cabin.SetCockpitMouseCapture(true);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op help=%d"), Screen.HudModel->bShowHelp ? 1 : 0);
 }
 
@@ -5517,7 +5423,7 @@ void ARaceSpectatorGameMode::KeyAuto()
 	{
 		return;
 	}
-	SetCockpitLook(false);
+	Cabin.SetCockpitLook(false);
 	Director->ClearManual(Playback.PlaySeconds);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op auto"));
 }
@@ -5543,7 +5449,7 @@ void ARaceSpectatorGameMode::KeyFreeCam()
 	{
 		return;
 	}
-	SetCockpitLook(false);
+	Cabin.SetCockpitLook(false);
 	SetInspect(false);
 	StartFreeCamera(ViewActor->GetActorLocation(), ViewActor->GetActorRotation());
 	if (UCineCameraComponent* Cine = ViewActor->GetCineCameraComponent())
@@ -5634,7 +5540,7 @@ void ARaceSpectatorGameMode::TogglePip()
 /** The car whose cabin the small window may show beside this shot, or none. */
 int32 ARaceSpectatorGameMode::OnboardWindowCar() const
 {
-	if (bFreeCam || bCockpit || bInspect || !Run.VenueOverview.IsEmpty()) return INDEX_NONE;
+	if (bFreeCam || Cabin.bCockpit || bInspect || !Run.VenueOverview.IsEmpty()) return INDEX_NONE;
 	if (Run.bUseDirector && Director && bHasAppliedShot && Director->Shot().Kind == ECamKind::Onboard) return INDEX_NONE;
 	return Field.CarTransforms.IsValidIndex(FocusCar) ? FocusCar : bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
 }

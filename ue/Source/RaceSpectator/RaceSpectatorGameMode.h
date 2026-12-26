@@ -45,6 +45,7 @@
 #include "RaceField.h"
 #include "RaceFacts.h"
 #include "RaceIncidentLog.h"
+#include "RaceCabinView.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -123,6 +124,7 @@ public:
 	FRaceField Field{*this};
 	FRaceFacts Facts{*this};
 	FRaceIncidentLog IncidentLog{*this};
+	FRaceCabinView Cabin{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -140,10 +142,6 @@ public:
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void ResetReplayNotes();
 	void ResetAirTime();
-	bool TakeCabinCut(int32 Car);
-	void NoteCabinJump();
-	void RestInCabin();
-	void FollowCabinMotion(int32 Car);
 	void SetCameraPose(const FVector& Loc, const FRotator& Rot, float Focal);
 	FString TakeGarageReload();
 	void RemoveGarageOverlay();
@@ -170,7 +168,6 @@ public:
 	bool TickReturnToStart();
 	uint32 TakeIntroLaps();
 	void TakeViewTarget();
-	void CheckCockpitMouse();
 	bool TickMenuTestReport();
 	void TickPreroll();
 	void ShowPreroll(int64 Published, int64 Target);
@@ -371,19 +368,7 @@ public:
 	void KeyCamera();
 	void KeyInspect();
 	void KeyCockpit();
-    bool bCockpit = false;
-    bool bCabinCameraCutPending = false;
-    int32 LastCabinCameraCar=INDEX_NONE;
-    double CabinYaw=0.,CabinPitch=0.;
-    float CabinMotionStrength=.65f;
     float ExposureBias=-0.5f; // EV stops on the fixed manual exposure; -SimAppExposureBias= overrides for calibration. -0.5 chosen from scripted-shot clipping/crush measurements (bias 0 / -0.7 / -1.4)
-    FVector CabinMotionNow=FVector::ZeroVector;
-    FRotator CabinMotionAngle=FRotator::ZeroRotator;
-    void SetCabinMotion(float Value);
-    void LookCockpit(FVector2D Delta);
-    void ResetCockpitLook();
-    void SetCockpitLook(bool bEnabled);
-    void SetCockpitMouseCapture(bool bCapture);
     void ToggleRaceHud();
     bool PlaybackBarVisible() const;
     void HandleEscape();
@@ -397,8 +382,6 @@ public:
     bool bMenuRoundTripFirst=false;
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
-    bool bCockpitMouseCaptured = false;
-    double CaptureStartedAt = 0.;
 	bool bInspect = false;
 	double InspectAngle = 0.0;
 	void KeyAuto();
