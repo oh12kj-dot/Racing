@@ -72,7 +72,7 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 - **UE**: `PitComparison.cpp`（ピットに入った 2 台の前後の比較）、`RaceDirectorV1.cpp`（ピットの見せ方）、`RaceVenuePA.cpp`（先頭のピット、残り周回）、`RaceAudio.cpp`（ピットの無線の呼び）がある。
 - **セーフティカー**: `RaceState::SafetyCar` は定義だけで、まだ入らない。
 - **`tyre_management`**: `sim-driver` の `driver.rs` と `grip_belief.rs`（A1）で、タイヤが熱いときに労わる度合いとして使われている。
-- **CI**: master は既知の 2 件（`paired_handover_keeps_a_real_shoulder_open`、`formula_narrow_outward_wall_can_recover_when_clear`）で赤。新しい失敗が無いことで判定する。
+- **CI**: 既知の 2 件（`paired_handover_keeps_a_real_shoulder_open`、`formula_narrow_outward_wall_can_recover_when_clear`）は手元の `cargo test --release` では落ちる。CI は `tools/known-failing-tests.txt` の 2 件を数えずに緑（PR #90、master `04e0cb84`）。この作業で 2 件のどちらかが通るようになったら、その行を消す。
 
 ## プロンプト
 
@@ -220,7 +220,7 @@ CLAUDE.md の 9 節（AGENTS.md も同じ中身）を全部守る。要点:
 3. 報告して止まる。
 
 ## 合格の基準（第1段で具体的な値にする。既定の考え方）
-- スイッチ off: 製品プリセットのダイジェスト 7 種が基準のコミットと 1 ビットも違わない。cargo test --release が全部通る（master で今落ちている 2 つの試験、paired_handover と formula_narrow_outward_wall は、今と同じ落ち方なら可。落ち方が変わったら止まる）。
+- スイッチ off: 製品プリセットのダイジェスト 7 種が基準のコミットと 1 ビットも違わない。cargo test --release が全部通る（手元で今落ちている 2 つの試験、paired_handover と formula_narrow_outward_wall は、今と同じ落ち方なら可。落ち方が変わったら止まる。CI は tools/known-failing-tests.txt の 2 件を数えないので、どちらかが通るようになったらその行を消す）。
 - コンパウンド: 1 台の場面で「KJ が決めること」5 の目標に入る。
 - 作戦が効く: スイッチ on の 15 周で、作戦で動いた順位の数が偽の比較の 2 倍以上、かつ 1 レースあたり 2 回以上。8 周でも偽の比較より多い。どの場でも、ある 1 つのコンパウンドの組み合わせが勝ちの 70% 以上を占めない。
 - 安全: スイッチ on で、ピットレーンの違反、危ない合流（UnsafeRelease）、接触の強さの合計、スピン、リタイアが off のときより増えない（増えるなら、その幅を第1段で決める）。
