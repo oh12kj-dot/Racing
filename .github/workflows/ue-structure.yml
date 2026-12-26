@@ -1,0 +1,58 @@
+name: UE structure
+
+# ue/Source/RaceSpectator を文字として読む検査（UE は要らない。1 分以内）。何を見るかは docs/ue-architecture.md の 6 節。
+# ci.yml と分けてあるのは、PR にラベルを付けたときに、Rust の試験をやり直さずにこれだけを走らせるため。
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 変えた行だけを見る書き方の検査が、分かれた所のコミットを要る。
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # 外すとき: PR にラベル structure-override を付け、本文に「structure-override: 理由」の行を書く。
+      # master へ入ったあとの 1 回も、その PR のラベルを見る。前からあった分（--since）は知らせるだけ。
+      - name: Parts, sizes and options (tools/check_ue_structure.py)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'structure-override') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          SINCE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/master' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            PR_BODY=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(any(.labels[]; .name == "structure-override")) | .body' || true)
+            if [ -n "$PR_BODY" ]; then LABELLED=true; fi
+          fi
+          if [ "$LABELLED" = true ]; then
+            STRUCTURE_OVERRIDE=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^[-* ]*structure-override: *//p' | head -1)
+            if [ -z "$STRUCTURE_OVERRIDE" ]; then
+              echo "::error::the label structure-override is set, but the pull request has no line 'structure-override: <reason>'"
+              exit 1
+            fi
+            export STRUCTURE_OVERRIDE
+          fi
+          python3 -I tools/check_ue_structure.py --since "$SINCE"
+      - name: Form of the performance budget
+        run: python3 -I tools/perf/check_budget.py --form
+      # 知らせるだけ。clang-format が入らなくても、ここでは落とさない。
+      - name: Formatting of the changed lines (never fails)
+        continue-on-error: true
+        run: |
+          python3 -m pip install -q clang-format==20.1.8
+          python3 -I tools/check_ue_format.py --base "${{ github.event.pull_request.base.sha || 'origin/master' }}"

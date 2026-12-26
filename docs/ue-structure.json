@@ -1,0 +1,45 @@
+{
+ "limits": {
+  "file": 1200,
+  "function": 150,
+  "revert_days": 60
+ },
+ "generated": [
+  "AoyamaVenueLayout.h",
+  "RoadSculpt*.inl"
+ ],
+ "qa_files": [
+  "RaceSpectatorQa.h",
+  "RaceSpectatorQa.cpp",
+  "RaceQaViews.h",
+  "RaceQaViews.cpp"
+ ],
+ "may_include_game_mode": [],
+ "parts": [
+  {"name": "Run", "layer": 0, "file": "RaceRunConfig", "writers": ["Menu", "Qa", "Startup"]},
+  {"name": "Reports", "layer": 0, "file": "RaceReports", "writers": ["Run", "Screen", "Playback", "Venue", "Field", "Facts", "IncidentLog", "Cabin", "FreeCam", "Pip", "Drive", "View", "Garage", "Desk", "Replay", "Grid", "Display", "SeriesDesk", "HudDesk", "Menu", "Controls", "Summary", "Qa", "Startup"]},
+  {"name": "Screen", "layer": 0, "file": "RaceScreen", "writers": ["Field", "Cabin", "Pip", "Garage", "HudDesk", "Menu", "Controls", "Qa", "Startup"]},
+  {"name": "Playback", "layer": 1, "file": "RacePlayback", "writers": ["Qa", "Startup"]},
+  {"name": "Venue", "layer": 1, "file": "RaceVenueStage", "writers": ["Qa", "Startup"]},
+  {"name": "Field", "layer": 2, "file": "RaceField", "writers": ["Qa", "Startup"]},
+  {"name": "Facts", "layer": 3, "file": "RaceFacts", "writers": ["Qa", "Startup"]},
+  {"name": "IncidentLog", "layer": 4, "file": "RaceIncidentLog", "writers": ["Qa", "Startup"]},
+  {"name": "Cabin", "layer": 5, "file": "RaceCabinView", "writers": ["Qa", "Startup"]},
+  {"name": "FreeCam", "layer": 5, "file": "RaceFreeCamera", "writers": ["Qa", "Startup"]},
+  {"name": "Pip", "layer": 5, "file": "RacePipWindow", "writers": ["Qa", "Startup"]},
+  {"name": "Drive", "layer": 5, "file": "RaceTestDrive", "writers": ["Qa", "Startup"]},
+  {"name": "View", "layer": 6, "file": "RaceCameraRig", "writers": ["Qa", "Startup"]},
+  {"name": "Garage", "layer": 7, "file": "RaceGarageRoom", "writers": ["Qa", "Startup"]},
+  {"name": "Desk", "layer": 8, "file": "RaceDirectorDesk", "writers": ["Qa", "Startup"]},
+  {"name": "Replay", "layer": 9, "file": "RaceReplayDesk", "writers": ["Qa", "Startup"]},
+  {"name": "Grid", "layer": 9, "file": "RaceGridShow", "writers": ["Qa", "Startup"]},
+  {"name": "Display", "layer": 10, "file": "RaceDisplayControl", "writers": ["Qa", "Startup"]},
+  {"name": "SeriesDesk", "layer": 10, "file": "RaceSeriesDesk", "writers": ["Qa", "Startup"]},
+  {"name": "HudDesk", "layer": 11, "file": "RaceHudDesk", "writers": ["Qa", "Startup"]},
+  {"name": "Menu", "layer": 12, "file": "RaceMenuFlow", "writers": ["Qa", "Startup"]},
+  {"name": "Controls", "layer": 13, "file": "RaceControls", "writers": ["Qa", "Startup"]},
+  {"name": "Summary", "layer": 14, "file": "RaceRunSummary", "writers": ["Qa", "Startup"]},
+  {"name": "Qa", "layer": 15, "file": "RaceSpectatorQa", "writers": ["Qa", "Startup"]},
+  {"name": "Startup", "layer": 16, "file": "RaceStartup", "writers": ["Qa", "Startup"]}
+ ]
+}
