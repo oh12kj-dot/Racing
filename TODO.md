@@ -16,12 +16,14 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
 
 ## 既知の失敗テスト
 
+CI では `tools/known-failing-tests.txt` に載せたテストを走らせて表示するが、その失敗だけでは赤にしない（KJ 決定 2026-12-26「CIだけ既知の失敗にする」。`tools/test-fast.py --known-failures`）。ほかの失敗、一覧のテストの合格、一覧の古い行は CI を赤にする。直したら、この節の行と一覧の行を同じコミットで消す。手元の `cargo test --release` は変えていない。
+
 監査（2026-12-21）で登録。`CLAUDE.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、CLAUDE.md §4）。
 
 - [ ] `crates/sim-session/tests/launch_shoulder.rs` の `paired_handover_keeps_a_real_shoulder_open`（`#[cfg_attr(debug_assertions, ignore = ...)]` のため release でだけ走る。テストの追加は 2026-12-16 の `61e1e63c`、最終変更 `1dcc7db8`）。
   - 失敗の内容（HANDOFF 2026-12-19 の記録）: `hard contact while releasing car 6 at 1245`。
   - 記録: HANDOFF では 2026-12-16〜18 の作業は `cargo test --release` 全合格、2026-12-19 以降の 3 件の作業はこの 1 件だけ失敗（変更前の同じ HEAD でも再現、と記録）。どのコミットから失敗するかは未特定。
-  - CI（`.github/workflows/ci.yml`）は `tools/test-fast.py`（`cargo test --release --workspace` と同じテスト）を回すので、このテストも含まれる。CI の現在の結果は未確認。
+  - CI（`.github/workflows/ci.yml`）は `tools/test-fast.py`（`cargo test --release --workspace` と同じテスト）を回すので、このテストも含まれる。2026-12-26 から CI では既知の失敗として数えない（`tools/known-failing-tests.txt`）。
   - 次: KJPC で `cargo test --release -p sim-session --test launch_shoulder` の現状を確かめ、原因（挙動の退行か、期待値の古さか）を切り分ける。期待値を変えるなら理由を書いて判断を記録する。
   - 診断（2026-12-23、KJPC、seed 40493・road supra・app_road）: tick 1245、car6（s=423.2, t=-6.04, v=34.9）とcar9（v=40.9、接触時Δt≈1.9）の並走接触（力77,815 N）。car9はtick 1008から後方28mを閉じ、スタートレーンのマージ誘導（distance trigger、s≈414）がtick 1152に発動。側面クリアランスは目標をbound（≈-3.9）へクランプするが、プランナのレーン経路はそのクランプで止まらず実位置がboundを割って接触に至る。マージ開始後に並走車を再確認する仕組みも無い。期待値（50kN以下）は妥当で、直し方はドライバ側（マージ中の並走確認／クリアランスの強制力）の設計変更として別作業にする（ダイジェストが変わる）。
   - 2026-12-25: 市販車4台の追加後（`road-add4-20261225`）は合格した。車種表が変わって状況が変わっただけで、原因（マージ中の並走確認がない）は直していない。
