@@ -97,7 +97,7 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 - **実際の基準**: `crates/sim-core/tests/pb2_acceptance.rs` の 832 行目あたり。2026 年の GT ワールドチャレンジ・ヨーロッパ・スプリントの 10 レースで SC と FCY が 9 レースで 18 回、24 台に直して 1 レースあたり平均 1.15 回、多くて 1.7 回。
 - **短い場面の材料**: `RaceSession::schedule_retire(car, tick)`、docs/stopped-car-on-track.md の場面 F0（青山リンク、seed 0x6C0A0051、車 5 を tick 7200 でリタイア）と FA / FB / FC。`examples/drive_review.rs`（CSV）、`collision_eval.rs`、`incident_eval.rs`、`passes.rs`。
 - **コース**: 青山リンク 4139 m。80 km/h なら 1 周およそ 3 分。
-- **CI**: master は既知の 2 件（`paired_handover_keeps_a_real_shoulder_open`、`formula_narrow_outward_wall_can_recover_when_clear`）で赤。新しい失敗が無いことで判定する。
+- **CI**: 既知の 2 件（`paired_handover_keeps_a_real_shoulder_open`、`formula_narrow_outward_wall_can_recover_when_clear`）は手元の `cargo test --release` では失敗のまま。CI は PR #90（2026-12-26）から、この 2 件を `tools/known-failing-tests.txt` で数えずに緑になる。新しい失敗が無いことで判定する。
 
 ## プロンプト
 
