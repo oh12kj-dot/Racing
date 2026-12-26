@@ -47,6 +47,7 @@
 #include "RaceIncidentLog.h"
 #include "RaceCabinView.h"
 #include "RaceFreeCamera.h"
+#include "RacePipWindow.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -127,6 +128,7 @@ public:
 	FRaceIncidentLog IncidentLog{*this};
 	FRaceCabinView Cabin{*this};
 	FRaceFreeCamera FreeCam{*this};
+	FRacePipWindow Pip{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -226,7 +228,6 @@ public:
 	double StartMenuHudCaptureAt = 0.;
 
     bool bStartMenuTestFormula = false, bStartMenuTestRoad = false;
-	FRaceBattlePip BattlePip; // immersion idea 15: onboard / pit window during battles
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();
     void ToggleTeamRadio();
@@ -313,7 +314,6 @@ public:
 	bool SpawnAppCamera();
 	void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo) const;
 	void DrawTrackMap();
-	void SpawnPip();
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
 	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
 	void UpdateInstantReplay(float DeltaSeconds);
@@ -352,7 +352,6 @@ public:
 	bool AimFromCabin(const FShot& Shot, const FTransform& Car);
 	/** Puts the composed pose on the app camera, with its mirror, lens and grade. */
 	void ShowShot(const FShot& Shot, const FRaceFraming& In, bool bMirror, bool bSnap);
-	void UpdateBattlePip(const FShot& Shot, bool bAllowed);
 	void GradePicture(UCineCameraComponent& Cine, const FVector& AimLoc, int32 CabinCameraCar) const;
 	/** Lift [cm] a fixed rig eye needs to see Car (and Car2) over the look-ahead path of a shot (docs/camera-sightline.md). */
 	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
@@ -391,9 +390,7 @@ public:
 	void KeyFreeCam();
 	void ExitFreeCam();
 	void FreeMouseWheel(float Delta);
-	void TogglePip();
 	int32 OnboardWindowCar() const;
-	void UpdatePipPicture(int32 Subject);
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
@@ -442,16 +439,6 @@ public:
 
 	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
 
-	// Picture-in-picture: a second camera held at the subject car's onboard pose.
-	// Off by default (the extra scene capture costs ~8 ms/frame at 1080p in measured
-	// Editor runs); key P or -SimAppPip enables it.
-	bool bPipEnabled = false;
-	TWeakObjectPtr<ACineCameraActor> PipCamActor;
-	TWeakObjectPtr<class USceneCaptureComponent2D> PipCapture;
-	TWeakObjectPtr<class UTextureRenderTarget2D> PipRT;
-	int64 PipLastFrame = -1;
-	double PipLastCapture = 0.0; // wall time of the last capture
-	int32 PipLastCar = INDEX_NONE;
 	double HeliPhase = 0.0;
 
 	// Track map: centreline normalized to [0,1]^2 once the track is loaded.

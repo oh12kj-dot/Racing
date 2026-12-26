@@ -183,7 +183,7 @@ void ARaceSpectatorGameMode::ReadSavedSettings()
     {
         bool bPip=true;
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),bPip,GGameUserSettingsIni);
-        BattlePip.SetEnabled(bPip);
+        Pip.BattlePip.SetEnabled(bPip);
         bool bBarAuto=true;
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("ControlsAutoHide"),bBarAuto,GGameUserSettingsIni);
         bControlsAutoHide=bBarAuto;
@@ -414,7 +414,7 @@ void ARaceSpectatorGameMode::ToggleSettings()
         case ERaceSetting::Commentary: return RaceAudio.IsCommentaryEnabled();
         case ERaceSetting::SubtitleEnglish: return RaceAudio.SubtitleEnabled(ERaceSubtitle::English);
         case ERaceSetting::SubtitleJapanese: return RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
-        case ERaceSetting::BattlePip: return BattlePip.IsEnabled();
+        case ERaceSetting::BattlePip: return Pip.BattlePip.IsEnabled();
         case ERaceSetting::Surround: return RaceAudio.IsSurround();
         case ERaceSetting::ControlsAutoHide: return bControlsAutoHide;
         default: return false;
@@ -431,8 +431,8 @@ void ARaceSpectatorGameMode::ToggleSettings()
         case ERaceSetting::SubtitleEnglish: RaceAudio.ToggleSubtitle(ERaceSubtitle::English); break;
         case ERaceSetting::SubtitleJapanese: RaceAudio.ToggleSubtitle(ERaceSubtitle::Japanese); break;
         case ERaceSetting::BattlePip:
-            BattlePip.SetEnabled(!BattlePip.IsEnabled());
-            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),BattlePip.IsEnabled(),GGameUserSettingsIni);
+            Pip.BattlePip.SetEnabled(!Pip.BattlePip.IsEnabled());
+            if(GConfig) GConfig->SetBool(TEXT("RaceSpectator.Immersion"),TEXT("BattlePip"),Pip.BattlePip.IsEnabled(),GGameUserSettingsIni);
             break;
         case ERaceSetting::Surround: RaceAudio.SetSurround(!RaceAudio.IsSurround()); break;
         case ERaceSetting::ControlsAutoHide: SetControlsAutoHide(!bControlsAutoHide); break;
@@ -1514,9 +1514,9 @@ bool ARaceSpectatorGameMode::PrepareCars(const std::string& SpecJson, uint32 Mix
 void ARaceSpectatorGameMode::ResetViews()
 {
 	FreeCam.bFreeCam = false;
-	bPipEnabled = FSimAppOptions::Get().bPip;
-	PipLastFrame = -1;
-	PipLastCar = INDEX_NONE;
+	Pip.bPipEnabled = FSimAppOptions::Get().bPip;
+	Pip.PipLastFrame = -1;
+	Pip.PipLastCar = INDEX_NONE;
 	HeliPhase = 0.0;
 	for (TActorIterator<ACineCameraActor> It(GetWorld()); It; ++It)
 	{
@@ -1699,7 +1699,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	if (Perf) Timer.Mark(Perf->Parts);
 	const FRaceShotMark Before = ShotMark();
 	MoveCamera(DeltaSeconds, bReplay, bWasReplay);
-	UpdatePipPicture(OnboardWindowCar());
+	Pip.UpdatePipPicture(OnboardWindowCar());
 	ReportLiveCamera(MotionSeconds, DeltaSeconds, bReplay);
 	if (Perf) NoteShot(Timer, Before);
 	// Every picture effect samples the same frame and camera, including while
@@ -1921,7 +1921,7 @@ void ARaceSpectatorGameMode::MoveCamera(float DeltaSeconds, bool bReplay, bool b
 	if (FreeCam.bFreeCam)
 	{
 		RestDirector();
-		BattlePip.Hide();
+		Pip.BattlePip.Hide();
 		FreeCam.UpdateFreeCamera(DeltaSeconds);
 	}
 	else if (Playback.GridShow < 0.0)
@@ -2217,7 +2217,7 @@ void ARaceSpectatorGameMode::BindKeys()
     Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
 	Press(EKeys::A, [this]() { KeyAuto(); });
 	Press(EKeys::X, [this]() { KeyFreeCam(); });
-	Press(EKeys::P, [this]() { TogglePip(); });
+	Press(EKeys::P, [this]() { Pip.TogglePip(); });
 	Press(EKeys::F9, [this]() { CycleDisplayResolution(); });
 	Press(EKeys::F10, [this]() { ToggleDisplayFullscreen(); });
 	Press(EKeys::H, [this]() { ToggleHelp(); });
@@ -3428,7 +3428,7 @@ void ARaceSpectatorGameMode::WriteSceneReports()
     }
     const FString Head=FString::Printf(TEXT("roster_enabled=%d\nyellow_census_samples_30f=%lld\nyellow_census_peak_cars=%d\nyellow_census_cars=%d\n"),
         RaceRoster::Enabled()?1:0,YellowFrames,YellowPeak,YellowCars.Num());
-    FFileHelper::SaveStringToFile(Head+FRaceImpactFx::Census(*Playback.Recording)+BattlePip.Report()+RaceAudio.SurroundReport(),*ImmersionReport);
+    FFileHelper::SaveStringToFile(Head+FRaceImpactFx::Census(*Playback.Recording)+Pip.BattlePip.Report()+RaceAudio.SurroundReport(),*ImmersionReport);
     Field.YellowFlags.WriteReport(ImmersionReport);
     Field.ImpactFx.WriteReport(ImmersionReport);
 }
@@ -3535,7 +3535,7 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	LeaveSeries();
 	EndStudio();
 	Field.GT3RearView.Stop(GetWorld());
-	BattlePip.Stop();
+	Pip.BattlePip.Stop();
 	CloseStartMenuPrompt(false);
 	if (Screen.SettingsPanel) CloseSettings(false);
 	RaceAudio.Stop();
@@ -3563,9 +3563,9 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 	if (!SpawnAppCamera()) return false;
 	Facts.FindSectorBounds();
 	DrawTrackMap();
-	SpawnPip();
+	Pip.SpawnPip();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP rigs=%d lap_m=%.1f sectors=%d map=%d pip=%d"), RigS.Num(), Venue.Track.Length,
-		Facts.LapSectorCount, bMapReady ? 1 : 0, PipCamActor.IsValid() ? 1 : 0);
+		Facts.LapSectorCount, bMapReady ? 1 : 0, Pip.PipCamActor.IsValid() ? 1 : 0);
 	return true;
 }
 
@@ -3677,51 +3677,6 @@ void ARaceSpectatorGameMode::DrawTrackMap()
 			MapLinePts.Add(FVector2D((St.Pos.X - MapMinX) * MapInvX, (St.Pos.Z - MapMinZ) * MapInvZ));
 		}
 		bMapReady = MapLinePts.Num() >= 2;
-	}
-}
-
-/** PiP camera + capture target (held at the subject car's onboard pose each frame). */
-void ARaceSpectatorGameMode::SpawnPip()
-{
-	FActorSpawnParameters PipParams;
-	PipParams.Name = TEXT("PipCam");
-	PipCamActor = GetWorld()->SpawnActor<ACineCameraActor>(ACineCameraActor::StaticClass(), FTransform::Identity, PipParams);
-	PipRT = NewObject<UTextureRenderTarget2D>(this);
-	if (PipCamActor.IsValid() && PipRT.IsValid())
-	{
-		PipRT->InitCustomFormat(640, 360, PF_B8G8R8A8, false);
-		PipRT->UpdateResource();
-		PipCapture = NewObject<USceneCaptureComponent2D>(PipCamActor.Get());
-		PipCapture->SetupAttachment(PipCamActor->GetRootComponent());
-		PipCapture->RegisterComponent();
-		PipCapture->TextureTarget = PipRT.Get();
-		PipCapture->CaptureSource = SCS_FinalColorLDR;
-		PipCapture->FOVAngle = 55.f;
-		PipCapture->bCaptureEveryFrame = false;
-		PipCapture->bCaptureOnMovement = false;
-		// Same lean setup as FRaceBattlePip: without it every capture is a full second view (shadows, Lumen).
-		PipCapture->bAlwaysPersistRenderingState = false;
-		PipCapture->MaxViewDistanceOverride = 12000.f;
-		PipCapture->LODDistanceFactor = 2.f;
-		PipCapture->ShowFlags.SetDynamicShadows(false);
-		PipCapture->ShowFlags.SetMotionBlur(false);
-		PipCapture->ShowFlags.SetEyeAdaptation(false);
-		PipCapture->ShowFlags.SetBloom(false);
-		PipCapture->ShowFlags.SetScreenSpaceReflections(false);
-		PipCapture->ShowFlags.SetAmbientOcclusion(false);
-		PipCapture->ShowFlags.SetVolumetricFog(false);
-		PipCapture->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
-		PipCapture->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
-		PipCapture->PostProcessSettings.bOverride_ReflectionMethod = true;
-		PipCapture->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
-		PipCapture->PostProcessBlendWeight = 1.f;
-	}
-	else
-	{
-		PipCamActor.Reset();
-		PipCapture.Reset();
-		PipRT.Reset();
-		bPipEnabled = false;
 	}
 }
 
@@ -4783,25 +4738,9 @@ void ARaceSpectatorGameMode::ShowShot(const FShot& Shot, const FRaceFraming& In,
             Field.GT3RearView.Update(GetWorld(),Shot.Car,Field.CarTransforms,Field.CarActors,Field.GT3Cockpit.MirrorAnchor(Shot.Car),CamLoc,ApplyRot,Horizontal,Playback.ShownFrame(),bSnap);
         }
         else Field.GT3RearView.Hide();
-		UpdateBattlePip(Shot, !bInspect);
+		Pip.UpdateBattlePip(Shot, !bInspect);
 		GradePicture(*Cine, In.AimLoc, CabinCameraCar);
 	}
-}
-
-void ARaceSpectatorGameMode::UpdateBattlePip(const FShot& Shot, bool bAllowed)
-{
-    // Battle / pit window (display only). Not over menus, settings, inspect or scripted shots.
-    FRaceBattlePip::FInput Pip;
-    Pip.Recording=Playback.Recording.Get();
-    Pip.Frame=Playback.Recording ? Playback.ShownFrame() : INDEX_NONE;
-    Pip.Shot=&Shot;
-    Pip.Cars=&Field.CarTransforms;
-    Pip.Actors=&Field.CarActors;
-    Pip.PitCrew=&Field.PitCrew;
-    Pip.bRain=Run.bRaceRain;
-    Pip.bAllowed=bAllowed && Screen.bShowRaceHud && !Screen.SettingsPanel && !Screen.StartMenu.IsValid() && Run.VenueOverview.IsEmpty()
-        && (!Run.bScripted || FSimAppOptions::Get().bPip);
-    BattlePip.Update(GetWorld(),Pip);
 }
 
 void ARaceSpectatorGameMode::GradePicture(UCineCameraComponent& Cine, const FVector& AimLoc, int32 CabinCameraCar) const
@@ -5469,61 +5408,11 @@ void ARaceSpectatorGameMode::ExitFreeCam()
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op freecam off"));
 }
 
-void ARaceSpectatorGameMode::TogglePip()
-{
-	bPipEnabled = !bPipEnabled && PipCamActor.IsValid();
-	PipLastFrame = -1;
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op pip=%d"), bPipEnabled ? 1 : 0);
-}
-
 /** The car whose cabin the small window may show beside this shot, or none. */
 int32 ARaceSpectatorGameMode::OnboardWindowCar() const
 {
 	if (FreeCam.bFreeCam || Cabin.bCockpit || bInspect || !Run.VenueOverview.IsEmpty()) return INDEX_NONE;
 	if (Run.bUseDirector && Director && bHasAppliedShot && Director->Shot().Kind == ECamKind::Onboard) return INDEX_NONE;
 	return Field.CarTransforms.IsValidIndex(FocusCar) ? FocusCar : bHasAppliedShot ? AppliedShot.Car : INDEX_NONE;
-}
-
-void ARaceSpectatorGameMode::UpdatePipPicture(int32 Subject)
-{
-	if (auto* Target = Screen.bShowRaceHud ? BattlePip.VisibleTarget() : nullptr)
-	{
-		Screen.HudModel->bPipVisible = true;
-		Screen.HudModel->PipTarget = Target;
-		Screen.HudModel->PipLabel = BattlePip.Label();
-		return;
-	}
-	const bool bShow = Screen.bShowRaceHud && bPipEnabled && !Screen.SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid()
-		&& Playback.Phase == ERacePhase::Playing && Field.CarTransforms.IsValidIndex(Subject);
-	Screen.HudModel->bPipVisible = bShow;
-	Screen.HudModel->PipLabel = bShow ? FString::Printf(TEXT("ONBOARD  #%d"), Subject + 1) : FString();
-	if (bShow)
-	{
-		Screen.HudModel->PipTarget = PipRT;
-	}
-	else
-	{
-		Screen.HudModel->PipTarget.Reset();
-		PipLastFrame = -1;
-		PipLastCar = INDEX_NONE;
-		return;
-	}
-	const FTransform& Car = Field.CarTransforms[Subject];
-	PipCamActor->SetActorLocationAndRotation(Car.TransformPosition(FVector(30.0, 0.0, 145.0)),
-		Car.GetRotation().Rotator() + FRotator(-5.0, 0.0, 0.0));
-	const int64 Frame = Playback.ShownFrame();
-	// At most 20 captures a second, as in FRaceBattlePip; a new car is captured at once.
-	const double PipWall = FPlatformTime::Seconds();
-	if (Subject != PipLastCar || (Frame != PipLastFrame && PipWall - PipLastCapture >= 0.05))
-	{
-		PipLastCapture = PipWall;
-		// Wet race: same grade-down as the battle window (FRaceBattlePip::WetGain); a dry race leaves the capture's own grade.
-		auto& PipGrade = PipCapture->PostProcessSettings;
-		PipGrade.bOverride_ColorGain = Run.bRaceRain;
-		PipGrade.ColorGain = Run.bRaceRain ? FVector4(FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, FRaceBattlePip::WetGain, 1.0) : FVector4(1.0, 1.0, 1.0, 1.0);
-		PipCapture->CaptureScene();
-		PipLastFrame = Frame;
-		PipLastCar = Subject;
-	}
 }
 
