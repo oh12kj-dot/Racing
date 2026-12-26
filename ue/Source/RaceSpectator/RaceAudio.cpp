@@ -98,7 +98,7 @@ namespace
         // and favor the lower exhaust orders over the intake and upper harmonics.
         {10,{1.10f,.93f,1.08f,.90f,1.12f,.96f,.94f,1.08f,.94f,.95f},
             {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
-            365.f,1130.f,.88f,1.04f,1160.f,.30f,.57f,.036f,.086f,.114f},
+            270.f,880.f,.64f,1.04f,920.f,.24f,.57f,.036f,.086f,.114f},
         // GT-R VR38: temper the upper exhaust multiples measured
         // in the NISMO pass-bys.
         {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
@@ -111,9 +111,9 @@ namespace
         // fourth order near 440 Hz and a similar overall brightness.
         {4,{1.17f,.88f,1.09f,.86f},{-.009f,.007f,-.004f,.006f},
             430.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f},
-        // ZR1 LT7: reduce the upper firing multiples seen in the loaded fourth-gear take.
-        {8,{1.04f,.97f,1.01f,.98f,1.03f,.96f,1.02f,.99f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
-            410.f,900.f,.38f,1.07f,1260.f,.25f,.56f,.046f,.081f,.110f},
+        // ZR1 LT7: favor the lower exhaust orders while retaining the flat-plane timing.
+        {8,{1.16f,1.05f,.89f,.90f,1.15f,1.04f,.90f,.91f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
+            315.f,690.f,.33f,1.07f,920.f,.20f,.56f,.030f,.081f,.110f},
         // Camaro LT4: cross-plane pulses with unequal bank paths; driven blower added below.
         {8,{1.28f,.85f,.75f,1.10f,.87f,1.16f,1.06f,.93f},{-.018f,.008f,.025f,-.009f,-.018f,.010f,.018f,-.010f},
             289.f,930.f,.98f,1.08f,944.f,.23f,.65f,.054f,.094f,.117f},
