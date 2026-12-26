@@ -49,6 +49,7 @@
 #include "RaceFreeCamera.h"
 #include "RacePipWindow.h"
 #include "RaceTestDrive.h"
+#include "RaceCameraRig.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -80,16 +81,6 @@ struct FRacePlan
 {
 	uint32 Preset = 0, Mixed = 0, FollowGap = 0, Laps = 0;
 	bool bWetOrDamage = false; // rain and contact damage exist for this race
-};
-
-/** The subject of one shot: where to aim and how wide. */
-struct FRaceFraming
-{
-	FVector CarLoc = FVector::ZeroVector, AimLoc = FVector::ZeroVector, FlatFwd = FVector::ForwardVector;
-	double WidthM = 0.;
-	float RaceDt = 0.f;       // race time since the last picture, for the smoothing
-	bool bTwo = false;        // the second car is in the picture too
-	bool bTripod = false;     // a fixed broadcast position (EBroadcastRig), not the traditional trackside eye
 };
 
 /**
@@ -131,6 +122,7 @@ public:
 	FRaceFreeCamera FreeCam{*this};
 	FRacePipWindow Pip{*this};
 	FRaceTestDrive Drive{*this};
+	FRaceCameraRig View{*this};
 
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
@@ -148,10 +140,8 @@ public:
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
 	void ResetReplayNotes();
 	void ResetAirTime();
-	void SetCameraPose(const FVector& Loc, const FRotator& Rot, float Focal);
 	FString TakeGarageReload();
 	void RemoveGarageOverlay();
-	void NoteCameraCut(bool bCut);
 	void ForgetShot();
 	void NoteDirectorJump();
 	void RestDirector();
@@ -160,7 +150,6 @@ public:
 	void SetWaitingForChoice(bool bWait);
 	void ReadIntroOptions();
 	void CancelReplay();
-	void SetInspect(bool bOn);
 	void StartControlsBar();
 	void RemoveHud();
 	void EndStudio();
@@ -168,7 +157,6 @@ public:
 	bool TickGarageReload();
 	bool TickReturnToStart();
 	uint32 TakeIntroLaps();
-	void TakeViewTarget();
 	bool TickMenuTestReport();
 	void TickPreroll();
 	void ShowPreroll(int64 Published, int64 Target);
@@ -231,7 +219,6 @@ public:
     void ToggleRaceAudio();
     void ToggleTeamRadio();
     void ToggleCommentary();
-	void UpdateCamera(float DeltaSeconds);
 	void FinishRun();
 	FRaceTotals HashRecording() const;
 	void LogTotals(const FRaceTotals& Totals, double PlayWall) const;
@@ -308,10 +295,7 @@ public:
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
-	bool LoadRigs();
 	void GiveRigsTo(IRaceDirector& Chooser);
-	bool SpawnAppCamera();
-	void ConfigureGaragePhotoLens(UCineCameraComponent& Cine, const FGaragePhotoCamera& Photo) const;
 	void DrawTrackMap();
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
 	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
@@ -323,7 +307,6 @@ public:
 	bool bFinishReviewShown = false, bFinishReviewClip = false;
 	bool HasUrgentLiveAction(const FSimFrame& Frame) const;
 	void AimInstantReplay(float DeltaSeconds, bool bSnap);
-	void MarkReplayCameraCut() const;
 	FBroadcastReplay InstantReplay;
 	bool bInstantReplayEnabled = false;
 	bool bReplayHold = true;              // -SimAppNoReplayHold: inserts neither wait for a line nor hold against small news
@@ -341,21 +324,6 @@ public:
 	float InstantReplayFocal = 45.f;
 	double InstantReplayNextSample = 0.;
 	void AimCamera(float DeltaSeconds, bool bSnap);
-	/** Who is in the picture and how wide it must be. */
-	FRaceFraming FrameSubject(const FShot& Shot, float DeltaSeconds) const;
-	/** Sets CamLoc, CamRot and CamFocal for the shot. True: seen from a cabin with a mirror. */
-	bool ComposeShot(const FShot& Shot, const FRaceFraming& In, float DeltaSeconds, bool bSnap);
-	void AimByKind(const FShot& Shot, const FRaceFraming& In, bool bSnap);
-	void AimTripod(const FShot& Shot, const FRaceFraming& In, FVector WantLoc, int32 Rig, bool bSnap);
-	void KeepCarInSight(const FShot& Shot, const FRaceFraming& In, float DeltaSeconds, bool bSnap);
-	bool AimFromCabin(const FShot& Shot, const FTransform& Car);
-	/** Puts the composed pose on the app camera, with its mirror, lens and grade. */
-	void ShowShot(const FShot& Shot, const FRaceFraming& In, bool bMirror, bool bSnap);
-	void GradePicture(UCineCameraComponent& Cine, const FVector& AimLoc, int32 CabinCameraCar) const;
-	/** Lift [cm] a fixed rig eye needs to see Car (and Car2) over the look-ahead path of a shot (docs/camera-sightline.md). */
-	double SightLift(const FVector& Eye, int32 Rig, int32 Car, int32 Car2, double T, double* OutRoad = nullptr) const;
-	void RecordSightSample(const FShot& Shot, const FVector& CarLoc, bool bTwo, double RaceDt);
-	bool IsOnScreen(int32 Car) const;
 	// The automatic broadcast picture is on: a director drives the camera, and the viewer
 	// has not taken it over (manual car, free camera, cockpit) nor opened the venue overview.
 	bool IsLiveBroadcastView() const;
@@ -366,7 +334,6 @@ public:
 	void KeyCamera();
 	void KeyInspect();
 	void KeyCockpit();
-    float ExposureBias=-0.5f; // EV stops on the fixed manual exposure; -SimAppExposureBias= overrides for calibration. -0.5 chosen from scripted-shot clipping/crush measurements (bias 0 / -0.7 / -1.4)
     void ToggleRaceHud();
     bool PlaybackBarVisible() const;
     void HandleEscape();
@@ -380,8 +347,6 @@ public:
     bool bMenuRoundTripFirst=false;
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
-	bool bInspect = false;
-	double InspectAngle = 0.0;
 	void KeyAuto();
 
 	// Free camera (X): WASD/QE moves, right-drag looks, wheel zooms (focal length).
@@ -428,14 +393,8 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> Camera;
-	FRotator CameraRot;
-	FRotator CameraHomeRot;
-	float CameraHomeFocal = 50.f;
-	bool bViewTargetSet = false;
 
 	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
-
-	double HeliPhase = 0.0;
 
 	// Track map: centreline normalized to [0,1]^2 once the track is loaded.
 	TArray<FVector2D> MapLinePts;
@@ -514,21 +473,7 @@ public:
     void HideCircuit(UWorld* World);
     void GaragePlaceStudio();
     void KeyScreenshot();
-	FVector VenueBaseEye = FVector::ZeroVector;
-	double VenueCameraLift = 0.0;
-	bool bVenueBaseEye = false;
-	bool bRigSight = true;         // rig choice and tripod lift look along the shot's path (-SimAppNoRigSight = old behaviour)
-	TArray<FVector> RigLoc;        // UE cm
-	TArray<FVector> LowRigLoc;
-	FVector BroadcastEye = FVector::ZeroVector;
-	mutable TMap<uint64, float> RoadEnvelopeCache; // SightLift: need over the whole road width per rig eye and 10 m station
-	double BroadcastSightLift = 0.0; // cm the fixed rig's eye stands above its rig (cut-time lift plus the mast's later rise)
-	FRotator BroadcastAim = FRotator::ZeroRotator;
-	float BroadcastStartFocal = 35.f;
-	RaceCameraStabilizer::FOperator StableCameraOperator;
-	bool bLiveCameraCut = false;
 	double BroadcastReportNext = 0.;
-	TArray<double> RigS;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
 	TUniquePtr<IRaceDirector> Director; // director v1 (v0 was retired 2026-12-13; FRaceDirector remains for rig picking)
@@ -541,9 +486,6 @@ public:
 	FShot AppliedShot;             // last shot the camera was set up for
 	bool bHasAppliedShot = false;
 	bool bJumpedSinceDirector = false;
-	FVector CamLoc = FVector::ZeroVector;
-	FRotator CamRot = FRotator::ZeroRotator;
-	float CamFocal = 35.f;
 	FString DigitBuffer;
 	double DigitDeadline = 0.0;
 	// Evidence for the acceptance rows: cuts and pass coverage.

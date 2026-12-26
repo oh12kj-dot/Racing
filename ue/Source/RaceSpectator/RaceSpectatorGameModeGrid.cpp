@@ -101,7 +101,7 @@ void ARaceSpectatorGameMode::OpenRacePicture()
         }
     }
     UpdateDirector(0.f);
-    MarkReplayCameraCut();
+    View.MarkReplayCameraCut();
 }
 
 int32 ARaceSpectatorGameMode::GridShownCar(double& Since, double& Left) const
@@ -144,7 +144,7 @@ void ARaceSpectatorGameMode::UpdateGridCamera()
         GridShot = Shot;
         Lens->CurrentFocalLength = Now.Focal;
         Lens->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
-        MarkReplayCameraCut();
+        View.MarkReplayCameraCut();
     }
     const double Share = FMath::Clamp(In / Now.Seconds, 0.0, 1.0);
     const FVector Eye = Along(Venue.Track, Field.CarTransforms[Pole], Now, Now.Eye0, Now.Eye1, Share);
