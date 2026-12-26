@@ -322,6 +322,17 @@ private:
 	uint64 PoseHash() const;
 	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
 	void RunScript(float DeltaSeconds);
+	/** Repeat: the same step runs again next frame (it waits, or the app is ending). */
+	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
+	EScriptStep RunPlaybackStep(const FString& Op, const FString& Arg);
+	EScriptStep RunGarageStep(const FString& Op, const FString& Arg);
+	EScriptStep RunInputStep(const FString& Op, const FString& Arg);
+	EScriptStep RunDisplayStep(const FString& Op, const FString& Arg);
+	EScriptStep RunStateReportStep(const FString& Op, const FString& Arg);
+	EScriptStep RunHudReportStep(const FString& Op, const FString& Arg);
+	EScriptStep RunGt3Step(const FString& Op, const FString& Arg);
+	EScriptStep RunCaptureStep(const FString& Op, const FString& Arg);
+	bool WriteGaragePhotoProjection(const FString& Path);
 	void Quit();
 	
 	

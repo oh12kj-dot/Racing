@@ -3556,18 +3556,41 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	}
 	Op.TrimStartAndEndInline();
 	Arg.TrimStartAndEndInline();
+	if (Op == TEXT("quit")) { Quit(); return; }
+	using FStep = EScriptStep (ARaceSpectatorGameMode::*)(const FString&, const FString&);
+	static constexpr FStep Steps[] = {&ARaceSpectatorGameMode::RunPlaybackStep, &ARaceSpectatorGameMode::RunGarageStep,
+		&ARaceSpectatorGameMode::RunInputStep, &ARaceSpectatorGameMode::RunDisplayStep, &ARaceSpectatorGameMode::RunStateReportStep,
+		&ARaceSpectatorGameMode::RunHudReportStep, &ARaceSpectatorGameMode::RunGt3Step, &ARaceSpectatorGameMode::RunCaptureStep};
+	EScriptStep Result = EScriptStep::Unknown;
+	for (const FStep Step : Steps)
+	{
+		Result = (this->*Step)(Op, Arg);
+		if (Result != EScriptStep::Unknown) break;
+	}
+	if (Result == EScriptStep::Repeat) return;
+	if (Result == EScriptStep::Unknown)
+	{
+		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP script unknown op '%s'"), *Script[ScriptPos]);
+	}
+	++ScriptPos;
+}
+
+/** Moves the race: pause, speed, seek, live, the selected car, the fixed view. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunPlaybackStep(const FString& Op, const FString& Arg)
+{
+	const double Now = FPlatformTime::Seconds();
 	if (Op == TEXT("waitframes"))
 	{
 		if (Recording->NumPublished() < FCString::Atoi64(*Arg) && !Worker->IsFinished())
 		{
-			return;
+			return EScriptStep::Repeat;
 		}
 	}
 	else if (Op == TEXT("waitplay"))
 	{
 		if (PlaySeconds < FCString::Atod(*Arg) && !(Worker->IsFinished() && PlaySeconds >= LiveEdgeSeconds()))
 		{
-			return;
+			return EScriptStep::Repeat;
 		}
 	}
 	else if (Op == TEXT("wait")) { ScriptWaitUntil = Now + FCString::Atod(*Arg); }
@@ -3575,8 +3598,8 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("play")) { if (bPaused) { TogglePause(); } }
 	else if (Op == TEXT("speed")) { SetSpeed(FCString::Atof(*Arg)); }
 	else if (Op == TEXT("skip")) { SkipSeconds(FCString::Atod(*Arg)); }
-    else if(Op==TEXT("pitseek"))
-    {
+	else if (Op==TEXT("pitseek"))
+	{
         int64 Begin=0;
         int32 Car=INDEX_NONE;
         FString Ord, Offset=Arg;
@@ -3592,15 +3615,9 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         {
             // Script-only probe waits for an actual complete stop to be
             // published, not an invented animation or a hard-coded time.
-            return;
+            return EScriptStep::Repeat;
         }
-    }
-    else if(Op==TEXT("pitcrewstate"))
-    {
-        FString CrewReport;
-        if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport))
-            PitCrew.WriteReport(CrewReport+TEXT(".")+Arg);
-    }
+	}
 	else if (Op == TEXT("seek")) { SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), PlaySeconds); }
 	else if (Op == TEXT("seekfinish"))
 	{
@@ -3609,29 +3626,37 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seekfinish play_s=%.3f finish_frame=%lld"), PlaySeconds, LeaderFinishFrame);
 	}
 	else if (Op == TEXT("live")) { GoLive(); }
-	else if (Op == TEXT("waitgrid")) { if (GridShow < FCString::Atod(*Arg)) { return; } }
+	else if (Op == TEXT("waitgrid")) { if (GridShow < FCString::Atod(*Arg)) { return EScriptStep::Repeat; } }
 	else if (Op == TEXT("seekgrid")) { if (GridShow < 0.0) { GridShow = FMath::Clamp(FCString::Atod(*Arg), -GridShowLength(), -0.001); } }
 	else if (Op == TEXT("select")) { SelectCar(FCString::Atoi(*Arg) - 1); }
 	else if (Op == TEXT("nextpass")) { NextPass(); }
-    else if (Op == TEXT("garagephoto") && GaragePhotoCamera.bEnabled)
-    {
+	else if (Op == TEXT("venueview")) { VenueOverview = Arg; }
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Fixed views in the garage. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGarageStep(const FString& Op, const FString& Arg)
+{
+	if (Op == TEXT("garagephoto") && GaragePhotoCamera.bEnabled)
+	{
         FGaragePhotoCamera Next;
         if (!Next.Parse(Arg) || Next.Width != GaragePhotoCamera.Width || Next.Height != GaragePhotoCamera.Height)
         {
             Fail(TEXT("Garage photo script requires a valid camera with the same viewport size"), 3);
-            return;
+            return EScriptStep::Repeat;
         }
         UCineCameraComponent* Cine = AppCam ? AppCam->GetCineCameraComponent() : nullptr;
         if (!Cine)
         {
             Fail(TEXT("Garage photo script camera is unavailable"), 3);
-            return;
+            return EScriptStep::Repeat;
         }
         GarageSetStudio(false);
         GaragePhotoCamera = Next;
         ConfigureGaragePhotoLens(*Cine, GaragePhotoCamera);
         GarageSetStudio(true);
-    }
+	}
 	else if (Op == TEXT("garagepose") && bGarage)
 	{
 		// QA-only: "yaw,pitch,distance,focal[,focus]" so one launch can capture
@@ -3651,7 +3676,15 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op garagepose %s"), *Arg);
 		}
 	}
-	else if (Op == TEXT("key"))
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** What a viewer would press, through the real key bindings. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunInputStep(const FString& Op, const FString& Arg)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Op == TEXT("key"))
 	{
 		// Through the player controller's input stack, so the key bindings themselves are exercised.
 		const bool bShift = Arg.EndsWith(TEXT("+shift"));
@@ -3665,7 +3698,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 			{
 				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
 				bShiftHeld = true;
-				return; // same step again next frame
+				return EScriptStep::Repeat; // same step again next frame
 			}
 			PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
 			PendingRelease = Key;
@@ -3673,44 +3706,86 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op key=%s"), *Arg);
 		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
 	}
-    else if(Op==TEXT("settingspanel")) { ToggleSettings(); }
-    else if(Op==TEXT("hudsettings"))
-    {
+	else if (Op==TEXT("settingspanel")) { ToggleSettings(); }
+	else if (Op==TEXT("hudsettings"))
+	{
         if (Hud && PlaybackBarVisible() && !bCockpitMouseCaptured && HudActions->ToggleSettings)
             HudActions->ToggleSettings();
-    }
-    else if(Op==TEXT("settingsstate"))
-    {
+	}
+	else if (Op==TEXT("hudpoke")) { NoteHudActivity(); }
+	else if (Op==TEXT("cabinmouse"))
+	{
+        // Rehearse relative axes without a mouse button, through PlayerInput's real bindings.
+        FString X,Y;
+        if(APlayerController* PC=GetWorld()->GetFirstPlayerController(); PC && Arg.Split(TEXT(","),&X,&Y))
+        {
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,FCString::Atof(*X),1));
+            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,-FCString::Atof(*Y),1));
+        }
+        ScriptWaitUntil=Now+.2;
+	}
+	else if (Op==TEXT("cabmotion"))
+	{
+        SetCabinMotion(FCString::Atof(*Arg));
+        RaceAudio.SaveSettings();
+	}
+	else if (Op == TEXT("f12"))
+	{
+		KeyScreenshot();
+		ScriptWaitUntil = Now + 0.5;
+	}
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Resolution and window mode. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunDisplayStep(const FString& Op, const FString& Arg)
+{
+	if (Op==TEXT("resolution"))
+	{
+        for(const auto& P : RaceDisplayPresets::Table)
+            if(Arg==P.Command) { SetDisplayResolution(P.Output,P.bUpscaled); break; }
+	}
+	else if (Op==TEXT("displaymode"))
+	{
+        if(Arg==TEXT("window")) SetDisplayWindowMode(EWindowMode::Windowed);
+        else if(Arg==TEXT("borderless")) SetDisplayWindowMode(EWindowMode::WindowedFullscreen);
+        else if(Arg==TEXT("full")) SetDisplayWindowMode(EWindowMode::Fullscreen);
+	}
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Writes the state of one part for the checks. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunStateReportStep(const FString& Op, const FString& Arg)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Op==TEXT("pitcrewstate"))
+	{
+        FString CrewReport;
+        if(FSimAppOptions::Get().PitCrewReport.Read(CrewReport))
+            PitCrew.WriteReport(CrewReport+TEXT(".")+Arg);
+	}
+	else if (Op==TEXT("settingsstate"))
+	{
         FString Path;
         if(FSimAppOptions::Get().SettingsReport.Read(Path))
             FFileHelper::SaveStringToFile(SettingsReport(),*(Path+TEXT(".")+Arg));
-    }
-    else if(Op==TEXT("hudpoke")) { NoteHudActivity(); }
-    else if(Op==TEXT("barstate"))
-    {
+	}
+	else if (Op==TEXT("barstate"))
+	{
         // Playback bar auto-hide state (and the bar's on-screen rectangle) for verification.
         FString Out;
         if(FSimAppOptions::Get().BarReport.Read(Out))
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s\tplay_s=%.2f\t%s\n"),*Arg,PlaySeconds,*BarAutoHideReport()),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-    }
-    else if(Op==TEXT("perfreset"))
-    {
+	}
+	else if (Op==TEXT("perfreset"))
+	{
         FrameMs.Reset(); GameMs.Reset(); RenderMs.Reset(); GpuMs.Reset(); PlaybackTiming.Reset();
-    }
-    else if(Op==TEXT("resolution"))
-    {
-        for(const auto& P : RaceDisplayPresets::Table)
-            if(Arg==P.Command) { SetDisplayResolution(P.Output,P.bUpscaled); break; }
-    }
-    else if(Op==TEXT("displaymode"))
-    {
-        if(Arg==TEXT("window")) SetDisplayWindowMode(EWindowMode::Windowed);
-        else if(Arg==TEXT("borderless")) SetDisplayWindowMode(EWindowMode::WindowedFullscreen);
-        else if(Arg==TEXT("full")) SetDisplayWindowMode(EWindowMode::Fullscreen);
-    }
-    else if(Op==TEXT("resstate"))
-    {
+	}
+	else if (Op==TEXT("resstate"))
+	{
         const FIntPoint V=GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport
             ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
         const auto* S=GEngine ? GEngine->GetGameUserSettings() : nullptr;
@@ -3724,25 +3799,9 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 DisplayProbe?DisplayProbe->PrimaryFraction:0.f,DisplayProbe?DisplayProbe->SecondaryFraction:0.f,
                 S?GetDisplayExtents(*S).Desktop.X:0,S?GetDisplayExtents(*S).Desktop.Y:0),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-    }
-    else if(Op==TEXT("cabinmouse"))
-    {
-        // Rehearse relative axes without a mouse button, through PlayerInput's real bindings.
-        FString X,Y;
-        if(APlayerController* PC=GetWorld()->GetFirstPlayerController(); PC && Arg.Split(TEXT(","),&X,&Y))
-        {
-            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX,IE_Axis,FCString::Atof(*X),1));
-            PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY,IE_Axis,-FCString::Atof(*Y),1));
-        }
-        ScriptWaitUntil=Now+.2;
-    }
-    else if(Op==TEXT("cabmotion"))
-    {
-        SetCabinMotion(FCString::Atof(*Arg));
-        RaceAudio.SaveSettings();
-    }
-    else if(Op==TEXT("cabinstate"))
-    {
+	}
+	else if (Op==TEXT("cabinstate"))
+	{
         FString Out;
         if(FSimAppOptions::Get().CockpitMouseReport.Read(Out))
         {
@@ -3753,9 +3812,20 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                     *CabinMotionNow.ToString(),*CabinMotionAngle.ToString(),CabinMotionStrength)+GT3RearView.Report()+TEXT("\n"),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
         }
-    }
-    else if (Op == TEXT("broadcaststate"))
-    {
+	}
+	else if (Op == TEXT("pose"))
+	{
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pose label=%s play_s=%.6f frame=%lld hash=0x%016llx"), *Arg, PlaySeconds, ShownFrame(), PoseHash());
+	}
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Writes what the race screen shows. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunHudReportStep(const FString& Op, const FString& Arg)
+{
+	if (Op == TEXT("broadcaststate"))
+	{
         FString Out;
         if (FSimAppOptions::Get().BroadcastHudReport.Read(Out))
         {
@@ -3773,7 +3843,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 bCockpitMouseCaptured, PC && PC->bShowMouseCursor, SettingsPanel.IsValid());
             FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
         }
-    }
+	}
 	else if (Op == TEXT("boardstate"))
 	{
 		FString Out;
@@ -3797,9 +3867,15 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 			FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 		}
 	}
-	else if (Op == TEXT("venueview")) { VenueOverview = Arg; }
-    else if (Op == TEXT("gt3fire"))
-    {
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Goes to the first recorded exhaust burst or hard braking. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunGt3Step(const FString& Op, const FString& Arg)
+{
+	if (Op == TEXT("gt3fire"))
+	{
         // Inspection only. Seek relative to the first actual recorded burst, never synthesize a flame.
         int32 Car=INDEX_NONE;
         int64 Start=INDEX_NONE;
@@ -3834,9 +3910,9 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                     *(ReportPath+TEXT(".fire")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
             }
         }
-    }
-    else if (Op == TEXT("gt3brake"))
-    {
+	}
+	else if (Op == TEXT("gt3brake"))
+	{
         // Test-only: jump to the first sustained moving brake application of the selected model.
         const int32 Car=FMath::Clamp(FCString::Atoi(*Arg)-1,0,SimMaxCars-1);
         int64 Target=INDEX_NONE;
@@ -3856,69 +3932,67 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("frame=%lld\ncar=%d\npedal=%.6f\n"),Target,Car+1,
                 Target==INDEX_NONE ? -1.0 : Recording->Get(Target).Pedals[Car].brake),
                 *(SamplePath+TEXT(".sample")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
-    }
-	else if (Op == TEXT("shot"))
+	}
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+/** Saves the picture; in the photo garage also where fixed points of the car landed. */
+ARaceSpectatorGameMode::EScriptStep ARaceSpectatorGameMode::RunCaptureStep(const FString& Op, const FString& Arg)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Op == TEXT("shot"))
 	{
 		const FString Path = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("m3_%s.png"), *Arg)));
-        if (GaragePhotoCamera.bEnabled)
-        {
-            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-            const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
-            const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
-            const int32 Slot = GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : INDEX_NONE;
-            FSceneViewProjectionData Projection;
-            if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
-                || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
-            {
-                Fail(TEXT("Road Sport garage photo projection is not available"), 3);
-                return;
-            }
-            const FIntRect Rect = Projection.GetConstrainedViewRect();
-            const FMatrix Matrix = Projection.ComputeViewProjectionMatrix();
-            // Vehicle-local witness points verify the actual rendered projection without moving the subject.
-            const FVector Witnesses[] = {FVector(0,0,70), FVector(100,-65,40),
-                FVector(-120,70,35), FVector(5,-45,125)};
-            FString Measured = FString::Printf(TEXT("view_rect=%d,%d,%d,%d\n"),
-                Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
-            for (const FVector& Point : Witnesses)
-            {
-                const FVector World = CarTransforms[Slot].TransformPositionNoScale(Point);
-                FVector2D Pixel;
-                if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
-                {
-                    Fail(TEXT("Road Sport garage photo witness is behind the camera"), 3);
-                    return;
-                }
-                Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
-                    Point.X, -Point.Y, Point.Z, Pixel.X, Pixel.Y);
-            }
-            if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
-                FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-            {
-                Fail(TEXT("Could not write Road Sport garage photo projection report"), 3);
-                return;
-            }
-        }
+		if (GaragePhotoCamera.bEnabled && !WriteGaragePhotoProjection(Path)) return EScriptStep::Repeat;
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
 	}
-	else if (Op == TEXT("f12"))
-	{
-		KeyScreenshot();
-		ScriptWaitUntil = Now + 0.5;
-	}
-	else if (Op == TEXT("pose"))
-	{
-		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pose label=%s play_s=%.6f frame=%lld hash=0x%016llx"), *Arg, PlaySeconds, ShownFrame(), PoseHash());
-	}
-	else if (Op == TEXT("quit")) { Quit(); return; }
-	else
-	{
-		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP script unknown op '%s'"), *Script[ScriptPos]);
-	}
-	++ScriptPos;
+	else return EScriptStep::Unknown;
+	return EScriptStep::Done;
+}
+
+bool ARaceSpectatorGameMode::WriteGaragePhotoProjection(const FString& Path)
+{
+    const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+    const ULocalPlayer* Player = PC ? PC->GetLocalPlayer() : nullptr;
+    const UGameViewportClient* ViewportClient = GetWorld()->GetGameViewport();
+    const int32 Slot = GarageSlots.IsValidIndex(GarageIndex) ? GarageSlots[GarageIndex] : INDEX_NONE;
+    FSceneViewProjectionData Projection;
+    if (!Player || !ViewportClient || !ViewportClient->Viewport || !CarTransforms.IsValidIndex(Slot)
+        || !Player->GetProjectionData(ViewportClient->Viewport, Projection))
+    {
+        Fail(TEXT("Road Sport garage photo projection is not available"), 3);
+        return false;
+    }
+    const FIntRect Rect = Projection.GetConstrainedViewRect();
+    const FMatrix Matrix = Projection.ComputeViewProjectionMatrix();
+    // Vehicle-local witness points verify the actual rendered projection without moving the subject.
+    const FVector Witnesses[] = {FVector(0,0,70), FVector(100,-65,40),
+        FVector(-120,70,35), FVector(5,-45,125)};
+    FString Measured = FString::Printf(TEXT("view_rect=%d,%d,%d,%d\n"),
+        Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y);
+    for (const FVector& Point : Witnesses)
+    {
+        const FVector World = CarTransforms[Slot].TransformPositionNoScale(Point);
+        FVector2D Pixel;
+        if (!FSceneView::ProjectWorldToScreen(World, Rect, Matrix, Pixel, true))
+        {
+            Fail(TEXT("Road Sport garage photo witness is behind the camera"), 3);
+            return false;
+        }
+        Measured += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.6f,%.6f\n"),
+            Point.X, -Point.Y, Point.Z, Pixel.X, Pixel.Y);
+    }
+    if (!FFileHelper::SaveStringToFile(Measured, *(Path + TEXT(".projection.txt")),
+        FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+    {
+        Fail(TEXT("Could not write Road Sport garage photo projection report"), 3);
+        return false;
+    }
+	return true;
 }
 
 void ARaceSpectatorGameMode::Quit()
