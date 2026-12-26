@@ -81,7 +81,7 @@ namespace
           438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
         // Mustang GT: stronger low orders from the loaded cabin reference.
         // These are effective exhaust-path weights over the 720-degree cycle.
-        {8,{2.29f,.44f,.29f,.70f,1.20f,1.75f,.80f,.53f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
+        {8,{2.12f,.48f,.34f,.86f,1.08f,1.71f,.85f,.55f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
           270.f,850.f,.71f,1.02f,610.f,.16f,.57f,.046f,.12f,.084f},
         // M2: higher midrange than the Supra, with distinct paired turbo paths.
         {6,{1.13f,.91f,.97f,1.09f,.94f,.96f},{-.005f,.006f,-.004f,.003f,-.006f,.006f},

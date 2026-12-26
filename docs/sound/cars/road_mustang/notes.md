@@ -38,6 +38,10 @@ CarExpert の別区間は車内の計時加速で速度が表示される。豪�
 
 同じ7窓の中心で実車とアプリの推定回転差は最大約4 rpm。実車側の推定回転数と車速からの予測は8%以内。アプリの実際のアクセル開度は0.997〜1.000。4次=0 dBの1次は暫定3の−20.4 dBから新版の−10.9 dB（実車+6.7 dB）に、2次は−18.4 dBから−9.8 dB（実車−1.5 dB）に増えた。4次より低い次数の合計は−0.5→+2.1 dB（実車+8.8 dB）。アプリの100 Hz〜12 kHz重心は845→847 Hz（実車641 Hz）で、全体の高低差は縮まっていない。
 
+KJ の試聴では「だいぶよくなったが少し強すぎるかもしれない」。低域の数値目標を押し上げず、前回変更した排気パルス重みを暫定3へ約25%戻す。車内フィルター、回転数、変速はそのまま。同じ区間を録り、強めた1・2次が一歩だけ戻るかを確認する。
+
+同じ7窓で、1次は前回より1.8 dB、2次は2.8 dB、4次より低い次数の合計は0.6 dB下がった。実車区間は前回と同じ。実車→調整版を2回繰り返す WAV と次数表を `target/sound/road/road_mustang/listen/real-vs-preview-matched-soft/` に保存した。組内は−23 LUFSにそろえ、−1 dBTP以下を確認した。Development のビルドと車内26秒の再録に成功。負荷・ギアの照合範囲は前回と同じ。
+
 出力は `target/sound/road/road_mustang/listen/real-vs-preview-matched/`。実車→新版を2回繰り返し、ペア内でラウドネスをそろえ、−1 dBTP以下を確認した。実車の音は [CarExpert 21:52.4–21:53.2](https://www.carexpert.com.au/car-videos/watch/ford-mustang-v8-video-review-QSJ9p6Mu)。豪州の終減速比・後輪寸法は [Ford 豪州カタログ](https://media.ford.com/content/dam/fordmedia/img/Australia-NewZealand/10-2023/Ford-Australia-Confirms-Pricing-and-Specifications-for-Seventh-Generation-Mustang/All-New%20Mustang_AUS_Brochure.pdf#page=17) に基づく。車速表示の更新周期、タイヤの実効半径、マイク位置、実車の開度が未確認のため暫定評価。Development のビルドと解析自己テスト19件が成功。変更は Mustang の1行。Shipping と実機での聴感は未確認。
 
 車両別の合成音設定は未調整。点火順序、機械的点火間隔、左右のバンク間隔は [車両調査](../road_mustang.md) に記録した。点火間隔は90°で、`Init` が置く均等な位相との差は0。現在の `Delay` は均等な位相に足すため、現行値を機械的な点火間隔と解釈すると相違する。実効的な伝搬遅れとして残す成分は、排気系と録音から決める。
