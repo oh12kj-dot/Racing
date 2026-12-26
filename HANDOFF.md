@@ -1,9 +1,11 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## コースの見た目と効果（2026-12-26、ブランチ `course-vfx-20261225`、第5段まで完了、配布版へ反映済み。master へのマージと push はしていない）
+## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master `110d1744`・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
-- **配布版は `c4985d06`。このブランチから直接作ったもので、master には入っていない。** 次に `reflect_to_desktop.ps1` を使うと「配布中の版が master にない」と拒否される。上書きするとこの見た目が消えるので、先に KJ に確認する。
-- KJ の返事待ち: (1) master へのマージと push、(2) ブレーキの赤い面積 20〜26%（目標 2〜12%）を受け入れるか。控えは `RaceSpectator-rollback-0b935d77-20261226-103653` の1つだけ残し、古い7個と作業用の出力は KJ の指示で消した（2026-12-26）。`ue/Intermediate` と `ue/Saved` も消したので、次のビルドは最初からになる。
+- 配布版は `c4985d06`（master に含まれる）。
+- KJ の返事待ち: ブレーキの赤い面積 20〜26%（目標 2〜12%）を直すか。写真との違いは、写真は深い赤で明暗にむらがあり、キャリパーの所で光が途切れる。
+- 控えは `RaceSpectator-rollback-0b935d77-20261226-103653` の1つ。`ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
+- 2026-12-26 に KJ の指示で作業フォルダ7個（eelpout・isopod・megamouth・noddy・periwinkle・staghorn・tripletail）を消した。ブランチは残る。手本の写真とスクリプトの控えは `C:\AI\App_Dev\Racing\build\retention-manifests\wt-backup-20261226`。この文書のほかの節にある `target/…` のうち、消したフォルダのものは控えだけが残る。
 - 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.58 ms（上限 14.0）。描画を足すときは先に軽くする。
 - 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
 
