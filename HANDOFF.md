@@ -85,6 +85,9 @@
 - 再録せずに基準の車内録音27種類を解析し、加速39/81条件、アクセルオフ59/81条件に使える窓を確認した。全車種の窓数と結果の場所は [基準の測定](docs/sound/baseline.md)。次の再録は、実車区間が決まり、既存キャプチャに一致する条件がない場合に絞る。
 - [ZR1](docs/sound/cars/road_zr1.md) は開発車の4速で比較し、低域に風・路面音が含まれる可能性を記録。[Supra](docs/sound/cars/road_supra.md) は spec の285 kW級・8ATに候補を絞り直した。欧州6MT、初期250 kW車、765LT Spider の採否は [全車の参考候補](docs/sound/reference-roster.md) と車種別台帳に記録。
 - KJ の追加指示を受け、実車側の RPM・ギア・負荷が照合できない場合に推定を使うことを [Design Contract](docs/sound/DESIGN-CONTRACT.md) に記録。GT-R、ZR1、296 GTB、765LT の排気共鳴と減衰を暫定調整した。Development の結果は `target/sound/road/roster-candidate-06/`、296 GTB と765LTの車外基準は `target/sound/baseline/roster27/add4-exterior/`。同時刻の比較窓、実車の推定根拠、未判定事項は車別ノートを参照。既存の UBT アクションを再実行してコンパイル・リンク・ビルドメタデータの生成を通した。最終 Shipping、ミックス、性能、全車試聴は未実施。
+- `37447261` からの候補は、Road Sport の残り5台と [GT3・Formula](docs/sound/track-classes.md) に機関資料に基づく暫定設定を入れた。Road Sportにタイヤ幅と速度に応じた転がり音と外から聞こえる風を追加し、全クラスの出力ピークの余裕を増やした。車幅の根拠は車両 spec、音量係数は推定。今回の数値は実車の全条件で合格した扱いにしない。
+- 独立レビューで、極端に大きなタイヤ幅で PCM まで NaN が伝わる条件を採用し、読み取り値を0.10〜0.60 mに制限した。既存17車の前後34値は範囲内。再レビューでは必須指摘なし。休止・消音経路、ステム、共有出力の小音量側を静的に確認した。
+- ビルド、27車の収録、操作試験、Cargo、digest の出力は `target/sound/final/`。車内前後各60秒と各車の公開参考を載せる試聴ページは `target/sound/final/listen/index.html`。公開プレーヤーの録音を取得していない車はリンクで比較する。車内外の正式な3回転帯のブラインド比較、性能、実車混入の分離検証は個別の結果を確認して判定する。
 - 既知の Formula テストで `cargo test --release` が中断。そこまで1,035件合格。統合後の基準ダイジェスト7件と `gt3_5` の再現を記録した。仮の Rust 例は削除済み。音の変更差分に crate・車両 spec はない。KJ の指示を受けて同じ録音を再利用し、部位に対応する区間を測ってから変更をまとめてビルドする。 [基準記録](docs/sound/baseline.md)
 - 試聴用の区間は `tools/sound/match_listening_take.py` で RPM・負荷・ギアの条件を合わせ、`--listen` で実車→アプリ→実車→アプリを出力できる。参考が推定値の場合は車別の資料に記録する。解析自己テスト23件は合格。最終確認では統合基準との7ダイジェスト、Cargo release、Development と Shipping、車内外、ミックス、性能を確認する。
 

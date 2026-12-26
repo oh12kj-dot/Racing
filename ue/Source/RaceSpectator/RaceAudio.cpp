@@ -49,33 +49,33 @@ namespace
     // Fictional GT3 acoustic proxies; all five use the actual 720-degree
     // firing cycle and recorded RPM. No reference audio is shipped here.
     constexpr FProfile Engine[]={
-        // Crest: naturally aspirated cross-plane V8, strong unequal exhaust groups.
+        // Crest: evenly fired cross-plane V8, with unequal side-exhaust groups.
         {8,{1.23f,.78f,1.05f,.89f,.75f,1.18f,1.01f,.92f},
-           {-.027f,.019f,.011f,-.016f,.022f,-.013f,-.018f,.027f},
+           {},
            305.f,1010.f,1.02f,1.17f,1030.f,.17f,.87f,.15f,.18f,.16f},
         // Flare: rear boxer six; faster, brighter intake and narrower pulse paths.
         {6,{1.11f,.91f,1.06f,.93f,1.03f,.96f},
-           {-.008f,.006f,-.003f,.009f,-.005f,.004f},
+           {},
            528.f,1620.f,1.26f,1.16f,1480.f,.36f,1.00f,.13f,.12f,.13f},
         // Ridge: turbo inline-six. The exhaust loses more upper harmonics, while
         // a separate front-biased compressor layer winds down on lift.
         {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},
-           {-.002f,.004f,-.002f,.001f,-.003f,.003f},
+           {},
            420.f,820.f,.68f,1.15f,885.f,.12f,.73f,.11f,.10f,.095f},
         // Mesa: front-engine naturally aspirated V8; different bank balance and higher exhaust band.
         {8,{1.28f,.91f,.72f,1.10f,.83f,1.15f,.87f,1.06f},
-           {-.015f,.005f,.026f,-.014f,-.023f,.009f,.015f,-.003f},
+           {},
            360.f,1290.f,1.18f,1.18f,1190.f,.21f,.76f,.0f,.15f,.18f},
-        // Ion: naturally aspirated V10, ten events over the real two-revolution cycle.
+        // Ion: the STO-derived V10 shares the common-pin 54/90-degree cadence.
         {10,{1.06f,.91f,1.13f,.88f,1.10f,.98f,.96f,1.10f,.94f,.98f},
-            {.001f,.008f,-.006f,.004f,-.004f,.006f,-.008f,.005f,-.003f,-.003f},
+            {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
             640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
     };
     // Road Sport: civil intake/exhaust, not the GT3 exhaust systems.
     // Respect the real layouts (turbo inline sixes, twin-turbo V6, NA V8 and flat six),
     // without sampling/licensing real manufacturer recordings.
     constexpr FProfile RoadEngine[]={
-        {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{-.002f,.004f,-.002f,.001f,-.003f,.003f},
+        {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{},
           382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
         // Nissan Z: retain the turbo paths and soften the in-cabin response
         // against the loaded third-gear recording.
@@ -119,7 +119,7 @@ namespace
             289.f,930.f,.98f,1.08f,944.f,.23f,.65f,.054f,.094f,.117f},
         // DB11 AE31: twelve even firing events, with a softer closed-cabin exhaust edge.
         {12,{1.04f,.97f,1.00f,1.03f,.96f,1.01f,1.02f,.98f,1.03f,.97f,1.01f,.98f},
-            {-.001f,.001f,-.001f,0.f,.001f,-.001f,.001f,0.f,-.001f,.001f,0.f,0.f},
+            {},
             471.f,1150.f,.76f,.96f,882.f,.13f,.47f,.032f,.067f,.070f},
         // MC20 Nettuno: unsplit crankpins give alternating 90/150-degree
         // firing gaps. Offset every second event by -30/720 of a cycle.
@@ -135,7 +135,7 @@ namespace
             410.f,1000.f,.50f,1.07f,1370.f,.28f,.66f,.044f,.091f,.112f},
         // Revuelto L545: naturally aspirated V12 to 9500 rpm, twelve even events, open and bright.
         {12,{1.06f,.96f,1.03f,.97f,1.05f,.95f,1.04f,.97f,1.02f,.96f,1.05f,.96f},
-            {-.001f,.001f,-.001f,.001f,0.f,.001f,-.001f,0.f,-.001f,.001f,0.f,.001f},
+            {},
             648.f,1930.f,1.30f,1.07f,1690.f,.42f,.58f,.034f,.085f,.116f},
         // Charger: big-block cross-plane V8 through short pipes; the driven blower is added below.
         {8,{1.34f,.81f,.70f,1.14f,.80f,1.21f,1.08f,.92f},{-.021f,.009f,.029f,-.012f,-.022f,.012f,.021f,-.012f},
@@ -145,7 +145,7 @@ namespace
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
     // not the GT3 rev limiter, filter response or primary cylinder weights.
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
-        {-.004f,.003f,-.004f,.003f,-.004f,.003f},
+        {},
         604.f,1980.f,1.13f,1.10f,1850.f,.23f,1.18f,.0f,.09f,.11f};
     // Five fictional power-unit/exhaust calibrations on the same six-cylinder architecture.
     // They vary the acoustic response, never the simulated RPM or vehicle performance.
@@ -172,45 +172,45 @@ namespace
     struct FFamilyAcoustics
     {
         float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
-        float CabinBoostHiss;
+        float CabinBoostHiss, CabinIntake, LowLoadEdge;
     };
     // Relative directivity and resonances reflect the vehicle layouts:
     // side pipes (AMG and BMW), low front-engine V8 (Ford), rear flat-six
     // (Porsche), bright mid-engine V10 (Lamborghini). Not measured impulse responses.
     constexpr FFamilyAcoustics Families[]={
-       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f,1.f},
-       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f,1.f},
-       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f,1.f},
-       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f,1.f},
-       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f,1.f}
+       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f,1.f,1.17f,0.f},
+       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f,1.f,1.17f,0.f},
+       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f,1.f,1.17f,0.f},
+       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f,1.f,1.17f,0.f},
+       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f,1.f,1.17f,0.f}
     };
     static_assert(UE_ARRAY_COUNT(Families)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics FormulaFamilies[]={
-        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f,1.f},
-        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f,1.f},
-        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f,1.f},
-        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f,1.f},
-        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f,1.f}
+        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f,1.f,1.17f,0.f},
+        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f,1.f,1.17f,0.f},
+        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f,1.f,1.17f,0.f},
+        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f,1.f,1.17f,0.f},
+        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f,1.f,1.17f,0.f}
     };
     static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics RoadFamilies[]={
-        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f,1.f},
-        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,.50f},
-        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f,1.f},
-        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f,.25f},
-        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f,1.f},
-        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f,1.f},
-        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f,1.f},
-        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,.40f},
-        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f,1.f},
-        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f,1.f},
-        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f,1.f},
-        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f,1.f},
-        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f,1.f},
-        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f,1.f},
-        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f,1.f},
-        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f,1.f},
-        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f,1.f}
+        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f,1.f,1.38f,0.f},
+        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,.50f,1.17f,0.f},
+        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f,1.f,1.17f,0.f},
+        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f,.25f,1.17f,0.f},
+        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f,1.f,1.17f,0.f},
+        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f,1.f,1.17f,.67f},
+        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f,1.f,1.17f,0.f},
+        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,.40f,1.17f,0.f},
+        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f,1.f,1.17f,0.f},
+        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f,1.f,1.17f,0.f},
+        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f,1.f,1.17f,0.f},
+        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f,1.f,1.45f,0.f},
+        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f,1.f,1.17f,0.f},
+        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f,1.f,1.17f,0.f},
+        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f,1.f,1.17f,0.f},
+        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f,1.f,1.17f,.82f},
+        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f,1.f,1.17f,0.f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -336,6 +336,23 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     for(int32 S=0;S<StyleCount(bRoadSport);++S)
     {
         if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
+        if(bRoadSport)
+        {
+            // Use the average tread width in the existing vehicle spec as a
+            // proxy for rolling-noise strength. Missing data uses 265 mm.
+            RoadTyreWidth[S]=.265f;
+            FString Text;
+            TSharedPtr<FJsonObject> Spec;
+            const TSharedPtr<FJsonObject> *Tyre=nullptr, *Front=nullptr, *Rear=nullptr;
+            double FrontWidth=0., RearWidth=0.;
+            if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S])))
+                && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Spec) && Spec.IsValid()
+                && Spec->TryGetObjectField(TEXT("tyre"),Tyre) && (*Tyre)->TryGetObjectField(TEXT("front"),Front)
+                && (*Tyre)->TryGetObjectField(TEXT("rear"),Rear)
+                && (*Front)->TryGetNumberField(TEXT("width"),FrontWidth) && (*Rear)->TryGetNumberField(TEXT("width"),RearWidth)
+                && FrontWidth>=.10 && FrontWidth<=.60 && RearWidth>=.10 && RearWidth<=.60)
+                RoadTyreWidth[S]=float(.5*(FrontWidth+RearWidth));
+        }
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
     const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
@@ -1141,7 +1158,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
     }
     // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
     const float LfeCut=1.f-FMath::Exp(-TAU*120.f/Rate);
-    struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room; int32 Band; };
+    struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room, ExhaustEdge, Rolling, ExteriorAir; int32 Band; };
     const int32 LastIndex=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm)-1 : UE_ARRAY_COUNT(GtBandRpm)-1;
     TArray<FMixVoice,TInlineAllocator<MaxCars>> Active;
     for(int32 C=0;C<MaxCars;++C)
@@ -1149,6 +1166,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
         const auto P=ProfileFor(bSingleSeater,bRoadSport,V.Style);
+        const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
@@ -1156,10 +1174,17 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
         const float Br=bSingleSeater ? FMath::Clamp((V.TRpm-AxBandRpm[0])/2250.f,0.f,float(LastIndex))
             : FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
         const int32 Band=FMath::Min(LastIndex-1,int32(Br));
+        const float ExhaustEdge=Family.LowLoadEdge>0.f ?
+            FMath::Lerp(Family.LowLoadEdge,Family.Edge,Sat(.65f*V.Load+.55f*Ease(3600.f,7200.f,V.Rev))) :
+            Family.Edge;
+        const float Rolling=bRoadSport ?
+            .020f*(RoadTyreWidth[V.Style]/.265f)*Ease(5.f,54.f,V.TSpeed)*(1.f-.70f*Sat(V.Kerb+V.Gravel)) : 0.f;
+        const float ExteriorAir=bRoadSport ?
+            .015f*Ease(21.f,73.f,V.TSpeed)*(1.f-Ease(.13f,.50f,FMath::Abs(V.TRear-.5f))) : 0.f;
         Active.Add({C,1.f-FMath::Exp(-TAU*Cut/Rate),
             FMath::Sqrt(.5f*(1.f-V.TPan)),FMath::Sqrt(.5f*(1.f+V.TPan)),Br-Band,
             1.f-FMath::Exp(-TAU*TexCut/Rate),FMath::Lerp(1.10f,.67f,Rear),
-            V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),Band});
+            V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),ExhaustEdge,Rolling,ExteriorAir,Band});
     }
     FProfile Profiles[RoadSportRoster::FamilyCount];
     for(int32 S=0;S<StyleCount(bRoadSport);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
@@ -1298,7 +1323,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             Approach(V.Smooth,Drive,M.Filt);
             Approach(V.Rasp,V.Smooth,M.Filt);
             Approach(V.EdgeLow,V.Smooth,.098f);
-            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad)*Family.Edge;
+            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad)*M.ExhaustEdge;
             const float Exhaust=FMath::Lerp(Exterior,.83f*V.Rasp+.17f*V.Smooth,V.TCabinMix);
             const auto& W=EngineTexture[V.Style];
             float Text=Nz;
@@ -1327,12 +1352,13 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             }
             else if(bRoadSport && V.Style==RoadSportRoster::Charger)
             {
-                // Large belt-driven Roots blower above the bonnet: lower lobe pitch, open to the air ahead.
-                const float Lobe=Wrap(V.Phase*22.f);
-                const float PitchLevel=.034f*(.35f+.65f*WorkingLoad)*Ease(1200.f,4600.f,V.Rev)*FMath::Lerp(FMath::Lerp(.60f,1.30f,V.Front),1.f,V.TCabinMix);
+                // Weiand-type 6-71 proxy: two lobes at an assumed 1:1 drive.
+                // V.Phase runs through one cycle per two crank revolutions.
+                const float Lobe=Wrap(V.Phase*4.f);
+                const float PitchLevel=.026f*(.35f+.65f*WorkingLoad)*Ease(1200.f,4600.f,V.Rev)*FMath::Lerp(FMath::Lerp(.60f,1.30f,V.Front),1.f,V.TCabinMix);
                 Blower=PitchLevel*(.70f*Sample(Sine,Lobe)+.30f*Sample(Sine,Wrap(Lobe*2.f)));
             }
-            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
+            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,Family.CabinIntake,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
             Approach(V.GearAmp,V.TCabinMix*.023f*P.Mesh*Ease(5.f,21.f,V.TSpeed)*(.41f+.59f*V.Load),.0009f);
             V.KerbPhase=Wrap(V.KerbPhase+(16.f+1.45f*V.TSpeed)/Rate);
             Approach(V.KerbOut,V.Kerb,.0013f);
@@ -1361,6 +1387,14 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
             float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
             float RoadDry=bStem ? Kerb+Gravel+Tyre+Wind : 0.f;
+            if(bRoadSport)
+            {
+                const float Roll=M.Rolling*(.64f*V.Noise+(.44f-.20f*V.TCabinMix)*(Nz-V.Noise));
+                const float Air=M.ExteriorAir*(1.f-V.TCabinMix)*(.56f*(Nz-V.Noise)+.44f*(WindL+WindR));
+                const float Road=Roll+Air;
+                Dry+=Road;
+                if(bStem) RoadDry+=Road;
+            }
             if(bFormulaExterior)
             {
                 // Smooth, speed-linked aero/tyre noise. Side-on turbulence is brief;
@@ -1558,7 +1592,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
         {
             const float D=S*.86f*Master;
             const float A=FMath::Abs(D);
-            const float SoftKnee=A<.72f?A:.72f+.265f*(1.f-FMath::Exp(-3.15f*(A-.72f)));
+            // Keep the existing knee start and slope. The lower ceiling leaves
+            // margin for reconstructed peaks between PCM samples.
+            const float SoftKnee=A<.72f?A:.72f+.13f*(1.f-FMath::Exp(-6.42f*(A-.72f)));
             const int32 V=FMath::RoundToInt(32767.f*(D<0.f?-SoftKnee:SoftKnee));
             MaxSample=FMath::Max(MaxSample,FMath::Abs(V)); return int16(V);
         };

@@ -289,6 +289,7 @@ private:
     TWeakObjectPtr<URaceOutputWave> Stream;
     static constexpr int32 EngineBandCapacity=5;
     TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
+    float RoadTyreWidth[RoadSportRoster::FamilyCount]={};
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; the spoken car callout is two pieces played in
