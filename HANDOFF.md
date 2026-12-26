@@ -2,9 +2,10 @@
 
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
-- 配布版は `7e75d1ee`（master に含まれる）。
-- ブレーキの光と、雨で車の後ろに残る影は直した（notes.md の末尾）。残る点: 雨でごく薄い筋が一瞬だけ出るコマがまだある。KJ の目での確認待ち。
-- 控えは `RaceSpectator-rollback-c4985d06-20261226-142214` の1つ。`ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
+- 配布版は `94155242`（master に含まれる）。
+- 雨で車の後ろに残る影は `8c007837` でやり直し（前回の直しは効いていなかった）、助手席から見る水滴は `94155242` で作り直した。KJ の目での確認待ち。GT3 の助手席は約 +0.6 ms（上限 +0.3 を超えうる、KJ 受け入れ済み。混雑中の値）。
+- 未解決: 配布版が 2026-12-26 に3回、`world leaks` で異常終了した（以前の版から。メニューへ戻るときか、未確認）。詳細は notes.md の末尾。
+- 控えは `dist/RaceSpectator-rollback-7e75d1ee-*` と `RaceSpectator-rollback-c4985d06-20261226-142214`。`ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
 - 2026-12-26 に KJ の指示で作業フォルダ7個（eelpout・isopod・megamouth・noddy・periwinkle・staghorn・tripletail）を消した。ブランチは残る。手本の写真とスクリプトの控えは `C:\AI\App_Dev\Racing\build\retention-manifests\wt-backup-20261226`。この文書のほかの節にある `target/…` のうち、消したフォルダのものは控えだけが残る。
 - 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.46 ms（上限 14.0）。描画を足すときは先に軽くする。
 - 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
