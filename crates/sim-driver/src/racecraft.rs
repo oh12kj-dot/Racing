@@ -119,6 +119,18 @@ const STRAIGHT_S: f64 = 2.5;
 const LINE_MAX_M: f64 = 0.5;
 const LINE_LEAD_S: f64 = 2.0;
 const LINE_EXIT_M: f64 = 120.0;
+/// Covering the inside: looked at this long before the braking point [s], against a car behind
+/// within this time and up to as much again for the best defender [s].
+const DEFEND_FROM_S: f64 = 4.0;
+const DEFEND_SEES_S: f64 = 0.3;
+/// The ego goes this much further inside than the car behind [m], which so stays behind its body;
+/// a smaller move is not worth it and a larger one comes too late [m].
+const COVER_M: f64 = 0.8;
+const COVER_MOVE_M: (f64, f64) = (0.4, 2.5);
+/// The move is over this long before the braking point [s].
+const COVER_DONE_S: f64 = 0.2;
+/// What keeping the place is worth, and as much again for the best defender [s].
+const COVER_WORTH_S: f64 = 0.2;
 /// Most cars simulated.
 const MAX_CARS: usize = 14;
 
@@ -136,6 +148,10 @@ pub(crate) mod part {
     pub const PAY: u32 = 16;
     /// Lifts before a limit, and does not brake only to open the gap (contract 3.5, C and D).
     pub const LIFT: u32 = 32;
+    /// Attacks are the comparison's alone: the old attack does not start (contract 3.3).
+    pub const ATTACK: u32 = 64;
+    /// Covers the inside once before a heavy braking zone (contract 3.6).
+    pub const DEFEND: u32 = 128;
     /// Everything.
     pub const ALL: u32 = u32::MAX;
 }
@@ -477,6 +493,8 @@ pub enum Option_ {
     Beside,
     /// Beside the car ahead of that one.
     BesideNext,
+    /// Covering the inside before a braking zone.
+    Cover,
 }
 
 /// Counters of one driver.
@@ -484,8 +502,8 @@ pub enum Option_ {
 pub struct RacecraftCounters {
     /// Comparisons made.
     pub evals: u32,
-    /// Changes chosen: line, beside, beside the next car.
-    pub chosen: [u32; 3],
+    /// Changes chosen: line, beside, beside the next car, covering.
+    pub chosen: [u32; 4],
     /// Options refused: off the road, beyond the tyres, into another car.
     pub refused: [u32; 3],
     /// Commitments ended: passed, losing.
@@ -497,7 +515,7 @@ pub struct RacecraftCounters {
 /// What the driver last thought (telemetry; nothing reads it back).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RacecraftTrace {
-    /// The present choice: 0 none, 1 line, 2 beside, 3 beside the next car; the car it goes round
+    /// The present choice: 0 none, 1 line, 2 beside, 3 beside the next car, 4 covering; the car it goes round
     /// (0: none, else id + 1) and the side of it (`+1` left).
     pub kind: u8,
     pub rival: u32,
@@ -576,6 +594,8 @@ pub(crate) struct RacecraftInput<'a> {
     /// Weight of the time spent close to a car, and the cost of a change [s].
     pub risk_weight: f64,
     pub change_cost: f64,
+    /// `defending_skill`.
+    pub defending: f64,
     pub lateral: Option<LateralPath>,
     pub cars: &'a [PerceivedCar],
     /// `(id, deceleration)` as the driver sees it.
@@ -719,6 +739,8 @@ pub(crate) struct Racecraft {
     grip: [f64; 11],
     accel_tick: Option<u64>,
     zones: Option<Vec<(f64, f64)>>,
+    /// The apex of the zone before which the inside was covered: once for each zone.
+    covered: Option<f64>,
     /// The driver's own line in a heavy braking zone: at the braking point, turning in and coming
     /// out, as offsets from the racing line [m].
     line: [f64; 3],
@@ -743,6 +765,7 @@ impl Default for Racecraft {
             grip: [0.0; 11],
             accel_tick: None,
             zones: None,
+            covered: None,
             line: [0.0; 3],
             prev_v: None,
             latched: Vec::new(),
@@ -793,15 +816,17 @@ impl Racecraft {
         (0.0, 0.0)
     }
 
+    /// The road does not bend for so long ahead [s].
+    fn straight(&self, i: &RacecraftInput<'_>, time: f64) -> bool {
+        (0..=5).all(|n| {
+            let s = i.track.wrap_s(i.s + i.v * time * f64::from(n) / 5.0);
+            i.track.frame_at(s).curvature.abs() < STRAIGHT_BEND
+        })
+    }
+
     /// How many car widths an option may leave free here.
     fn widths_max(&self, i: &RacecraftInput<'_>) -> f64 {
-        let straight = || {
-            (0..=5).all(|n| {
-                let s = i.track.wrap_s(i.s + i.v * STRAIGHT_S * f64::from(n) / 5.0);
-                i.track.frame_at(s).curvature.abs() < STRAIGHT_BEND
-            })
-        };
-        if i.opening && straight() {
+        if i.opening && self.straight(i, STRAIGHT_S) {
             WIDTHS_OPENING
         } else {
             WIDTHS_MAX
@@ -838,6 +863,15 @@ impl Racecraft {
     /// One tick. Without a car near the driver, or with the part off, it does nothing at all.
     pub(crate) fn step(&mut self, i: &RacecraftInput<'_>) -> RacecraftOutput {
         self.learn(i);
+        // Past the apex a cover is over, with or without a car near.
+        if let Some(apex) = self.covered {
+            if i.track.signed_delta_s(i.track.wrap_s(i.s), apex) <= 0.0 {
+                self.covered = None;
+                if let Some(c) = self.commit.as_mut().filter(|c| c.kind == Option_::Cover) {
+                    c.kind = Option_::Line;
+                }
+            }
+        }
         let front = (FRONT_TIME_S * i.v).min(FRONT_MAX_M);
         let rear = REAR_MIN_M.max(REAR_TIME_S * i.v + 4.0 * i.half_length);
         let near = i
@@ -1288,6 +1322,53 @@ impl Racecraft {
         room
     }
 
+    /// Covering the inside (contract 3.6): the widths that put the ego in front of the car behind,
+    /// a little further inside, before the next heavy braking zone. The share of the road then
+    /// brings it to the apex and leaves the outside of the exit free.
+    fn cover(&self, i: &RacecraftInput<'_>, road: &Road, cars: &[Sim]) -> Option<(Widths, f64)> {
+        if !self.on(part::DEFEND)
+            || i.opening
+            || self.covered.is_some()
+            || !self.latched.is_empty()
+            || self.commit.is_some_and(|c| c.rival.is_some())
+        {
+            return None;
+        }
+        let ahead = |s: f64| i.track.signed_delta_s(i.track.wrap_s(i.s), s);
+        let (to, apex) = self
+            .zones
+            .iter()
+            .flatten()
+            .map(|&(start, apex)| (ahead(start), apex))
+            .filter(|&(to, _)| to > 0.0 && to <= DEFEND_FROM_S * i.v)
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let behind = cars
+            .iter()
+            .filter(|c| c.x < 0.0)
+            .max_by(|a, b| a.x.total_cmp(&b.x))?;
+        let gap = -behind.x - behind.hl - i.half_length;
+        let sees = DEFEND_SEES_S * (1.0 + i.defending.clamp(0.0, 1.0));
+        if gap <= 0.0 || gap > sees * i.v || behind.v <= i.v {
+            return None;
+        }
+        let inside = i.trajectory.curvature_at(apex).signum();
+        let u = Road::at(&road.u, to);
+        let own = i
+            .lateral
+            .map_or(0.0, |p| p.dt(i.track, i.track.wrap_s(i.s + to)));
+        let q = behind.at(road, to) + inside * COVER_M;
+        let step = inside * (q - own);
+        if step < COVER_MOVE_M.0 || step > COVER_MOVE_M.1 {
+            return None;
+        }
+        let widths = if q > 0.0 {
+            (q / (1.0 - u).max(0.05), 0.0)
+        } else {
+            (0.0, -q / u.max(0.05))
+        };
+        Some((widths, to))
+    }
+
     /// Compare the options and change the commitment if one is worth it.
     fn compare(&mut self, i: &RacecraftInput<'_>) {
         self.counters.evals += 1;
@@ -1346,6 +1427,11 @@ impl Racecraft {
                 self.counters.ended[0] += 1;
                 self.trace.why = 5;
             }
+        }
+
+        // One move to cover the inside, held to the apex.
+        if !pressed && self.commit.is_some_and(|c| c.kind == Option_::Cover) {
+            return;
         }
 
         let g = i.ground();
@@ -1414,6 +1500,10 @@ impl Racecraft {
             let now = share_state(&g, i.lateral.as_ref());
             options.push(((now.r.0, now.l.0), Option_::Beside, None));
         }
+        let cover = self.cover(i, &road, &cars);
+        if let Some((to, _)) = cover {
+            options.push((to, Option_::Cover, None));
+        }
         let width = road.width(0.0).min(road.width(goal.min(120.0)));
         let holding = self.commit.is_some_and(|c| c.rival.is_some());
         let mut best: Option<(f64, Widths, Option_, Option<(u32, f64)>)> = None;
@@ -1434,6 +1524,11 @@ impl Racecraft {
                 continue;
             };
             let path = LateralPath::Share(p);
+            if kind == Option_::Cover
+                && cover.is_none_or(|(_, start)| path.span() > start - COVER_DONE_S * i.v)
+            {
+                continue;
+            }
             let o = self.drive_option(i, &road, &cars, &motion, Some(&path), goal, true);
             if let Some(r) = o.refused {
                 self.counters.refused[r] += 1;
@@ -1454,6 +1549,8 @@ impl Racecraft {
             // Nobody left to pass: the line itself is worth going back to.
             let cost = if kind == Option_::Line && !holding {
                 -LINE_BONUS_S
+            } else if kind == Option_::Cover {
+                i.change_cost - COVER_WORTH_S * (1.0 + i.defending.clamp(0.0, 1.0))
             } else {
                 i.change_cost
             };
@@ -1522,6 +1619,16 @@ impl Racecraft {
             } else {
                 2
             };
+            if kind == Option_::Cover {
+                let ahead = |s: f64| i.track.signed_delta_s(i.track.wrap_s(i.s), s);
+                self.covered = self
+                    .zones
+                    .iter()
+                    .flatten()
+                    .map(|z| z.1)
+                    .filter(|&apex| ahead(apex) > 0.0)
+                    .min_by(|a, b| ahead(*a).total_cmp(&ahead(*b)));
+            }
             self.commit = Some(Commit {
                 to,
                 kind,
@@ -1632,6 +1739,7 @@ mod tests {
                 own_scale: 0.97,
                 risk_weight: 0.4,
                 change_cost: 0.2,
+                defending: 0.5,
                 lateral: None,
                 cars,
                 decel,
@@ -2178,5 +2286,114 @@ mod tests {
         assert!(size(0.0) <= LINE_MAX_M && size(1.0) < 0.5 * size(0.0));
         assert_eq!(draw(0.5, 7), draw(0.5, 7));
         assert_ne!(draw(0.5, 7), draw(0.5, 8));
+    }
+
+    /// Before a heavy braking zone with a faster car close behind, the inside is covered once, in
+    /// one move, and held to the apex (contract 3.6).
+    #[test]
+    fn the_inside_is_covered_once_before_a_braking_zone() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let zones: Vec<(f64, f64)> = crate::dive_limits::heavy_braking_zones(&b.track, &b.profile)
+            .iter()
+            .map(|z| (z.start, z.apex))
+            .collect();
+        let v = 60.0;
+        // The ego `back` metres before the braking point, with a car `ds` behind it.
+        let at = |r: &mut Racecraft,
+                  s: f64,
+                  tick: u64,
+                  ds: f64,
+                  dv: f64,
+                  change: &dyn Fn(&mut RacecraftInput<'_>)| {
+            let t = b.trajectory.t_at(b.track.wrap_s(s + ds));
+            let cars = [PerceivedCar {
+                t,
+                ..b.car(1, ds, 0.0, v + dv)
+            }];
+            let mut i = b.input(tick, v, &cars, &level);
+            i.s = b.track.wrap_s(s);
+            change(&mut i);
+            r.step(&i).target
+        };
+        let as_is = |_: &mut RacecraftInput<'_>| {};
+        let parts = part::LATERAL | part::DEFEND;
+        // Every heavy zone here is a left bend; the first again with a right one for its apex.
+        let to_right = (0..2000)
+            .map(|n| 2.0 * f64::from(n))
+            .find(|&s| b.trajectory.curvature_at(s) < -0.005)
+            .expect("a right-hand bend");
+        let mut sides = [0, 0];
+        for &(start, apex) in &zones {
+            let s = start - 3.0 * v;
+            // Only where the road before the zone is the straight that leads to it.
+            let bends = zones.iter().any(|z| {
+                let d = b.track.signed_delta_s(b.track.wrap_s(s), z.1);
+                d > 0.0 && d < 3.0 * v
+            });
+            if bends {
+                continue;
+            }
+            let mut r = on(parts);
+            let Some((right, left)) = at(&mut r, s, 0, -20.0, 2.0, &as_is) else {
+                continue;
+            };
+            let inside_left = b.trajectory.curvature_at(apex) > 0.0;
+            sides[usize::from(inside_left)] += 1;
+            // The width left free is on the other side.
+            if !inside_left {
+                assert!(left > 0.0 && right == 0.0, "zone {start}: {right} {left}");
+            } else {
+                assert!(right > 0.0 && left == 0.0, "zone {start}: {right} {left}");
+            }
+            // The car behind goes to the other side, and then back: no second move.
+            for n in 1..8 {
+                let on_way = s + v * (n * EVAL_TICKS) as f64 / 60.0;
+                let kept = at(&mut r, on_way, n * EVAL_TICKS, -20.0, 2.0, &as_is);
+                assert_eq!(kept, Some((right, left)), "zone {start} at {on_way}");
+            }
+            assert_eq!(r.counters.chosen[3], 1);
+            // Past the apex the next zone may be covered again.
+            at(&mut r, apex + 5.0, 1000, -200.0, 0.0, &as_is);
+            assert!(r.covered.is_none());
+            assert!(r.commit.is_none_or(|c| c.kind != Option_::Cover));
+
+            let none = |s: f64, ds: f64, dv: f64, change: &dyn Fn(&mut RacecraftInput<'_>)| {
+                let mut r = on(parts);
+                at(&mut r, s, 0, ds, dv, change);
+                r.counters.chosen[3] == 0
+            };
+            assert!(none(s, -60.0, 2.0, &as_is), "nobody close");
+            assert!(none(s, -20.0, -2.0, &as_is), "nobody faster");
+            assert!(none(s, -4.0, 2.0, &as_is), "already overlapped");
+            assert!(
+                none(start - 40.0, -20.0, 2.0, &as_is),
+                "too late to finish it"
+            );
+            assert!(none(start + 5.0, -20.0, 2.0, &as_is), "braking has begun");
+            assert!(none(s, -20.0, 2.0, &|i| i.opening = true), "the first lap");
+            let mut off = on(part::LATERAL);
+            assert_eq!(at(&mut off, s, 0, -20.0, 2.0, &as_is), None);
+        }
+        assert!(sides[1] >= 2, "zones covered: {sides:?}");
+        let start = zones[0].0;
+        for (apex, side) in [(zones[0].1, 1.0), (to_right, -1.0)] {
+            let mut r = on(parts);
+            r.zones = Some(vec![(start, apex)]);
+            let s = start - 3.0 * v;
+            let line = |ds: f64| b.trajectory.t_at(b.track.wrap_s(s - 20.0 + ds));
+            let cars = [PerceivedCar {
+                t: line(0.0),
+                t_dot: (line(4.0) - line(-4.0)) / 8.0 * (v + 2.0),
+                ..b.car(1, -20.0, 0.0, v + 2.0)
+            }];
+            let mut i = b.input(0, v, &cars, &level);
+            i.s = s;
+            r.learn(&i);
+            let road = Road::new(&i);
+            let (sims, _) = r.others(&i, &road);
+            let ((right, left), _) = r.cover(&i, &road, &sims).expect("a cover");
+            assert!((right - left) * side > 0.0, "apex {apex}: {right} {left}");
+        }
     }
 }

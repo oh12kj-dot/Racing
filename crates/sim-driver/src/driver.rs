@@ -1515,7 +1515,12 @@ impl Driver {
                 law_h: if law_kind != 0 { law.h } else { 0.0 },
                 cd_mult: obs.own_aero_wake.cd_mult,
                 opponent_laps_down: &lead_lapped,
-                attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
+                // Racecraft v2 (contract 3.3): it goes round the others itself; a second mechanism
+                // would hold its fixed offset into the next corners.
+                attack: ((self.attack_commits_enabled
+                    && !self.racecraft.on(crate::racecraft::part::ATTACK))
+                    || self.engagement.needs_return())
+                .then_some(
                     AttackEnv {
                         corridor: obs.corridor,
                         trajectory: obs.trajectory,
@@ -1708,6 +1713,7 @@ impl Driver {
                     self.model.aggression,
                     self.model.risk_tolerance,
                 ),
+                defending: self.model.defending_skill,
                 change_cost: crate::racecraft::change_cost(
                     self.model.overtaking_skill,
                     self.model.racecraft,
