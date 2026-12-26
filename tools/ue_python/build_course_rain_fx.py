@@ -99,7 +99,7 @@ float T=Glow*(.40+.60*Band)*Arc*(1.+.03*sin(r*46.));
 float3 Red=float3(.85,.016,.001),Orange=float3(1.,.15,.012),Yellow=float3(1.,.42,.08);
 float3 C=lerp(Red,Orange,smoothstep(.55,1.05,T));
 C=lerp(C,Yellow,smoothstep(1.02,1.35,T*Hot));
-return C*Gain*pow(max(T,0.),2.2)*Open*smoothstep(.30,.46,r)*(1.-smoothstep(.79,.92,r));
+return C*Gain*.85*pow(max(T,0.),2.2)*Open*smoothstep(.30,.46,r)*(1.-smoothstep(.79,.92,r));
 ''',[('UV',uv,''),('Glow',scalar(m,'Glow',0.,0),''),('Hot',scalar(m,'Hot',1.,120),''),('Gain',scalar(m,'Gain',9.,240),''),
     ('Caliper',scalar(m,'Caliper',1.5708,-440),''),('Half',scalar(m,'Half',.47,-320),''),('Arm',arm,''),('Axle',axle,'')])
 assert mel.connect_material_property(c,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
