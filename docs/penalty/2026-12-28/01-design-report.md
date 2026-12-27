@@ -9,7 +9,8 @@
 ## 段階末の検証
 
 - `cargo test --release --no-fail-fast`: **1,246 合格、0 失敗、156 ignored**。ログ `target/penalty-20261228/stage1/cargo-test-release.log`。第0段で失敗した `t_drv_05_performance` は今回合格。第0段の失敗記録は変更しない。
-- 製品7 digest: 照合中。`target/penalty-20261228/stage1/digest.txt`。基準 `target/penalty-20261228/digest.txt` と各値を比較し、不一致で停止する。
+- 製品7 digest: **7/7 ビット一致**。`target/penalty-20261228/stage1/digest.txt` に引数・ハッシュ・終了状態・実時間を保存。基準 `target/penalty-20261228/digest.txt` と比較した。7本の実時間合計は1,267.0秒。
+- **記録要件は未達**: 上記digest実行では、担当者が接触ごとの詳細CSVを出さない既存 `audit_digest` を使った。各接触の特徴量CSVは保存されておらず、ハッシュだけから復元できない。判定器も未実装で、判定一覧は生成していない。指定された各走行の詳細ログが揃ったとは扱わない。実行条件と不足項目は `target/penalty-20261228/stage1/digest-index.csv` と `digest-runs/` にまとめた。段階末のフルレース一括を再実行せず、この不足を報告し、受入れや再測定方法の判断を求める。
 - 接触判定のfixture、FFI、seek、容量拡張、実機の画面・実況はまだ実装も実行もしていない。契約に書いた例は試験の予定であり、合格結果ではない。
 
-第1段の作業を止め、次段はユーザーの継続指示後に開始する。第2段着手前には `origin/master` と並行作業の `incidents.rs` を再確認し、停止条件を再評価する。
+設計と独立点検は完了したが、走行記録の不足により**第1段の全要件達成とはしない**。次段はユーザーの判断・継続指示後に開始する。第2段着手前には `origin/master` と並行作業の `incidents.rs` を再確認し、停止条件を再評価する。
