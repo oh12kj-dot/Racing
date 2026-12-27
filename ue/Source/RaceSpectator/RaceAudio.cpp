@@ -98,7 +98,7 @@ namespace
         // and favor the lower exhaust orders over the intake and upper harmonics.
         {10,{1.628f,1.002f,.937f,.388f,1.475f,1.065f,1.160f,.770f,.881f,.694f},
             {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
-            218.f,330.f,.40f,1.04f,700.f,.12f,.57f,.036f,.086f,.114f,1.280f,.420f},
+            103.f,330.f,.36f,1.04f,700.f,.12f,.57f,.036f,.086f,.114f,1.280f,.420f},
         // GT-R VR38: temper the upper exhaust multiples measured
         // in the NISMO pass-bys.
         {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
