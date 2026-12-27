@@ -2026,6 +2026,9 @@ pub mod ffi {
         ] {
             flag(name, x)?;
         }
+        if sim_session::StrategyArm::from_code(v.arm).is_none() {
+            return Err(format!("unknown arm {}", v.arm));
+        }
         if v.gt3_counts[rs::GT3_MODEL_COUNT..].iter().any(|&c| c != 0)
             || v.road_counts[sim_session::ROAD_FAMILY_COUNT..]
                 .iter()
@@ -2159,8 +2162,9 @@ pub mod ffi {
         })
     }
 
-    /// Builds the race of a `SimRaceSetupV2`. The races of today's menu are bit for bit those of
-    /// [`sim_race_create_with_weather`]. `vehicle_spec_json` is the spec the app passes for the
+    /// Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
+    /// of [`sim_race_create_with_weather`]; from 8 laps the tyres wear to suit the race length, from
+    /// 10 the fuel does too. `vehicle_spec_json` is the spec the app passes for the
     /// class today (Formula must be `formula_x`, the others must not).
     ///
     /// # Safety
@@ -2982,7 +2986,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 4);
+        assert_eq!(SIM_FFI_ABI_VERSION, 5);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -3642,8 +3646,9 @@ mod race_tests {
         out
     }
 
-    /// The race setup of a race of today's menu is that race, bit for bit (contract, chapter 12).
-    /// The settings of all twelve are compared in `sim-session`; here one race of every class runs.
+    /// The race setup of a 5-lap race of today's menu is that race, bit for bit (contract, chapter
+    /// 12); one race of every class runs. The settings of all twelve, and the 8-lap races without
+    /// the wear that suits their length, are compared in `sim-session`.
     #[test]
     fn setup_v2_gives_the_races_of_the_menu() {
         let venue = CString::new(include_str!(
@@ -3652,7 +3657,7 @@ mod race_tests {
         let venue = venue.unwrap();
         let (t, gt, p) = cstrings();
         let formula = CString::new(FORMULA).unwrap();
-        for (klass, mixed, laps, weather) in [(0, 3, 5, 0u32), (1, 0, 8, 0), (2, 4, 8, 1)] {
+        for (klass, mixed, laps, weather) in [(0, 3, 5, 0u32), (1, 0, 5, 0), (2, 4, 5, 1)] {
             let spec = if klass == 1 { &formula } else { &gt };
             let mut st = setup(SIM_PRESET_APP, mixed, 1, 1, 57_631, laps);
             if klass == 2 {
@@ -3699,9 +3704,16 @@ mod race_tests {
     fn setup_v2_small_fields_run_a_lap() {
         let (t, gt, p) = cstrings();
         let formula = CString::new(FORMULA).unwrap();
-        for (n, klass) in [(1u32, 0u32), (2, 1), (12, 2), (23, 0)] {
+        // Five laps have no stops and the older strategist.
+        for (n, klass, laps) in [
+            (1u32, 0u32, 8),
+            (2, 1, 8),
+            (12, 2, 8),
+            (23, 0, 8),
+            (3, 0, 5),
+        ] {
             let spec = if klass == 1 { &formula } else { &gt };
-            let mut v2 = setup_v2(klass, 8, 9);
+            let mut v2 = setup_v2(klass, laps, 9);
             v2.field_size = n;
             let mut race = ptr::null_mut();
             // SAFETY: live strings and buffers of 24 records, one race destroyed once.

@@ -940,6 +940,44 @@ mod tests {
         ));
     }
 
+    /// Without the wear that suits its length, an 8-lap race of today's menu is that race, bit for bit.
+    #[test]
+    fn eight_laps_unscaled_are_the_race_of_the_menu() {
+        const FORMULA: &str = include_str!("../../../assets/vehicles/formula_x.spec.json");
+        let road = crate::Pb2Config {
+            surface_condition: SurfaceCondition::LightRainWithWets,
+            ..crate::Pb2Config::app_road_laps(8)
+        };
+        for (class, rain, spec, config) in [
+            (
+                RaceClass::Formula,
+                false,
+                FORMULA,
+                crate::Pb2Config::app(false, 8),
+            ),
+            (
+                RaceClass::Gt3,
+                false,
+                GT,
+                crate::Pb2Config::app_gt3(true, 8),
+            ),
+            (RaceClass::Road, true, GT, road),
+        ] {
+            let race = resolve_without_wear(&setup(class, 8, rain), 57_631).unwrap();
+            let config = config.with_desktop_pits();
+            let build = crate::RaceSession::new_with_config;
+            let old = build(AOYAMA, spec, PIT, 57_631, race.arm, &config).unwrap();
+            let new = crate::RaceSession::new_from_resolved(AOYAMA, spec, PIT, 57_631, &race);
+            let state = |r: &crate::RaceSession| -> Vec<String> {
+                let cars = r.world().vehicles().iter();
+                cars.map(|e| format!("{:?}", e.vehicle.state())).collect()
+            };
+            let mut races = [old, new.unwrap()];
+            races.iter_mut().for_each(|r| r.step(2400));
+            assert_eq!(state(&races[0]), state(&races[1]), "{class:?}");
+        }
+    }
+
     /// One car, 20 laps, optional stop: on worn tyres its team calls it on the first lap of the
     /// window, on new ones it does not.
     #[test]

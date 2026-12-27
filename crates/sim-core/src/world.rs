@@ -761,6 +761,7 @@ impl World {
         };
         if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
             let m = driver.model();
+            // 3.5 is `CAUTION` of `sim_driver::grip_belief`, private there: keep the two equal.
             let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
             let mut brief = CompoundBrief::from_series(&p);
             brief.deg_per_lap_nominal += extra_per_lap / caution;

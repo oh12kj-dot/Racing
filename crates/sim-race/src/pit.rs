@@ -495,13 +495,20 @@ impl PitControl {
                         self.cars[i].state = PitState::Dnf;
                         continue;
                     }
-                    // An optional call that has not led into the lane on its lap is withdrawn.
+                    // An optional call is withdrawn once the car, still on the track, is past its box
+                    // or its lap. Until it is in the lane, no rule of the stop applies to it.
                     if matches!(self.policy, PitCallPolicy::Optional { .. })
-                        && running
                         && self.cars[i].entry_lap.is_none()
-                        && c.laps > self.plan.stop_lap[i]
                     {
-                        self.cars[i].state = PitState::Done;
+                        let car = &mut self.cars[i];
+                        let held = paused - car.paused_at_call;
+                        let late = car.called_tick.is_some_and(|k| {
+                            tick.saturating_sub(k).saturating_sub(held) as f64
+                                >= REACH_ZONE_DEADLINE_S * per_s
+                        });
+                        if running && (late || ds > 0.0 || c.laps > self.plan.stop_lap[i]) {
+                            car.state = PitState::Done;
+                        }
                         continue;
                     }
                     if self.def.in_limit_zone(c.s, self.length)
@@ -519,10 +526,6 @@ impl PitControl {
                                 >= REACH_ZONE_DEADLINE_S * per_s
                         })
                     {
-                        if matches!(self.policy, PitCallPolicy::Optional { .. }) {
-                            car.state = PitState::Done;
-                            continue;
-                        }
                         car.wants_retire = true;
                     }
                     if stopped && in_box {
@@ -964,12 +967,21 @@ mod tests {
         );
         assert_eq!(c.state(0), PitState::Called);
         assert_eq!((c.state(1), c.state(2)), (PitState::Out, PitState::Out));
-        // Past the line without having entered: the call is gone, the car races on.
-        c.update(
-            200,
-            Some(0),
-            &[at(5, 30.0, 0.0), at(4, 30.0, 0.0), at(6, 30.0, 0.0)],
-        );
+        // It stays on the track, past every box and the line: the call is gone, the car races on.
+        for k in 0..170u32 {
+            let s = 3310.0 + 5.0 * f64::from(k);
+            let (over, s) = (u32::from(s >= L), s % L);
+            c.update(
+                101 + u64::from(k),
+                Some(0),
+                &[
+                    at(4 + over, s, 0.0),
+                    at(3 + over, s, 0.0),
+                    at(5 + over, s, 0.0),
+                ],
+            );
+            assert_ne!(c.state(0), PitState::Released);
+        }
         assert_eq!(c.state(0), PitState::Done);
         assert!((0..3).all(|i| !c.wants_retire(i) && c.stops(i) == 0));
         assert!(c.violations().is_empty());

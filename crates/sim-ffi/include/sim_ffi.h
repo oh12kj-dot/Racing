@@ -1050,8 +1050,9 @@ int32_t sim_race_setup_field(const struct SimRaceSetupV2 *setup,
                              uint32_t *written);
 
 /**
- * Builds the race of a `SimRaceSetupV2`. The races of today's menu are bit for bit those of
- * [`sim_race_create_with_weather`]. `vehicle_spec_json` is the spec the app passes for the
+ * Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
+ * of [`sim_race_create_with_weather`]; from 8 laps the tyres wear to suit the race length, from
+ * 10 the fuel does too. `vehicle_spec_json` is the spec the app passes for the
  * class today (Formula must be `formula_x`, the others must not).
  *
  * # Safety
