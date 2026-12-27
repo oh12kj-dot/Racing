@@ -25,6 +25,7 @@ void FRaceAudio::CaptureEngineTap(int32 Sample,int32 Car)
         CaptureRecordedRpm[Car],V.TLoad,V.TSpeed,V.TRange,V.Dop,V.TDop,V.TRear});
 }
 
+// structure-allow: 1 サンプルごとの 1 つの計算。車の準備と場内放送を関数に出すと丸めが変わり、出る音が前と同じにならなかった（2026-12-27、S1〜S4 で比較）
 template<bool bCapture>
 void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
 {

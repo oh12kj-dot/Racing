@@ -15,7 +15,7 @@ struct TSimAppValue : TOptional<T>
 
 /**
  * The command line, read once on first use: it does not change while the app runs.
- * One member per row of SimAppOptionTable.inl. Nothing else reads the command line, except RaceAudio.*.
+ * One member per row of SimAppOptionTable.inl. Nothing else reads the command line.
  */
 struct FSimAppOptions
 {

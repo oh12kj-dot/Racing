@@ -1,6 +1,7 @@
 // The sound of the race: start, one picture of the recording at a time, seeks and the end.
 // The other parts of FRaceAudio are listed in docs/ue-architecture.md.
 #include "RaceAudio.h"
+#include "SimAppOptions.h"
 #include "RaceAudioTone.h"
 #include "VenueSpectatorBanks.h"
 #include "RoadSportRoster.h"
@@ -13,48 +14,71 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
 
 using namespace RaceTone;
 
+void FRaceAudio::ReadOptions()
+{
+    const FSimAppOptions& Options=FSimAppOptions::Get();
+    Options.AudioCapture.Read(CapturePath);
+    bCaptureStems=!CapturePath.IsEmpty() && Options.bAudioCaptureStems;
+    // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
+    // the pauses out (the recording may still be computed for a long time before the start).
+    if(Options.AudioCaptureSeconds.Read(CaptureSeconds))
+    { CaptureSeconds=FMath::Clamp(CaptureSeconds,1,1800); bCapturePlayingOnly=true; }
+    bReferenceAcoustics=!CapturePath.IsEmpty() && Options.bAudioReferenceAcoustics;
+    bCaptureNoDownshift=!CapturePath.IsEmpty() && Options.bAudioCaptureNoDownshift;
+    bEnabled=!Options.bNoRaceAudio &&
+        (!Options.bNoSound || !CapturePath.IsEmpty() || HasSubtitles());
+    Options.VoiceCastReport.Read(VoiceReportPath);
+    // Commentary variety (docs/commentary/design-contract.md): every part is on unless its switch turns it off.
+    bTopicScore=!Options.bNoTopicScore;
+    bFactMemory=!Options.bNoFactMemory;
+    bHeardMemory=!Options.bNoHeardMemory;
+    bStorylines=!Options.bNoStorylines;
+    bPredictions=!Options.bNoPredictions;
+    bRadioStrategy=!Options.bNoRadioStrategy;
+    bIncidentReplay=!Options.bNoIncidentReplay;
+    bAsides=!Options.bNoAsides;
+    bPostRace=!Options.bNoPostRace;
+    bCornerCompare=!Options.bNoCornerCompare;
+    bStrategyTalk=!Options.bNoStrategyTalk;
+    bIntensity=!Options.bNoIntensity;
+    bGridTalk=!Options.bNoGridTalk;
+    bSeriesTalk=!Options.bNoSeriesTalk;
+}
+
+void FRaceAudio::LoadTyreWidth(int32 S,const FString& Assets)
+{
+    // Use the average tread width in the existing vehicle spec as a
+    // proxy for rolling-noise strength. Missing data uses 265 mm.
+    RoadTyreWidth[S]=.265f;
+    FString Text;
+    TSharedPtr<FJsonObject> Spec;
+    const TSharedPtr<FJsonObject> *Tyre=nullptr, *Front=nullptr, *Rear=nullptr;
+    double FrontWidth=0., RearWidth=0.;
+    if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S])))
+        && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Spec) && Spec.IsValid()
+        && Spec->TryGetObjectField(TEXT("tyre"),Tyre) && (*Tyre)->TryGetObjectField(TEXT("front"),Front)
+        && (*Tyre)->TryGetObjectField(TEXT("rear"),Rear)
+        && (*Front)->TryGetNumberField(TEXT("width"),FrontWidth) && (*Rear)->TryGetNumberField(TEXT("width"),RearWidth)
+        && FrontWidth>=.10 && FrontWidth<=.60 && RearWidth>=.10 && RearWidth<=.60)
+        RoadTyreWidth[S]=float(.5*(FrontWidth+RearWidth));
+}
+
 void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
 {
+    const FSimAppOptions& Options=FSimAppOptions::Get();
     bSingleSeater=bFormula;
     bRoadSport=bRoad;
     bRaceOpeningCommitted=false;
     RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
     bGridPreviewPlayed=false;
-    FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
-    bCaptureStems=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureStems")); // structure-allow: 表に行がある。RaceAudio のほかの音声オプションと同じ読み方
-    // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
-    // the pauses out (the recording may still be computed for a long time before the start).
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds))
-    { CaptureSeconds=FMath::Clamp(CaptureSeconds,1,1800); bCapturePlayingOnly=true; }
-    bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
-    bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
-    bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRaceAudio")) &&
-        (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !CapturePath.IsEmpty() || HasSubtitles());
-    FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
-    // Commentary variety (docs/commentary/design-contract.md): every part is on unless its switch turns it off.
-    bTopicScore=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTopicScore"));
-    bFactMemory=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoFactMemory"));
-    bHeardMemory=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoHeardMemory"));
-    bStorylines=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoStorylines"));
-    bPredictions=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPredictions"));
-    bRadioStrategy=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRadioStrategy"));
-    bIncidentReplay=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoIncidentReplay"));
-    bAsides=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAsides"));
-    bPostRace=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPostRace"));
-    bCornerCompare=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoCornerCompare"));
-    bStrategyTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoStrategyTalk"));
-    bIntensity=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoIntensity"));
-    bGridTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGridTalk"));
-    bSeriesTalk=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSeriesTalk"));
+    ReadOptions();
     SeriesBefore=nullptr; SeriesNow=nullptr; bSeriesTraced=false;
     if(!Owner || !bEnabled)
     {
@@ -99,18 +123,18 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
     VenuePA.Load(Assets/TEXT("Audio/PA"),[this](const FString& File,TArray<float>& Out) { LoadMono(File,Out); });
     VenuePA.Configure(RaceSeed,0);
-    bVenuePALift=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePALift"));
-    bVenuePAEcho=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoVenuePAEcho"));
+    bVenuePALift=!Options.bNoVenuePALift;
+    bVenuePAEcho=!Options.bNoVenuePAEcho;
     ClearVenueSpeakers();
-    bReplayHoldPA=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoReplayHoldPA"));
+    bReplayHoldPA=!Options.bNoReplayHoldPA;
     LoadSettings();
-    bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
+    bReferenceCabinContacts=Options.bAudioReferenceCabinContacts;
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
     LoadVoiceCast(Assets,RaceSeed);
     LatestSpeechFrame=-1;
     ResetRadioFactHistory();
 
-    if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
+    if(!CapturePath.IsEmpty() && Options.AudioSolo.Read(Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
     for(int32 C=0;C<MaxCars;++C)
     {
@@ -131,23 +155,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     for(int32 S=0;S<StyleCount(bRoadSport);++S)
     {
         if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
-        if(bRoadSport)
-        {
-            // Use the average tread width in the existing vehicle spec as a
-            // proxy for rolling-noise strength. Missing data uses 265 mm.
-            RoadTyreWidth[S]=.265f;
-            FString Text;
-            TSharedPtr<FJsonObject> Spec;
-            const TSharedPtr<FJsonObject> *Tyre=nullptr, *Front=nullptr, *Rear=nullptr;
-            double FrontWidth=0., RearWidth=0.;
-            if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S])))
-                && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Spec) && Spec.IsValid()
-                && Spec->TryGetObjectField(TEXT("tyre"),Tyre) && (*Tyre)->TryGetObjectField(TEXT("front"),Front)
-                && (*Tyre)->TryGetObjectField(TEXT("rear"),Rear)
-                && (*Front)->TryGetNumberField(TEXT("width"),FrontWidth) && (*Rear)->TryGetNumberField(TEXT("width"),RearWidth)
-                && FrontWidth>=.10 && FrontWidth<=.60 && RearWidth>=.10 && RearWidth<=.60)
-                RoadTyreWidth[S]=float(.5*(FrontWidth+RearWidth));
-        }
+        if(bRoadSport) LoadTyreWidth(S,Assets);
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
     const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
@@ -198,16 +206,17 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
         V.TexturePos=Wrap(I*.618034f)*EngineTexture[V.Style].Num();
     }
     OutputOwner=Owner;
-    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppSurround51"))) bSurround=true;
-    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurround51"))) bSurround=false;
+    if(Options.bSurround51) bSurround=true;
+    if(Options.bNoSurround51) bSurround=false;
     CreateOutput();
 }
 
 void FRaceAudio::CreateOutput()
 {
+    const FSimAppOptions& Options=FSimAppOptions::Get();
     AActor* Owner=OutputOwner.Get();
     if(!Owner) return;
-    if(FApp::CanEverRenderAudio() && !FParse::Param(FCommandLine::Get(),TEXT("nosound")))
+    if(FApp::CanEverRenderAudio() && !Options.bNoSound)
     {
         auto* A=NewObject<UAudioComponent>(Owner);
         auto* W=NewObject<URaceOutputWave>(A);
@@ -221,7 +230,7 @@ void FRaceAudio::CreateOutput()
         A->SetSound(W);
         Owner->AddInstanceComponent(A);
         A->RegisterComponent();
-        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioSilentDeviceCheck")))
+        if(Options.bAudioSilentDeviceCheck)
         {
             FApp::SetUnfocusedVolumeMultiplier(1.f);
             FApp::SetVolumeMultiplier(1.f);
@@ -315,6 +324,35 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
                     I,C+1,Capture.Num()/2./Rate,bDown?TEXT("down"):TEXT("up"),A.Gear[C],B.Gear[C],bCabin,V.TRange,V.TAmp,
                     A.EngineRpm[C],B.EngineRpm[C]);
         }
+    }
+}
+
+// How many samples are due: by the clock of the recording in a capture, else what the output has room for.
+int32 FRaceAudio::FramesToMake(URaceOutputWave* W,double Dt)
+{
+    int32 Frames=0;
+    if(!CapturePath.IsEmpty())
+    {
+        FracSamples+=FMath::Clamp(Dt,0.,.10)*Rate;
+        Frames=int32(FracSamples); FracSamples-=Frames;
+        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*OutputFrameBytes()/3) { W->ResetRaceAudio(); LastQueued=0; }
+    }
+    else if(W)
+        Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/OutputFrameBytes(),0,TargetFrames);
+    else if(HasSubtitles())
+        Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
+    return Frames;
+}
+
+void FRaceAudio::QueueBlock(URaceOutputWave& W)
+{
+    const TArray<int16>& Out=bSurround ? Surround : Block;
+    LastQueued=W.GetAvailableAudioByteCount()+Out.Num()*2;
+    W.QueueRaceAudio(reinterpret_cast<const uint8*>(Out.GetData()),Out.Num()*2);
+    SurroundBlocks+=bSurround;
+    if(auto* AC=Component.Get(); AC && (!bDidPlay || !AC->IsPlaying()))
+    {
+        AC->Play(); bDidPlay=true;
     }
 }
 
@@ -660,17 +698,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bRunning && bReplayEnded && Finish>InsertSince && I>=Finish && I-Finish<=SimFrameHz/2) LastFrame=Finish-1;
     auto* W=Stream.Get();
     if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/OutputFrameBytes();
-    int32 Frames=0;
-    if(!CapturePath.IsEmpty())
-    {
-        FracSamples+=FMath::Clamp(Dt,0.,.10)*Rate;
-        Frames=int32(FracSamples); FracSamples-=Frames;
-        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*OutputFrameBytes()/3) { W->ResetRaceAudio(); LastQueued=0; }
-    }
-    else if(W)
-        Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/OutputFrameBytes(),0,TargetFrames);
-    else if(HasSubtitles())
-        Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
+    const int32 Frames=FramesToMake(W,Dt);
     if(Frames)
     {
         const int32 CaptureFrames=!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly)
@@ -683,17 +711,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         }
         else
             Generate<false>(Frames,bRunning);
-        if(W)
-        {
-            const TArray<int16>& Out=bSurround ? Surround : Block;
-            LastQueued=W->GetAvailableAudioByteCount()+Out.Num()*2;
-            W->QueueRaceAudio(reinterpret_cast<const uint8*>(Out.GetData()),Out.Num()*2);
-            SurroundBlocks+=bSurround;
-            if(auto* AC=Component.Get(); AC && (!bDidPlay || !AC->IsPlaying()))
-            {
-                AC->Play(); bDidPlay=true;
-            }
-        }
+        if(W) QueueBlock(*W);
         if(CaptureFrames>0) Capture.Append(Block.GetData(),2*CaptureFrames);
         ++Blocks;
         if(bRunning && !bMuted)

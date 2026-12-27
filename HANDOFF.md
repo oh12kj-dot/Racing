@@ -4,7 +4,7 @@
 - KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
 - 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
 - 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
-- `RaceAudio` の行数超過は理由付きの `structure-allow` で外した。次に音を触る前に分割する。
+- `RaceAudio.cpp` は 10 ファイルに分けた（ブランチ `raceaudio-20261227`、`master` には未反映）。どの関数がどのファイルかは `docs/ue-architecture.md` 2 節。音声の起動オプションも `SimAppOptionTable.inl` の普通の行になり、`SIMAPP_AUDIO` の種類は無くなった。音は 4 場面 × 60 秒で前とサンプル単位で同じ。`Generate` だけは分けると丸めが変わるので、理由を書いて長いまま残した。
 - 数値基準の未達と未確認は [全車の試聴・検証結果](docs/sound/final-results.md)。
 
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
@@ -18,7 +18,7 @@
 - 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
-- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
+- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。`RaceAudio` は音の作業のあとに分けた（上の節）。
 - 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `build/release-trunk/target/app1`（前の版は本体の `target/app1`）のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
 
 ## 車パネルの作り直し（2026-12-27、ブランチ `hud-panel-20261227`、KJ の指示で master と配布版へ反映、push なし。重さは未測定）

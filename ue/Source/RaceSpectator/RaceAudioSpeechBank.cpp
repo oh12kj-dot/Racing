@@ -1,14 +1,13 @@
 // The recorded lines: which cue has which voices, loading them, their subtitles and the lines heard in earlier races.
 #include "RaceAudio.h"
+#include "SimAppOptions.h"
 #include "RaceAudioCues.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
 #include "DriverBios.h"
 
-#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -586,7 +585,7 @@ void FRaceAudio::LoadHeardMemory()
     // count, so a bank with other cues starts afresh instead of reading the wrong rows.
     HeardBefore.Reset(); HeardThisRace.Reset(); bHeardSaved=false;
     if(!bHeardMemory || !GConfig) return;
-    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppResetHeardMemory")))
+    if(FSimAppOptions::Get().bResetHeardMemory)
     {
         GConfig->RemoveKey(TEXT("RaceSpectator.SpeechHeard"),*FString::Printf(TEXT("Heard%d"),CallCount),GGameUserSettingsIni);
         return;

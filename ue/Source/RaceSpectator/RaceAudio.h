@@ -120,6 +120,8 @@ private:
     struct FPatch { FVector P[4]; uint8 Kind; };
     struct FAcousticWall { FVector A,B; double TopA,TopB; };
     struct FPitAcousticBay { FVector Front, Along, Lateral; float HalfWidth=0.f; };
+    void ReadOptions();
+    void LoadTyreWidth(int32 S,const FString& Assets);
     void SetupAcoustics(const FTrackGeometry& Track,const FString& Assets);
     void RefreshAcousticWalls(const FVector& Ear);
     float PitRoomWeight(const FVector& Ear) const;
@@ -148,6 +150,8 @@ private:
     static constexpr int32 TargetFrames=2880;
     static FIntPoint Cell(const FVector& P);
     uint8 Ground(const FVector& Hub,double Radius,const FTrackGeometry& Track,double S) const;
+    int32 FramesToMake(URaceOutputWave* W,double Dt);
+    void QueueBlock(URaceOutputWave& W);
     template<bool bCapture>
     void Generate(int32 Frames,bool bRunning,int32 CaptureFrames=0);
     void CaptureEngineTap(int32 Sample,int32 Car);
