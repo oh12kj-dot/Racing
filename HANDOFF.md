@@ -9,7 +9,7 @@
 - 走りのコードの最後は `9dc7630a`。独立点検は注意つきで承認、必須の指摘 2 件は対応済み。
 - **残り（KJ が次を決める）**: 2 周目以降の抜き（Formula が先の案）、順番待ち（M2）、2・3 コーナーの 1 周目の接触。
 - 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
-- 計測の道具と記録は `target/driving/`（Git 管理外。消すと作り直しになる）。最後の 57 本は `v2fin`。映像は `target/driving/video/`（スタートの直しの前の版）。
+- 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
 
 ## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
 - KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
