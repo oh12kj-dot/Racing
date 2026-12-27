@@ -598,7 +598,7 @@ void FRaceCameraRig::AimTripod(const FShot& Shot, const FRaceFraming& In, FVecto
 			if (bTwo) Lift = FMath::Max(Lift, Host.Venue.VenueScene.RequiredLift(WantLoc,
 				Host.Field.CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
 			// The tripod stays where it is cut, so it must clear the whole path of the shot, not only this instant.
-			if (bRigSight) Lift = FMath::Max(Lift, Shot.SightLiftCm);
+			Lift = FMath::Max(Lift, Shot.SightLiftCm);
 			Lift = FMath::Clamp(Lift, 0., 1650.);
 			WantLoc.Z += Lift;
 			BroadcastSightLift = Lift;
@@ -606,7 +606,7 @@ void FRaceCameraRig::AimTripod(const FShot& Shot, const FRaceFraming& In, FVecto
 		else BroadcastSightLift = 0.0;
 		BroadcastEye = WantLoc;
 	}
-	else if (Host.Venue.bVenueSight && bRigSight && !bFrameCrew && !bPit && !bGrid && Host.Venue.VenueScene.IsReady())
+	else if (Host.Venue.bVenueSight && !bFrameCrew && !bPit && !bGrid && Host.Venue.VenueScene.IsReady())
 	{
 		// The shot's path is predicted at the cut (Shot.SightLiftCm), but a car that takes another line than
 		// the prediction can still go behind a wall. Raise the mast only as far as that car needs, never lower.

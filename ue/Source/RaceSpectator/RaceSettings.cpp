@@ -40,7 +40,7 @@ namespace
 #include "SimAppOptionTable.inl"
 	};
 
-	enum class EKind : uint8 { Choice, Toggle, Slider, OptionSwitch, OptionNumber };
+	enum class EKind : uint8 { Choice, Toggle, Slider, OptionSwitch, OptionFeature, OptionNumber };
 
 	TSharedRef<STextBlock> Label(const TCHAR* Text, int32 Size, FLinearColor Color, bool bBold = false)
 	{
@@ -94,7 +94,8 @@ struct SRaceSettings::FRow
 	const TCHAR* Hint;
 	const TCHAR* Saved; // "Section/Key" in GameUserSettings.ini; for a marked start option its member name
 	float Min, Max, Step;
-	bool bFlag;         // Choice: mark the chosen button with a dot. Slider: part of "volumes back to standard"
+	bool bFlag;         // Choice: mark the chosen button with a dot
+	float Standard = 0.f; // Slider: where the reset button puts it
 };
 
 const TArray<SRaceSettings::FRow>& SRaceSettings::Rows()
@@ -102,8 +103,9 @@ const TArray<SRaceSettings::FRow>& SRaceSettings::Rows()
 	static const TArray<FRow> Table = {
 #define SIMAPP_PANEL_CHOICE(Id, Group, Gap, Label, bMark, Saved) {ERaceSetting::Id, EKind::Choice, EGroup::Group, Gap, TEXT(Label), TEXT(""), TEXT(""), TEXT(Saved), 0.f, 0.f, 0.f, bMark},
 #define SIMAPP_PANEL_TOGGLE(Id, Group, Gap, Name, Key, Hint, Saved) {ERaceSetting::Id, EKind::Toggle, EGroup::Group, Gap, TEXT(Name), TEXT(Key), TEXT(Hint), TEXT(Saved), 0.f, 0.f, 0.f, false},
-#define SIMAPP_PANEL_SLIDER(Id, Group, Gap, Name, Max, bReset, Saved) {ERaceSetting::Id, EKind::Slider, EGroup::Group, Gap, TEXT(Name), TEXT(""), TEXT(""), TEXT(Saved), 0.f, Max, .01f, bReset},
+#define SIMAPP_PANEL_SLIDER(Id, Group, Gap, Name, Max, Standard, Saved) {ERaceSetting::Id, EKind::Slider, EGroup::Group, Gap, TEXT(Name), TEXT(""), TEXT(""), TEXT(Saved), 0.f, Max, .01f, false, Standard},
 #define SIMAPP_PANEL_SWITCH(Member, Group, Gap, Name) {ERaceSetting::Option_##Member, EKind::OptionSwitch, EGroup::Group, Gap, TEXT(Name), TEXT(""), TEXT("次の起動から"), TEXT(#Member), 0.f, 0.f, 0.f, false},
+#define SIMAPP_PANEL_FEATURE(Member, Group, Gap, Name) {ERaceSetting::Option_##Member, EKind::OptionFeature, EGroup::Group, Gap, TEXT(Name), TEXT(""), TEXT("次の起動から"), TEXT(#Member), 0.f, 0.f, 0.f, false},
 #define SIMAPP_PANEL_NUMBER(Member, Group, Gap, Name, Min, Max, Step) {ERaceSetting::Option_##Member, EKind::OptionNumber, EGroup::Group, Gap, TEXT(Name), TEXT(""), TEXT("次の起動から"), TEXT(#Member), Min, Max, Step, false},
 #include "SimAppOptionTable.inl"
 	};
@@ -131,10 +133,12 @@ void SRaceSettings::AddToggle(const FRow& Row, SHorizontalBox& Line)
 	const ERaceSetting Id = Row.Id;
 	TFunction<bool()> On = [this, Id]() { return Actions.Enabled(Id); };
 	TFunction<void()> Click = [this, Id]() { Actions.Toggle(Id); };
-	if (Row.Kind == EKind::OptionSwitch)
+	if (Row.Kind == EKind::OptionSwitch || Row.Kind == EKind::OptionFeature)
 	{
-		On = [Key = Row.Saved]() { return FSimAppOptions::SavedNumber(Key, 0.) > 0.; };
-		Click = [On, Key = Row.Saved]() { FSimAppOptions::SaveNumber(Key, On() ? 0. : 1.); };
+		// A feature row shows its bNo... option the other way round: ON is "not switched off".
+		const bool bFeature = Row.Kind == EKind::OptionFeature;
+		On = [bFeature, Key = Row.Saved]() { return (FSimAppOptions::SavedNumber(Key, 0.) > 0.) != bFeature; };
+		Click = [Key = Row.Saved]() { FSimAppOptions::SaveNumber(Key, FSimAppOptions::SavedNumber(Key, 0.) > 0. ? 0. : 1.); };
 	}
 	const FString Name = *Row.Key ? FString(Row.Name) + TEXT("  ") + Row.Key : FString(Row.Name);
 	const bool bHdr = NeedsHdr(Id);
@@ -226,9 +230,9 @@ TSharedRef<SWidget> SRaceSettings::MakeFooter()
 	};
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(TEXT("0% = 無音    100% = 標準"), 12, Muted)]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Plain(TEXT("音量を初期値に戻す"), [this]()
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Plain(TEXT("音量と揺れを初期値に戻す"), [this]()
 		{
-			for (const FRow& Row : Rows()) { if (Row.Kind == EKind::Slider && Row.bFlag) { Actions.SetLevel(Row.Id, 1.f); } }
+			for (const FRow& Row : Rows()) { if (Row.Kind == EKind::Slider) { Actions.SetLevel(Row.Id, Row.Standard); } }
 			Actions.Flush();
 		})]
 		+ SHorizontalBox::Slot().AutoWidth()[Plain(TEXT("閉じる  Esc"), [this]() { Actions.Close(); })];
@@ -320,6 +324,13 @@ bool SRaceSettings::RunWriteCheck()
 	bOK = Press(Japanese) && Subtitles(true, true) && bOK;
 	bOK = Press(English) && Subtitles(false, true) && bOK;
 	bOK = Press(English) && Subtitles(true, true) && bOK;
+	// Two presses each: the choice is saved, and the profile ends as it was.
+	for (const auto& [Id, Key] : {TPair<ERaceSetting, const TCHAR*>{ERaceSetting::Option_bNoRoster, TEXT("bNoRoster")}, {ERaceSetting::Option_bNoInstantReplay, TEXT("bNoInstantReplay")}})
+	{
+		const double Before = FSimAppOptions::SavedNumber(Key, 0.);
+		bOK = Press(Id) && FSimAppOptions::SavedNumber(Key, 0.) != Before && bOK;
+		bOK = Press(Id) && FSimAppOptions::SavedNumber(Key, 0.) == Before && bOK;
+	}
 	Actions.Flush();
 	return bOK;
 }

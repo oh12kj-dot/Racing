@@ -17,7 +17,7 @@ ROWS = SOURCE / "SimAppOptionTable.inl"
 PAGE = ROOT / "docs/simapp-options.md"
 TEXT = r'"((?:[^"\\]|\\.)*)"'
 ROW = re.compile(rf'^SIMAPP_(SWITCH|VALUE|LINE|AUDIO|ENGINE)\((?:(\w+), )?(?:(\w+), )?{TEXT}, (\w+), (?:{TEXT}, )??{TEXT}, {TEXT}, {TEXT}\)$')
-PANEL = re.compile(r"^SIMAPP_PANEL_(SWITCH|NUMBER)\((\w+),")
+PANEL = re.compile(r"^SIMAPP_PANEL_(SWITCH|FEATURE|NUMBER)\((\w+),")
 CLASSES = {"Product": "製品の設定", "Off": "機能を切る（既定は入）", "Revert": "前の動きに戻す", "Check": "検証・計測・撮影", "Other": "そのほか"}
 HEAD = """# 観戦アプリの起動オプション（`-SimApp…`）
 

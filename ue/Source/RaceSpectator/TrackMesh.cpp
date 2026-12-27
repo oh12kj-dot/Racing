@@ -654,11 +654,10 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     FFurniture Furniture;
     FBarrierDressStats DressStats;
     int32 LegacyWallSegments=0;
-    const bool bNoFastRail=FSimAppOptions::Get().bNoFastRail;
     for (const FVenueWall& Wall : Track.VenueWalls)
     {
         const EBarrierFinish Finish=BarrierFinish(Wall,bDressWalls);
-        if (Finish!=EBarrierFinish::Legacy && !(Finish==EBarrierFinish::FastRail && bNoFastRail))
+        if (Finish!=EBarrierFinish::Legacy)
         {
             DressBarrier(Wall,Finish,BarrierParts,Furniture,DressStats);
             continue;

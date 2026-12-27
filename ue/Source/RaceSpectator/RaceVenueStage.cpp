@@ -146,7 +146,7 @@ bool FRaceVenueStage::BuildVenue(FString& PitJson)
         return false;
     }
     MarkVenue(TEXT("terrain-ready"));
-    bVenueSight = !FSimAppOptions::Get().bNoVenueSight;
+    bVenueSight = true;
     if (!FFileHelper::LoadFileToString(PitJson, *(SimAssetsDir() / TEXT("tracks/aoyama_ring.pit.json"))) ||
         !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Host.Run.Seed)))
     {

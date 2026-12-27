@@ -1,5 +1,5 @@
 {
- "about": "Limits for tools/perf/check_budget.py: not worse than now. Each is the mean of the new version (branch optimize-20261226) in the A/B runs of 2026-12-27 plus a margin for the spread between runs: GPU mean 2 %, GPU p95 3 %, game p95 15 %, VRAM 2 %, start 10 %, package 1 %; the GPU mean of S1 to S4 never above the older limit of 14.0; 2 frames over 33 ms. Measured while Windows indexed files (other programs used 2.5 to 3 cores), so the game limits are loose: measure again on a quiet machine and lower them. Lower a limit when something gets faster; raise one only with KJ's word.",
+ "about": "Limits for tools/perf/check_budget.py: not worse than now. Each is the mean of the new version (branch optimize-20261226) in the A/B runs of 2026-12-27 plus a margin for the spread between runs: GPU mean 2 %, GPU p95 3 %, game p95 15 %, VRAM 2 %, start 10 %, package 1 %; the GPU mean of S1 to S4 never above the older limit of 14.0; 2 frames over 33 ms. Measured while Windows indexed files (other programs used 2.5 to 3 cores), so the game limits are loose: measure again on a quiet machine and lower them. Lower a limit when something gets faster; raise one only with KJ's word. Package 966 to 1072 on 2026-12-27: KJ chose the bank of 3,500 voice lines (1,061 MB measured).",
  "measured": {
   "commit": "aeec4c1d",
   "machine": "KJPC, 1920x1080 offscreen",
@@ -48,6 +48,6 @@
   "garage_warm_s": 9.0
  },
  "package": {
-  "size_mb": 966
+  "size_mb": 1072
  }
 }

@@ -43,6 +43,9 @@
 #ifndef SIMAPP_PANEL_SWITCH
 #define SIMAPP_PANEL_SWITCH(...)
 #endif
+#ifndef SIMAPP_PANEL_FEATURE
+#define SIMAPP_PANEL_FEATURE(...)
+#endif
 #ifndef SIMAPP_PANEL_NUMBER
 #define SIMAPP_PANEL_NUMBER(...)
 #endif
@@ -129,7 +132,6 @@ SIMAPP_SWITCH(bNoYellowFlags, "SimAppNoYellowFlags", Off, "2026-12-13", "", "黄
 
 // ---- Bring the former behaviour back
 SIMAPP_SWITCH(bLegacyCanopyTone, "SimAppLegacyCanopyTone", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "木ごとの色のばらつきをやめ、木の色を元に戻す")
-SIMAPP_SWITCH(bLegacyClearSky, "SimAppLegacyClearSky", Revert, "2026-12-13", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "晴れの空の調整を使わない（旧い空）")
 SIMAPP_SWITCH(bLegacyDayLight, "SimAppLegacyDayLight", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "昼の太陽の色・空の明るさ・色調を、写真に合わせる前の暖色に戻す")
 SIMAPP_SWITCH(bLegacyDust, "SimAppLegacyDust", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "芝・砂利の土ぼこりと小石、横滑りの煙、接触のほこりを前の形に戻す")
 SIMAPP_SWITCH(bLegacyGroundTone, "SimAppLegacyGroundTone", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "芝・砂利・舗装のランオフの色を、写真に合わせる前に戻す")
@@ -146,12 +148,9 @@ SIMAPP_SWITCH(bNoClassBrakeGlow, "SimAppNoClassBrakeGlow", Revert, "2026-12-26",
 SIMAPP_SWITCH(bNoClassTyreMarks, "SimAppNoClassTyreMarks", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "走行中のタイヤの跡を元に戻す（GT3 だけ、縁の硬い跡）")
 SIMAPP_SWITCH(bNoCrowdSplit, "SimAppNoCrowdSplit", Revert, "2026-12-23", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "スタンドと土手の観客を区画に分けず1つにまとめる")
 SIMAPP_SWITCH(bNoCrowdThrottle, "SimAppNoCrowdThrottle", Revert, "2026-12-22", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する")
-SIMAPP_SWITCH(bNoFastRail, "SimAppNoFastRail", Revert, "2026-12-12", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "高速区間のガードレールを旧い単純な形で描く")
 SIMAPP_SWITCH(bNoGroundVariation, "SimAppNoGroundVariation", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "芝と砂利のむらを消し、元の均一な材質にする")
 SIMAPP_SWITCH(bNoReplayHold, "SimAppNoReplayHold", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "リプレイが実況の文の終わりを待たず、始まったあとも並走などで生中継に戻る（以前の動き）")
-SIMAPP_SWITCH(bNoRigSight, "SimAppNoRigSight", Revert, "2026-12-19", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "カメラ選びに見通しを使わない（旧い動き）")
 SIMAPP_SWITCH(bNoRoosterTail, "SimAppNoRoosterTail", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨の水の柱と水煙を出さず、前の低い霧に戻す")
-SIMAPP_SWITCH(bNoVenueSight, "SimAppNoVenueSight", Revert, "2026-12-12", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "会場の物による見通しの遮りをカメラ選びに使わない")
 
 // ---- Tests, measuring and pictures
 SIMAPP_VALUE(BarLog, FString, "SimAppBarLog=", Check, "なし", "2026-12-19", "", "操作バーの表示・非表示の記録の出力先")
@@ -282,10 +281,11 @@ SIMAPP_ENGINE(bUnattended, "unattended", Other, "2026-12-08", "", "人がいな�
 //   SIMAPP_PANEL_GROUP (Id, "heading", space above, space below)
 //   SIMAPP_PANEL_CHOICE(Id, Group, Gap, "label", dot on the chosen button, "saved in")      one of several buttons
 //   SIMAPP_PANEL_TOGGLE(Id, Group, Gap, "name", "key", "hint", "saved in")                  on / off
-//   SIMAPP_PANEL_SLIDER(Id, Group, Gap, "name", highest value, back to 1 by the reset button, "saved in")
+//   SIMAPP_PANEL_SLIDER(Id, Group, Gap, "name", highest value, value of the reset button, "saved in")
 // To put a start option on the screen, add one of these for a row of class Product above. The choice is saved in
 // [RaceSpectator.Options] and used from the next start; an option on the command line wins over it.
 //   SIMAPP_PANEL_SWITCH(bMember, Group, Gap, "name")
+//   SIMAPP_PANEL_FEATURE(bNoMember, Group, Gap, "name")   the other way round: ON while the bNo... option is not set
 //   SIMAPP_PANEL_NUMBER(Member, Group, Gap, "name", lowest, highest, step)
 // Gap = space above the line; -1 = on the same line as the row before. "saved in" = where GameUserSettings.ini keeps it.
 SIMAPP_PANEL_GROUP(Display, "画面", 16, 4)
@@ -297,11 +297,11 @@ SIMAPP_PANEL_GROUP(Sound, "音声", 14, 6)
 SIMAPP_PANEL_TOGGLE(MasterSound, Sound, 0, "全体の音声", "M", "", "RaceSpectator.Audio/Muted")
 SIMAPP_PANEL_TOGGLE(TeamRadio, Sound, -1, "チーム無線", "J", "", "RaceSpectator.Speech/TeamRadio")
 SIMAPP_PANEL_TOGGLE(Commentary, Sound, -1, "実況", "K", "", "RaceSpectator.Speech/Commentary")
-SIMAPP_PANEL_SLIDER(RadioVolume, Sound, 12, "無線", FRaceAudio::MaxUserVolume, true, "RaceSpectator.Audio/RadioVolume")
-SIMAPP_PANEL_SLIDER(CommentaryVolume, Sound, 4, "実況", FRaceAudio::MaxUserVolume, true, "RaceSpectator.Audio/CommentaryVolume")
-SIMAPP_PANEL_SLIDER(CabinVolume, Sound, 4, "車内", FRaceAudio::MaxUserVolume, true, "RaceSpectator.Audio/CabinVolume")
-SIMAPP_PANEL_SLIDER(LiveVolume, Sound, 4, "ライブカメラ", FRaceAudio::MaxUserVolume, true, "RaceSpectator.Audio/LiveVolume")
-SIMAPP_PANEL_SLIDER(CabinMotion, Sound, 4, "同乗視点の揺れ", 1.f, false, "RaceSpectator.Cockpit/MotionStrength")
+SIMAPP_PANEL_SLIDER(RadioVolume, Sound, 12, "無線", FRaceAudio::MaxUserVolume, 1.f, "RaceSpectator.Audio/RadioVolume")
+SIMAPP_PANEL_SLIDER(CommentaryVolume, Sound, 4, "実況", FRaceAudio::MaxUserVolume, 1.f, "RaceSpectator.Audio/CommentaryVolume")
+SIMAPP_PANEL_SLIDER(CabinVolume, Sound, 4, "車内", FRaceAudio::MaxUserVolume, 1.f, "RaceSpectator.Audio/CabinVolume")
+SIMAPP_PANEL_SLIDER(LiveVolume, Sound, 4, "ライブカメラ", FRaceAudio::MaxUserVolume, 1.f, "RaceSpectator.Audio/LiveVolume")
+SIMAPP_PANEL_SLIDER(CabinMotion, Sound, 4, "同乗視点の揺れ", 1.f, StandardCabinMotion, "RaceSpectator.Cockpit/MotionStrength")
 SIMAPP_PANEL_GROUP(Subtitles, "字幕", 11, 4)
 SIMAPP_PANEL_TOGGLE(SubtitleEnglish, Subtitles, 0, "英語字幕", "", "", "RaceSpectator.Subtitles/English")
 SIMAPP_PANEL_TOGGLE(SubtitleJapanese, Subtitles, -1, "日本語字幕", "", "", "RaceSpectator.Subtitles/Japanese")
@@ -309,6 +309,8 @@ SIMAPP_PANEL_GROUP(Extras, "映像と音の演出", 11, 4)
 SIMAPP_PANEL_TOGGLE(BattlePip, Extras, 0, "バトル小窓", "", "", "RaceSpectator.Immersion/BattlePip")
 SIMAPP_PANEL_TOGGLE(Surround, Extras, -1, "5.1ch サラウンド", "", "", "RaceSpectator.Audio/Surround51")
 SIMAPP_PANEL_TOGGLE(ControlsAutoHide, Extras, 6, "操作バー自動非表示", "", "約 4 秒操作しないと隠れます", "RaceSpectator.Immersion/ControlsAutoHide")
+SIMAPP_PANEL_FEATURE(bNoRoster, Extras, 6, "選手名の表示")
+SIMAPP_PANEL_FEATURE(bNoInstantReplay, Extras, 6, "即時リプレイ")
 
 #undef SIMAPP_SWITCH
 #undef SIMAPP_VALUE
@@ -320,4 +322,5 @@ SIMAPP_PANEL_TOGGLE(ControlsAutoHide, Extras, 6, "操作バー自動非表示", 
 #undef SIMAPP_PANEL_TOGGLE
 #undef SIMAPP_PANEL_SLIDER
 #undef SIMAPP_PANEL_SWITCH
+#undef SIMAPP_PANEL_FEATURE
 #undef SIMAPP_PANEL_NUMBER

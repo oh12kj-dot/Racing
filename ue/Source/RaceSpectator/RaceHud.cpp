@@ -889,7 +889,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
         {TEXT("F8"), TEXT("設定を開く / 閉じる")},
         {TEXT("M"), TEXT("走行音のミュート切替")},
         {TEXT("操作バー"), TEXT("約 4 秒操作しないと自動で隠れる。マウス・キー操作で再表示（一時停止中・設定中は表示のまま。設定で ON/OFF）")},
-        {TEXT("Esc"), TEXT("助手席視点ではカーソル解放 / 視点を抜ける．通常時は終了")},
+        {TEXT("Esc"), TEXT("開始メニューへ戻る確認を開く。助手席視点では先にカーソルを放し、自由カメラでは中継に戻る")},
 	};
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);

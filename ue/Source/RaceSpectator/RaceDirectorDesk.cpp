@@ -207,7 +207,7 @@ void FRaceDirectorDesk::LogDirector()
 void FRaceDirectorDesk::GiveRigsTo(IRaceDirector& Chooser)
 {
 	Chooser.SetRigs(Host.View.RigS, Host.Venue.Track.Length);
-	if (Host.View.bRigSight && Host.Venue.bVenueSight)
+	if (Host.Venue.bVenueSight)
 	{
 		// Rig choice and the tripod lift see the same wall/hill model, along the shot's path.
 		Chooser.SetRigSight([this](int32 Rig, EBroadcastRig Kind, int32 Car, int32 Car2, double T) -> double

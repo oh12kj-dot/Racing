@@ -35,7 +35,7 @@
   "RoadNewCoupeCabin.h:FNewCoach::Cabin": 239,
   "RoadNewCoupeRear.h:FNewCoach::RearFascia": 312,
   "TrackMesh.cpp:FTrackGeometry::Load": 204,
-  "TrackMesh.cpp:SpawnTrackMesh": 611,
+  "TrackMesh.cpp:SpawnTrackMesh": 610,
   "VenueBarrierDress.inl:DressBarrier": 156,
   "VenueFacilities.cpp:FVenueFacilities::Build": 711,
   "VenueRoadDetail.cpp:SpawnVenueRoadDetail": 299,
