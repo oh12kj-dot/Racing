@@ -21,6 +21,8 @@ pub(crate) const CRAWL_MPS: f64 = 1.35;
 const CRAWL_LOOK_M: f64 = 8.0;
 /// ... by this much [m].
 const CRAWL_ROOM_M: f64 = 0.15;
+/// Racecraft v2: the pass moves to another car ahead only if it is nearer by this much [m].
+const NEARER_M: f64 = 1.0;
 /// Trigger: the latched car stands slower than this [m/s].
 const EYE_STANDING_MPS: f64 = 0.5;
 /// Trigger: the ego is at most this much faster than [`V_EYE`] [m/s].
@@ -244,6 +246,23 @@ pub(crate) fn rear_blocked(
     false
 }
 
+/// Whether a car level with the ego stands on the way sideways to `target`.
+fn crosses_a_car(
+    target: f64,
+    perceived: &PerceivedSelf,
+    ctx: &HazardContext<'_>,
+    view: &TrafficView,
+) -> bool {
+    let way = target - perceived.t;
+    view.relative_cars(ctx.track).any(|c| {
+        let (hl, hw) = standing_body(&c);
+        let side = (c.t - perceived.t) * way.signum();
+        c.ds.abs() <= ctx.ego_half_length + hl
+            && side > 0.0
+            && side < way.abs() + ctx.ego_half_width + hw
+    })
+}
+
 // Use what the driver sees: a stopped obstacle can be broadside, so
 // its length contributes to lateral occupancy alongside the race line.
 fn standing_body(c: &PerceivedCar) -> (f64, f64) {
@@ -378,12 +397,20 @@ impl EyePass {
                 }
             }
             // Racecraft v2: always the nearest one ahead, so the pass goes from car to car.
-            let held = self.latch.map(|l| l.id);
-            if let Some(c) = chosen.filter(|c| held != Some(c.id)) {
-                if let Some(target) = choose_side(&c, perceived, v_self, ctx, view) {
+            let held = self.latch.and_then(|l| view.car(l.id, ctx.track));
+            let next = chosen.filter(|c| {
+                held.is_none_or(|h| h.id != c.id && (h.ds <= 0.0 || c.ds < h.ds - NEARER_M))
+            });
+            if let Some(c) = next {
+                // Not across a car it is still beside.
+                let target = choose_side(&c, perceived, v_self, ctx, view)
+                    .filter(|&t| held.is_none() || !crosses_a_car(t, perceived, ctx, view));
+                if let Some(target) = target {
                     if held.is_some() {
                         self.escape = None;
                         self.attempted = None;
+                        self.standing_ticks = 0;
+                        self.standing_sample = None;
                     }
                     self.latch = Some(EyeLatch { id: c.id, target });
                     self.back = false;

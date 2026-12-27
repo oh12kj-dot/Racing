@@ -866,6 +866,38 @@ fn a_car_at_an_angle_beside_a_standing_one_drives_on_when_its_way_is_free() {
     assert!(drive(false, false).0 < 1.0);
 }
 
+/// Racecraft v2: the pass goes from car to car, always the nearest one ahead. Not across a car the ego
+/// is still beside, and not to and fro between two that stand level.
+#[test]
+fn the_pass_by_eye_moves_on_to_the_next_standing_car() {
+    let fx = fx();
+    let flags = [false, true, true];
+    // Held on car 1; car 2 is the other one. Which car the pass is on after the tick.
+    let id = |ego_t: f64, one: (f64, f64), two: (f64, f64)| {
+        let mut p = EyePass::default();
+        p.set_pull_away(true);
+        p.reset();
+        p.latch_for_test(1, ego_t);
+        let all = [stopped(1, one.0, one.1), stopped(2, two.0, two.1)];
+        let (mut ego, view) = fx.view(S, 0.0, &all);
+        ego.t = ego_t;
+        let planned = |s: f64| fx.trajectory.t_at(s);
+        let trans = |d: f64| offset_transition_length(d, 0.0, rt(), &fx.envelope);
+        let mut pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
+        pc.ego_t = ego_t;
+        let steer = witness_eye_steer();
+        let cmd = p.step(&view, &ego, &ego, &pc, &fx.ctx(&flags), &steer, true, true);
+        cmd.unwrap().id
+    };
+    // Beside car 1 with its middle just behind; car 2 ahead is passed on the free right side.
+    assert_eq!(id(2.1, (-0.1, 5.0), (15.0, 0.6)), Some(2));
+    // Its only free side is across car 1: stay with that one.
+    assert_eq!(id(7.4, (-0.1, 5.2), (15.0, 5.5)), Some(1));
+    // Two that stand level: no change for the noise in the distance; a nearer one is taken.
+    assert_eq!(id(2.1, (10.1, 2.0), (10.0, 2.5)), Some(1));
+    assert_eq!(id(2.1, (15.0, 2.0), (10.0, 2.5)), Some(2));
+}
+
 /// (c) A1.3: the trigger needs a standing flagged car in path within `D_EYE` and a speed up to
 /// `V_EYE + 1`; the side is fixed by the hazard alone, so two followers take the same side; a
 /// car already clear keeps its `t`; the speed is capped to stop `1 m` before the car until the
