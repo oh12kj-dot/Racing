@@ -8,6 +8,8 @@
 //! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
 //! until_m=M (stops when every running car is M metres past its grid slot)
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
+//! stay=1 (nobody stops, on the tyres of the chosen pit rule)
+//! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
 //! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
 //!
 //! OUT_DIR gets setup.txt, laps.csv and summary.txt.
@@ -90,8 +92,21 @@ fn main() {
         race.start_tyre_wear = w;
     }
     race.skill = num("skill");
+    if on("stay") {
+        race.config.pit_call_policy = sim_session::PitCallPolicy::Disabled;
+    }
     if let Some(kg) = num("fuel") {
         race.start_fuel_kg.fill(kg);
+    }
+    race.stop_lap = num("stop").map(|v| v as u32);
+    if let Some(load) = get("load") {
+        let less = match load.as_str() {
+            "heavy" => 0.0,
+            "middle" => 0.5,
+            "light" => 1.0,
+            _ => panic!("load=heavy|middle|light"),
+        };
+        race.set_load(setup.laps, less);
     }
     let spec = if setup.class == RaceClass::Formula {
         FORMULA

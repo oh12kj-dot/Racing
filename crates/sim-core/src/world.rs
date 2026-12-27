@@ -752,6 +752,22 @@ impl World {
         self.consumables.as_ref()
     }
 
+    /// Tells the driver of `id` how much grip the tyres lose per lap beyond the usual
+    /// (`extra_per_lap`): a series that fits faster-wearing tyres publishes it. The driver's own
+    /// caution about worn tyres keeps the size it has on the usual tyres.
+    pub fn set_brief_extra_wear(&mut self, id: VehicleId, extra_per_lap: f64) {
+        let Some(p) = self.consumables.and_then(|c| c.compound) else {
+            return;
+        };
+        if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
+            let m = driver.model();
+            let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
+            let mut brief = CompoundBrief::from_series(&p);
+            brief.deg_per_lap_nominal += extra_per_lap / caution;
+            driver.set_compound_brief(Some(brief));
+        }
+    }
+
     /// The car's dash reading as the World currently holds it (1 Hz sample-and-hold of the
     /// sensor model; before the Driver's perception delay). `None` while consumables are off
     /// or before the first sample. Read-only telemetry.

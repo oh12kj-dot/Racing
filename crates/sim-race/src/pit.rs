@@ -418,7 +418,12 @@ impl PitControl {
                 self.cars[i].state = PitState::Dnf;
                 continue;
             }
+            // An optional call may be passed by on the track beside the lane: no speeding there.
+            let passing_by = state == PitState::Called
+                && matches!(self.policy, PitCallPolicy::Optional { .. })
+                && self.cars[i].entry_lap.is_none();
             if matches!(state, PitState::Called | PitState::Released)
+                && !passing_by
                 && self.def.in_limit_zone(c.s, self.length)
             {
                 let car = &mut self.cars[i];
@@ -938,6 +943,37 @@ mod tests {
         assert_eq!(last.state(0), PitState::Called);
         assert_eq!(last.state(1), PitState::Dnf);
         assert!(last.wants_retire(1));
+    }
+
+    /// An optional stop is called by the team only, missed without a penalty, and withdrawn when
+    /// the car does not make it into the lane on that lap.
+    #[test]
+    fn an_optional_stop_is_never_owed() {
+        let mut c = ctl(3, u32::MAX);
+        c.set_call_policy(PitCallPolicy::Optional { first: 3, last: 5 });
+        assert!(!c.advance_for_strategy(0, 3, 3310.0));
+        assert!(!c.call_for_team_strategy(0, 2, 3310.0));
+        assert!(!c.call_for_team_strategy(0, 6, 3310.0));
+        assert!(c.call_for_team_strategy(0, 4, 3310.0));
+        let at = |lap, s, t| car(lap, s, t, 25.0, 0);
+        // Nobody else is called, on any lap of the window.
+        c.update(
+            100,
+            Some(0),
+            &[at(4, 3310.0, 0.0), at(3, 3310.0, 0.0), at(5, 3310.0, 0.0)],
+        );
+        assert_eq!(c.state(0), PitState::Called);
+        assert_eq!((c.state(1), c.state(2)), (PitState::Out, PitState::Out));
+        // Past the line without having entered: the call is gone, the car races on.
+        c.update(
+            200,
+            Some(0),
+            &[at(5, 30.0, 0.0), at(4, 30.0, 0.0), at(6, 30.0, 0.0)],
+        );
+        assert_eq!(c.state(0), PitState::Done);
+        assert!((0..3).all(|i| !c.wants_retire(i) && c.stops(i) == 0));
+        assert!(c.violations().is_empty());
+        assert!(!c.is_called(0));
     }
 
     #[test]

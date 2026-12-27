@@ -8,9 +8,7 @@
 //! The races of today's menu (three classes, 5 or 8 laps, dry or rain) resolve to exactly the
 //! product presets.
 
-use crate::{
-    Pb2Config, PitCallPolicy, StrategyArm, CARS, GRID_LINE_CROSSINGS, ROAD_FAMILY_COUNT, ROAD_GRID,
-};
+use crate::{Pb2Config, PitCallPolicy, StrategyArm, CARS, ROAD_FAMILY_COUNT, ROAD_GRID};
 use sim_core::variants::{spectator_gt3_grid_style, EXPANDED_SPECTATOR_GT3_COUNT};
 use sim_math::Rng;
 use sim_track::surface::SurfaceCondition;
@@ -196,12 +194,248 @@ pub struct Resolved {
     pub arm: StrategyArm,
     /// Fuel at the start, per car [kg].
     pub start_fuel_kg: Vec<f64>,
+    /// Tyres that wear, and fuel that burns, to suit the length of the race. `None` below 8 laps.
+    pub wear: Option<StrategyWear>,
     /// Tests only: wear of the first tyres (a short scene of worn tyres). Zero in every race.
     #[doc(hidden)]
     pub start_tyre_wear: f64,
     /// Tests only: every driver's braking and cornering skill.
     #[doc(hidden)]
     pub skill: Option<f64>,
+    /// Tests only: every car stops on this lap, whatever its team thinks.
+    #[doc(hidden)]
+    pub stop_lap: Option<u32>,
+}
+
+/// The tyre and fuel scale of a race (contract, chapter 4b), per car.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrategyWear {
+    /// How many times faster than usual the tyres wear.
+    pub tyre_scale: Vec<f64>,
+    /// Grip the engineers tell the driver to expect to lose per lap on top of the usual, before
+    /// the driver's own caution.
+    pub brief_extra: Vec<f64>,
+    /// How many times faster than usual the engines burn.
+    pub burn_scale: f64,
+    /// Own last lap for the stop: the window's, or the last one the start fuel reaches.
+    pub last_lap: Vec<u32>,
+    /// Fuel per lap to plan with [kg], where the stop refuels.
+    pub refuel_per_lap_kg: Option<Vec<f64>>,
+}
+
+/// From this many laps the tyres wear to suit the race.
+pub const WEAR_FROM_LAPS: u32 = 8;
+/// From this many laps a GT3 or road race with a mandatory stop is also a race of fuel.
+pub const FUEL_FROM_LAPS: u32 = 10;
+/// Fuel that goes in while the tyres are changed: 9.5 s at 2.5 kg/s is 23.75 kg. A stop never waits for it.
+pub const REFUEL_MAX_KG: f64 = 23.5;
+/// Tank [kg]; every spec has the default one.
+const TANK_KG: f64 = 90.0;
+/// Range of the tyre scale (contract 4b).
+const TYRE_SCALE_MAX: f64 = 16.0;
+/// Wear of the worst wheel at the end of a race without a stop: before the cliff (0.8).
+const WEAR_WITHOUT_STOP: f64 = 0.7;
+/// Wear of the worst wheel over the race distance where there is a stop, dry and wet: the last lap
+/// of the window is 1 to 3 s slower than on new tyres (`03-stage2-measurements.md`, B).
+const WEAR_WITH_STOP: [f64; 2] = [0.85, 0.70];
+/// Seconds a lap that a tyre with wear 1 costs, for the optional stop (chapter 4 of the contract).
+/// Registered before any race with optional stops ran (`03-stage2-measurements.md`, B).
+pub(crate) const K_WEAR_S_PER_LAP: f64 = 5.0;
+/// Laps the usual tyres last on the car the driver's nominal loss (`DEG_PER_LAP_NOMINAL`) was fitted to.
+const NOMINAL_LIFE_LAPS: f64 = 104.0;
+/// What the light start gains until the first lap of the window [s].
+const LIGHT_START_GAIN_S: f64 = 1.5;
+
+/// Measured with one car, or a full field, on Aoyama (`03-stage2-measurements.md`, A1 to A3).
+struct Measured {
+    /// Laps until the worst tyre is worn out (wear 1), dry and wet.
+    life: [&'static [f64]; 2],
+    /// Fuel per lap [kg]: the 90th percentile in the pack or the lone car, whichever is more.
+    burn: [&'static [f64]; 2],
+    /// Seconds a lap for one more kilogram.
+    s_per_kg: f64,
+}
+
+fn measured(class: RaceClass) -> Measured {
+    match class {
+        RaceClass::Formula => Measured {
+            life: [&[111.3], &[131.5]],
+            burn: [&[2.032], &[1.788]],
+            s_per_kg: 0.0158,
+        },
+        RaceClass::Road => Measured {
+            life: [
+                &[
+                    247.5, 196.7, 181.4, 187.9, 276.0, 238.0, 130.3, 367.4, 381.1, 153.3, 147.4,
+                    158.7, 233.8, 232.3, 252.3, 173.8, 140.7,
+                ],
+                &[
+                    516.3, 411.2, 390.5, 378.1, 542.9, 399.8, 203.7, 657.0, 666.2, 319.2, 306.5,
+                    332.2, 541.7, 543.2, 627.0, 331.5, 313.9,
+                ],
+            ],
+            burn: [
+                &[
+                    1.007, 1.053, 1.146, 1.170, 1.056, 1.279, 1.204, 0.909, 0.730, 1.607, 1.258,
+                    1.244, 1.191, 1.218, 1.194, 1.597, 1.319,
+                ],
+                &[
+                    0.763, 0.817, 0.851, 0.867, 0.786, 1.053, 1.056, 0.716, 0.629, 1.141, 0.975,
+                    0.938, 0.861, 0.871, 0.828, 1.217, 0.995,
+                ],
+            ],
+            s_per_kg: 0.0077,
+        },
+        RaceClass::Gt3 | RaceClass::Mixed => Measured {
+            life: [
+                &[90.4, 66.7, 96.9, 94.2, 75.8],
+                &[110.7, 93.4, 110.3, 107.4, 101.6],
+            ],
+            burn: [
+                &[1.580, 1.646, 1.566, 1.607, 1.587],
+                &[1.471, 1.531, 1.425, 1.446, 1.500],
+            ],
+            s_per_kg: 0.0158,
+        },
+    }
+}
+
+fn median(values: &[f64]) -> f64 {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
+}
+
+/// Fills in the start fuel, and from [`WEAR_FROM_LAPS`] laps the tyre and fuel scale.
+fn plan_tyres_and_fuel(
+    race: &mut Resolved,
+    laps: u32,
+    rain: bool,
+    seed: u64,
+    scaled: bool,
+) -> Result<(), Reason> {
+    let data = measured(race.class);
+    let (life, burn) = (data.life[usize::from(rain)], data.burn[usize::from(rain)]);
+    let n = f64::from(laps);
+    // A full race on one load, with a margin.
+    if laps > 8 {
+        let most = burn.iter().copied().fold(0.0, f64::max);
+        let load = most * (n + 2.0) * 1.15;
+        if load > TANK_KG {
+            return Err(Reason::NotEnoughFuel);
+        }
+        for kg in &mut race.start_fuel_kg {
+            *kg = kg.max(load);
+        }
+    }
+    if !scaled || laps < WEAR_FROM_LAPS {
+        return Ok(());
+    }
+    let window = race.config.pit_call_policy.window();
+    let share = if window.is_some() {
+        WEAR_WITH_STOP[usize::from(rain)]
+    } else {
+        WEAR_WITHOUT_STOP
+    };
+    let compound = match (race.class, rain) {
+        (RaceClass::Road, _) => sim_core::ConsumablesConfig::road_summer(),
+        (_, true) => sim_core::ConsumablesConfig::race_rain(),
+        _ => sim_core::ConsumablesConfig::race_default(),
+    }
+    .compound
+    .expect("every race has tyres");
+    let class_life = median(life);
+    let tyre_scale: Vec<f64> = (race.field.iter())
+        .map(|s| {
+            // A model that is hard on its tyres gets a smaller scale, or it alone meets the cliff.
+            let life = class_life.min(life[s.model]);
+            (share * life / n).clamp(1.0, TYRE_SCALE_MAX)
+        })
+        .collect();
+    let brief_extra = (race.field.iter().zip(&tyre_scale))
+        .map(|(s, m)| {
+            sim_driver::DEG_PER_LAP_NOMINAL
+                * (NOMINAL_LIFE_LAPS / life[s.model])
+                * (compound.d_w / 0.2)
+                * (m - 1.0)
+        })
+        .collect();
+    let mut wear = StrategyWear {
+        tyre_scale,
+        brief_extra,
+        burn_scale: 1.0,
+        last_lap: vec![window.map_or(u32::MAX, |w| w.1); race.field.len()],
+        refuel_per_lap_kg: None,
+    };
+    if let (PitCallPolicy::Laps { .. }, true) = (
+        race.config.pit_call_policy,
+        laps >= FUEL_FROM_LAPS && race.class != RaceClass::Formula,
+    ) {
+        wear.burn_scale = (2.0 * REFUEL_MAX_KG / (1.05 * (n + 2.0) * median(burn))).max(1.0);
+        let mut rng = Rng::from_seed(seed).derive("fuel_plan");
+        let cars = race.field.len();
+        let per_lap = (race.field.iter())
+            .map(|s| burn[s.model] * wear.burn_scale)
+            .collect();
+        for i in 0..cars {
+            // Heavy, middle or light; the back of the grid gambles on the light start more often.
+            let back = if cars > 1 {
+                i as f64 / (cars - 1) as f64 - 0.5
+            } else {
+                0.0
+            };
+            let u = rng.next_f64();
+            let less = if u < 1.0 / 3.0 - 0.4 * back {
+                0.0
+            } else if u < 2.0 / 3.0 - 0.4 * back {
+                0.5
+            } else {
+                1.0
+            };
+            (race.start_fuel_kg[i], wear.last_lap[i]) = start_load(
+                burn[race.field[i].model] * wear.burn_scale,
+                data.s_per_kg,
+                laps,
+                less,
+            );
+        }
+        wear.refuel_per_lap_kg = Some(per_lap);
+    }
+    race.wear = Some(wear);
+    Ok(())
+}
+
+/// The start fuel of a car that takes `less` (0 to 1) of the gap between the heavy and the light
+/// load, and the last lap it reaches: `per_lap` kilograms a lap, `s_per_kg` seconds a lap.
+fn start_load(per_lap: f64, s_per_kg: f64, laps: u32, less: f64) -> (f64, u32) {
+    let (first, last) = pit_window(laps);
+    let full = (per_lap * f64::from(laps + 2) * 1.05).min(TANK_KG);
+    let gap = REFUEL_MAX_KG.min(LIGHT_START_GAIN_S / (s_per_kg * f64::from(first)));
+    // It has to reach the first lap of the window with a lap to spare.
+    let start = (full - less * gap)
+        .max(per_lap * f64::from(first + 1))
+        .min(full);
+    let reach = (start / per_lap + 1e-9).floor() as u32;
+    (start, reach.saturating_sub(1).clamp(first, last))
+}
+
+impl Resolved {
+    /// Tests only: the same start load for every car.
+    #[doc(hidden)]
+    pub fn set_load(&mut self, laps: u32, less: f64) {
+        let s_per_kg = measured(self.class).s_per_kg;
+        let wear = self.wear.as_mut().expect("a race of fuel");
+        let per_lap = wear.refuel_per_lap_kg.as_ref().expect("a race of fuel");
+        for (i, p) in per_lap.iter().enumerate() {
+            (self.start_fuel_kg[i], wear.last_lap[i]) = start_load(*p, s_per_kg, laps, less);
+        }
+    }
+}
+
+/// Fuel to put in at a stop [kg]: enough for the laps to go and one more, as far as the tyre
+/// change leaves time for it. `laps_to_go` counts from where the car stands.
+pub(crate) fn refuel_kg(per_lap_kg: f64, laps_to_go: f64, fuel_kg: f64) -> f64 {
+    (per_lap_kg * (laps_to_go + 1.0) * 1.05 - fuel_kg).clamp(0.0, REFUEL_MAX_KG)
 }
 
 /// The mandatory window of a race of `laps` laps: 35 to 65 percent of the distance, 3 to 5 for 8 laps.
@@ -219,12 +453,6 @@ pub fn default_pit(laps: u32) -> PitChoice {
     } else {
         PitChoice::Mandatory
     }
-}
-
-/// Laps a car drives in a race of `laps` laps before its first stop at the latest, counted like
-/// `laps_completed` (the launch crosses the line once).
-pub(crate) fn crossings(laps: u32) -> u32 {
-    laps + GRID_LINE_CROSSINGS
 }
 
 fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
@@ -294,6 +522,10 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
 
 /// The race of `setup` with `seed`, or the first reason why it cannot be run.
 pub fn resolve(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
+    resolve_with(setup, seed, true)
+}
+
+fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, Reason> {
     if !LAPS.contains(&setup.laps)
         || !(1..=CARS as u32).contains(&setup.field_size)
         || (setup.lineup == Lineup::AutoThree && setup.class != RaceClass::Gt3)
@@ -340,7 +572,7 @@ pub fn resolve(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
     }
     .start_fuel_kg
     .expect("every race has a fuel load");
-    Ok(Resolved {
+    let mut race = Resolved {
         class: setup.class,
         config,
         arm: if setup.class == RaceClass::Road {
@@ -350,9 +582,13 @@ pub fn resolve(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
         },
         start_fuel_kg: vec![start; field.len()],
         field,
+        wear: None,
         start_tyre_wear: 0.0,
         skill: None,
-    })
+        stop_lap: None,
+    };
+    plan_tyres_and_fuel(&mut race, setup.laps, setup.conditions.rain, seed, scaled)?;
+    Ok(race)
 }
 
 /// The longest a race of `setup` can take on the clock, for the room its recording needs [s].
@@ -380,7 +616,7 @@ pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reaso
 /// Tests only: [`resolve`] without the tyre and fuel scale of the race length.
 #[doc(hidden)]
 pub fn resolve_without_wear(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    resolve(setup, seed)
+    resolve_with(setup, seed, false)
 }
 
 /// How the rules that were written for 5 and 8 laps read the race length.
@@ -584,6 +820,148 @@ mod tests {
             v
         };
         assert_eq!(sorted(a), sorted(ROAD_GRID.to_vec()));
+    }
+
+    /// Contract 4b on paper: every length, class and weather gets round on its fuel, and every
+    /// scale stays in its range.
+    #[test]
+    fn tyres_and_fuel_fit_every_length() {
+        for laps in LAPS {
+            for class in [RaceClass::Gt3, RaceClass::Formula, RaceClass::Road] {
+                for rain in [false, true] {
+                    for pit in [PitChoice::None, PitChoice::Optional, PitChoice::Mandatory] {
+                        let s = RaceSetup {
+                            pit,
+                            ..setup(class, laps, rain)
+                        };
+                        let race = resolve(&s, u64::from(laps)).unwrap();
+                        let plain = resolve_without_wear(&s, u64::from(laps)).unwrap();
+                        assert_eq!(race.config, plain.config);
+                        assert_eq!(race.field, plain.field);
+                        assert!(plain.wear.is_none());
+                        let burn = measured(class).burn[usize::from(rain)];
+                        let n = f64::from(laps);
+                        let Some(w) = &race.wear else {
+                            assert!(laps < WEAR_FROM_LAPS);
+                            assert_eq!(race, plain);
+                            continue;
+                        };
+                        assert!(laps >= WEAR_FROM_LAPS);
+                        assert!(w.tyre_scale.iter().all(|m| (1.0..=16.0).contains(m)));
+                        let fuel = laps >= FUEL_FROM_LAPS
+                            && class != RaceClass::Formula
+                            && pit == PitChoice::Mandatory;
+                        assert_eq!(w.refuel_per_lap_kg.is_some(), fuel);
+                        for (i, slot) in race.field.iter().enumerate() {
+                            let p = burn[slot.model] * w.burn_scale;
+                            let start = race.start_fuel_kg[i];
+                            assert!(start <= 90.0);
+                            if !fuel {
+                                assert_eq!(w.burn_scale, 1.0);
+                                assert!(start >= p * (n + 1.0), "{class:?} {laps}");
+                                continue;
+                            }
+                            // Any lap of its window: reaches the box with a lap to spare, and the
+                            // rest of the race with what fits in; both sides of the line.
+                            let (first, last) = pit_window(laps);
+                            assert!((first..=last).contains(&w.last_lap[i]));
+                            for lap in first..=w.last_lap[i] {
+                                let left = start - p * f64::from(lap);
+                                assert!(left >= p * 0.999, "{class:?} {laps} lap {lap}");
+                                let to_go = f64::from(laps - lap);
+                                let after = left + refuel_kg(p, to_go, left);
+                                assert!(after >= p * (to_go + 0.95), "{class:?} {laps}");
+                                assert!(after <= 90.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The three starts, and the back of the grid lighter than the front.
+        let ten = RaceSetup {
+            lineup: Lineup::Counts,
+            gt3_counts: [24, 0, 0, 0, 0],
+            ..setup(RaceClass::Gt3, 10, false)
+        };
+        let (mut front, mut back) = (0.0, 0.0);
+        for seed in 0..40 {
+            let f = resolve(&ten, seed).unwrap().start_fuel_kg;
+            front += f[..8].iter().sum::<f64>();
+            back += f[16..].iter().sum::<f64>();
+        }
+        assert!(front > back + 40.0 * 8.0 * 2.0, "{front} {back}");
+    }
+
+    const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+    const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+    const GT: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    /// The built race carries what was resolved: distance, pits, cars, fuel, tyres.
+    #[test]
+    fn the_session_is_built_as_resolved() {
+        let build = |s: &RaceSetup| {
+            let race = resolve(s, 11).unwrap();
+            let session = crate::RaceSession::new_from_resolved(AOYAMA, GT, PIT, 11, &race);
+            (race, session.unwrap())
+        };
+        for (class, laps, pit) in [
+            (RaceClass::Road, 12, PitChoice::Mandatory),
+            (RaceClass::Road, 7, PitChoice::None),
+            (RaceClass::Gt3, 20, PitChoice::Optional),
+        ] {
+            let s = RaceSetup {
+                pit,
+                field_size: 5,
+                ..setup(class, laps, false)
+            };
+            let (race, session) = build(&s);
+            assert_eq!(session.cars(), 5);
+            assert_eq!(session.results.distance, laps + 1);
+            assert_eq!(session.pit.call_policy, race.config.pit_call_policy);
+            let mandatory = (pit == PitChoice::Mandatory).then(|| pit_window(laps));
+            assert_eq!(session.results.mandatory, mandatory);
+            assert_eq!(session.pit.team_strategy.is_some(), pit != PitChoice::None);
+            for (i, e) in session.world().vehicles().iter().enumerate() {
+                let c = e.vehicle.state().consumables.unwrap();
+                assert_eq!(c.fuel_kg, Some(race.start_fuel_kg[i]));
+                let want = match class {
+                    RaceClass::Road => crate::ROAD_GRID[i * CARS / 5],
+                    _ => spectator_gt3_grid_style(i, true),
+                };
+                assert_eq!(race.field[i].model, want);
+            }
+        }
+        // Formula needs its own spec.
+        let formula = resolve(&setup(RaceClass::Formula, 5, false), 1).unwrap();
+        assert!(matches!(
+            crate::RaceSession::new_from_resolved(AOYAMA, GT, PIT, 1, &formula),
+            Err(crate::SessionError::ClassMismatch)
+        ));
+    }
+
+    /// One car, 20 laps, optional stop: on worn tyres its team calls it on the first lap of the
+    /// window, on new ones it does not.
+    #[test]
+    fn worn_tyres_bring_an_optional_stop() {
+        for (wear, stops) in [(0.55, true), (0.0, false)] {
+            let s = RaceSetup {
+                pit: PitChoice::Optional,
+                field_size: 1,
+                ..setup(RaceClass::Gt3, 20, false)
+            };
+            let mut race = resolve(&s, 11).unwrap();
+            race.start_tyre_wear = wear;
+            let mut session =
+                crate::RaceSession::new_from_resolved(AOYAMA, GT, PIT, 11, &race).unwrap();
+            while session.car_status()[0].laps < 9 {
+                session.step(600);
+                assert!(session.sim_tick() < 60 * 1200);
+            }
+            let entry = session.pit_entry_laps()[0];
+            assert_eq!(entry == 7, stops, "wear {wear}: entry lap {entry}");
+            assert_eq!(session.car_status()[0].run_state, crate::RUN_RUNNING);
+        }
     }
 
     #[test]

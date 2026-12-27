@@ -105,7 +105,7 @@ fn decide(o: Outlook) -> Decision {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Stint {
     /// How many times faster than usual the tyres wear (contract 4b).
-    pub wear_scale: f64,
+    pub wear_scale: [f64; CARS],
     /// 8 over the race length, where the wear is scaled: `decide` was tuned on 8 laps.
     pub lap_scale: f64,
     /// Every car's own last lap for the stop (its fuel may end before the window).
@@ -117,7 +117,7 @@ pub(crate) struct Stint {
 impl Stint {
     pub fn product(last: u32) -> Self {
         Stint {
-            wear_scale: 1.0,
+            wear_scale: [1.0; CARS],
             lap_scale: 1.0,
             last: [last; CARS],
             optional: None,
@@ -336,8 +336,8 @@ impl TeamPit {
                 first: self.first,
                 last: self.stint.last[i],
                 hot: (temp - self.tyre_optimum - 3.0).max(0.0),
-                wear: wear / self.stint.wear_scale * self.stint.lap_scale,
-                pace_loss: ((recent - own.lap_s) / self.stint.wear_scale).clamp(0.0, 4.0),
+                wear: wear / self.stint.wear_scale[i] * self.stint.lap_scale,
+                pace_loss: ((recent - own.lap_s) / self.stint.wear_scale[i]).clamp(0.0, 4.0),
                 follow_loss,
                 now_traffic: now_traffic.min(4.5),
                 next_traffic: next_traffic.min(4.5),

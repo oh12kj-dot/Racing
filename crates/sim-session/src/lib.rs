@@ -446,6 +446,8 @@ struct PitWiring {
     team_strategy: Option<team_pit::TeamPit>,
     fit_temp_c: f64,
     refuel_kg: f64,
+    /// Racing laps and every car's fuel per lap, where the stop refuels for the rest of the race.
+    refuel: Option<(u32, Vec<f64>)>,
     held_call: Vec<bool>,
     requested: Vec<bool>,
     retired_on_pit: Vec<u32>,
@@ -463,6 +465,7 @@ impl PitWiring {
             team_strategy: None,
             fit_temp_c: 60.0,
             refuel_kg: 0.0,
+            refuel: None,
             held_call: vec![false; n],
             requested: vec![false; n],
             retired_on_pit: vec![0; n],
@@ -543,11 +546,29 @@ impl PitWiring {
                 );
                 if !self.requested[i] && self.ctl.stationary_s(i) > 0.0 {
                     self.requested[i] = true;
+                    let refuel_kg = match &self.refuel {
+                        None => self.refuel_kg,
+                        Some((laps, per_lap)) => {
+                            let track = world.track();
+                            let e = &world.vehicles()[i];
+                            let gone = f64::from(e.laps_completed)
+                                + sim_track::distance_from_start_finish(
+                                    e.coord.s,
+                                    track.start_finish_s(),
+                                    track.length(),
+                                ) / track.length();
+                            let to_go = f64::from(laps + GRID_LINE_CROSSINGS) - gone;
+                            let fuel = (e.vehicle.state().consumables)
+                                .and_then(|c| c.fuel_kg)
+                                .unwrap_or(0.0);
+                            race_setup::refuel_kg(per_lap[i], to_go.max(0.0), fuel)
+                        }
+                    };
                     world.request_service(
                         id,
                         ServiceRequest {
                             tyre_time_s: Some(self.ctl.tyre_time_s(i)),
-                            refuel_kg: self.refuel_kg,
+                            refuel_kg,
                             fit_temp_c: self.fit_temp_c,
                         },
                     );
@@ -1579,7 +1600,7 @@ impl RaceSession {
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race_rng, vid);
             let model = race.map(|r| r.field[i].model);
-            let car_params = if let Some(ref specs) = road_specs {
+            let mut car_params = if let Some(ref specs) = road_specs {
                 specs[model.unwrap_or(ROAD_GRID[i])].clone()
             } else if let Some(ref specs) = gt3_specs {
                 specs[model.unwrap_or_else(|| {
@@ -1592,7 +1613,14 @@ impl RaceSession {
                 params.clone()
             };
             if let Some(r) = race {
+                let mut compound = consumables.compound;
+                if let (Some(w), Some(c)) = (&r.wear, compound.as_mut()) {
+                    c.k_wear_per_j *= w.tyre_scale[i];
+                    car_params.fuel.thermal_efficiency /= w.burn_scale;
+                    car_params.fuel.idle_flow_kg_s *= w.burn_scale;
+                }
                 world.set_consumables(Some(sim_core::ConsumablesConfig {
+                    compound,
                     start_fuel_kg: Some(r.start_fuel_kg[i]),
                     start_tyre_wear: r.start_tyre_wear,
                     ..consumables
@@ -1605,6 +1633,9 @@ impl RaceSession {
                 got, vid,
                 "spawn_with_driver must assign VehicleId in call order"
             );
+            if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
+                world.set_brief_extra_wear(vid, w.brief_extra[i]);
+            }
         }
         world.set_consumables(Some(consumables));
         if formula_grid {
@@ -1657,7 +1688,8 @@ impl RaceSession {
         // still changes service time only), and keep custom/legacy races stable.
         let team_strategy = (config.spectator_gt3 || formula_stop || road_stop)
             && length.team_calls
-            && config.team_pits;
+            && config.team_pits
+            && race.is_none_or(|r| r.stop_lap.is_none());
         let mut plan = PitPlan::for_field(&Rng::from_seed(seed).derive("pits"), n, RACE_STOP_LAPS);
         match config.pit_call_policy {
             PitCallPolicy::Legacy => {
@@ -1671,6 +1703,9 @@ impl RaceSession {
             PitCallPolicy::Laps { last, .. } if team_strategy => {
                 // Race control keeps only the mandatory fallback, not a rival's plan.
                 plan.stop_lap.fill(last);
+                if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
+                    plan.stop_lap.copy_from_slice(&w.last_lap);
+                }
             }
             PitCallPolicy::Laps { first, last } => {
                 // Seed rotates equally sized groups. Adjacent grid slots pick
@@ -1681,6 +1716,9 @@ impl RaceSession {
                     plan.stop_lap[i] = first + (i as u32 + phase) % span;
                 }
             }
+        }
+        if let Some(lap) = race.and_then(|r| r.stop_lap) {
+            plan.stop_lap.fill(lap);
         }
         if formula_stop {
             // Allocate bays from the pit exit back to its entrance. This distributes
@@ -1703,6 +1741,10 @@ impl RaceSession {
             pit.fit_temp_c = consumables.start_tyre_temp_c;
         }
         pit.call_policy = config.pit_call_policy;
+        pit.refuel = race
+            .and_then(|r| r.wear.as_ref())
+            .and_then(|w| w.refuel_per_lap_kg.clone())
+            .map(|per_lap| (config.total_laps, per_lap));
         if let Some((first, last)) = window {
             if team_strategy {
                 pit.team_strategy = Some(team_pit::TeamPit::new(
@@ -1714,6 +1756,18 @@ impl RaceSession {
                     consumables.compound.map_or(90.0, |c| c.t_opt_c),
                     formula_stop,
                 ));
+                if let (Some(r), Some(team)) = (race, pit.team_strategy.as_mut()) {
+                    let mut stint = team_pit::Stint::product(last);
+                    if let Some(w) = &r.wear {
+                        stint.wear_scale[..n].copy_from_slice(&w.tyre_scale);
+                        stint.last[..n].copy_from_slice(&w.last_lap);
+                        stint.lap_scale = 8.0 / f64::from(config.total_laps);
+                    }
+                    if matches!(config.pit_call_policy, PitCallPolicy::Optional { .. }) {
+                        stint.optional = Some((config.total_laps, race_setup::K_WEAR_S_PER_LAP));
+                    }
+                    team.set_stint(stint);
+                }
             }
         }
         pit.ctl.set_call_policy(config.pit_call_policy);
