@@ -3727,6 +3727,8 @@ impl Driver {
         self.racecraft.set_parts(parts);
         self.lead_model
             .set_running_not_broken(parts & crate::racecraft::part::RUNNING != 0);
+        self.lead_model
+            .set_stood_is_obstacle(parts & crate::racecraft::part::RUNNING != 0);
         self.lead_model.set_brakes(None);
         self.planner
             .set_lift(parts & crate::racecraft::part::LIFT != 0);

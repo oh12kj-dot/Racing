@@ -1867,7 +1867,7 @@ fn a_car_is_an_obstacle_only_after_it_has_stood_on_the_track_for_five_seconds() 
     let fx = Fx::new();
     let after = |on: bool, t: f64, v: f64, ticks: u32| {
         let mut rig = rig_on_flat(&fx);
-        rig.model.set_running_not_broken(on);
+        rig.model.set_stood_is_obstacle(on);
         let c = PerceivedCar {
             t,
             s_dot: v,

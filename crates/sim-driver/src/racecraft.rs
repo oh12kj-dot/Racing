@@ -351,10 +351,7 @@ impl Neighbour {
             .iter()
             .map(|&tau| {
                 let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
-                own(
-                    s,
-                    need - side * (self.t_at(g, tau) - g.trajectory.t_at(s)),
-                )
+                own(s, need - side * (self.t_at(g, tau) - g.trajectory.t_at(s)))
             })
             .fold(0.0, f64::max);
         most.min(own(g.s, -side * q)).max(0.0)
@@ -1393,6 +1390,15 @@ impl Racecraft {
         // Out of the columns of the grid nobody has taken a share yet: the cars beside keep their
         // room where they are, until everybody is on the share that was asked for (contract 3.4).
         let duty = (asked.0.max(right), asked.1.max(left));
+        // The narrowest place ahead.
+        let narrowest = || {
+            (0..=6)
+                .map(|n| {
+                    let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
+                    share::line_place(i.trajectory, i.corridor, s).1
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
         self.leaving |= matches!(i.lateral, Some(LateralPath::Lane(_)));
         let duty = if self.leaving {
             let q = t - i.trajectory.t_at(g.s);
@@ -1403,7 +1409,12 @@ impl Racecraft {
             };
             let least = (least(-1.0, duty.1), least(1.0, duty.0));
             self.leaving = least.0 > duty.0 || least.1 > duty.1;
-            (duty.0.max(least.0), duty.1.max(least.1))
+            // The road ends this room first: it must not take the width of a car on the other side.
+            let w = narrowest();
+            (
+                duty.0.max(least.0.min(w - duty.1)),
+                duty.1.max(least.1.min(w - duty.0)),
+            )
         } else {
             duty
         };
@@ -1424,13 +1435,7 @@ impl Racecraft {
         }
         // Too narrow for everybody: share what there is, by the narrowest place ahead.
         let to = if to.0 + to.1 > 4.0 {
-            let w = (0..=6)
-                .map(|n| {
-                    let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
-                    share::line_place(i.trajectory, i.corridor, s).1
-                })
-                .fold(f64::INFINITY, f64::min);
-            share::fitted(to, w)
+            share::fitted(to, narrowest())
         } else {
             to
         };
@@ -2268,6 +2273,64 @@ mod tests {
             "moves over to {} from {ego_q}",
             to(5.0)
         );
+    }
+
+    /// Out of the columns of the grid (contract 3.4): a car that is not on its share yet is not
+    /// moved in on, and the room kept to it takes nothing from a car on the other side.
+    #[test]
+    fn leaving_the_grid_columns_keeps_the_room_where_the_cars_are() {
+        let b = bench();
+        let level = |_: u32| 0.0;
+        let ego = crate::interaction::EgoBody {
+            half_length: 2.3,
+            half_width: 1.0,
+            yaw_rel: 0.0,
+        };
+        for s in [285.0, 295.0, 310.0, 330.0] {
+            let (u, _) = crate::share::place(&b.track, &b.trajectory, &b.corridor, s);
+            let (lo, _) = b.corridor.white_bounds(s);
+            // The right car keeps 1.6 m from its edge.
+            let right = lo + 2.6;
+            for (own, third) in [(right + 4.0, None), (right + 2.7, Some(right + 5.4))] {
+                let car = |id: u32, t: f64| PerceivedCar {
+                    id,
+                    ds: 0.5,
+                    t,
+                    s_dot: 42.0,
+                    t_dot: 0.0,
+                    yaw_rel: 0.0,
+                    half_length: 2.3,
+                    half_width: 1.0,
+                };
+                let cars: Vec<_> = [Some(right), third]
+                    .into_iter()
+                    .flatten()
+                    .zip(1..)
+                    .map(|(t, id)| car(id, t))
+                    .collect();
+                let mut i = b.input(0, 42.0, &cars, &level);
+                i.s = s;
+                i.lateral = Some(LateralPath::Lane(crate::lateral::LanePath::new(
+                    &b.track,
+                    &b.trajectory,
+                    &b.corridor,
+                    s,
+                    own,
+                    1.0,
+                    crate::lateral::GridLane::CentrePaired,
+                )));
+                let mut r = on(part::LATERAL);
+                let to = r.room(&i, &ego, own, None).target.unwrap();
+                let t = b.trajectory.t_at(s) + crate::share::offset(to, u);
+                assert!(
+                    t - right > 2.5,
+                    "s {s} own {own}: {to:?} leads to {t}, right {right}"
+                );
+                if let Some(left) = third {
+                    assert!(left - t > 2.0, "s {s}: {to:?} leads to {t}, left {left}");
+                }
+            }
+        }
     }
 
     /// Three wide where the line crosses the road: everybody keeps the order across the road and

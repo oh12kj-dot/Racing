@@ -305,6 +305,8 @@ pub(crate) struct LeadModel {
     mistake_not_breakdown: bool,
     /// Racecraft v2: a running car that is quick enough or gaining speed is not a breakdown.
     running_not_broken: bool,
+    /// Racecraft v2 (contract 3.5 F), also while the columns of the grid are held.
+    stood_is_obstacle: bool,
     /// Racecraft v2: the ego's planned braking at 0, 10, ... 100 m/s [m/s^2]. `None`: the braking
     /// at the present speed is assumed all the way down.
     brakes: Option<[f64; 11]>,
@@ -321,6 +323,7 @@ impl LeadModel {
             suspended: false,
             mistake_not_breakdown: false,
             running_not_broken: false,
+            stood_is_obstacle: false,
             brakes: None,
             onsets_by_reason: [0; 4],
             last_onset: None,
@@ -360,7 +363,7 @@ impl LeadModel {
     /// Racecraft v2 (contract 3.5 F): `id` has stood still so long that it is an obstacle, not the
     /// tail of a queue (false with the switch off).
     pub(crate) fn has_stood(&self, id: u32) -> bool {
-        self.running_not_broken && self.state(id).is_some_and(|s| s.stood_ticks >= STOOD_TICKS)
+        self.stood_is_obstacle && self.state(id).is_some_and(|s| s.stood_ticks >= STOOD_TICKS)
     }
 
     /// Racecraft v2: whether `id` is on the track and points forward, however hard it brakes.
@@ -390,6 +393,10 @@ impl LeadModel {
 
     pub(crate) fn set_brakes(&mut self, brakes: Option<[f64; 11]>) {
         self.brakes = brakes;
+    }
+
+    pub(crate) fn set_stood_is_obstacle(&mut self, on: bool) {
+        self.stood_is_obstacle = on;
     }
 
     pub(crate) fn set_running_not_broken(&mut self, on: bool) {
