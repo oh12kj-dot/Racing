@@ -25,7 +25,7 @@ use sim_math::DetMath;
 use sim_track::Track;
 
 pub(crate) mod eye;
-pub(crate) use eye::{EyePass, EyeSteer};
+pub(crate) use eye::{EyePass, EyeSteer, CRAWL_MPS};
 
 /// Deceleration of the retiring car and the stop point it plans for [m/s^2].
 pub(crate) const A_RETIRE: f64 = 4.0;

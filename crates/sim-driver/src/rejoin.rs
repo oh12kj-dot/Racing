@@ -294,6 +294,9 @@ impl OverturnWatch {
 pub(crate) struct Rejoin {
     active: bool,
     pub(crate) close_runoff_escape: bool,
+    /// Racecraft v2: a car that stands is not one that comes. Two cars that spun together waited
+    /// for each other for good.
+    pub(crate) standing_does_not_come: bool,
     pub(crate) divider_flagged: bool,
     pub(crate) divider_contact: bool,
     overturn: OverturnWatch,
@@ -563,8 +566,13 @@ impl Rejoin {
         for c in cars {
             // Include the other side of the track and immediate closing traffic.
             let closing = (-c.ds.signum() * c.s_dot).max(0.0);
+            let sum_hl = i.half_length + c.half_length;
+            let standing =
+                self.standing_does_not_come && c.s_dot.abs() < 0.5 && c.t_dot.abs() < 0.5;
+            // Past a standing car the turn needs the room of its own sweep.
+            let standing_clear = standing && c.ds.abs() > sum_hl + 3.0;
             room_behind &= c.ds.abs() > 20.0 + 2.5 * closing;
-            if divider_clear {
+            if divider_clear && !standing_clear {
                 // Entire width, either direction, with a 40 m buffer and
                 // 4 m/s² acceleration allowance. Never assume others will yield.
                 let h = divider_horizon;
@@ -585,7 +593,6 @@ impl Rejoin {
                 fast_attitude_clear &= c.ds.abs() > reach;
             }
             nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
-            let sum_hl = i.half_length + c.half_length;
             // When facing backwards the nose sweeps towards decreasing s.
             let dt = c.t - p.t;
             if c.ds <= c.half_length
@@ -595,7 +602,10 @@ impl Rejoin {
                 positive_t_busy |= dt >= 0.0;
                 negative_t_busy |= dt <= 0.0;
             }
-            if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
+            if c.ds <= sum_hl + 2.0
+                && -c.ds <= gate_distance_m(h, c.s_dot, p.speed)
+                && !(standing_clear && c.ds < 0.0)
+            {
                 gate_hit = true;
             }
             if c.ds > 0.0
@@ -1351,6 +1361,20 @@ mod tests {
             assert_eq!(held.drive, Drive::WaitForGap);
             assert_eq!(held.throttle_cap, 0.0);
         }
+        // Racecraft v2: a car that stands behind, clear of the turn, is not one that comes (two cars
+        // that spun together waited for each other for good); one that rolls up still is.
+        let stood = |v2: bool, ds: f64, s_dot: f64| {
+            let mut r = almost;
+            r.standing_does_not_come = v2;
+            let c = PerceivedCar { ds, s_dot, ..peer };
+            r.update_attitude(&i, [c].into_iter(), Some(&p))
+                .unwrap()
+                .drive
+        };
+        assert_eq!(stood(true, -12.3, 0.0), Drive::BackOut);
+        assert_eq!(stood(false, -12.3, 0.0), Drive::WaitForGap);
+        assert_eq!(stood(true, -12.3, 2.0), Drive::WaitForGap);
+        assert_eq!(stood(true, -7.0, 0.0), Drive::WaitForGap);
         let mut stale = almost;
         assert_eq!(
             stale

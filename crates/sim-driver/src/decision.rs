@@ -10,7 +10,8 @@ use sim_math::DetMath;
 mod hazard;
 pub(crate) use hazard::eye::centreline_curvature;
 pub(crate) use hazard::{
-    bound_pedal, flagged, near_hazard, pedal_cut, queue_cap, EyePass, EyeSteer, RetireStop,
+    bound_pedal, flagged, near_hazard, pedal_cut, queue_cap, EyePass, EyeSteer, NearHazard,
+    RetireStop, CRAWL_MPS,
 };
 
 use crate::interaction::{

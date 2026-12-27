@@ -10,7 +10,7 @@ use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
     bound_pedal, centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap,
-    Decision, DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
+    Decision, DriverIntent, EyePass, EyeSteer, HazardContext, NearHazard, RetireStop, CRAWL_MPS,
 };
 use crate::engagement::{
     AttackEnv, AttackOptions, EngagementBelief, EngagementInput, EngagementMachine,
@@ -1499,7 +1499,16 @@ impl Driver {
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
         let near_hazard = any_hazard
-            .then(|| near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id));
+            .then(|| near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id))
+            .map(|h| NearHazard {
+                // Racecraft v2: the way past is free for a crawl.
+                cap: if eye_cmd.is_some_and(|e| e.free) {
+                    h.cap.map(|c| c.max(CRAWL_MPS))
+                } else {
+                    h.cap
+                },
+                ..h
+            });
         // No passing in a yellow zone (A2.3): every car ahead in the zone is followed under a
         // worst-case law, at any lateral position. The retiring car follows nobody.
         let queue_cap = (any_hazard && retire.is_none())
@@ -3709,6 +3718,7 @@ impl Driver {
             .set_lift(parts & crate::racecraft::part::LIFT != 0);
         self.eye
             .set_pull_away(parts & crate::racecraft::part::RUNNING != 0);
+        self.rejoin.standing_does_not_come = parts & crate::racecraft::part::RUNNING != 0;
     }
 
     /// The driver has taken the chequered flag. Read by racecraft v2 only: it no longer races.

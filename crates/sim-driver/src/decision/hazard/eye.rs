@@ -11,10 +11,16 @@ use crate::interaction::{bumper_gap, PathCtx};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
-use sim_math::{wrap_angle, DetMath};
+use sim_math::{wrap_angle, DetMath, Vec3};
 use sim_track::Track;
 use sim_vehicle::VehicleParams;
 
+/// Racecraft v2: next to a standing car the ego goes on at this speed [m/s] ...
+pub(crate) const CRAWL_MPS: f64 = 1.35;
+/// ... while the way it steers keeps clear of every car for this far [m] ...
+const CRAWL_LOOK_M: f64 = 8.0;
+/// ... by this much [m].
+const CRAWL_ROOM_M: f64 = 0.15;
 /// Trigger: the latched car stands slower than this [m/s].
 const EYE_STANDING_MPS: f64 = 0.5;
 /// Trigger: the ego is at most this much faster than [`V_EYE`] [m/s].
@@ -84,6 +90,12 @@ impl EyeSteer {
         kappa_c / (1.0 - kappa_c * t) + correction
     }
 
+    /// The curvature the car takes at a crawl on a straight, within the steering lock (tests).
+    #[cfg(test)]
+    pub(crate) fn path_curvature(&self, aim_t: f64, t: f64, psi: f64) -> f64 {
+        Self::curvature(aim_t, 0.0, t, CRAWL_MPS, psi).clamp(-1.0 / self.gain, 1.0 / self.gain)
+    }
+
     /// The normalised steering command that pursues `aim_t`.
     pub(crate) fn steer(&self, aim_t: f64, kappa_c: f64, t: f64, v: f64, psi: f64) -> f64 {
         (-self.gain * Self::curvature(aim_t, kappa_c, t, v, psi)).clamp(-1.0, 1.0)
@@ -100,6 +112,9 @@ pub(crate) struct EyeCmd {
     /// The lateral position to pursue [m].
     pub aim_t: f64,
     pub escape_steer: Option<f64>,
+    /// Racecraft v2: the way it steers is free for a crawl; no cap round a standing car goes below
+    /// [`CRAWL_MPS`].
+    pub free: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -123,8 +138,9 @@ pub(crate) struct EyePass {
     standing_ticks: u8,
     standing_sample: Option<u64>,
     next_escape_probe: u64,
-    /// Racecraft v2: a standing car whose middle is already behind the ego's does not hold it. Two
-    /// cars that touched stood there for good, and the queue behind them as well.
+    /// Racecraft v2: a standing car whose middle is already behind the ego's does not hold it, nor
+    /// does one beside the way the ego steers ([`way_is_free`]). Two cars that touched, or one that
+    /// stood at an angle, stood there for good, and the queue behind them as well.
     pull_away: bool,
 }
 
@@ -346,13 +362,13 @@ impl EyePass {
             }
         }
         // Trigger: no waiting time.
-        if self.latch.is_none() && v_self <= V_EYE + EYE_ENTRY_SLACK_MPS {
+        if (self.latch.is_none() || self.pull_away) && v_self <= V_EYE + EYE_ENTRY_SLACK_MPS {
             let mut chosen: Option<PerceivedCar> = None;
             for c in view.relative_cars(ctx.track) {
                 let g = bumper_gap(&c, ctx.ego_half_length);
                 if !flagged(ctx.hazards, c.id)
                     || c.s_dot.abs() >= EYE_STANDING_MPS
-                    || !(g > 0.0 && g <= D_EYE)
+                    || !((g > 0.0 || (self.pull_away && c.ds > 0.0)) && g <= D_EYE)
                 {
                     continue;
                 }
@@ -361,8 +377,14 @@ impl EyePass {
                     chosen = Some(c);
                 }
             }
-            if let Some(c) = chosen {
+            // Racecraft v2: always the nearest one ahead, so the pass goes from car to car.
+            let held = self.latch.map(|l| l.id);
+            if let Some(c) = chosen.filter(|c| held != Some(c.id)) {
                 if let Some(target) = choose_side(&c, perceived, v_self, ctx, view) {
+                    if held.is_some() {
+                        self.escape = None;
+                        self.attempted = None;
+                    }
                     self.latch = Some(EyeLatch { id: c.id, target });
                     self.back = false;
                     self.converged_ticks = 0;
@@ -450,11 +472,20 @@ impl EyePass {
                     cap = (3.0 * (8.0 - x).max(0.)).sqrt().min(1.35);
                 }
             }
+            let free = self.pull_away
+                && standing
+                && steady.speed.abs() <= 2.0
+                && way_is_free(ctx, view, steady, s, psi, aim_t, steering);
+            if free && cap < CRAWL_MPS {
+                cap = CRAWL_MPS;
+                escape_steer = None;
+            }
             return Some(EyeCmd {
                 id: Some(l.id),
                 cap: Some(cap),
                 aim_t,
                 escape_steer,
+                free,
             });
         }
         if self.back {
@@ -485,6 +516,7 @@ impl EyePass {
                 cap: (self.back_ticks <= BACK_CRAWL_TICKS).then_some(V_EYE),
                 aim_t,
                 escape_steer: None,
+                free: false,
             });
         }
         None
@@ -494,6 +526,122 @@ impl EyePass {
 /// The centreline curvature at station `s` [1/m] (left positive).
 pub(crate) fn centreline_curvature(track: &Track, s: f64) -> f64 {
     track.frame_at(track.wrap_s(s)).curvature
+}
+
+/// The bodies of the other cars near the ego, in the world frame.
+struct Peers {
+    cars: [Option<Peer>; 24],
+    count: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Peer {
+    o: Vec3,
+    h: Vec3,
+    w: Vec3,
+    hl: f64,
+    hw: f64,
+    speed: f64,
+}
+
+impl Peers {
+    /// `None` with more cars than the 24 entrants: never discard one silently.
+    fn near(ctx: &HazardContext<'_>, view: &TrafficView) -> Option<Peers> {
+        let mut cars: [Option<Peer>; 24] = [None; 24];
+        let mut count = 0;
+        for other in view.relative_cars(ctx.track) {
+            let ahead = 17.0 + 2.30 * (-other.s_dot).max(0.);
+            let behind = 9.0 + 2.30 * other.s_dot.max(0.);
+            if other.ds > ahead || other.ds < -behind {
+                continue;
+            }
+            let slot = cars.get_mut(count)?;
+            let os = ctx.track.wrap_s(view.ego_s() + other.ds);
+            let at = ctx.track.frame_at(os);
+            let (sin, cos) = other.yaw_rel.dsin_cos();
+            *slot = Some(Peer {
+                o: at.position + at.lateral * other.t,
+                h: at.tangent * cos + at.lateral * sin,
+                w: at.lateral * cos - at.tangent * sin,
+                hl: other.half_length,
+                hw: other.half_width,
+                speed: other.s_dot.abs().max(other.t_dot.abs()),
+            });
+            count += 1;
+        }
+        Some(Peers { cars, count })
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Peer> {
+        self.cars[..self.count].iter().flatten()
+    }
+}
+
+impl Peer {
+    /// The gap between the ego's body (centre, forward, left) and this one [m].
+    fn gap(&self, ctx: &HazardContext<'_>, (p, h, w): (Vec3, Vec3, Vec3)) -> f64 {
+        let sep = self.o - p;
+        [h, w, self.h, self.w]
+            .into_iter()
+            .map(|n| {
+                sep.dot(n).abs()
+                    - ctx.ego_half_length * h.dot(n).abs()
+                    - ctx.ego_half_width * w.dot(n).abs()
+                    - self.hl * self.h.dot(n).abs()
+                    - self.hw * self.w.dot(n).abs()
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+/// Racecraft v2: whether the ego, steering to `aim_t` at a crawl, touches nobody over the next
+/// [`CRAWL_LOOK_M`]. The rear axle follows the heading, so the tail swings out as it does on the car.
+fn way_is_free(
+    ctx: &HazardContext<'_>,
+    view: &TrafficView,
+    steady: &PerceivedSelf,
+    s: f64,
+    psi: f64,
+    aim_t: f64,
+    steering: &EyeSteer,
+) -> bool {
+    let Some(peers) = Peers::near(ctx, view) else {
+        return false;
+    };
+    // The rear axle is this far behind the middle.
+    let back = 0.58 * ctx.ego_half_length;
+    let step = 0.25;
+    let lock = 1.0 / steering.gain;
+    let (sin, cos) = psi.dsin_cos();
+    let (mut x, mut rear_t, mut psi) = (-back * cos, steady.t - back * sin, psi);
+    // A car already nearer than the room may stay as near, not come nearer.
+    let mut rooms = [0.0; 24];
+    for k in 0..=(CRAWL_LOOK_M / step) as usize {
+        let (sin, cos) = psi.dsin_cos();
+        let t = rear_t + back * sin;
+        let f = ctx.track.frame_at(ctx.track.wrap_s(s + x + back * cos));
+        let body = (
+            f.position + f.lateral * t,
+            f.tangent * cos + f.lateral * sin,
+            f.lateral * cos - f.tangent * sin,
+        );
+        let future = (k as f64 * step / CRAWL_MPS).min(2.0) + 0.30;
+        for (other, room) in peers.iter().zip(&mut rooms) {
+            let gap = other.gap(ctx, body);
+            if k == 0 {
+                *room = CRAWL_ROOM_M.min(gap - 0.02);
+            }
+            if gap <= *room + future * other.speed {
+                return false;
+            }
+        }
+        let turn = EyeSteer::curvature(aim_t, f.curvature, t, CRAWL_MPS, psi).clamp(-lock, lock);
+        let along = cos * step / (1.0 - f.curvature * t);
+        x += along;
+        rear_t += sin * step;
+        psi += turn * step - f.curvature * along;
+    }
+    true
 }
 
 // Experiment: one locally held, stop-capable path instead of deleting
@@ -549,41 +697,9 @@ impl CrawlEscape {
         end: f64,
         steering: &EyeSteer,
     ) -> f64 {
-        #[derive(Clone, Copy)]
-        struct Peer {
-            o: sim_math::Vec3,
-            h: sim_math::Vec3,
-            w: sim_math::Vec3,
-            hl: f64,
-            hw: f64,
-            speed: f64,
-        }
-        // The expanded field has 24 entrants. Never silently discard an
-        // entrant if a future consumer uses this beyond that roster size.
-        let mut peers: [Option<Peer>; 24] = [None; 24];
-        let mut count = 0;
-        for other in view.relative_cars(ctx.track) {
-            let ahead = 17.0 + 2.30 * (-other.s_dot).max(0.);
-            let behind = 9.0 + 2.30 * other.s_dot.max(0.);
-            if other.ds > ahead || other.ds < -behind {
-                continue;
-            }
-            let Some(slot) = peers.get_mut(count) else {
-                return -1.;
-            };
-            let os = ctx.track.wrap_s(view.ego_s() + other.ds);
-            let at = ctx.track.frame_at(os);
-            let (sin, cos) = other.yaw_rel.dsin_cos();
-            *slot = Some(Peer {
-                o: at.position + at.lateral * other.t,
-                h: at.tangent * cos + at.lateral * sin,
-                w: at.lateral * cos - at.tangent * sin,
-                hl: other.half_length,
-                hw: other.half_width,
-                speed: other.s_dot.abs().max(other.t_dot.abs()),
-            });
-            count += 1;
-        }
+        let Some(peers) = Peers::near(ctx, view) else {
+            return -1.;
+        };
         let mut r = f64::INFINITY;
         // Grid exactly .25m. Admission <=33 points; active recheck <=11.
         let start = (x * 4.).floor().clamp(0., 32.) as usize;
@@ -606,21 +722,8 @@ impl CrawlEscape {
             let w = f.lateral * cos - f.tangent * sin;
             let p = f.position + f.lateral * t;
             let future = ((q - x).max(0.) / 1.0).min(2.0) + 0.30;
-            for other in peers[..count].iter().flatten() {
-                let sep = other.o - p;
-                let uncertainty = 0.35 + future * other.speed;
-                let margin = [h, w, other.h, other.w]
-                    .into_iter()
-                    .map(|n| {
-                        sep.dot(n).abs()
-                            - ctx.ego_half_length * h.dot(n).abs()
-                            - ctx.ego_half_width * w.dot(n).abs()
-                            - other.hl * other.h.dot(n).abs()
-                            - other.hw * other.w.dot(n).abs()
-                            - uncertainty
-                    })
-                    .fold(f64::NEG_INFINITY, f64::max);
-                r = r.min(margin);
+            for other in peers.iter() {
+                r = r.min(other.gap(ctx, (p, h, w)) - (0.35 + future * other.speed));
                 if r <= 0. {
                     return r;
                 }
