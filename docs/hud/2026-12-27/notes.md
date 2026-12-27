@@ -24,20 +24,30 @@ seed はすべて `1812594824`。周回は指定しない（既定の 5 周）�
 
 | 場面・時刻 | 先頭の車番 | 中団の車番 |
 |---|---|---|
-| （最初の回のあとに記入） | | |
+| S1 時刻 A (30 s) | #1 | #8 (P10) |
+| S1 時刻 B (400 s) | #1 | #6 (P10) |
+| S2 時刻 A (30 s) | #1 | #8 (P10) |
+| S2 時刻 B (480 s) | #1 | #11 (P11) |
+| S3 時刻 A (30 s) | #1 | #11 (P10) |
+| S3 時刻 B (300 s) | #1 | #16 (P15) |
+| S4 時刻 A (30 s) | #1 | #8 (P10) |
+| S4 時刻 B (400 s) | #1 | #11 (P11) |
 
 ## カメラ・解像度・表示の形
 
-- `-SimAppNoDirector` + `venueview:road`（固定の 1 台のカメラ）。前後で同じ。
+- `venueview:road`（固定の 1 台のカメラ。リポジトリの画面確認と同じ）。前後で同じ。
+  - `-SimAppNoDirector` は使わない。基準のコミットのままでも落ちる（コース形状を読まないので `FTrackGeometry::At` が空配列を参照。`RaceStartup.cpp` の `bUseDirector` の分岐）。このパネルとは関係ないので直さない。
 - 撮る手順: `waitframes` → `pause` → `seek` → `venueview:road` → `select:N` → `wait:3` → `shot:`。
 - 1080p（`-ResX=1920 -ResY=1080 -RenderOffscreen`）。qhd / 4k / 4k-upscaled は `resolution:` の操作。モニターは 2560x1440 なので、4k は `-SimAppResolutionTestDesktop` を使う。
 - たたんだ形が基本。全部表示は `key:T`。全部表示・qhd・4k・4k-upscaled は、S1 の時刻 B の先頭と、S2 の時刻 B の先頭の 2 枚。
+
+- 追記（撮影中にわかったこと）: テスト用の 4k デスクトップで `resolution:qhd` を使っても画面は 3840x2160 のままなので、qhd は `-ResX=2560 -ResY=1440` の別の回で撮る。
 
 ## 合格の値
 
 - ダイジェスト: 製品プリセット 7 種と SIMAPP S1〜S4 が基準と完全一致。
 - SIMAPP ダイジェストは、リポジトリで記録済みの定義（`tools/diagnostics/course_vfx/scenes.py digest`、2 周、`tools/check/digests.json` に値あり）を使う。撮影の場面（5 周）とは別。ダイジェストは車体の姿勢だけから作るので、`FSimFrame` に欄を足しても変わらないのが正しい。
-- 重さ: S1、自動の中継カメラ（`-SimAppNoDirector` なし）、たたんだ形、`waitplay:10;perfreset;waitplay:70;quit` の 60 秒。1080p と 4k で基準は 2 回ずつ。
+- 重さ: S1、自動の中継カメラ、たたんだ形、`waitplay:10;perfreset;waitplay:70;quit` の 60 秒。1080p と 4k で基準は 2 回ずつ。
   - HUD の p95 ≤ 基準 2 回の平均 + 0.1 ms。
   - frame（wall）の p95 ≤ 基準 2 回の平均 + 2 回の差。
   - ほかの重いプロセスが動いた回（`meta.json` の `contaminated`）は測定にしない。
@@ -48,4 +58,5 @@ seed はすべて `1812594824`。周回は指定しない（既定の 5 周）�
 
 - Development は `tools/ue_build/build_app.ps1 -Target RaceSpectator`（パッケージは作らない）。
 - 起動には、基準のコミットから作られた既存の Shipping パッケージ（`build/release-trunk/target/app1/package_Shipping_9be94a38...`、`SOURCE_KEY` が作業フォルダと一致）の中身を `target/hud-panel-20261227/pkg` に写し、exe と `sim_ffi.dll` だけ差し替える（`tools/check/run_checks.py` の quick と同じやり方）。`package_app.ps1` は使わない。元のパッケージは読むだけ。
+- Development 版の画面には UE の警告文（VSM など）が出るので、撮影では `-ExecCmds=DisableAllScreenMessages` を前後とも付ける。
 - 記録: `target/hud-panel-20261227/runs/<連番>_<名前>/` と `runs/index.csv`。
