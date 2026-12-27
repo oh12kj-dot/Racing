@@ -15,7 +15,7 @@ Status 種別: `PROPOSED` / `AWAITING HUMAN APPROVAL` / `ACCEPTED` / `REJECTED` 
 ## ADR-0018: 接触の観測・審議・正式結果を共通の出来事記録から導出する
 
 - **Date**: 2026-12-28
-- **Status**: PROPOSED（初稿は独立点検で REJECTED、修正案の再点検中）
+- **Status**: PROPOSED（独立点検 APPROVED WITH NOTES、段階末検証中）
 
 ### Current State
 物理計算は接触組を識別するが、レース側に残るのは車ごとの最大力のみ。UE は近くの車を相手として推測し、正式なペナルティや加算後順位はない。
