@@ -81,3 +81,11 @@ Rust、UE、素材は基準と同じ。第0段のログから製品7組の一致
 - GPT-6.3 Astra（high）の独立レビューで、最初のエンコーダはコールバックから所有バッファを奪えて途中失敗時に確定済みデータを失う指摘。コールバックを追記用の借用型に直し、再レビューは APPROVED。Rng の状態アクセスも APPROVED。
 - `cargo test --locked --offline --release -p sim-snapshot -p sim-math --features sim-math/snapshot-tools` は49合格、2 ignored。確定済みフィールドを残すロールバックの追加事例は同じテスト1件を絞って確認した。 `sim-snapshot` の clippy と対象の整形確認も合格。証拠は `target/snapshot-20261228/stage2-primitives-test.log` と `stage2-rollback-test.log`。
 - レース実行0、打ち切り0。RaceSession の保存・復元、車・Driver・管制の接続、短い・長い組の証明、製品7ダイジェストの第2段照合は未実施。今回の一時ファイル削除は0。ログと作業ツリーを保持する。
+
+### 統合待ちの車両単体実装
+
+KJ の指示で、レース構成の未統合ファイルと重ならない車両単体を先行した。 `1a13a7f1` は `snapshot-tools` 有効時の `Vehicle::save_snapshot`、`Vehicle::from_snapshot`、継続状態のバイト表現。メモリ中のチェックポイントは車両を所有し、現在の諸元・コンパウンド・派生値も保持する。継続状態のバイト表現には可変の combined_slip と、直前の車輪接地点を含む。構築入力の同一性照合はセッション側の責務。物理の更新式と順序は同じ。
+
+`8a3e1920` の Release テスト2件で、発進120、走行・変速240、整備途中180物理ステップをそれぞれ元の車両と新規復元車両に同一入力で適用した。再開直後と各物理ステップの観測状態・継続バイトを照合し、保存値が継続後も変化しないことを確認した。通常構成と serde なしの snapshot-tools 構成で cargo check が通った。Astra（high）の独立レビューは APPROVED。証拠は `target/snapshot-20261228/stage2-vehicle-snapshot-test.log`。フルレース実行・打ち切り・一時ファイル削除は0。
+
+レース構成は引き続き未統合。本体 master と origin/master は `89225d28`。残りの第2段は既存の統合監視を引き継ぎ、最新の snapshot ブランチから再開する。車両単体の証拠は保持し、セッション接続後はレース全体で初めて確認できる継続と製品ダイジェストを検証する。
