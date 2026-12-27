@@ -78,6 +78,7 @@
 
 ## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
 
+- 全27種の交互試聴後、KJ 指摘の13車種を再調整し、同条件で再録した。Revueltoの重心777→452 Hz、DB11は505→366 Hz、車内参考を確認したCaymanは425→367 Hz。GT-Rは機関ステムのノイズ床が約5.7 dB下がった。SupraとR8の同型車の車内参考を追加。回転同期成分と全ミックスの指標を両方残した。指定外の行、点火間隔、回転数、Formulaは変更対象外。DevelopmentとShippingと音解析23件を確認。再試聴と実車との将来の精密照合は保留。成果物は `target/sound/final/resound/` とチャットの音声添付。[確認結果](docs/sound/final-results.md)
 - R8の再試聴で高い響きが残ったため、前回候補の機関ステムを分析し、7.5次に近い共鳴と車外のエッジを抑えた。開始時の `sound-real-20261225` は `1dfb3391` でクリーン。7.5次／5次は車内 −0.97→−6.26 dB、車外 −0.31→−3.53 dB。Development と Shipping が成功し、車内外を再収録した。FreesoundのCC BY 4.0のR8通過音を補助試聴に使用し、年式・仕様未確認のため正式判定から除外。チャット用の実車先行試聴は18種類（Road 13、AX-26 5）。未収録は Road の Camaro、DB11、Revuelto、Charger と GT3 5種。[R8の記録](docs/sound/cars/road_r8.md)
 - 追加の試聴指摘で R8 と ZR1 の低域を強めた。前回候補に対する低域比は R8 車内 +2.83 dB・車外 +2.74 dB、ZR1 車内 +8.15 dB・車外 +2.57 dB。両車の車内と車外を再録し、試聴ページの各行に前の候補も残した。Development と Shipping のビルド済み。実車との正式判定は保留。[確認結果](docs/sound/final-results.md)
 - 2026-12-27 の KJ の試聴指摘を反映。Supra と R8 の排気・車内の低い成分を強め、Development と Shipping を再ビルド。アプリ録音の同条件で低域／上側の比は Supra 車内 +3.97 dB・車外 +4.92 dB、R8 車内 +5.96 dB・車外 +5.43 dB。試聴ページ `target/sound/final/listen/index.html` に全27車種の通過直前7秒を前後各1本追加。立ち上がりまで最大0.15秒、元の車外60秒版も開ける。実車との正式判定と KJ の再試聴は未実施。[確認結果](docs/sound/final-results.md)
