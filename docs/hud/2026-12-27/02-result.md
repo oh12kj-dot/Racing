@@ -27,7 +27,7 @@
 | UE の Development / Shipping ビルド | 成功 |
 | `-SimAppHudAutoHideTest` | 合格 |
 | `check_ue_structure.py`、`check_budget.py --form` | 合格 |
-| `test_start_menu_layout.ps1` | **不合格**。市販車の期待値が古い（13 車種のまま。今は 17 車種）。そこまでの GT3 と Formula の件は合格。開始メニューは今回変えていない |
+| `test_start_menu_layout.ps1` | **不合格**（実行した 7 件はメニューの結果が `menu=pass`、7 件目で台本の古い期待値に当たり停止、残り 10 件は未実行）。台本は直したが、KJ の指示で実行し直していない |
 | 独立レビュー（Opus） | 4 基準すべて合格、必須の指摘なし。任意の 5 件中 4 件を直した |
 | 文字と背景の比 | 最低 5.35:1 |
 | 1 コマの記録 | 11,136 → 11,424 バイト（+2.6%） |
@@ -44,3 +44,10 @@
 ## master に入れるときに伝えること
 
 `FSimFrame` に欄が増え、`sim_ffi.dll` に読み出しの関数が 2 つ増えたので、UE と Rust の両方の作り直しが要る。
+
+## 反映（KJ の指示、2026-12-27）
+
+- KJ の返事: 「台本を直した方がいいよねそれは。再テストは不要です。反映まで進めてよいです。」
+- `test_start_menu_layout.ps1` を 17 車種に合わせた（車種の並びを 10 番以上も読む）。保存してあった結果の 1 行に新しい式を当てて確かめただけで、アプリでの実行はしていない。
+- 実行していないもの: 重さ（HUD と 1 コマの p95）の測定、全体の `cargo test --release`、`run_checks.py --level merge`。
+- master とデスクトップ版に反映する。GitHub への push はしない。
