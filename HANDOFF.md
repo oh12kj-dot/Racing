@@ -1,16 +1,14 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 走行の刷新（2026-12-27、ブランチ `driving-v2-20261226`、段階5の途中）
-- 依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`、契約 `docs/driving/DESIGN-CONTRACT.md`、経過と数字 `docs/driving/notes.md`、基準 `docs/driving/baseline.md`。走りのコードの最後は `c97dcc74`（`7db519f8` は追い抜きの記録の読み取りだけ）。master の `c3c517b5` を取り込み済み（`crates/` は master 側で変わっていない）。
-- KJ の指示（2026-12-27）: 「その方針で、止まらずに最後まで進めて」。段階5の終わりまで続け、最後に報告する。
-- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットはすべて切。master へのマージ、push、配布はしていない（KJ の了解が要る）。
-- 段階5で直した6件。**どれもまだ独立点検を受けていない**: 動かない車の後ろで止まり続ける（契約 3.5 F）、ブレーキで後輪がロックしたまま回る（3.5 G）、流れて空転したままアクセルを踏む（3.5 G の対）、比べる計算の車間・横の経路の形・1周目の車線（3.2c の 1〜3）、追い抜きの記録（3.2c の 4）。
-- 合格したもの: `collision_eval gt3` 40 本（1周 89.610 → 89.061 秒、線 89.41、動けない車 0）、ブレーキの格子 4/4。
-- KJ の指摘（一般車がコーナーで一列に並ぶ）は、4 レースで、速い車が出口までに抜く割合 15.3 → 33.3%。8 seed での判定は 57 レースで行う。契約 5 節に行を足した。
-- 残りはこの順: ① `collision_eval` の Road 40 本・Formula 10 本 → ② 57 レースを1回（`run_races.sh`、`dr_j1.exe`）と `driving_compare.py` → ③ `cargo test --release`、全長の digest 7件・1台走り（`chk_j1.sh`）、決定性、WASM、CPU → ④ 動画と並べた比較（`record2.ps1`） → ⑤ `docs/driving/results.md`、TODO、原因台帳 → ⑥ 独立点検1回 → ⑦ KJ へ報告。
-- `target/driving/v2final` の 57 本は `fcc43c7a` より前の版。参考値で、合否には使えない。
-- 未解決で記録だけ: ピット入口の手前の緊急回避で入口を逃すことがある。一部の GT3 は普通のコーナーで 17〜28° 流れる（どちらもスイッチ切でも同じ）。
-- 計測の道具は `target/driving/`（Git 管理外。消すと作り直しになる）。
+## 走行の刷新（2026-12-27、ブランチ `driving-v2-20261226`、段階5まで終わり、KJ の判断待ち）
+- 合格の表は [docs/driving/results.md](docs/driving/results.md)（不合格の行もそこにある。緩めていない）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`、依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`。
+- 走りのコードの最後は `eb7de559`。独立点検は注意つきで承認（必須の指摘 0）。master の `c3c517b5` を取り込み済み。
+- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットはすべて切。切のときは digest 7 件と 1 台走りが前と一致。切でも変わるのは、壁ぎわに落ちた車の復帰（段階 1b、`rejoin.rs`）と計算の速さだけ。
+- **KJ の判断待ち**: 不合格の行を受け入れるか、2周目以降の抜きを増やすか、製品でスイッチを入れるか、master へのマージ・push・配布。どれもまだしていない。
+- 製品でスイッチを入れるときは、別のコミットにして digest の新しい値を記録し、`paired_handover_keeps_a_real_shoulder_open` の行を TODO と `tools/known-failing-tests.txt` から消す（合格を確かめてから）。
+- 映像: `target/driving/video/{baseline,v2,compare}/`（seed 42、3クラス、晴れと小雨）。アプリの窓だけを撮る道具は `target/driving/record3.ps1`。
+- 検証用のアプリ `target/app1/package_Shipping_drivingv2_6420feab` は、`sim_ffi.dll` だけをスイッチ入の `eb7de559` に差し替えたもの。
+- 計測の道具と記録は `target/driving/`（Git 管理外。消すと作り直しになる）。最後の 57 本は `v2z`、数字は `v2f57/`。
 
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
 - `master`・GitHub・配布版は同じ版にそろえた（KJ の指示、2026-12-27）。配布版の版は `dist/RaceSpectator/SOURCE_COMMIT.txt`（`-dirty` は UAT が足す `SecurityToken` の行だけ）、直前の版は `dist/RaceSpectator-rollback-cd6e958c-*`。
