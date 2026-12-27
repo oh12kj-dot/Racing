@@ -165,9 +165,11 @@ bool FRaceSeriesDesk::NeedsRestart(const FRaceSetup& Next) const
     if (Store->Races == 0 || Store->Complete()) { return false; }
     if (Store->Cars != int32(Next.Cars)) { return true; }
     // A series from before setups, or one of scripts, has no file about its cars: any class may join it, as it could then.
+    if (!IFileManager::Get().FileExists(*GridFile())) { return false; }
     FRaceSetup Under;
     const TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
-    return Json && FRaceSetup::FromJson(Json, Under) && !Under.SameGrid(Next);
+    // One that cannot be read says nothing either, but it did name cars: do not add to their points.
+    return !Json || !FRaceSetup::FromJson(Json, Under) || !Under.SameGrid(Next);
 }
 
 int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
@@ -189,7 +191,7 @@ uint64 FRaceSeriesDesk::BeginSeriesRace()
 {
     Series.Reset();
     FString Forced;
-    if (Host.Run.bGarage || Host.Run.bTestDrive || Host.Run.TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || Host.Setup.WantsSeries()))
+    if (Host.Run.bGarage || Host.Run.bTestDrive || Host.Run.TotalLaps == 0 || !(Host.Setup.IsOpen() ? Host.Setup.WantsSeries() : FSimAppOptions::Get().Series.Read(Forced)))
     {
         return Host.Run.Seed;
     }
@@ -201,7 +203,16 @@ uint64 FRaceSeriesDesk::BeginSeriesRace()
         IFileManager::Get().Move(*(SeriesFile() + TEXT(".bad")), *SeriesFile(), true, true);
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series file not readable, kept as .bad"));
     }
-    if (Store.Races == 0 || Store.Complete() || Store.Cars != RaceLineup::Num())
+    const bool bUnderWay = Store.Races > 0 && !Store.Complete();
+    const bool bOtherCars = bUnderWay && (Store.Cars != RaceLineup::Num() || (Host.Setup.InUse() && NeedsRestart(Host.Setup.Chosen)));
+    if (bOtherCars)
+    {
+        // The menu asks before it comes to this; a race from a file cannot. The points are kept beside the new ones.
+        FRaceSetupFile::KeepAside(SeriesFile());
+        FRaceSetupFile::KeepAside(GridFile());
+        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series has other cars: kept as .bad, a new one starts"));
+    }
+    if (!bUnderWay || bOtherCars)
     {
         Store.Reset(Host.Run.Seed, RaceLineup::Num());
         IFileManager::Get().Delete(*GridFile(), false, false, true);

@@ -94,6 +94,7 @@ struct FRaceSetupFile
 	FRaceSetup Last;
 	TOptional<FSlot> Slots[SlotCount];
 	FString Notice;         // a line for the screen when something could not be read
+	bool bOnlyCopy = false; // what was not understood exists only in the file itself: writing over it would lose it
 
 	enum class ERead : uint8 { Missing, Whole, Partly, Unreadable };
 	/** Reads Path. What cannot be used is left at its default; bKeepAside keeps the file (or a copy) as .bad first. */
@@ -108,6 +109,9 @@ struct FRaceSetupFile
 	static bool Replace(const FString& Path, const FString& Text);
 	/** Path.bad, .bad2, ...: never over an older one, and none when the same text is kept already. False: could not write. */
 	static bool KeepAside(const FString& Path);
+
+private:
+	void KeepOrProtect(const FString& Path);
 };
 
 /** How the app was started, which decides where the setup of the race comes from (contract, chapter 7). */

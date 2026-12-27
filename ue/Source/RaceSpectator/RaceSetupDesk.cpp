@@ -42,6 +42,7 @@ bool FRaceSetupDesk::Open(ERaceLaunch InLaunch, bool bGiven, const FString& Test
 			File.Last.Series = bSeries;
 		}
 	}
+	if (File.bOnlyCopy) { Path.Reset(); }
 	Chosen = File.Last;
 	ApplyOptions();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP race_setup launch=%d file=%s setup=%s"), int32(Launch), Given.IsEmpty() ? *Path : *Given, *RaceSetupRules::Summary(Chosen));
@@ -52,10 +53,10 @@ void FRaceSetupDesk::ApplyOptions()
 {
 	const FSimAppOptions& Options = FSimAppOptions::Get();
 	bGivenSeed = Options.Seed.Read(Chosen.Seed);
+	if ((bGivenSeries = Options.Series.IsSet())) { Chosen.Series = 1; }
 	if (Launch == ERaceLaunch::MenuTest) { return; }
 	if ((bGivenRain = Options.bLightRain)) { Chosen.Weather = 1; }
 	if ((bGivenDamage = Options.bContactDamage)) { Chosen.Damage = 1; }
-	if ((bGivenSeries = Options.Series.IsSet())) { Chosen.Series = 1; }
 	uint32 Mixed = 0;
 	if (Options.Mixed.Read(Mixed) && Chosen.Class == FRaceSetup::GT3 && (Mixed == 2 || Mixed == 3))
 	{
@@ -74,20 +75,27 @@ void FRaceSetupDesk::ApplyOptions()
 
 void FRaceSetupDesk::Remember()
 {
+	if (!bInUse) { return; }
 	FRaceSetup Kept = Chosen;
 	if (bGivenRain) { Kept.Weather = File.Last.Weather; }
 	if (bGivenDamage) { Kept.Damage = File.Last.Damage; }
 	if (bGivenSeed) { Kept.Seed = File.Last.Seed; }
 	if (bGivenSeries) { Kept.Series = File.Last.Series; }
 	if (bGivenTime) { Kept.Time = File.Last.Time; }
-	if (bGivenLineUp && File.Last.Class == Kept.Class) { Kept.LineUp = File.Last.LineUp; }
+	if (bGivenLineUp && File.Last.Class == Kept.Class)
+	{
+		// The saved line-up may not fit the cars chosen since: then the one just started stays.
+		FRaceSetup Before = Kept;
+		Before.LineUp = File.Last.LineUp;
+		if (RaceSetupRules::Reason(Before) == 0) { Kept = Before; }
+	}
 	File.Last = Kept;
 	Save();
 }
 
 void FRaceSetupDesk::Save()
 {
-	if (!Path.IsEmpty()) { File.Write(Path); }
+	if (!Path.IsEmpty() && !File.Write(Path)) { File.Notice = TEXT("The race setup could not be saved."); }
 }
 
 void FRaceSetupDesk::KeepAs(int32 Slot, const FString& Name)

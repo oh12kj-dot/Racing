@@ -56,6 +56,8 @@ private:
 
 	void Choose(int32 Row, uint32 Value);
 	void Step(int32 Row, int32 By);
+	/** 0 for a row of the class before, which stands until the next Tick. */
+	int32 CarsOf(int32 Model) const { return Model < Setup().NumModels() ? Setup().Counts()[Model] : 0; }
 	void StepCount(int32 Model, int32 By);
 	void SetSeedFixed(bool bFixed);
 	void ActOnSlot(int32 Slot, int32 Action);

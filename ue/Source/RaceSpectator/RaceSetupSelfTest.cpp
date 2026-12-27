@@ -3,6 +3,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -76,6 +77,14 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 	Expect(Again.Read(Path, false) == ERead::Partly && Again.Last == Usual && Again.Slots[2] && !Has(Path + TEXT(".bad3")), TEXT("a gone model costs only its own race"));
 	Put(Good.Replace(TEXT("\"laps\": 15"), TEXT("\"laps\": 31")));
 	Expect(Again.Read(Path, false) == ERead::Partly && Again.Last == Usual, TEXT("laps out of range"));
+
+	// Held by another program: neither read nor copied, so it must not be written over.
+	Put(Good);
+	{
+		const TUniquePtr<IFileHandle> Held(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path, true, false));
+		Expect(Held && Again.Read(Path, true) == ERead::Unreadable && Again.bOnlyCopy && Again.Last == Usual, TEXT("a file that cannot be opened"));
+	}
+	Expect(Again.Read(Path, true) == ERead::Whole && !Again.bOnlyCopy, TEXT("and is whole afterwards"));
 
 	uint64 Seed = 5;
 	Expect(!FRaceSetup::SeedFromText(TEXT("18446744073709551616"), Seed) && !FRaceSetup::SeedFromText(TEXT("-1"), Seed) && !FRaceSetup::SeedFromText(TEXT("007"), Seed)

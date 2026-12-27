@@ -306,6 +306,13 @@ bool FRaceSetupFile::KeepAside(const FString& Path)
 	return false;
 }
 
+void FRaceSetupFile::KeepOrProtect(const FString& Path)
+{
+	if (KeepAside(Path)) { return; }
+	bOnlyCopy = true;
+	Notice = TEXT("The saved race setup could not be read or copied. It is left as it is, and nothing is saved this time.");
+}
+
 FRaceSetupFile::ERead FRaceSetupFile::Read(const FString& Path, bool bKeepAside)
 {
 	*this = FRaceSetupFile();
@@ -318,7 +325,7 @@ FRaceSetupFile::ERead FRaceSetupFile::Read(const FString& Path, bool bKeepAside)
 	{
 		Notice = Written > Version ? TEXT("The saved race setup is from a newer version. It was kept aside and the usual race is shown.")
 			: TEXT("The saved race setup could not be read. It was kept aside and the usual race is shown.");
-		if (bKeepAside) { KeepAside(Path); }
+		if (bKeepAside) { KeepOrProtect(Path); }
 		return ERead::Unreadable;
 	}
 	bool bWhole = true;
@@ -343,7 +350,7 @@ FRaceSetupFile::ERead FRaceSetupFile::Read(const FString& Path, bool bKeepAside)
 	}
 	if (bWhole) { return ERead::Whole; }
 	Notice = TEXT("Part of the saved race setup is not available any more. A copy was kept and the usual race is shown there.");
-	if (bKeepAside) { KeepAside(Path); }
+	if (bKeepAside) { KeepOrProtect(Path); }
 	return ERead::Partly;
 }
 

@@ -155,6 +155,7 @@ void SRaceSetupScreen::StepCount(int32 Model, int32 By)
 {
 	Change([&](FRaceSetup& S)
 	{
+		if (Model >= S.NumModels()) { return; }
 		uint8& Cars = S.Counts()[Model];
 		// The last car stays: a line-up without any cars would be filled with the usual one again.
 		if (By < 0 && S.CountedCars() <= 1) { return; }
@@ -267,6 +268,7 @@ void SRaceSetupScreen::PressStop(const FStop& At)
 
 FReply SRaceSetupScreen::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
+	if (Built != RowSet()) { RowBox->SetContent(MakeRows()); }
 	const FKey Key = Event.GetKey();
 	auto Hold = SharedThis(this); // Close lets go of the screen
 	if (IsTyping())
@@ -387,9 +389,9 @@ TSharedRef<SWidget> SRaceSetupScreen::MakeCounts(int32 Row)
 			const auto Never = []() { return false; };
 			Column->AddSlot().AutoHeight()[MakeStop(EKind::Counts, Row, M, SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Label(Name, 12, Muted)]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(Id + TEXT("-"), []() { return FString(TEXT("<")); }, Never, [this, M]() { return Setup().Counts() && Setup().Counts()[M] > 0; }, [this, M]() { StepCount(M, -1); })]
+				+ SHorizontalBox::Slot().AutoWidth()[Button(Id + TEXT("-"), []() { return FString(TEXT("<")); }, Never, [this, M]() { return CarsOf(M) > 0; }, [this, M]() { StepCount(M, -1); })]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(32).HAlign(HAlign_Center)
-					[Words([this, M]() { return FString::FromInt(Setup().Counts() ? Setup().Counts()[M] : 0); }, []() { return Lime; }, 14)]]
+					[Words([this, M]() { return FString::FromInt(CarsOf(M)); }, []() { return Lime; }, 14)]]
 				+ SHorizontalBox::Slot().AutoWidth()[Button(Id + TEXT("+"), []() { return FString(TEXT(">")); }, Never, []() { return true; }, [this, M]() { StepCount(M, 1); })])];
 		}
 		if (C == Columns - 1)

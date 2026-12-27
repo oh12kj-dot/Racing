@@ -517,7 +517,8 @@ bool FRaceStartup::FillFromOptions(FRacePlan& Plan, FSimRaceInputs& Inputs)
 		Plan.Laps = FMath::Clamp<uint32>(Plan.Laps, 1, MaxLaps);
 		Inputs.Setup.total_laps = Plan.Laps;
 	}
-	Host.Run.bPitStops = Host.Run.bMustStop = Plan.Laps == 8;
+	Host.Run.bPitStops = Plan.Laps == 8;
+	Host.Run.bMustStop = Plan.Laps >= 8;
 	return true;
 }
 

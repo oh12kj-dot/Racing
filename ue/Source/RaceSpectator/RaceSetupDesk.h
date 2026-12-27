@@ -19,7 +19,9 @@ public:
 	/** The viewer has started Chosen: it is what the menu shows next time. */
 	void Remember();
 	/** This race counts for the series in Saved/Series.txt. */
-	bool WantsSeries() const { return bInUse && Launch == ERaceLaunch::Menu && Chosen.Series != 0; }
+	bool WantsSeries() const { return Chosen.Series != 0 && (Launch == ERaceLaunch::Menu || bGivenSeries); }
+	/** False for the races made from the command line alone: Chosen says nothing about them. */
+	bool IsOpen() const { return Launch != ERaceLaunch::Direct && Launch != ERaceLaunch::Garage; }
 
 	// The five kept setups. They are saved at once; the race shown next time stays the last one started.
 	void KeepAs(int32 Slot, const FString& Name);

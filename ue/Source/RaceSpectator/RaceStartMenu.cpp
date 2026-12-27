@@ -417,6 +417,7 @@ FReply SRaceStartMenu::SetClass(uint32 Class)
 {
     Setup().Class = Class;
     Setup().FitToClass();
+    if (Setup().LineUp==FRaceSetup::ByModel) RaceSetupRules::FillCounts(Setup());
     return FReply::Handled();
 }
 
@@ -428,6 +429,7 @@ FReply SRaceStartMenu::SetLaps(uint32 Laps)
 
 FReply SRaceStartMenu::StartSelected()
 {
+    if (!(Shown == Setup())) bConfirmRestart = false; // the second press is for the race that was asked about
     Refresh();
     if (Reason) return FReply::Handled();
     if (bSeriesNeedsRestart)
