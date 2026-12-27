@@ -1940,7 +1940,7 @@ impl Driver {
                 match asked.target {
                     None => (target_offset, target_owner),
                     Some(to) => {
-                        let u = crate::share::place(obs.trajectory, obs.corridor, s_p).0;
+                        let u = crate::share::place(obs.track, obs.trajectory, obs.corridor, s_p).0;
                         share_request = Some((to, asked.beside));
                         (crate::share::offset(to, u), PathOwner::Racecraft)
                     }

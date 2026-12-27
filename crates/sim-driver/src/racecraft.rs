@@ -50,6 +50,8 @@ const IN_LANE_SLACK_M: f64 = 0.15;
 /// Following distance of the comparison: a fixed part [m] and a time [s].
 const FOLLOW_GAP_M: f64 = 1.5;
 const FOLLOW_TIME_S: f64 = 0.35;
+/// ... and the least gap held by a driver who is closer than that now [m].
+const FOLLOW_LEAST_M: f64 = 0.5;
 /// Braking used to get there, and the most a car can brake [m/s^2].
 const FOLLOW_DECEL: f64 = 6.0;
 /// Running into a car within this time makes the present path worse by this much [s].
@@ -106,6 +108,9 @@ const TOUCH_S: f64 = 0.8;
 /// How far ahead the room beside a car is watched [s] (in steps).
 const WATCH_S: f64 = 2.0;
 const WATCH_STEPS: usize = 10;
+/// The field is round the car: somebody within this time ahead or behind [s].
+const CROWD_AHEAD_S: f64 = 1.0;
+const CROWD_BEHIND_S: f64 = 0.5;
 /// A car beside is remembered for this long after the overlap [ticks].
 const LATCH_TICKS: u64 = 30;
 /// Where the line leaves less than this share of the road on a side, nobody goes there.
@@ -266,11 +271,11 @@ impl Neighbour {
     pub(crate) fn new(g: &Ground<'_>, c: &PerceivedCar, ego: (f64, f64)) -> Neighbour {
         let s = g.track.wrap_s(g.s + c.ds);
         let line = |x: f64| g.trajectory.t_at(g.track.wrap_s(s + x));
-        let (u, w) = share::place(g.trajectory, g.corridor, s);
+        let (u, w) = share::place(g.track, g.trajectory, g.corridor, s);
         let (widths, rest) = share::widths_of(c.t - line(0.0), u, w);
         // What the widths already say about the way across.
         let along = |x: f64| {
-            let u = share::place(g.trajectory, g.corridor, g.track.wrap_s(s + x)).0;
+            let u = share::place(g.track, g.trajectory, g.corridor, g.track.wrap_s(s + x)).0;
             line(x) + share::offset(widths, u)
         };
         let drift = c.t_dot - c.s_dot * (along(4.0) - along(-4.0)) / 8.0;
@@ -288,7 +293,7 @@ impl Neighbour {
     /// Track-local `t` after `tau` [s] if it goes on as it is seen now.
     fn t_at(&self, g: &Ground<'_>, tau: f64) -> f64 {
         let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
-        let u = share::place(g.trajectory, g.corridor, s).0;
+        let u = share::place(g.track, g.trajectory, g.corridor, s).0;
         g.trajectory.t_at(s)
             + share::offset(self.widths, u)
             + self.rest
@@ -317,7 +322,7 @@ impl Neighbour {
             .iter()
             .map(|&tau| {
                 let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
-                let u = share::place(g.trajectory, g.corridor, s).0;
+                let u = share::place(g.track, g.trajectory, g.corridor, s).0;
                 let (here, far) = if side > 0.0 {
                     (u, 1.0 - u)
                 } else {
@@ -415,7 +420,7 @@ pub(crate) fn share_state(g: &Ground<'_>, path: Option<&LateralPath>) -> ShareSt
         Some(LateralPath::Share(p)) => p.state(g.track, g.s),
         Some(p) => {
             let (q, q1, q2) = (p.dt(g.track, g.s), p.dt1(g.track, g.s), p.dt2(g.track, g.s));
-            let (u, w) = share::place(g.trajectory, g.corridor, g.track.wrap_s(g.s));
+            let (u, w) = share::place(g.track, g.trajectory, g.corridor, g.track.wrap_s(g.s));
             let ((r, l), _) = share::widths_of(q, u, w);
             // The derivatives of the widths start at zero; the line's own are taken from a path.
             let held = ShareState {
@@ -572,6 +577,10 @@ pub struct RacecraftTrace {
     pub need: f64,
     /// The observed braking of that car, its expected loss of speed in half a second.
     pub fear: (f64, f64, bool),
+    /// The option beside a car that came closest and was dropped because it does not pay: seconds
+    /// until it is beside, seconds gained on going on, side of the car, lowest share of the own
+    /// speed on the line. All zero: none was dropped.
+    pub unpaid: (f64, f64, f64, f64),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -697,11 +706,18 @@ impl Road {
             lo: Vec::with_capacity(GRID_N),
             hi: Vec::with_capacity(GRID_N),
         };
+        // The grid's spacing is the one the smoothing asks for.
+        let raw: Vec<f64> = (0..GRID_N + 2 * share::SMOOTH)
+            .map(|n| {
+                let x = (n as f64 - share::SMOOTH as f64) * GRID_M - GRID_BACK_M;
+                share::line_place(i.trajectory, i.corridor, i.track.wrap_s(i.s + x)).0
+            })
+            .collect();
         for n in 0..GRID_N {
             let s = i.track.wrap_s(i.s - GRID_BACK_M + n as f64 * GRID_M);
             let t = i.trajectory.t_at(s);
             let (lo, hi) = share::bounds(i.corridor, t, s);
-            r.u.push((t - lo) / (hi - lo).max(1e-6));
+            r.u.push(share::smoothed(|m| raw[n + m]));
             r.t.push(t);
             r.v.push(i.profile.v_at(s));
             r.k.push(i.trajectory.curvature_at(s));
@@ -737,6 +753,8 @@ struct Outcome {
     meets: bool,
     /// ... or how long it still takes to get there at this rate [s].
     needs: f64,
+    /// Lowest speed its bend allows, as a share of the own speed on the line (telemetry).
+    share: f64,
     /// The car that held the ego up first.
     limiter: Option<u32>,
     refused: Option<usize>,
@@ -1079,7 +1097,9 @@ impl Racecraft {
                     .min(c.a + ACCEL_RAMP * (k as f64 + 1.0) * DT);
                 let mut w = (c.pace * Road::at(&road.v, x)).min(v + a * DT);
                 if let Some(m) = lead[n] {
-                    w = w.min(follow_speed(prev[m].0 - x - cars[m].hl - c.hl, prev[m].1));
+                    let reach = cars[m].hl + c.hl;
+                    let now = cars[m].x - c.x - reach;
+                    w = w.min(follow_speed(prev[m].0 - x - reach, prev[m].1, now));
                 }
                 let w = w.max(v - BRAKE_MAX * DT).max(0.0);
                 next.push((x + 0.5 * (v.min(w + 3.0) + w) * DT, w));
@@ -1110,6 +1130,7 @@ impl Racecraft {
             hit: None,
             meets: false,
             needs: f64::INFINITY,
+            share: 1.0,
             limiter: None,
             refused: None,
         };
@@ -1129,6 +1150,7 @@ impl Racecraft {
             if k_path.abs() > k_line.abs() {
                 w = w.min((PATH_UTIL * Self::table(&self.grip, v_line) / k_path.abs()).sqrt());
             }
+            o.share = o.share.min(w / (i.own_scale * v_line).max(1.0));
             // Speed along the line's stations: the inside is shorter, the outside longer.
             let shape = (1.0 - k_line * q).max(0.5);
             w = w.min(v + self.drive(v, k_path) * DT);
@@ -1156,7 +1178,7 @@ impl Racecraft {
                     }
                 }
                 if dx > 0.0 && room < IN_LANE_SLACK_M && dx - reach > -0.5 {
-                    let f = follow_speed(dx - reach, cv);
+                    let f = follow_speed(dx - reach, cv, c.x - reach);
                     if f < w {
                         w = f;
                         if o.limiter.is_none() && f < i.own_scale * v_line - 0.5 {
@@ -1359,7 +1381,7 @@ impl Racecraft {
             let w = (0..=6)
                 .map(|n| {
                     let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
-                    share::place(i.trajectory, i.corridor, s).1
+                    share::place(i.track, i.trajectory, i.corridor, s).1
                 })
                 .fold(f64::INFINITY, f64::min);
             share::fitted(to, w)
@@ -1571,6 +1593,7 @@ impl Racecraft {
         let holding = self.commit.is_some_and(|c| c.rival.is_some());
         let mut best: Option<(f64, Widths, Option_, Option<(u32, f64)>)> = None;
         let mut line_time = None;
+        let mut unpaid: Option<(f64, f64, f64, f64)> = None;
         let refused = self.counters.refused;
         self.trace.options = options.len() as u8;
         for (to, kind, rival) in options {
@@ -1604,6 +1627,10 @@ impl Racecraft {
                 && rival.is_some()
                 && !(o.time < keep.time && o.leads_past(BEGINS_S))
             {
+                if unpaid.is_none_or(|u| o.needs < u.0) {
+                    let side = rival.map_or(0.0, |r| r.1);
+                    unpaid = Some((o.needs, keep.time - o.time, side, o.share));
+                }
                 continue;
             }
             if kind == Option_::Line {
@@ -1630,13 +1657,19 @@ impl Racecraft {
             best_kind: best.map_or(0, |b| b.2 as u8 + 1),
             hit: keep.hit.unwrap_or(f64::NAN),
             meets: keep.leads_past(GOES_ON_S),
+            unpaid: unpaid.unwrap_or_default(),
             gained: keep.gained,
             refused: [0, 1, 2].map(|n| (self.counters.refused[n] - refused[n]) as u8),
             ..self.trace
         };
-        // Holding an offset has to lead past somebody (contract 3.2b, 5).
+        // Holding an offset has to lead past somebody (contract 3.2b, 5). On the opening lap a lane
+        // is kept without that, but not where there is no field round the car.
+        let crowded = i.opening
+            && i.cars
+                .iter()
+                .any(|c| c.ds < CROWD_AHEAD_S * i.v && c.ds > -CROWD_BEHIND_S * i.v);
         let idle = self.on(part::PAY)
-            && !i.opening
+            && !crowded
             && duty == (0.0, 0.0)
             && self.commit.is_some_and(|c| c.kind != Option_::Line)
             && line_time.is_some_and(|t| keep.time >= t || !keep.leads_past(GOES_ON_S));
@@ -1712,8 +1745,16 @@ impl<'a> RacecraftInput<'a> {
 }
 
 /// The speed from which the following distance of the comparison is still reached by braking.
-fn follow_speed(gap: f64, lead: f64) -> f64 {
-    let room = gap - FOLLOW_GAP_M - FOLLOW_TIME_S * lead;
+/// `now` is the gap at the start: a driver who is already closer than that holds what it has, it
+/// does not brake to open it.
+fn follow_speed(gap: f64, lead: f64, now: f64) -> f64 {
+    let wanted = FOLLOW_GAP_M + FOLLOW_TIME_S * lead;
+    let room = gap
+        - if now > 0.0 {
+            wanted.min(now.max(FOLLOW_LEAST_M))
+        } else {
+            wanted
+        };
     if room > 0.0 {
         lead + (2.0 * FOLLOW_DECEL * room).sqrt()
     } else {
@@ -1995,7 +2036,8 @@ mod tests {
     /// Where the line goes from one edge of the road to the other within 100 m: `(station, side)`,
     /// `side` +1 where it starts at the right edge.
     fn crossings(b: &Bench) -> Vec<(f64, f64)> {
-        let u = |s: f64| crate::share::place(&b.trajectory, &b.corridor, b.track.wrap_s(s)).0;
+        let u =
+            |s: f64| crate::share::place(&b.track, &b.trajectory, &b.corridor, b.track.wrap_s(s)).0;
         let mut out: Vec<(f64, f64)> = Vec::new();
         for n in 0..(b.track.length() / 10.0) as usize {
             let s = 10.0 * n as f64;
@@ -2015,7 +2057,7 @@ mod tests {
         out.iter_mut()
             .for_each(|c| c.0 = b.track.wrap_s(c.0 - 50.0));
         out.retain(|&(s, side)| {
-            let (u, w) = crate::share::place(&b.trajectory, &b.corridor, s);
+            let (u, w) = crate::share::place(&b.track, &b.trajectory, &b.corridor, s);
             w * if side > 0.0 { 1.0 - u } else { u } > 2.7
         });
         assert!(out.len() >= 6, "{out:?}");
@@ -2037,7 +2079,7 @@ mod tests {
             let i = b.input(0, v, &[], &level);
             let mut g = i.ground();
             g.s = b.track.wrap_s(s);
-            let (u, w) = crate::share::place(&b.trajectory, &b.corridor, g.s);
+            let (u, w) = crate::share::place(&b.track, &b.trajectory, &b.corridor, g.s);
             let (to, _) = crate::share::widths_of(q, u, w);
             let from = ShareState {
                 r: (to.0, 0.0, 0.0),
@@ -2145,7 +2187,7 @@ mod tests {
         let b = bench();
         let level = |_: u32| 0.0;
         let s = b.track.wrap_s(S);
-        let (u, w) = crate::share::place(&b.trajectory, &b.corridor, s);
+        let (u, w) = crate::share::place(&b.track, &b.trajectory, &b.corridor, s);
         let ego = crate::interaction::EgoBody {
             half_length: 2.3,
             half_width: 1.0,
@@ -2191,7 +2233,13 @@ mod tests {
         for (s, side) in crossings(&b) {
             // Each with the share it needs beside the two others, not with a leap to it.
             let q = |x: f64, right: f64, left: f64| {
-                let u = crate::share::place(&b.trajectory, &b.corridor, b.track.wrap_s(s + x)).0;
+                let u = crate::share::place(
+                    &b.track,
+                    &b.trajectory,
+                    &b.corridor,
+                    b.track.wrap_s(s + x),
+                )
+                .0;
                 crate::share::offset(
                     if side > 0.0 {
                         (right, left)

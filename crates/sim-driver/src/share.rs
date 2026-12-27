@@ -9,6 +9,10 @@
 //! which as an offset from the line is `q = R (1 - u) - L u`. Inside the road at every station by
 //! construction; and two cars that each leave the other `d` are exactly `d` apart everywhere.
 //!
+//! The place `u` is taken smoothed over some 15 m each way. Squeezing the line itself would give back
+//! a part of what it straightens out of the road: at a short kink a car beside another one would
+//! have to turn as sharply as the road does there, where the line hardly bends at all.
+//!
 //! `R` and `L` move as quintics (C2 also when they are changed on the way). A third quintic carries
 //! what a path taken over from another owner holds and a share cannot.
 
@@ -35,12 +39,49 @@ pub(crate) fn bounds(corridor: &Corridor, t_line: f64, s: f64) -> (f64, f64) {
     )
 }
 
-/// Where the line lies between the right (0) and the left (1) edge, and the usable width [m].
-pub(crate) fn place(trajectory: &Trajectory, corridor: &Corridor, s: f64) -> (f64, f64) {
+/// Where the line itself lies between the right (0) and the left (1) edge, and the usable width [m].
+pub(crate) fn line_place(trajectory: &Trajectory, corridor: &Corridor, s: f64) -> (f64, f64) {
     let t = trajectory.t_at(s);
     let (lo, hi) = bounds(corridor, t, s);
     let w = (hi - lo).max(1e-6);
     ((t - lo) / w, w)
+}
+
+/// Samples each way of the smoothing, [`STEP_M`] apart.
+pub(crate) const SMOOTH: usize = 4;
+/// Their weights from the middle outwards: a bell curve with a standard deviation of [`STEP_M`].
+/// Written out, as `exp` need not give the same last bit on every platform.
+const WEIGHTS: [f64; SMOOTH + 1] = [
+    1.0,
+    0.6065306597126334,
+    0.1353352832366127,
+    0.011108996538242306,
+    0.00033546262790251185,
+];
+
+/// The middle of `2 * SMOOTH + 1` places, [`STEP_M`] apart, smoothed.
+pub(crate) fn smoothed(u: impl Fn(usize) -> f64) -> f64 {
+    let (mut sum, mut all) = (0.0, 0.0);
+    for n in 0..=2 * SMOOTH {
+        let w = WEIGHTS[n.abs_diff(SMOOTH)];
+        sum += w * u(n);
+        all += w;
+    }
+    sum / all
+}
+
+/// The smoothed place of the line on the road, and the usable width [m].
+pub(crate) fn place(
+    track: &Track,
+    trajectory: &Trajectory,
+    corridor: &Corridor,
+    s: f64,
+) -> (f64, f64) {
+    let u = smoothed(|n| {
+        let s = track.wrap_s(s + (n as f64 - SMOOTH as f64) * STEP_M);
+        line_place(trajectory, corridor, s).0
+    });
+    (u, line_place(trajectory, corridor, s).1)
 }
 
 /// The two widths `(right, left)` [m].
@@ -85,8 +126,6 @@ pub struct SharePath {
     step: f64,
     /// `u` and its first two derivatives by station.
     u: [[f32; 3]; STATIONS],
-    /// The usable width by station [m].
-    w: [f32; STATIONS],
     /// The offset the widths stand for where the car is now [m].
     here: f64,
 }
@@ -104,21 +143,22 @@ fn table(
     trajectory: &Trajectory,
     corridor: &Corridor,
     s: f64,
-) -> (i64, f64, [[f32; 3]; STATIONS], [f32; STATIONS]) {
+) -> (i64, f64, [[f32; 3]; STATIONS]) {
     let count = (track.length() / STEP_M).round().max(1.0);
     let step = track.length() / count;
     let first = (track.wrap_s(s) / step).floor() as i64 - BEHIND;
+    let raw: [f64; STATIONS + 2 * SMOOTH + 2] = std::array::from_fn(|n| {
+        let k = (first + n as i64 - SMOOTH as i64 - 1).rem_euclid(count as i64);
+        line_place(trajectory, corridor, k as f64 * step).0
+    });
     let at = |n: i64| {
-        let k = (first + n).rem_euclid(count as i64);
-        place(trajectory, corridor, k as f64 * step)
+        let n = (n + 1) as usize;
+        smoothed(|m| raw[n + m])
     };
     let mut u = [[0.0_f32; 3]; STATIONS];
-    let mut w = [0.0_f32; STATIONS];
-    let (mut a, (mut b, mut wide)) = (at(-1).0, at(0));
-    for (n, (out, width)) in u.iter_mut().zip(w.iter_mut()).enumerate() {
-        let (c, next) = at(n as i64 + 1);
-        *width = wide as f32;
-        wide = next;
+    let (mut a, mut b) = (at(-1), at(0));
+    for (n, out) in u.iter_mut().enumerate() {
+        let c = at(n as i64 + 1);
         *out = [
             b as f32,
             ((c - a) / (2.0 * step)) as f32,
@@ -126,7 +166,7 @@ fn table(
         ];
         (a, b) = (b, c);
     }
-    (first, step, u, w)
+    (first, step, u)
 }
 
 fn constant(y: f64) -> R5b {
@@ -144,7 +184,7 @@ impl SharePath {
         to: Widths,
         h: f64,
     ) -> Option<SharePath> {
-        let (first, step, u, w) = table(track, trajectory, corridor, s);
+        let (first, step, u) = table(track, trajectory, corridor, s);
         let go = |x: (f64, f64, f64), y: f64| R5b::build_free(x.0, x.1, x.2, y, h);
         Some(SharePath {
             start_s: track.wrap_s(s),
@@ -154,7 +194,6 @@ impl SharePath {
             first,
             step,
             u,
-            w,
             here: offset(to, f64::from(u[BEHIND as usize][0])),
         })
     }
@@ -174,7 +213,7 @@ impl SharePath {
         if (here - self.first).rem_euclid(n) <= BEHIND + 4 {
             return;
         }
-        (self.first, self.step, self.u, self.w) = table(track, trajectory, corridor, s);
+        (self.first, self.step, self.u) = table(track, trajectory, corridor, s);
         if self.is_complete(track, s) {
             let (r, l) = self.widths();
             (self.start_s, self.r, self.l, self.e) = (
@@ -222,19 +261,6 @@ impl SharePath {
         }
     }
 
-    fn width(&self, track: &Track, s: f64) -> f64 {
-        let n = (track.length() / self.step).round() as i64;
-        let x = track.wrap_s(s) / self.step;
-        let k = (x.floor() as i64 - self.first).rem_euclid(n) as usize;
-        let k = if k > n as usize - 8 {
-            0
-        } else {
-            k.min(STATIONS - 2)
-        };
-        let (a, b) = (f64::from(self.w[k]), f64::from(self.w[k + 1]));
-        a + (x - x.floor()) * (b - a)
-    }
-
     /// The line's place on the road with two derivatives: a quintic between the stations.
     fn place(&self, track: &Track, s: f64) -> (f64, f64, f64) {
         let n = (track.length() / self.step).round() as i64;
@@ -274,22 +300,15 @@ impl SharePath {
         )
     }
 
-    /// Curvature of the path. Squeezed by the widths, it bends as much as the line where they are
-    /// nothing and as the road where they take all of it. The second difference of the line's place
-    /// is not used: it differs from the line's own curvature by enough to steer a car off at speed.
+    /// Curvature of the path: the line's own, what the offset bends by itself, and the difference of
+    /// the radius that far beside the line. (The place is smoothed, so its second difference is as
+    /// good as the line's own curvature.)
     pub(crate) fn kappa(&self, track: &Track, trajectory: &Trajectory, s: f64) -> f64 {
-        let p = self.state(track, s);
-        let (u, u1, _) = self.place(track, s);
-        let ((r, r1, r2), (l, l1, l2)) = (p.r, p.l);
+        let (q, _, bend) = self.eval(track, s);
         let line = trajectory.t_at(s);
-        let t = line + r * (1.0 - u) - l * u + p.e.0;
         let road = track.frame_at(s).curvature;
         let beside = |t: f64| road / (1.0 - road * t).max(0.5);
-        let squeezed = ((r + l) / self.width(track, s).max(1.0)).clamp(0.0, 1.0);
-        beside(t) + (1.0 - squeezed) * (trajectory.curvature_at(s) - beside(line)) + r2 * (1.0 - u)
-            - l2 * u
-            - 2.0 * (r1 + l1) * u1
-            + p.e.2
+        trajectory.curvature_at(s) + beside(line + q) - beside(line) + bend
     }
 }
 
