@@ -767,7 +767,9 @@ pub mod ffi {
     /// `sim_race_surfaces`・`sim_race_create_with_weather`・`sim_race_wheel_brake_slip`・
     /// `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
     /// `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
-    pub const SIM_FFI_ABI_VERSION: u32 = 4;
+    /// レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
+    /// `sim_race_setup_field`）を足して 5。
+    pub const SIM_FFI_ABI_VERSION: u32 = 5;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
 
@@ -945,6 +947,14 @@ pub mod ffi {
     pub struct SimRace {
         inner: sim_session::RaceSession,
     }
+
+    #[cfg(test)]
+    impl SimRace {
+        pub(crate) fn inner_for_test(&self) -> &sim_session::RaceSession {
+            &self.inner
+        }
+    }
+
     /// Solver-sampled surface contact and tyre use, visual telemetry only.
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
@@ -1191,7 +1201,7 @@ pub mod ffi {
             E::Vehicle(_) => SIM_ERR_VEHICLE,
             E::Pit(_) => SIM_ERR_PIT,
             E::Grid(_) => SIM_ERR_GRID,
-            E::WeatherNotSupported => SIM_ERR_INVALID_ARGUMENT,
+            E::WeatherNotSupported | E::ClassMismatch => SIM_ERR_INVALID_ARGUMENT,
             E::World(_) | E::Wiring(_) | E::OvertakingLine(_) => SIM_ERR_WORLD,
         }
     }
@@ -1905,6 +1915,316 @@ pub mod ffi {
                 SIM_ERR_PANIC
             }
         }
+    }
+
+    /// Weather and time of day of a race ([`SimRaceSetupV2::conditions`]).
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SimRaceConditions {
+        /// `sizeof(SimRaceConditions)`. A later version may append fields.
+        pub size: u32,
+        /// 0 dry, 1 light rain.
+        pub weather: u32,
+        /// Start time in minutes after midnight, `UINT32_MAX` for the usual light.
+        pub start_minute: u32,
+        /// 0.
+        pub reserved: u32,
+    }
+
+    /// The shape of a race (`sim_session::race_setup::RaceSetup`). Zero counts and
+    /// `conditions == NULL` are the usual ones.
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimRaceSetupV2 {
+        /// `sizeof(SimRaceSetupV2)`. A later version may append fields.
+        pub size: u32,
+        /// 0 GT3, 1 Formula, 2 Road Sport, 3 mixed classes.
+        pub klass: u32,
+        /// Cars on the grid, 1 to 24.
+        pub field_size: u32,
+        /// 0 the usual cars, 1 the older GT3 field of three models, 2 the counts below.
+        pub lineup: u32,
+        /// 0 the usual order, 1 shuffled.
+        pub grid: u32,
+        /// Racing laps.
+        pub total_laps: u32,
+        /// 0 by the race length, 1 none, 2 optional, 3 one mandatory stop.
+        pub pit: u32,
+        /// Severe contacts have consequences (`sim_race_enable_contact_consequence`).
+        pub contact_damage: u32,
+        /// The race belongs to a series.
+        pub series: u32,
+        /// `SIM_ARM_*`. Road Sport has no strategists whatever this says.
+        pub arm: u32,
+        /// As [`SimRaceSetup::follow_gap_dr`].
+        pub follow_gap_dr: u32,
+        /// As [`SimRaceSetup::follow_gap_geom`].
+        pub follow_gap_geom: u32,
+        /// The race seed.
+        pub seed: u64,
+        /// Cars of every GT3 model (five used).
+        pub gt3_counts: [u8; 8],
+        /// Cars of every road family (17 used).
+        pub road_counts: [u8; 24],
+        /// Weather and time of day, or null.
+        pub conditions: *const SimRaceConditions,
+    }
+
+    /// One place on the grid.
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SimFieldSlot {
+        /// The class of the car: 0 GT3, 1 Formula, 2 Road Sport.
+        pub klass: u32,
+        /// GT3 body style, road family, or 0.
+        pub model: u32,
+    }
+
+    /// Reads the caller's setup. A value outside its list is an argument error, not a reason:
+    /// the screen never sends one.
+    ///
+    /// # Safety
+    /// `setup` is null or a readable `SimRaceSetupV2`; its `conditions` null or readable.
+    unsafe fn read_setup(
+        setup: *const SimRaceSetupV2,
+    ) -> Result<(SimRaceSetupV2, sim_session::race_setup::RaceSetup), String> {
+        use sim_session::race_setup as rs;
+        if setup.is_null() {
+            return Err("setup is null".into());
+        }
+        // SAFETY: a readable POD by contract; the size is read first.
+        if (unsafe { ptr::read(setup as *const u32) } as usize)
+            < std::mem::size_of::<SimRaceSetupV2>()
+        {
+            return Err("SimRaceSetupV2.size is too small".into());
+        }
+        let v = unsafe { ptr::read(setup) };
+        let mut conditions = rs::RaceConditions::default();
+        if !v.conditions.is_null() {
+            if (unsafe { ptr::read(v.conditions as *const u32) } as usize)
+                < std::mem::size_of::<SimRaceConditions>()
+            {
+                return Err("SimRaceConditions.size is too small".into());
+            }
+            let c = unsafe { ptr::read(v.conditions) };
+            conditions.rain = match c.weather {
+                0 => false,
+                1 => true,
+                w => return Err(format!("unknown weather {w}")),
+            };
+            conditions.start_minute = (c.start_minute != u32::MAX).then_some(c.start_minute);
+        }
+        let flag = |name: &str, x: u32| match x {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(format!("{name} must be 0 or 1, got {x}")),
+        };
+        for (name, x) in [
+            ("contact_damage", v.contact_damage),
+            ("follow_gap_dr", v.follow_gap_dr),
+            ("follow_gap_geom", v.follow_gap_geom),
+        ] {
+            flag(name, x)?;
+        }
+        if v.gt3_counts[rs::GT3_MODEL_COUNT..].iter().any(|&c| c != 0)
+            || v.road_counts[sim_session::ROAD_FAMILY_COUNT..]
+                .iter()
+                .any(|&c| c != 0)
+        {
+            return Err("cars of a model that does not exist".into());
+        }
+        let out = rs::RaceSetup {
+            class: match v.klass {
+                0 => rs::RaceClass::Gt3,
+                1 => rs::RaceClass::Formula,
+                2 => rs::RaceClass::Road,
+                3 => rs::RaceClass::Mixed,
+                x => return Err(format!("unknown class {x}")),
+            },
+            field_size: v.field_size,
+            lineup: match v.lineup {
+                0 => rs::Lineup::Auto,
+                1 => rs::Lineup::AutoThree,
+                2 => rs::Lineup::Counts,
+                x => return Err(format!("unknown lineup {x}")),
+            },
+            gt3_counts: std::array::from_fn(|i| v.gt3_counts[i]),
+            road_counts: std::array::from_fn(|i| v.road_counts[i]),
+            grid: if flag("grid", v.grid)? {
+                rs::GridOrder::Shuffled
+            } else {
+                rs::GridOrder::Usual
+            },
+            laps: v.total_laps,
+            pit: match v.pit {
+                0 => rs::PitChoice::Auto,
+                1 => rs::PitChoice::None,
+                2 => rs::PitChoice::Optional,
+                3 => rs::PitChoice::Mandatory,
+                x => return Err(format!("unknown pit rule {x}")),
+            },
+            conditions,
+            series: flag("series", v.series)?,
+        };
+        Ok((v, out))
+    }
+
+    /// Whether the race can be started: [`SIM_OK`] with `*reason == 0`, or with the number of the
+    /// reason why not ([`sim_race_setup_reason`]). `frame_bytes` is the size of one recorded frame
+    /// of the caller, 0 to leave the recording out. No race is built.
+    ///
+    /// # Safety
+    /// `setup` is a readable `SimRaceSetupV2` (its `conditions` null or readable); `reason` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_setup_check(
+        setup: *const SimRaceSetupV2,
+        frame_bytes: u32,
+        reason: *mut u32,
+    ) -> i32 {
+        if reason.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        guarded(|| {
+            // SAFETY: by the caller's contract.
+            match unsafe { read_setup(setup) } {
+                Ok((v, s)) => {
+                    let why = sim_session::race_setup::check(&s, v.seed, frame_bytes)
+                        .map_or_else(|r| r as u32, |()| 0);
+                    // SAFETY: checked above.
+                    unsafe { ptr::write(reason, why) };
+                    SIM_OK
+                }
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
+    /// The words for a reason of [`sim_race_setup_check`] (static, NUL-terminated, English);
+    /// empty for a number that is no reason.
+    #[no_mangle]
+    pub extern "C" fn sim_race_setup_reason(reason: u32) -> *const c_char {
+        static WORDS: std::sync::OnceLock<Vec<(u32, std::ffi::CString)>> =
+            std::sync::OnceLock::new();
+        const NONE: &CStr = c"";
+        WORDS
+            .get_or_init(|| {
+                (sim_session::race_setup::Reason::ALL.iter())
+                    .map(|r| {
+                        let text = std::ffi::CString::new(r.text()).expect("no NUL");
+                        (*r as u32, text)
+                    })
+                    .collect()
+            })
+            .iter()
+            .find(|(n, _)| *n == reason)
+            .map_or(NONE.as_ptr(), |(_, t)| t.as_ptr())
+    }
+
+    /// The cars of the grid, pole first, without building the race: the same ones
+    /// [`sim_race_create_from_setup`] builds. `cap` / `written` as [`sim_world_body_poses`].
+    ///
+    /// # Safety
+    /// As [`sim_race_setup_check`]; `out` has room for `cap` records, `written` is null or writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_setup_field(
+        setup: *const SimRaceSetupV2,
+        out: *mut SimFieldSlot,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        guarded(|| {
+            // SAFETY: by the caller's contract.
+            let race = unsafe { read_setup(setup) }.and_then(|(v, s)| {
+                sim_session::race_setup::resolve(&s, v.seed).map_err(|r| r.text().into())
+            });
+            match race {
+                Ok(race) => {
+                    let slots: Vec<SimFieldSlot> = (race.field.iter())
+                        .map(|s| SimFieldSlot {
+                            klass: s.class as u32,
+                            model: s.model as u32,
+                        })
+                        .collect();
+                    copy_to_buffer(slots, out, cap, written)
+                }
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
+    /// Builds the race of a `SimRaceSetupV2`. The races of today's menu are bit for bit those of
+    /// [`sim_race_create_with_weather`]. `vehicle_spec_json` is the spec the app passes for the
+    /// class today (Formula must be `formula_x`, the others must not).
+    ///
+    /// # Safety
+    /// The strings are NUL-terminated; `setup` as [`sim_race_setup_check`]; `out` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_from_setup(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        guarded(|| {
+            let build = || -> Result<sim_session::RaceSession, (i32, String)> {
+                let bad = |e: String| (SIM_ERR_INVALID_ARGUMENT, e);
+                // SAFETY: by the caller's contract.
+                let (v, s) = unsafe { read_setup(setup) }.map_err(bad)?;
+                let mut race = sim_session::race_setup::resolve(&s, v.seed)
+                    .map_err(|r| bad(r.text().into()))?;
+                race.config.follow_gap_dr = v.follow_gap_dr == 1;
+                race.config.follow_gap_geom = v.follow_gap_geom == 1;
+                let arm = sim_session::StrategyArm::from_code(v.arm)
+                    .ok_or_else(|| bad(format!("unknown arm {}", v.arm)))?;
+                if s.class != sim_session::race_setup::RaceClass::Road {
+                    race.arm = arm;
+                }
+                // SAFETY: by the caller's contract.
+                let (t, spec, p) = unsafe {
+                    (
+                        str_from_c(track_json),
+                        str_from_c(vehicle_spec_json),
+                        str_from_c(pit_json),
+                    )
+                };
+                let text = |e: FfiError| (SIM_ERR_INVALID_ARGUMENT, e.to_string());
+                let mut session = sim_session::RaceSession::new_from_resolved(
+                    t.map_err(text)?,
+                    spec.map_err(text)?,
+                    p.map_err(text)?,
+                    v.seed,
+                    &race,
+                )
+                .map_err(|e| (race_code_for(&e), e.to_string()))?;
+                if v.contact_damage == 1 {
+                    session.configure_contact_consequence(true);
+                }
+                Ok(session)
+            };
+            match build() {
+                Ok(session) => {
+                    // SAFETY: checked above.
+                    unsafe { ptr::write(out, Box::into_raw(Box::new(SimRace { inner: session }))) };
+                    SIM_OK
+                }
+                Err((code, msg)) => {
+                    set_last_error(msg);
+                    code
+                }
+            }
+        })
     }
 
     /// Install the optional static venue before the first race tick.
@@ -3287,6 +3607,205 @@ mod race_tests {
             let config = sim_session::Pb2Config::app_gt3(mixed == 3, 5).with_desktop_pits();
             assert_eq!(config_from_setup(&st).unwrap().0, config, "mixed={mixed}");
             ffi_race_matches_session(st, config, Some(venue), 2400);
+        }
+    }
+
+    fn setup_v2(klass: u32, laps: u32, seed: u64) -> SimRaceSetupV2 {
+        SimRaceSetupV2 {
+            size: std::mem::size_of::<SimRaceSetupV2>() as u32,
+            klass,
+            field_size: 24,
+            lineup: 0,
+            grid: 0,
+            total_laps: laps,
+            pit: 0,
+            contact_damage: 0,
+            series: 0,
+            arm: SIM_ARM_ALL,
+            follow_gap_dr: 1,
+            follow_gap_geom: 1,
+            seed,
+            gt3_counts: [0; 8],
+            road_counts: [0; 24],
+            conditions: ptr::null(),
+        }
+    }
+
+    const FORMULA: &str = include_str!("../../../assets/vehicles/formula_x.spec.json");
+
+    /// Positions, speeds, fuel and tyres of every car, as bits.
+    fn everything(race: *mut SimRace) -> Vec<String> {
+        // SAFETY: a live race of this test.
+        let r = unsafe { &*race }.inner_for_test();
+        let mut out: Vec<String> = r.car_status().iter().map(|c| format!("{c:?}")).collect();
+        out.extend((r.world().vehicles().iter()).map(|e| format!("{:?}", e.vehicle.state())));
+        out
+    }
+
+    /// The race setup of a race of today's menu is that race, bit for bit (contract, chapter 12).
+    /// The settings of all twelve are compared in `sim-session`; here one race of every class runs.
+    #[test]
+    fn setup_v2_gives_the_races_of_the_menu() {
+        let venue = CString::new(include_str!(
+            "../../../assets/tracks/aoyama_ring.venue.json"
+        ));
+        let venue = venue.unwrap();
+        let (t, gt, p) = cstrings();
+        let formula = CString::new(FORMULA).unwrap();
+        for (klass, mixed, laps, weather) in [(0, 3, 5, 0u32), (1, 0, 8, 0), (2, 4, 8, 1)] {
+            let spec = if klass == 1 { &formula } else { &gt };
+            let mut st = setup(SIM_PRESET_APP, mixed, 1, 1, 57_631, laps);
+            if klass == 2 {
+                st.arm = SIM_ARM_NONE;
+            }
+            let conditions = SimRaceConditions {
+                size: std::mem::size_of::<SimRaceConditions>() as u32,
+                weather,
+                start_minute: u32::MAX,
+                reserved: 0,
+            };
+            let mut v2 = setup_v2(klass, laps, 57_631);
+            v2.conditions = &conditions;
+            let (mut old, mut new) = (ptr::null_mut(), ptr::null_mut());
+            // SAFETY: live strings and setups, writable handles, destroyed once.
+            unsafe {
+                let (tp, sp, pp) = (t.as_ptr(), spec.as_ptr(), p.as_ptr());
+                assert_eq!(
+                    sim_race_create_with_weather(tp, sp, pp, &st, weather, &mut old),
+                    SIM_OK,
+                    "{}",
+                    last_error()
+                );
+                let rc = sim_race_create_from_setup(tp, sp, pp, &v2, &mut new);
+                assert_eq!(rc, SIM_OK, "{}", last_error());
+                for r in [old, new] {
+                    assert_eq!(sim_race_set_venue(r, venue.as_ptr()), SIM_OK);
+                }
+                assert_eq!(everything(old), everything(new));
+                for _ in 0..4 {
+                    for r in [old, new] {
+                        assert_eq!(sim_race_step(r, 600), SIM_OK);
+                    }
+                    assert_eq!(everything(old), everything(new), "class {klass}");
+                }
+                sim_race_destroy(old);
+                sim_race_destroy(new);
+            }
+        }
+    }
+
+    /// Fields of 1, 2, 12 and 23 cars: built, read through every reader, and one lap long.
+    #[test]
+    fn setup_v2_small_fields_run_a_lap() {
+        let (t, gt, p) = cstrings();
+        let formula = CString::new(FORMULA).unwrap();
+        for (n, klass) in [(1u32, 0u32), (2, 1), (12, 2), (23, 0)] {
+            let spec = if klass == 1 { &formula } else { &gt };
+            let mut v2 = setup_v2(klass, 8, 9);
+            v2.field_size = n;
+            let mut race = ptr::null_mut();
+            // SAFETY: live strings and buffers of 24 records, one race destroyed once.
+            unsafe {
+                let rc = sim_race_create_from_setup(
+                    t.as_ptr(),
+                    spec.as_ptr(),
+                    p.as_ptr(),
+                    &v2,
+                    &mut race,
+                );
+                assert_eq!(rc, SIM_OK, "{}", last_error());
+                assert_eq!(sim_race_vehicle_count(race), n);
+                let mut slots = [SimFieldSlot { klass: 9, model: 9 }; 24];
+                let mut got = 0;
+                assert_eq!(
+                    sim_race_setup_field(&v2, slots.as_mut_ptr(), 24, &mut got),
+                    SIM_OK
+                );
+                assert_eq!(got, n);
+                let r = (*race).inner_for_test();
+                assert!(slots[..n as usize].iter().all(|s| s.klass == klass));
+                assert_eq!(r.cars(), n as usize);
+                let mut ticks = 0;
+                while !(*race)
+                    .inner_for_test()
+                    .car_status()
+                    .iter()
+                    .all(|c| c.laps >= 2)
+                {
+                    assert_eq!(sim_race_step(race, 600), SIM_OK, "{}", last_error());
+                    ticks += 600;
+                    let mut rows = [std::mem::MaybeUninit::<SimCarStatus>::uninit(); 24];
+                    let mut order = [0u32; 24];
+                    let mut surfaces = [SimRaceSurface::default(); 24];
+                    let mut slip = [SimWheelBrakeSlip::default(); 24];
+                    let mut rpm = [0.0f64; 24];
+                    let mut gears = [0i32; 24];
+                    let mut wheels = vec![
+                        SimPose {
+                            position: [0.0; 3],
+                            orientation: [0.0; 4]
+                        };
+                        96
+                    ];
+                    let mut counts = [0u32; 7];
+                    let c = counts.as_mut_ptr();
+                    for rc in [
+                        sim_race_car_status(race, rows.as_mut_ptr().cast(), 24, c),
+                        sim_race_classification(race, order.as_mut_ptr(), 24, c.add(1)),
+                        sim_race_surfaces(race, surfaces.as_mut_ptr(), 24, c.add(2)),
+                        sim_race_wheel_brake_slip(race, slip.as_mut_ptr(), 24, c.add(3)),
+                        sim_race_engine_rpm(race, rpm.as_mut_ptr(), 24, c.add(4)),
+                        sim_race_gears(race, gears.as_mut_ptr(), 24, c.add(5)),
+                        sim_race_wheel_poses(race, wheels.as_mut_ptr(), 96, c.add(6)),
+                    ] {
+                        assert_eq!(rc, SIM_OK, "{}", last_error());
+                    }
+                    assert_eq!(counts, [n, n, n, n, n, n, 4 * n]);
+                    assert!(ticks < 60 * 330, "{n} cars finish a lap");
+                }
+                sim_race_destroy(race);
+            }
+        }
+    }
+
+    #[test]
+    fn setup_v2_check_and_errors() {
+        let words = |r| unsafe { std::ffi::CStr::from_ptr(sim_race_setup_reason(r)) }.to_str();
+        let check = |s: &SimRaceSetupV2, bytes| {
+            let mut why = 99;
+            let rc = unsafe { sim_race_setup_check(s, bytes, &mut why) };
+            (rc, why)
+        };
+        let base = setup_v2(0, 5, 1);
+        assert_eq!(check(&base, 0), (SIM_OK, 0));
+        assert_eq!(words(0), Ok(""));
+        let mut s = base;
+        s.total_laps = 31;
+        assert_eq!(check(&s, 0), (SIM_OK, 7));
+        assert_eq!(words(7), Ok("Out of range"));
+        s = base;
+        s.klass = 3;
+        assert_eq!(check(&s, 0).1, 8);
+        s = base;
+        s.total_laps = 30;
+        assert_eq!(check(&s, 0).1, 0);
+        assert_eq!(check(&s, 20_000).1, 9);
+        // Not a choice of the screen: an error.
+        s = base;
+        s.pit = 9;
+        assert_eq!(check(&s, 0).0, SIM_ERR_INVALID_ARGUMENT);
+        s = base;
+        s.size = 8;
+        assert_eq!(check(&s, 0).0, SIM_ERR_INVALID_ARGUMENT);
+        // The spec has to fit the class, and a refused race leaves no handle.
+        let (t, gt, p) = cstrings();
+        let mut race = ptr::null_mut();
+        for v2 in [setup_v2(1, 5, 1), setup_v2(0, 2, 1)] {
+            let rc = unsafe {
+                sim_race_create_from_setup(t.as_ptr(), gt.as_ptr(), p.as_ptr(), &v2, &mut race)
+            };
+            assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT);
+            assert!(race.is_null() && !last_error().is_empty());
         }
     }
 

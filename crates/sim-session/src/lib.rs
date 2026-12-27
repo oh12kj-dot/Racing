@@ -25,6 +25,8 @@
 
 #![warn(missing_docs)]
 
+pub use race_setup::LengthRules;
+use race_setup::{short_race_rules, RaceClass, Resolved};
 use sim_core::{
     BlueFlagSignal, ControlInput, DriverModel, PitLaneDef, RacingLine, TrackCoord, VehicleId,
     World, STATIONARY_HOLD,
@@ -45,12 +47,13 @@ use std::sync::Arc;
 
 mod pass_watch;
 pub mod player;
+pub mod race_setup;
 mod team_pit;
 pub use player::{
     PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
 };
 
-/// Cars in a session (fixed, as the accepted race).
+/// Most cars in a session, and the cars of every race that is not built from a [`race_setup::RaceSetup`].
 pub const CARS: usize = 24;
 
 // One canonical mapping for the solver and all UE audio/visual consumers.
@@ -664,6 +667,8 @@ pub enum SessionError {
     Wiring(BlueFlagError),
     /// The selected weather is not available for this field.
     WeatherNotSupported,
+    /// The given vehicle spec is not the one of the class of the race setup.
+    ClassMismatch,
 }
 
 impl core::fmt::Display for SessionError {
@@ -680,6 +685,12 @@ impl core::fmt::Display for SessionError {
                 f,
                 "rain requires a GT3, Formula AX-26 or Road Sport spectator field"
             ),
+            SessionError::ClassMismatch => {
+                write!(
+                    f,
+                    "the vehicle spec does not belong to the class of the race setup"
+                )
+            }
         }
     }
 }
@@ -832,6 +843,9 @@ pub struct Pb2Config {
     /// Team-by-team pit calls (`docs/pit-team-strategy.md`). Read only for GT3, Road Sport or the formula
     /// stop, over 8 laps with `PitCallPolicy::Laps`; on in every preset. Off: staggered calls.
     pub team_pits: bool,
+    /// How the rules written for 5 and 8 laps read the race length. The presets keep
+    /// [`LengthRules::Product58`]; only [`race_setup::resolve`] chooses the other.
+    pub length_rules: LengthRules,
 }
 
 impl Default for Pb2Config {
@@ -871,6 +885,7 @@ impl Default for Pb2Config {
             green_pass_preparation: true,
             brisk_pit: true,
             team_pits: true,
+            length_rules: LengthRules::Product58,
         }
     }
 }
@@ -917,6 +932,7 @@ impl Pb2Config {
             green_pass_preparation: true,
             brisk_pit: true,
             team_pits: true,
+            length_rules: LengthRules::Product58,
         }
     }
 
@@ -966,6 +982,11 @@ impl Pb2Config {
 
     /// Road Sport shares the spectator distance/pit rules but keeps its field and tyres.
     pub fn app_road_laps(laps: u32) -> Self {
+        Self::road_race(if laps == 8 { 8 } else { 5 }).with_desktop_pits()
+    }
+
+    /// The road race of any length, without its pit rule.
+    pub(crate) fn road_race(laps: u32) -> Self {
         Self {
             spectator_road: true,
             tow_look: 3,
@@ -975,9 +996,8 @@ impl Pb2Config {
             late_brake_mode: 0,
             hot_wide: false,
             mistake_press_size: Some(0.40),
-            ..Self::app(false, if laps == 8 { 8 } else { 5 })
+            ..Self::app(false, laps)
         }
-        .with_desktop_pits()
     }
 
     /// Race format selected by the spectator menu. Keep the low-level presets
@@ -1283,6 +1303,43 @@ impl RaceSession {
         } else {
             arm
         };
+        Self::build(track_json, spec_json, pit_json, seed, arm, config, None)
+    }
+
+    /// Builds the race of a [`race_setup::RaceSetup`]. The settings are taken as resolved: nothing
+    /// is rounded or replaced. `spec_json` is the class's own spec as the app passes it today
+    /// (`formula_x` for Formula, which must match; GT3 and Road bring their own specs).
+    pub fn new_from_resolved(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        race: &Resolved,
+    ) -> Result<RaceSession, SessionError> {
+        Self::build(
+            track_json,
+            spec_json,
+            pit_json,
+            seed,
+            race.arm,
+            &race.config,
+            Some(race),
+        )
+    }
+
+    /// `race` is `None` for the races of the presets: [`CARS`] cars from the fixed tables.
+    fn build(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: StrategyArm,
+        config: &Pb2Config,
+        race: Option<&Resolved>,
+    ) -> Result<RaceSession, SessionError> {
+        let n = race.map_or(CARS, |r| r.field.len());
+        let length = short_race_rules(config);
+        let window = config.pit_call_policy.window();
         let foundation = config.foundation;
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
         let track =
@@ -1340,6 +1397,9 @@ impl RaceSession {
             && spec_json
                 .lines()
                 .eq(include_str!("../../../assets/vehicles/formula_x.spec.json").lines());
+        if race.is_some_and(|r| (r.class == RaceClass::Formula) != formula) {
+            return Err(SessionError::ClassMismatch);
+        }
         if config.surface_condition != sim_track::surface::SurfaceCondition::Dry
             && !(config.spectator_gt3
                 || config.spectator_road
@@ -1354,12 +1414,12 @@ impl RaceSession {
             && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
-            && matches!(config.total_laps, 5 | 8);
+            && length.paired_grid;
         let road_grid = config.spectator_road
             && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
-            && matches!(config.total_laps, 5 | 8)
+            && length.paired_grid
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
         if let Some(ref specs) = road_specs {
             world.enable_overtaking_foundation();
@@ -1419,8 +1479,7 @@ impl RaceSession {
             sim_core::ConsumablesConfig::race_default()
         };
         world.set_consumables(Some(consumables));
-        let road_stop =
-            config.spectator_road && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        let road_stop = config.spectator_road && window.is_some();
         let pit_specs: Vec<VehicleParams> =
             if let Some(specs) = road_specs.as_ref().filter(|_| road_stop) {
                 // Register the pit approach and braking profile for every road car, not just the Supra.
@@ -1444,7 +1503,7 @@ impl RaceSession {
             let corridor = line.corridor();
             let trajectory = line.trajectory();
             let spec = GridSpec {
-                n: CARS,
+                n,
                 car_length: road_specs
                     .as_ref()
                     .map_or(params.dimensions.length, |specs| {
@@ -1490,14 +1549,15 @@ impl RaceSession {
             }
         };
         let mut models = abilities();
-        let race = Rng::from_seed(seed);
+        models.truncate(n);
+        let race_rng = Rng::from_seed(seed);
         if config.seeded_field {
-            models = seeded_field(&race, models);
+            models = seeded_field(&race_rng, models);
         }
         if config.spectator_road && config.seeded_field {
             // The road grid is set by car pace, not driver qualifying. Draw
             // seats independently, preserving every driver's actual attributes.
-            let mut seating = race.derive("road_seats");
+            let mut seating = race_rng.derive("road_seats");
             for i in (1..models.len()).rev() {
                 models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
             }
@@ -1509,21 +1569,35 @@ impl RaceSession {
                 driver.error_rate *= 0.30;
             }
         }
+        if let Some(skill) = race.and_then(|r| r.skill) {
+            for m in &mut models {
+                (m.braking_skill, m.cornering_skill) = (skill, skill);
+            }
+        }
         for i in 0..coords.len() {
             let coord = &coords[i];
             let vid = VehicleId(i);
-            let rng = sim_core::rng::driver_rng(&race, vid);
+            let rng = sim_core::rng::driver_rng(&race_rng, vid);
+            let model = race.map(|r| r.field[i].model);
             let car_params = if let Some(ref specs) = road_specs {
-                specs[ROAD_GRID[i]].clone()
+                specs[model.unwrap_or(ROAD_GRID[i])].clone()
             } else if let Some(ref specs) = gt3_specs {
-                specs
-                    [sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)]
+                specs[model.unwrap_or_else(|| {
+                    sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)
+                })]
                 .clone()
             } else if config.mixed {
                 sim_core::variants::mixed_field_params(i)
             } else {
                 params.clone()
             };
+            if let Some(r) = race {
+                world.set_consumables(Some(sim_core::ConsumablesConfig {
+                    start_fuel_kg: Some(r.start_fuel_kg[i]),
+                    start_tyre_wear: r.start_tyre_wear,
+                    ..consumables
+                }));
+            }
             let got = world
                 .spawn_with_driver(car_params, coord.s, coord.t, models[i], rng)
                 .map_err(SessionError::World)?;
@@ -1532,6 +1606,7 @@ impl RaceSession {
                 "spawn_with_driver must assign VehicleId in call order"
             );
         }
+        world.set_consumables(Some(consumables));
         if formula_grid {
             world.prepare_formula_grid(&params);
         } else if road_grid {
@@ -1540,11 +1615,7 @@ impl RaceSession {
         if road_specs.is_some() && config.real_grid && config.start_lanes {
             world.prepare_observed_grid_torque();
         }
-        if config.spectator_gt3
-            && config.spectator_gt3_expanded
-            && config.incident_flags
-            && matches!(config.total_laps, 5 | 8)
-        {
+        if length.gt3_recovery && config.incident_flags {
             world.set_green_pass_preparation(config.green_pass_preparation);
             world.enable_divider_recovery();
             world.enable_runoff_overturn_retirement();
@@ -1562,15 +1633,11 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
 
-        let brisk_pits = ((config.spectator_gt3 && config.spectator_gt3_expanded) || road_stop)
-            && config.total_laps == 8
-            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
-            && config.brisk_pit;
+        let brisk_pits =
+            (config.spectator_gt3 || road_stop) && length.short_service && config.brisk_pit;
         // Single-seater tyre-only service: four corners in parallel. A crew
         // finishing work is not permission to depart into occupied pit traffic.
-        let formula_stop = formula
-            && config.total_laps == 8
-            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. });
+        let formula_stop = formula && length.short_service;
         if formula_grid || formula_stop {
             world.set_close_runoff_escape(true);
         }
@@ -1589,18 +1656,18 @@ impl RaceSession {
         // Do not tie the new policy to service speed (the legacy timing switch
         // still changes service time only), and keep custom/legacy races stable.
         let team_strategy = (config.spectator_gt3 || formula_stop || road_stop)
-            && config.total_laps == 8
-            && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
+            && length.team_calls
             && config.team_pits;
-        let mut plan =
-            PitPlan::for_field(&Rng::from_seed(seed).derive("pits"), CARS, RACE_STOP_LAPS);
+        let mut plan = PitPlan::for_field(&Rng::from_seed(seed).derive("pits"), n, RACE_STOP_LAPS);
         match config.pit_call_policy {
             PitCallPolicy::Legacy => {
-                for i in (0..CARS).filter(|&i| arm.has(i)) {
+                for i in (0..n).filter(|&i| arm.has(i)) {
                     plan.stop_lap[i] = u32::MAX;
                 }
             }
-            PitCallPolicy::Disabled => plan.stop_lap.fill(u32::MAX),
+            PitCallPolicy::Disabled | PitCallPolicy::Optional { .. } => {
+                plan.stop_lap.fill(u32::MAX)
+            }
             PitCallPolicy::Laps { last, .. } if team_strategy => {
                 // Race control keeps only the mandatory fallback, not a rival's plan.
                 plan.stop_lap.fill(last);
@@ -1610,7 +1677,7 @@ impl RaceSession {
                 // different laps; the mandatory gate remains per car, not leader time.
                 let span = last - first + 1;
                 let phase = (seed % u64::from(span)) as u32;
-                for i in 0..CARS {
+                for i in 0..n {
                     plan.stop_lap[i] = first + (i as u32 + phase) % span;
                 }
             }
@@ -1619,7 +1686,9 @@ impl RaceSession {
             // Allocate bays from the pit exit back to its entrance. This distributes
             // traffic away from the first arrivals rather than routing every
             // later arrival across a finished car. Lane-clear rules still apply.
-            plan.box_index.reverse();
+            for (i, bay) in plan.box_index.iter_mut().enumerate() {
+                *bay = (CARS - 1 - i) as u32;
+            }
             for time in &mut plan.tyre_time_s {
                 *time = 3.0 + ((*time - 22.0) * 0.10).clamp(0.0, 0.60);
             }
@@ -1634,7 +1703,7 @@ impl RaceSession {
             pit.fit_temp_c = consumables.start_tyre_temp_c;
         }
         pit.call_policy = config.pit_call_policy;
-        if let PitCallPolicy::Laps { first, last } = config.pit_call_policy {
+        if let Some((first, last)) = window {
             if team_strategy {
                 pit.team_strategy = Some(team_pit::TeamPit::new(
                     pit_def,
@@ -1653,10 +1722,8 @@ impl RaceSession {
         pit.ctl
             .set_swept_release_forecast(brisk_pits || formula_stop);
         pit.ctl.set_accelerating_pit_traffic(formula_stop);
-        let strategy = (arm != StrategyArm::None
-            && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. }))
-        .then(|| {
-            let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
+        let strategy = (arm != StrategyArm::None && window.is_none()).then(|| {
+            let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
                 StrategyAi::new(
                     StrategyConfig::race_default(),
@@ -1665,7 +1732,7 @@ impl RaceSession {
                     &Rng::from_seed(seed).derive("strategy"),
                     &active,
                 ),
-                CARS,
+                n,
             )
         });
 
@@ -1680,17 +1747,17 @@ impl RaceSession {
             arm,
             green_tick: None,
             road_grid,
-            last_blue: vec![None; CARS],
-            cross: vec![Vec::new(); CARS],
+            last_blue: vec![None; n],
+            cross: vec![Vec::new(); n],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
             compound_id: consumables.compound_id,
             scheduled_retire: Vec::new(),
-            hazard_decided: vec![false; CARS],
-            hazard_latched: vec![false; CARS],
-            hold_start: vec![None; CARS],
-            retire_tick: vec![None; CARS],
+            hazard_decided: vec![false; n],
+            hazard_latched: vec![false; n],
+            hold_start: vec![None; n],
+            retire_tick: vec![None; n],
             last_hazards: [false; CARS],
-            decision_prev: vec![""; CARS],
+            decision_prev: vec![""; n],
             passes: Vec::new(),
             pass_watch: config.racecraft_v2.then(Default::default),
             incident_flags: config.incident_flags,
@@ -1705,7 +1772,7 @@ impl RaceSession {
     /// where it is like any retired car. Not used by any accepted race; a race without a
     /// schedule is bit-identical. An unknown car index is ignored.
     pub fn schedule_retire(&mut self, car: usize, at_sim_tick: u64) {
-        if car < CARS {
+        if car < self.cars() {
             self.scheduled_retire.push((car, at_sim_tick));
         }
     }
@@ -1716,12 +1783,12 @@ impl RaceSession {
     /// the other cars are retired and withdrawn (no contact, no wake, hidden by the view).
     /// A session that never calls this is bit-identical to before.
     pub fn set_player(&mut self, car: usize, solo: bool) -> bool {
-        if car >= CARS {
+        if car >= self.cars() {
             return false;
         }
         self.player = Some((car, PlayerAssist::new()));
         if solo {
-            for i in (0..CARS).filter(|&i| i != car) {
+            for i in (0..self.cars()).filter(|&i| i != car) {
                 self.rc.retire(i);
                 self.world.withdraw(VehicleId(i));
             }
@@ -1789,7 +1856,7 @@ impl RaceSession {
         }
         // A beached or overturned car that cannot recover ends its own race,
         // then the pit calls and releases run as usual. No pose or flag change.
-        for i in 0..CARS {
+        for i in 0..self.cars() {
             if !self.rc.is_retired(i)
                 && self.player.as_ref().is_none_or(|(p, _)| *p != i)
                 && self
@@ -1812,7 +1879,7 @@ impl RaceSession {
             let s = self.world.vehicles()[p].coord.s;
             self.rc.hold_progress(p, s, tick);
         }
-        let retired: Vec<bool> = (0..CARS)
+        let retired: Vec<bool> = (0..self.cars())
             .map(|i| self.rc.is_retired(i) || player_car == Some(i))
             .collect();
         if let Some(w) = self.strategy.as_mut() {
@@ -1865,7 +1932,7 @@ impl RaceSession {
             }
             _ => None,
         };
-        let overrides: Vec<Option<ControlInput>> = (0..CARS)
+        let overrides: Vec<Option<ControlInput>> = (0..self.cars())
             .map(|i| {
                 if let Some((p, cmd)) = player_cmd {
                     if p == i {
@@ -2012,7 +2079,7 @@ impl RaceSession {
             self.pass_watch = Some(watch);
             return;
         }
-        for i in 0..CARS {
+        for i in 0..self.cars() {
             let Some(d) = self.world.driver(VehicleId(i)) else {
                 continue;
             };
@@ -2037,7 +2104,7 @@ impl RaceSession {
     /// [`RECOVERY_TICKS`] and returns the hazard flags of this tick.
     fn update_track_hazards(&mut self, tick: u64) -> [bool; CARS] {
         let mut hazards = [false; CARS];
-        for (i, flag) in hazards.iter_mut().enumerate() {
+        for (i, flag) in hazards.iter_mut().enumerate().take(self.cars()) {
             let id = VehicleId(i);
             if !self.rc.is_retired(i) {
                 continue;
@@ -2076,7 +2143,7 @@ impl RaceSession {
     /// centre inside the track limits. Read-only.
     pub fn track_incidents(&self) -> [bool; CARS] {
         let mut out = [false; CARS];
-        for (i, flag) in out.iter_mut().enumerate() {
+        for (i, flag) in out.iter_mut().enumerate().take(self.cars()) {
             let id = VehicleId(i);
             if self.rc.is_retired(i) || self.world.is_withdrawn(id) {
                 continue;
@@ -2127,6 +2194,11 @@ impl RaceSession {
         }
         self.world.set_contact_consequence(enabled);
         true
+    }
+
+    /// Cars in this race.
+    pub fn cars(&self) -> usize {
+        self.world.vehicles().len()
     }
 
     /// The World (read-only).
@@ -2267,6 +2339,23 @@ impl RaceSession {
             .collect()
     }
 
+    /// Diagnostics: per car, the lap and the reason of its team's last decision about a stop.
+    #[doc(hidden)]
+    pub fn team_pit_decisions(&self) -> Vec<Option<(u32, String)>> {
+        (0..self.cars())
+            .map(|i| {
+                let d = self.pit.team_strategy.as_ref()?.decisions[i]?;
+                Some((d.lap, format!("{:?}", d.reason)))
+            })
+            .collect()
+    }
+
+    /// Diagnostics: seconds the car has stood in its box.
+    #[doc(hidden)]
+    pub fn pit_stationary_s(&self, car: usize) -> f64 {
+        self.pit.ctl.stationary_s(car)
+    }
+
     /// Status of every car, indexed by `VehicleId`.
     pub fn car_status(&self) -> Vec<CarStatus> {
         let order = self.classification();
@@ -2276,7 +2365,7 @@ impl RaceSession {
         }
         let out = |i: usize| self.results.order[i].is_none() && self.rc.is_retired(i);
         let leader = order.iter().copied().find(|&i| !out(i));
-        (0..CARS)
+        (0..self.cars())
             .map(|i| {
                 let e = &self.world.vehicles()[i];
                 let dash = self.world.dash(VehicleId(i));

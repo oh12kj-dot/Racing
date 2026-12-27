@@ -194,6 +194,26 @@ pub enum PitCallPolicy {
         /// Latest permitted active lap, inclusive.
         last: u32,
     },
+    /// The same window, but a car enters only when its team calls it, once at most. Staying out,
+    /// or failing to stop, is no violation.
+    Optional {
+        /// Earliest permitted active lap.
+        first: u32,
+        /// Latest permitted active lap, inclusive.
+        last: u32,
+    },
+}
+
+impl PitCallPolicy {
+    /// The first and last lap of a stop, for the policies that count laps.
+    pub fn window(self) -> Option<(u32, u32)> {
+        match self {
+            PitCallPolicy::Laps { first, last } | PitCallPolicy::Optional { first, last } => {
+                Some((first, last))
+            }
+            PitCallPolicy::Legacy | PitCallPolicy::Disabled => None,
+        }
+    }
 }
 
 /// Pit race control of a field.
@@ -319,7 +339,7 @@ impl PitControl {
     /// Accept an independent team's call at the legal gate. The controller still
     /// owns entry, service and release, and the deadline remains the last lap.
     pub fn call_for_team_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
-        let PitCallPolicy::Laps { first, last } = self.policy else {
+        let Some((first, last)) = self.policy.window() else {
             return false;
         };
         if !self.at_call_gate(s)
@@ -426,6 +446,12 @@ impl PitControl {
                                 && (first..=last).contains(&c.laps)
                                 && c.laps >= self.plan.stop_lap[i].clamp(first, last)
                         }
+                        // Only the lap its team named; a missed call is not made up for.
+                        PitCallPolicy::Optional { first, last } => {
+                            running
+                                && (first..=last).contains(&c.laps)
+                                && c.laps == self.plan.stop_lap[i]
+                        }
                     };
                     if due && d_call <= CALL_GATE_M {
                         if self.policy == PitCallPolicy::Legacy && t_s > self.rules.window_close_s {
@@ -464,9 +490,18 @@ impl PitControl {
                         self.cars[i].state = PitState::Dnf;
                         continue;
                     }
+                    // An optional call that has not led into the lane on its lap is withdrawn.
+                    if matches!(self.policy, PitCallPolicy::Optional { .. })
+                        && running
+                        && self.cars[i].entry_lap.is_none()
+                        && c.laps > self.plan.stop_lap[i]
+                    {
+                        self.cars[i].state = PitState::Done;
+                        continue;
+                    }
                     if self.def.in_limit_zone(c.s, self.length)
                         && self.cars[i].zone_entered.is_none()
-                        && (!matches!(self.policy, PitCallPolicy::Laps { .. }) || actual_lane)
+                        && (self.policy.window().is_none() || actual_lane)
                     {
                         self.cars[i].zone_entered = Some(tick);
                         self.cars[i].paused_at_zone = paused;
@@ -479,6 +514,10 @@ impl PitControl {
                                 >= REACH_ZONE_DEADLINE_S * per_s
                         })
                     {
+                        if matches!(self.policy, PitCallPolicy::Optional { .. }) {
+                            car.state = PitState::Done;
+                            continue;
+                        }
                         car.wants_retire = true;
                     }
                     if stopped && in_box {
