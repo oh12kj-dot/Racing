@@ -495,8 +495,8 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 		if (M.Rows[I].Car == Car) { In.Gap = M.Rows[I].Gap; In.Interval = M.Rows[I].Interval; break; }
 	}
 	In.Sectors = Host.Facts.BestSectorsText(Car, Stepped);
-	In.LastLap = Host.Facts.LastLapAt(Car, FrameIdx);
-	In.BestLap = Host.Facts.BestLapAt(Car, FrameIdx);
+	In.LastLap = Host.Facts.LastLapAt(Car, Stepped);
+	In.BestLap = Host.Facts.BestLapAt(Car, Stepped);
 	In.CurrentLap = Host.Facts.CurrentLapAt(Car, Stepped);
 	In.LimiterRpm = LimiterRpm(Car);
 	In.Color = M.CarColors.IsValidIndex(Car) ? M.CarColors[Car] : FLinearColor::Transparent;

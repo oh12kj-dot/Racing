@@ -20,8 +20,8 @@ namespace
 	FString Clock(double Seconds)
 	{
 		if (!FMath::IsFinite(Seconds) || Seconds < 60.0) { return RaceText::LapClock(Seconds); }
-		const int32 Min = static_cast<int32>(Seconds / 60.0);
-		return FString::Printf(TEXT("%d:%06.3f"), Min, Seconds - Min * 60.0);
+		const int64 Ms = FMath::RoundToInt64(Seconds * 1000.0); // rounded first, so 119.9996 is not "1:60.000"
+		return FString::Printf(TEXT("%lld:%06.3f"), Ms / 60000, (Ms % 60000) / 1000.0);
 	}
 
 	void FillTyres(FCarPanelData& Out, const FCarPanelInput& In)

@@ -96,7 +96,7 @@ struct FHudModel
 	// Focus-car panel: lap/sector times, consumables and telemetry (filled per frame).
 	bool bPanelVisible = false;
 
-	// The car panel. Style Old draws the strings above; A and B draw Car.
+	// The car panel under the tower.
 	FCarPanelData Car;
 
 	// Track map: normalized [0,1] centreline and per-car dots (index = car id, negative = hidden).

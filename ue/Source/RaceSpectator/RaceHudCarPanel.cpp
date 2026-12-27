@@ -206,7 +206,7 @@ namespace
 	{
 		static const TCHAR* const Places[4] = {TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR")};
 		const FCarPanelTyre& T = B.D->Tyres[Index];
-		auto Tall = [M = B.Model]() { return M->ControlsOpacity > 0.f && !M->bTowerExpanded; };
+		auto Tall = [M = B.Model]() { return M->bShowControls && !M->bTowerExpanded; };
 		auto Place = [Index]() { return SNew(STextBlock).Font(Font(14)).ColorAndOpacity(White).Text(FText::FromString(Places[Index])); };
 		return SNew(SBox).WidthOverride(120.f)
 			.HeightOverride_Lambda([Tall]() { return FOptionalSize(Tall() ? 50.f : 26.f); })
@@ -238,7 +238,7 @@ namespace
 	TSharedRef<SWidget> WithBar(const FBuilder& B, TSharedRef<SWidget> Content)
 	{
 		return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBorder")).Padding(0.f)
-			.Visibility_Lambda([M = B.Model]() { return M->ControlsOpacity > 0.f ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.Visibility_Lambda([M = B.Model]() { return M->bShowControls ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 			.ColorAndOpacity_Lambda([M = B.Model]() { return FLinearColor(1.f, 1.f, 1.f, M->ControlsOpacity); })
 			[Content];
 	}
