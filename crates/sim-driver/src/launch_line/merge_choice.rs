@@ -55,7 +55,7 @@ pub(crate) fn prefer_ribbon(
     a_straight: f64,
     tau: f64,
     pred: &PredictCtx<'_>,
-    fix: GapFix,
+    fix: GapFix<'_>,
     peer_power: f64,
 ) -> bool {
     if lane.merge.is_some() || !own.within_limits {

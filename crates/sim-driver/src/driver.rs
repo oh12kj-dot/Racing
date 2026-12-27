@@ -10,7 +10,7 @@ use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
     bound_pedal, centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap,
-    Decision, DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
+    Decision, DriverIntent, EyePass, EyeSteer, HazardContext, NearHazard, RetireStop, CRAWL_MPS,
 };
 use crate::engagement::{
     AttackEnv, AttackOptions, EngagementBelief, EngagementInput, EngagementMachine,
@@ -170,6 +170,8 @@ pub struct DriverObservation<'a> {
     pub ego_half_length: f64,
     /// 自車半幅 [m]（TASK-4-7b）。
     pub ego_half_width: f64,
+    /// The body centre ahead of the centre of gravity along ego's own axis [m] (own dimensions).
+    pub ego_center_x: f64,
     /// 直前の物理 tick で自車へ実際に渡されたウェイク。TASK-4-6b では
     /// 縦方向の制動能力だけがこれを読む。
     pub own_aero_wake: AeroWake,
@@ -324,6 +326,8 @@ pub enum PedalRestriction {
     TractionLimit,
     /// The requested pedal exceeded the permitted change per update.
     PedalRateLimit,
+    /// Racecraft v2: the throttle closed before a limit was reached.
+    LiftAhead,
     /// A flagged incident, standing obstacle or queue cut a pedal.
     FlaggedHazard,
     /// The overlapping engagement safety bound cut a pedal.
@@ -407,6 +411,10 @@ pub struct Driver {
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
     look: crate::look::Look,
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`). Off by default: nothing runs.
+    racecraft: crate::racecraft::Racecraft,
+    /// The chequered flag has been shown to this driver ([`Driver::note_race_over`]).
+    race_over: bool,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
@@ -494,6 +502,9 @@ pub struct Driver {
     /// Front-lock release (tactile delay line + rule). Applied to the finished
     /// Controller brake only; draws no random numbers.
     lock_release: LockRelease,
+    rear_lock: LockRelease,
+    /// ... and of the rear wheels spinning.
+    rear_spin: LockRelease,
     /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
     rejoin: Rejoin,
     /// The pit stop machine (Phase 6B). Inert without an instruction.
@@ -503,6 +514,7 @@ pub struct Driver {
     retire_stop: Option<RetireStop>,
     /// The low-speed pass by eye round a standing flagged car (A1.3); idle without a flag.
     eye: EyePass,
+    back_off: crate::back_off::BackOff,
     /// The track-frame tracker of the pass by eye and of the retiring car's park approach.
     eye_steer: EyeSteer,
     /// Read-only telemetry of the pass by eye (docs/stopped-car-on-track.md A3.8): the phase at the
@@ -582,6 +594,8 @@ impl Driver {
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
         let risk = risk_appetite(model.risk_tolerance, model.aggression);
+        let mut racecraft = crate::racecraft::Racecraft::default();
+        racecraft.set_line(model.cornering_skill, rng.derive("line_pref"));
         Ok(Driver {
             blue_flag: BlueFlagTransport::new(preview_delay),
             model,
@@ -609,6 +623,8 @@ impl Driver {
             follow_gap_fix: (false, false),
             start_lanes: false,
             look: crate::look::Look::default(),
+            racecraft,
+            race_over: false,
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
             diag_yield: (0, None),
@@ -649,10 +665,13 @@ impl Driver {
             planner,
             controller,
             lock_release: LockRelease::new(),
+            rear_lock: LockRelease::new(),
+            rear_spin: LockRelease::new(),
             rejoin: Rejoin::default(),
             pit: PitMachine::new(params),
             retire_stop: None,
             eye: EyePass::default(),
+            back_off: Default::default(),
             eye_steer: EyeSteer::new(params),
             diag_eye: (0, false),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
@@ -951,6 +970,30 @@ impl Driver {
             self.model.braking_skill,
             obs.own_aero_wake,
         );
+        // The two columns of the grid stay parallel until the exit of the first corner: over that
+        // stretch the line crosses the road, and a field that leaves its columns there moves
+        // diagonally all at once. The racecraft takes over where the hold ends: the lateral, the
+        // pedals and what it expects of the cars ahead (contract 3.4).
+        let in_grid_columns = self.start_lanes && self.planner.paired_hold(obs.track, perceived.s);
+        let lift = self.racecraft.on(crate::racecraft::part::LIFT) && !in_grid_columns;
+        if self.racecraft.on(crate::racecraft::part::LIFT) {
+            self.planner.set_lift(lift);
+        }
+        if self.racecraft.on(crate::racecraft::part::RUNNING) {
+            self.lead_model.set_running_not_broken(!in_grid_columns);
+        }
+        // Racecraft v2: the brakes weaken as the car slows (less downforce, less drag).
+        if self.racecraft.on(crate::racecraft::part::BRAKES) {
+            self.lead_model.set_brakes(Some(std::array::from_fn(|n| {
+                brake_accel(
+                    envelope,
+                    (10.0 * n as f64).min(v_p.max(10.0)),
+                    obs.trajectory.curvature_at(s_p),
+                    self.model.braking_skill,
+                    obs.own_aero_wake,
+                )
+            })));
+        }
         // 直線の制動能力（`a_ref`）: 見る範囲（assess の horizon、監査 N2）を決める。
         let a_brake_straight = brake_accel(
             envelope,
@@ -960,6 +1003,20 @@ impl Driver {
             obs.own_aero_wake,
         );
         let tau = reaction_lag(self.model.reaction_time);
+        // Racecraft v2 (contract 3.5 F): while any car is flagged, one that has stood for long is an
+        // obstacle to go round as well, not the tail of a queue to wait behind for good.
+        let stood_too: Vec<bool>;
+        let hazards = if obs.track_hazards.iter().any(|&h| h)
+            && self.racecraft.on(crate::racecraft::part::RUNNING)
+        {
+            stood_too = (0u32..)
+                .zip(obs.track_hazards)
+                .map(|(id, &h)| h || (id != obs.ego_id && self.lead_model.has_stood(id)))
+                .collect();
+            &stood_too[..]
+        } else {
+            obs.track_hazards
+        };
         let hazard_ctx = HazardContext {
             track: obs.track,
             trajectory: obs.trajectory,
@@ -972,7 +1029,7 @@ impl Driver {
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
             avoidance_enabled: obs.avoidance_enabled,
-            hazards: obs.track_hazards,
+            hazards,
             pit_queue: obs.pit.is_some()
                 && self.pit.phase() == Some(crate::pit::PitPhase::Approach),
         };
@@ -1039,6 +1096,7 @@ impl Driver {
                             trajectory: obs.trajectory,
                             half_length: obs.ego_half_length,
                             half_width: obs.ego_half_width,
+                            center_x: obs.ego_center_x,
                             rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
                                 .slip_ratio
                                 .abs()
@@ -1073,6 +1131,32 @@ impl Driver {
             None
         };
         let eye_id = eye_cmd.and_then(|e| e.id);
+        let back_off = if any_hazard
+            && self.racecraft.on(crate::racecraft::part::RUNNING)
+            && view_fresh
+            && view.is_complete()
+            && retire.is_none()
+            && rejoin_cmd.is_none()
+            && pit_cmd.is_none()
+        {
+            self.back_off.step(
+                &crate::back_off::BackOffInput {
+                    track: obs.track,
+                    corridor: obs.corridor,
+                    own: &stabilise,
+                    psi: wrap_angle(
+                        stabilise.heading_error + obs.trajectory.heading_offset_at(stabilise.s),
+                    ),
+                    half_length: obs.ego_half_length,
+                    half_width: obs.ego_half_width,
+                },
+                view.relative_cars(obs.track),
+                |id| flagged(hazards, id),
+            )
+        } else {
+            self.back_off.reset();
+            None
+        };
         self.diag_eye = (self.eye.phase(), false);
         self.decision.set_eye_pass(eye_id);
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
@@ -1138,16 +1222,78 @@ impl Driver {
                 && rejoin_cmd.is_none()
                 && retire.is_none()
                 && !any_hazard,
+            foresee: lift,
+            ease: view_fresh && view.is_complete(),
+            lanes: None,
         };
         let gap_fix_used = gap_fix;
         let reaction = self.model.reaction_time;
         // One delayed observation frame, one assessor. The optional second query
         // changes the trajectory only; both see the same exclusions and tyre limits.
+        let own_off = self.racecraft.off(obs.sim_tick);
         let sense_path = |path: Option<crate::lateral::LateralPath>, pit: &PitMachine| {
             let planned_t =
                 |s: f64| obs.trajectory.t_at(s) + path.map_or(0.0, |p| p.dt(obs.track, s));
             let transition_len =
                 |delta: f64| offset_transition_length(delta, v_p, reaction, envelope);
+            let path_ctx = PathCtx {
+                track: obs.track,
+                ego_s: perceived.s,
+                ego_t: perceived.t,
+                ego_speed: v_p,
+                ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width,
+                planned_t: &planned_t,
+                line_t: &|s: f64| obs.trajectory.t_at(s),
+                transition_len: &transition_len,
+                release_predicted,
+            };
+            // Racecraft v2 (contract 3.5 E): a racing car in a lane of its own sets no speed; the
+            // room beside it is the racecraft's.
+            let ground = crate::racecraft::Ground {
+                track: obs.track,
+                trajectory: obs.trajectory,
+                corridor: obs.corridor,
+                profile: obs.speed_profile,
+                envelope,
+                s: obs.track.wrap_s(perceived.s),
+                v: v_p,
+                reaction_time: reaction,
+            };
+            let half = |l, w, yaw| crate::traffic_gate::projected_half_extents(l, w, yaw);
+            let ego = half(obs.ego_half_length, obs.ego_half_width, psi_p);
+            // One car is asked about at several times in a row: its place is worked out once,
+            // and so is the ego's error on its path.
+            let last = std::cell::Cell::new(None);
+            let error = std::cell::OnceCell::new();
+            let lanes = |c: &crate::perception::PerceivedCar, tau: f64| {
+                let (half_length, half_width) = half(c.half_length, c.half_width, c.yaw_rel);
+                let body = crate::perception::PerceivedCar {
+                    half_length,
+                    half_width,
+                    ..*c
+                };
+                let beside = match last.get() {
+                    Some((of, n)) if of == *c => n,
+                    _ => crate::racecraft::Neighbour::new(&ground, &body, ego),
+                };
+                last.set(Some((*c, beside)));
+                let (at, wide) = beside.beside_path(
+                    &ground,
+                    |ds| {
+                        path_ctx
+                            .predicted_from(*error.get_or_init(|| path_ctx.tracking_error()), ds)
+                    },
+                    tau,
+                );
+                // The ego's own motion towards the car takes from the room, never adds to it.
+                let less = (own_off.after(tau) * at.signum()).max(0.0);
+                (at.signum() * (at.abs() - less).max(0.0), wide)
+            };
+            let mut gap_fix = gap_fix;
+            if gap_fix.foresee && view_fresh && view.is_complete() {
+                gap_fix.lanes = Some(&lanes);
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
@@ -1163,18 +1309,7 @@ impl Driver {
                 a_brake,
                 a_brake_straight,
                 tau,
-                &PathCtx {
-                    track: obs.track,
-                    ego_s: perceived.s,
-                    ego_t: perceived.t,
-                    ego_speed: v_p,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
-                    line_t: &|s: f64| obs.trajectory.t_at(s),
-                    transition_len: &transition_len,
-                    release_predicted,
-                },
+                &path_ctx,
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),
@@ -1362,6 +1497,8 @@ impl Driver {
         self.last_law = (law.h, law_kind);
 
         // Decision → Planner → Controller。
+        self.decision
+            .set_path_interruptible(self.planner.interruptible());
         let intent = self.decision.update(
             &self.model,
             &perceived,
@@ -1374,7 +1511,16 @@ impl Driver {
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
         let near_hazard = any_hazard
-            .then(|| near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id));
+            .then(|| near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id))
+            .map(|h| NearHazard {
+                // Racecraft v2: the way past is free for a crawl.
+                cap: if eye_cmd.is_some_and(|e| e.free) {
+                    h.cap.map(|c| c.max(CRAWL_MPS))
+                } else {
+                    h.cap
+                },
+                ..h
+            });
         // No passing in a yellow zone (A2.3): every car ahead in the zone is followed under a
         // worst-case law, at any lateral position. The retiring car follows nobody.
         let queue_cap = (any_hazard && retire.is_none())
@@ -1434,7 +1580,10 @@ impl Driver {
                     < 2,
                 mode: intent.mode,
                 lead: interaction.lead.map(|l| l.id),
-                suppressed: intent.avoidance.is_some()
+                suppressed: (intent.avoidance.is_some()
+                    && !self.decision.brake_watch_car().is_some_and(|id| {
+                        self.lead_model.is_running(id) && view.car(id, obs.track).is_some()
+                    }))
                     || self.yielding.is_active()
                     || pit_cmd.is_some()
                     || retire.is_some()
@@ -1450,35 +1599,38 @@ impl Driver {
                 law_h: if law_kind != 0 { law.h } else { 0.0 },
                 cd_mult: obs.own_aero_wake.cd_mult,
                 opponent_laps_down: &lead_lapped,
-                attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
-                    AttackEnv {
-                        corridor: obs.corridor,
-                        trajectory: obs.trajectory,
-                        envelope,
-                        reaction_time: self.model.reaction_time,
-                        aggression: self.model.aggression,
-                        ego_half_length: obs.ego_half_length,
-                        ego_half_width: obs.ego_half_width,
-                        scenario_offset,
-                        lateral: self.planner.lateral_path(),
-                        view_fresh,
-                        pred: &pred_ctx,
-                        a_brake,
-                        tau,
-                        risk: self.risk,
-                        own: OwnEgo {
-                            braking_skill: self.model.braking_skill,
-                            skill_plan: self.planner.plan_skill(&self.model),
-                            speed_scale: corner_margin(&self.model)
-                                .min(pace_scale(&self.model, self.state.confidence)),
-                            flat_out: self.flat_out_straights_enabled,
-                            late_factor: late_braking_factor(self.risk),
-                            // The engagement replaces it with the zone's baked limit.
-                            dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
-                            read_hot: self.hot_wide,
-                        },
+                // Racecraft v2 (contract 3.3): it goes round the others itself; a second mechanism
+                // would hold its fixed offset into the next corners.
+                attack: ((self.attack_commits_enabled
+                    && !self.racecraft.on(crate::racecraft::part::ATTACK))
+                    || self.engagement.needs_return())
+                .then_some(AttackEnv {
+                    corridor: obs.corridor,
+                    trajectory: obs.trajectory,
+                    envelope,
+                    reaction_time: self.model.reaction_time,
+                    aggression: self.model.aggression,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    scenario_offset,
+                    lateral: self.planner.lateral_path(),
+                    view_fresh,
+                    pred: &pred_ctx,
+                    a_brake,
+                    tau,
+                    risk: self.risk,
+                    own: OwnEgo {
+                        braking_skill: self.model.braking_skill,
+                        skill_plan: self.planner.plan_skill(&self.model),
+                        speed_scale: corner_margin(&self.model)
+                            .min(pace_scale(&self.model, self.state.confidence)),
+                        flat_out: self.flat_out_straights_enabled,
+                        late_factor: late_braking_factor(self.risk),
+                        // The engagement replaces it with the zone's baked limit.
+                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                        read_hot: self.hot_wide,
                     },
-                ),
+                }),
             },
         );
         // Overtaking v3 G2 (P row, test hook): the ownership predictions against a chosen car,
@@ -1613,8 +1765,79 @@ impl Driver {
             self.engagement.target_offset(),
             scenario_offset,
         );
+        // Racecraft v2: compare the lateral options among the cars around, below every owner above.
+        let racecraft_cars: Vec<crate::perception::PerceivedCar> =
+            if self.racecraft.on(crate::racecraft::part::LATERAL) {
+                view.relative_cars(obs.track).collect()
+            } else {
+                Vec::new()
+            };
+        let lead_model = &self.lead_model;
+        let racecraft_decel = |id| lead_model.raw_decel_pace(id).map_or(0.0, |(d, _)| d);
+        let racecraft_input = self.racecraft.on(crate::racecraft::part::LATERAL).then(|| {
+            crate::racecraft::RacecraftInput {
+                tick: obs.sim_tick,
+                id: obs.ego_id,
+                track: obs.track,
+                trajectory: obs.trajectory,
+                corridor: obs.corridor,
+                profile: obs.speed_profile,
+                envelope,
+                s: perceived.s,
+                v: v_p,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+                reaction_time: self.model.reaction_time,
+                delay: self.perception.preview_delay_ticks() as f64 * SIM_DT,
+                own_scale: corner_margin(&self.model)
+                    .min(pace_scale(&self.model, self.state.confidence)),
+                risk_weight: crate::racecraft::risk_weight(
+                    self.model.aggression,
+                    self.model.risk_tolerance,
+                ),
+                defending: self.model.defending_skill,
+                change_cost: crate::racecraft::change_cost(
+                    self.model.overtaking_skill,
+                    self.model.racecraft,
+                ),
+                lateral: self.planner.lateral_path().map(|(_, p)| p),
+                opening: obs
+                    .laps_completed
+                    .get(obs.ego_id as usize)
+                    .is_some_and(|&n| n <= 1),
+                cars: &racecraft_cars,
+                decel: &racecraft_decel,
+                frozen: !view_fresh
+                    || !view.is_complete()
+                    || near_hazard.is_some_and(|h| h.yellow || h.cap.is_some())
+                    || (intent.avoidance.is_some()
+                        && !self
+                            .decision
+                            .brake_watch_car()
+                            .is_some_and(|id| self.lead_model.is_running(id))),
+                blocked: self.race_over
+                    || in_grid_columns
+                    || target_owner != PathOwner::Scenario
+                    || scenario_offset != 0.0
+                    || self.yielding.is_active()
+                    || pit_cmd.is_some()
+                    || retire.is_some()
+                    || rejoin_cmd.is_some()
+                    || self
+                        .engagement
+                        .belief()
+                        .is_some_and(|b| b.phase.in_attack())
+                    || self.engagement.needs_return(),
+            }
+        });
+        let racecraft = racecraft_input
+            .as_ref()
+            .map_or_else(Default::default, |i| self.racecraft.step(i));
         let (target_offset, target_owner) = match (target_owner, defence_target) {
-            (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
+            // The racecraft's own choice and the room beside a car come before the look for a tow.
+            (PathOwner::Scenario, Some(d)) if self.racecraft.leaves_lateral(&racecraft) => {
+                (d, PathOwner::Defence)
+            }
             _ => (target_offset, target_owner),
         };
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
@@ -1697,6 +1920,7 @@ impl Driver {
         for id in self.room.held_ids() {
             pair.push(id);
         }
+        let (mut share_request, mut share_yield, mut yield_brakes) = (None, None, false);
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
@@ -1722,16 +1946,46 @@ impl Driver {
             } else {
                 room.bounds
             };
-            let clamped = side_clearance_target_with_room(
-                view.relative_cars(obs.track),
-                &ego_body,
-                perceived.t,
-                perceived.speed,
-                wanted,
-                room_bounds,
-                &pair,
-            );
-            let (target_offset, target_owner) = if clamped == wanted {
+            // Among other cars the racecraft keeps the room itself, as a share of the road; at any
+            // speed, and also while a flag or a stopped car keeps it from comparing.
+            let own_room = racecraft_input.as_ref().filter(|_| {
+                !self.race_over
+                    && !in_grid_columns
+                    && target_owner == PathOwner::Scenario
+                    && scenario_offset == 0.0
+                    && !self.yielding.is_active()
+                    && pit_cmd.is_none()
+                    && retire.is_none()
+                    && rejoin_cmd.is_none()
+            });
+            let clamped = if own_room.is_some() {
+                wanted
+            } else {
+                side_clearance_target_with_room(
+                    view.relative_cars(obs.track),
+                    &ego_body,
+                    perceived.t,
+                    perceived.speed,
+                    wanted,
+                    room_bounds,
+                    &pair,
+                )
+            };
+            let (target_offset, target_owner) = if let Some(i) = own_room {
+                let asked = self
+                    .racecraft
+                    .room(i, &ego_body, perceived.t, racecraft.target);
+                share_yield = asked.give_way;
+                yield_brakes = asked.urgent;
+                match asked.target {
+                    None => (target_offset, target_owner),
+                    Some(to) => {
+                        let u = crate::share::place(obs.track, obs.trajectory, obs.corridor, s_p).0;
+                        share_request = Some((to, asked.beside));
+                        (crate::share::offset(to, u), PathOwner::Racecraft)
+                    }
+                }
+            } else if clamped == wanted {
                 (target_offset, target_owner)
             } else {
                 let (t, owner) =
@@ -1804,7 +2058,19 @@ impl Driver {
                 (target_offset, target_owner)
             };
         self.planner.set_target_owner(target_owner);
-        if self.start_lanes {
+        self.planner
+            .set_share_request(share_request, share_yield, yield_brakes);
+        if self.start_lanes && racecraft.active {
+            // Among other cars the merge is one of the compared options: neither its speed or
+            // distance trigger nor the yield to an imagined merge is used (contract 3.4).
+            self.planner.set_lane_release(None);
+            self.planner.set_start_yield_cap(None);
+            self.planner.set_start_yield_coast(false);
+            self.start_yield_over |= self
+                .planner
+                .start_distance(obs.track, perceived.s)
+                .is_some_and(|x| x >= START_YIELD_RANGE_M);
+        } else if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
@@ -2291,7 +2557,20 @@ impl Driver {
             (T::GiveWay, give_way.and_then(|g| g.cap)),
             (T::PitBypass, bypass.map(|b| b.cap)),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
-            (T::EngagementAbort, self.engagement.abort_speed_cap()),
+            // Racecraft v2 (contract 3.5 D): only while it is on the ego's path or beside.
+            (
+                T::EngagementAbort,
+                self.engagement.abort_speed_cap().filter(|_| {
+                    !lift
+                        || self.engagement.belief().is_none_or(|b| {
+                            view.car(b.opponent, obs.track).is_none_or(|c| {
+                                let (in_path, overlapping) = hz_entry_path.relation(&c);
+                                c.ds.abs() < obs.ego_half_length + c.half_length
+                                    || (c.ds > 0.0 && (in_path || overlapping))
+                            })
+                        })
+                }),
+            ),
             // The retiring car's stop profile and the caps around a flagged hazard.
             (T::Retirement, retire.map(|r| r.cap)),
             (T::HazardEye, eye_cmd.and_then(|e| e.cap)),
@@ -2424,6 +2703,8 @@ impl Driver {
             // from the engagement opponent. And the ticks on which `v_X` itself binds.
             let (v_free, v_gap) = self.planner.gap_speeds();
             self.last_v_safe = (interaction.v_safe, interaction.v_safe_car);
+            self.racecraft.trace.need = interaction.need.unwrap_or(-1.0);
+            self.racecraft.trace.fear = interaction.fear;
             let opp = self.engagement.belief().map(|b| b.opponent);
             let v_lim = interaction.v_safe.min(v_gap);
             self.opp_bound = opp.is_some_and(|o| {
@@ -2455,7 +2736,9 @@ impl Driver {
         // across both the current and predicted footprints, do not discard
         // the existing brake request if coasting consumes the stopping room.
         // No target, path, right of way or safety cap is relaxed here.
-        if plan.gap_coast
+        // Racecraft v2 brakes by the need instead for a racing car (contract 3.5 E).
+        let coasting = plan.gap_coast || plan.pedals.is_some_and(|(v, _)| v > plan.v_target);
+        if coasting
             && view_fresh
             && view.is_complete()
             && pit_cmd.is_none()
@@ -2473,13 +2756,18 @@ impl Driver {
                     let side = car.t - perceived.t;
                     let width = obs.ego_half_width + car.half_width;
                     let decel = self.lead_model.decel(lead.id);
-                    if side.abs() < width
+                    let by_need = plan.pedals.is_some() && interaction.need.is_some();
+                    if !by_need
+                        && side.abs() < width
                         && (side + (car.t_dot - lateral) * interaction.tau).abs() < width
                         && (interaction.closing_before_response(lead, perceived.speed, decel)
-                            || (self.road_grid
+                            || ((self.road_grid || plan.pedals.is_some())
                                 && interaction.coast_exhausts_gap(lead, perceived.speed, decel)))
                     {
                         plan.gap_coast = false;
+                        if let Some((v_brake, _)) = &mut plan.pedals {
+                            *v_brake = plan.v_target;
+                        }
                     }
                 }
             }
@@ -2590,6 +2878,30 @@ impl Driver {
         input.brake = self
             .lock_release
             .apply(front_slip, stabilise.speed, input.brake);
+        // Racecraft v2 (contract 3.5 G): among other cars the rear lock is felt as well. Braking
+        // slip only: wheelspin is the throttle's.
+        let rear_slip = [WheelIndex::RearLeft, WheelIndex::RearRight]
+            .into_iter()
+            .map(|w| -obs.state.wheels[w as usize].slip_ratio)
+            .fold(0.0, f64::max);
+        let felt = self.rear_lock.feel(rear_slip);
+        let spin = [WheelIndex::RearLeft, WheelIndex::RearRight]
+            .into_iter()
+            .map(|w| obs.state.wheels[w as usize].slip_ratio)
+            .fold(0.0, f64::max);
+        let spin = self.rear_spin.feel(spin);
+        if self.racecraft.on(crate::racecraft::part::BRAKES)
+            && view.relative_cars(obs.track).next().is_some()
+        {
+            input.brake = crate::lock_release::release_rear(
+                felt,
+                stabilise.sideslip,
+                stabilise.speed,
+                input.brake,
+            );
+            input.throttle =
+                crate::lock_release::ease_throttle(spin, stabilise.sideslip, input.throttle);
+        }
         pedal_source.record(P::FrontLockRelease, before, &input);
         if let Some(c) = rejoin_cmd {
             let before = (input.throttle, input.brake);
@@ -2699,6 +3011,19 @@ impl Driver {
             });
             self.controller.sync_steer(input.steer);
             self.diag_eye.1 = true;
+        }
+        if let Some(c) = back_off {
+            use crate::back_off::BackOffCommand as B;
+            let before = (input.throttle, input.brake);
+            input.steer = 0.0;
+            input.gear = -1;
+            input.clutch = 0.0;
+            (input.throttle, input.brake) = match c {
+                B::Reverse(throttle) => (throttle, 0.0),
+                B::Stop => (0.0, 0.65),
+            };
+            self.controller.sync_steer(input.steer);
+            pedal_source.record(P::Rejoin, before, &input);
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {
@@ -3388,6 +3713,45 @@ impl Driver {
     /// only, 2 on.
     pub fn set_tow_look(&mut self, mode: u8) {
         self.look.set_mode(mode);
+    }
+
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`): compare lateral options among other cars,
+    /// treat a slow but racing car as racing. `false` (default) is bitwise the previous driver.
+    pub fn set_racecraft_v2(&mut self, on: bool) {
+        self.set_racecraft_parts(if on { crate::racecraft::part::ALL } else { 0 });
+    }
+
+    /// Test hook: only some parts of racecraft v2 ([`crate::racecraft::part`]).
+    #[doc(hidden)]
+    pub fn set_racecraft_parts(&mut self, parts: u32) {
+        self.racecraft.set_parts(parts);
+        self.lead_model
+            .set_running_not_broken(parts & crate::racecraft::part::RUNNING != 0);
+        self.lead_model
+            .set_stood_is_obstacle(parts & crate::racecraft::part::RUNNING != 0);
+        self.lead_model.set_brakes(None);
+        self.planner
+            .set_lift(parts & crate::racecraft::part::LIFT != 0);
+        self.eye
+            .set_pull_away(parts & crate::racecraft::part::RUNNING != 0);
+        self.rejoin.standing_does_not_come = parts & crate::racecraft::part::RUNNING != 0;
+    }
+
+    /// The driver has taken the chequered flag. Read by racecraft v2 only: it no longer races.
+    pub fn note_race_over(&mut self) {
+        self.race_over = true;
+    }
+
+    /// Racecraft v2 telemetry.
+    #[doc(hidden)]
+    pub fn racecraft_counters(&self) -> crate::racecraft::RacecraftCounters {
+        self.racecraft.counters
+    }
+
+    /// What racecraft v2 last thought (telemetry).
+    #[doc(hidden)]
+    pub fn racecraft_trace(&self) -> crate::racecraft::RacecraftTrace {
+        self.racecraft.trace
     }
 
     fn look_mode_on(&self) -> bool {

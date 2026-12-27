@@ -15,9 +15,9 @@ fn vec(a: [f64; 3]) -> Vec3 {
     Vec3::new(a[0], a[1], a[2])
 }
 
-fn race(class: &str, seed: u64) -> String {
+fn race(class: &str, seed: u64, v2: bool) -> String {
     let read = |f: &str| std::fs::read_to_string(std::path::Path::new("assets").join(f)).unwrap();
-    let (spec, cfg) = match class {
+    let (spec, mut cfg) = match class {
         "gt3" => (
             "gt_proto_a",
             Pb2Config::app_gt3(true, LAPS).with_desktop_pits(),
@@ -26,6 +26,7 @@ fn race(class: &str, seed: u64) -> String {
         "formula" => ("formula_x", Pb2Config::app(false, LAPS).with_desktop_pits()),
         _ => panic!("gt3, road or formula"),
     };
+    cfg.racecraft_v2 = v2;
     let mut r = RaceSession::new_with_config(
         &read("tracks/aoyama_ring.track.json"),
         &read(&format!("vehicles/{spec}.spec.json")),
@@ -142,10 +143,11 @@ fn race(class: &str, seed: u64) -> String {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (class, first, n): (&str, u64, u64) = (&a[1], a[2].parse().unwrap(), a[3].parse().unwrap());
+    let v2 = a.get(4).is_some_and(|x| x == "v2");
     println!("class,seed,finished,dnf,contacts,hard_ticks,walls,stuck,nonfinite,outside,passes,lap_mean,best_median,end_s");
     std::thread::scope(|s| {
         let races: Vec<_> = (first..first + n)
-            .map(|k| s.spawn(move || race(class, k)))
+            .map(|k| s.spawn(move || race(class, k, v2)))
             .collect();
         for r in races {
             println!("{}", r.join().unwrap());

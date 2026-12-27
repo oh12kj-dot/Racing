@@ -375,6 +375,7 @@ fn run_case(
             valid_tick: tick,
         });
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: tick,
             blue_flag: signal,
             track: &track,

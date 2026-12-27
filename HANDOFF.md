@@ -1,10 +1,21 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 走行の刷新（2026-12-27、KJ の指示で `master`・GitHub・配布版へ反映）
+- **製品のプリセット（`app`・`app_gt3`・`app_road`・`app_road_laps`）でスイッチ `Pb2Config::racecraft_v2` は入**。戻すスイッチとして残し、`default()` は切。消してよい条件は `sim-session/src/lib.rs` のそのフィールドの説明。digest はこの版で取り直した。
+- 合格の表は [docs/driving/results.md](docs/driving/results.md)。不合格の行は KJ が受け入れた（判定は残してある）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`。
+- 配布の前に、スタート直後の接触の退行（GT3 60 レース中 4 → 47）を見つけて直した: グリッドの 2 列は 1 コーナーの出口（s = 280 m）まで保ち、その間の走りは前のまま（契約 3.4）。代わりに順番待ちは増えた。
+- 配布版は `db9d8ced`（2026-12-28 に反映、起動と GT3 のスタートを録画で確認）。直前の版は `dist/RaceSpectator-rollback-86746b57-20261228-003633`。**速度は未測定**（Windows の検索インデックスの負荷で 2 回とも計測にならず）。画面・カメラ・音の比較は基準の記録が無く未実行。
+- 走りが変わったので、この版より前の digest とは一致しない（新しい値は `tools/check/digests.json`）。
+- 走りのコードの最後は `9dc7630a`。独立点検は注意つきで承認、必須の指摘 2 件は対応済み。
+- **残り（KJ が次を決める）**: 2 周目以降の抜き（Formula が先の案）、順番待ち（M2）、2・3 コーナーの 1 周目の接触。
+- 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
+- 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
+
 ## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
 - KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
 - 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
 - 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
-- `RaceAudio` の行数超過は理由付きの `structure-allow` で外した。次に音を触る前に分割する。
+- `RaceAudio.cpp` は 10 ファイルに分けた（2026-12-27、KJ の指示で `master` と GitHub へ反映。配布版は次の反映のとき）。どの関数がどのファイルかは `docs/ue-architecture.md` 2 節。音声の起動オプションも `SimAppOptionTable.inl` の普通の行になり、`SIMAPP_AUDIO` の種類は無くなった。音は 4 場面 × 60 秒で前とサンプル単位で同じ。`Generate` だけは分けると丸めが変わるので、理由を書いて長いまま残した。
 - 数値基準の未達と未確認は [全車の試聴・検証結果](docs/sound/final-results.md)。
 
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
@@ -18,7 +29,7 @@
 - 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
-- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
+- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。`RaceAudio` は音の作業のあとに分けた（上の節）。
 - 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `build/release-trunk/target/app1`（前の版は本体の `target/app1`）のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
 
 ## 車パネルの作り直し（2026-12-27、ブランチ `hud-panel-20261227`、KJ の指示で master と配布版へ反映、push なし。重さは未測定）

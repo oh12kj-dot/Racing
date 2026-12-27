@@ -7,6 +7,7 @@ use crate::interaction::{GapLaw, Interaction};
 use crate::model::DriverModel;
 use crate::perception::{NeighbourTruth, PerceivedSelf};
 use crate::snapshot::SnapshotBuffer;
+use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficNoise;
 use sim_line::{PerformanceEnvelope, SpeedProfile};
 use sim_math::Rng;
@@ -80,6 +81,17 @@ impl Fx {
 
     /// The ego on the reference line at `s_ego` with speed `v`, and the view of `others`.
     fn view(&self, s_ego: f64, v: f64, others: &[Other]) -> (PerceivedSelf, TrafficView) {
+        self.view_yawed(s_ego, v, others, 0.0)
+    }
+
+    /// The same with the others at the yaw `yaw_rel` to the track.
+    fn view_yawed(
+        &self,
+        s_ego: f64,
+        v: f64,
+        others: &[Other],
+        yaw_rel: f64,
+    ) -> (PerceivedSelf, TrafficView) {
         let ego = PerceivedSelf {
             s: s_ego,
             t: self.trajectory.t_at(s_ego),
@@ -97,7 +109,7 @@ impl Fx {
                 id: o.id,
                 s_dot: o.s_dot,
                 t_dot: o.t_dot,
-                yaw_rel: 0.0,
+                yaw_rel,
                 half_length: CAR_HL,
                 half_width: CAR_HW,
             })
@@ -780,6 +792,110 @@ impl<'a> EyeFx<'a> {
             true,
         )
     }
+}
+
+/// Racecraft v2: a standing car that is already more behind than ahead does not hold the ego, also
+/// when it stands too close to count as beside (two cars that touched blocked the hairpin for good).
+/// One ahead does while the bodies would touch, and without the switch nothing changes.
+#[test]
+fn a_standing_car_behind_the_middle_does_not_hold_the_ego() {
+    let fx = fx();
+    let e = EyeFx::new(&fx);
+    let close = fx.half_width + CAR_HW + 0.1;
+    let cap_at = |on: bool, ds: f64, t: f64| {
+        let mut p = EyePass::default();
+        p.set_pull_away(on);
+        p.reset();
+        p.latch_for_test(1, close + 0.5);
+        e.step(&mut p, 0.0, t, ds, 0.0, &[]).unwrap().cap
+    };
+    let cap = |on, ds| cap_at(on, ds, close);
+    assert_eq!(cap(false, -4.0), Some(0.0));
+    assert_eq!(cap(true, -4.0), Some(V_EYE));
+    // Ahead: past it at a crawl when the bodies clear, otherwise not at all.
+    assert_eq!(cap(false, 4.0), Some(0.0));
+    assert_eq!(cap(true, 4.0), Some(eye::CRAWL_MPS));
+    assert_eq!(cap_at(true, 5.0, close - 0.5), Some(0.0));
+}
+
+/// Racecraft v2: the ego stopped at an angle beside a broadside car, its nose toward the free side
+/// (G5/9317: the whole field stood behind it for good). It drives on and touches nobody; with the
+/// way really blocked, or without the switch, it stays.
+#[test]
+fn a_car_at_an_angle_beside_a_standing_one_drives_on_when_its_way_is_free() {
+    let fx = fx();
+    let e = EyeFx::new(&fx);
+    let steer = witness_eye_steer();
+    // `blocked`: a second car stands across the way out. How far the ego gets in 10 s, and the
+    // least room sideways to the end of the car while it goes by.
+    let drive = |on: bool, blocked: bool| {
+        let mut p = EyePass::default();
+        p.set_pull_away(on);
+        p.reset();
+        let (mut ds, mut t, mut psi, dt) = (4.5, 2.2, -0.65_f64, 1.0 / 60.0);
+        let haz_t = 6.8;
+        p.latch_for_test(1, haz_t - CAR_HL - fx.half_width - EYE_MARGIN_M);
+        let mut least = f64::INFINITY;
+        for _ in 0..600 {
+            let mut others = vec![stopped(1, ds, haz_t)];
+            if blocked {
+                others.push(stopped(2, ds, haz_t - 7.0));
+            }
+            let (mut ego, view) = fx.view_yawed(S, 0.0, &others, 1.57);
+            ego.t = t;
+            ego.heading_error = psi - fx.trajectory.heading_offset_at(S);
+            let planned = |s: f64| fx.trajectory.t_at(s);
+            let trans = |d: f64| offset_transition_length(d, 0.0, rt(), &fx.envelope);
+            let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
+            let ctx = fx.ctx(&e.flags);
+            let cmd = (p.step(&view, &ego, &ego, &pc, &ctx, &steer, true, true)).unwrap();
+            let v = cmd.cap.unwrap().min(1.35);
+            psi += v * steer.path_curvature(cmd.aim_t, t, psi) * dt;
+            t += v * psi.dsin() * dt;
+            ds -= v * psi.dcos() * dt;
+            let (hl, hw) = projected_half_extents(fx.half_length, fx.half_width, psi);
+            if ds.abs() < hl + CAR_HW {
+                least = least.min(haz_t - CAR_HL - t - hw);
+            }
+        }
+        (4.5 - ds, least)
+    };
+    let (gone, least) = drive(true, false);
+    assert!(gone > 8.0 && least > 0.0, "{gone} {least}");
+    assert!(drive(true, true).0 < 1.0);
+    assert!(drive(false, false).0 < 1.0);
+}
+
+/// Racecraft v2: the pass goes from car to car, always the nearest one ahead. Not across a car the ego
+/// is still beside, and not to and fro between two that stand level.
+#[test]
+fn the_pass_by_eye_moves_on_to_the_next_standing_car() {
+    let fx = fx();
+    let flags = [false, true, true];
+    // Held on car 1; car 2 is the other one. Which car the pass is on after the tick.
+    let id = |ego_t: f64, one: (f64, f64), two: (f64, f64)| {
+        let mut p = EyePass::default();
+        p.set_pull_away(true);
+        p.reset();
+        p.latch_for_test(1, ego_t);
+        let all = [stopped(1, one.0, one.1), stopped(2, two.0, two.1)];
+        let (mut ego, view) = fx.view(S, 0.0, &all);
+        ego.t = ego_t;
+        let planned = |s: f64| fx.trajectory.t_at(s);
+        let trans = |d: f64| offset_transition_length(d, 0.0, rt(), &fx.envelope);
+        let mut pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
+        pc.ego_t = ego_t;
+        let steer = witness_eye_steer();
+        let cmd = p.step(&view, &ego, &ego, &pc, &fx.ctx(&flags), &steer, true, true);
+        cmd.unwrap().id
+    };
+    // Beside car 1 with its middle just behind; car 2 ahead is passed on the free right side.
+    assert_eq!(id(2.1, (-0.1, 5.0), (15.0, 0.6)), Some(2));
+    // Its only free side is across car 1: stay with that one.
+    assert_eq!(id(7.4, (-0.1, 5.2), (15.0, 5.5)), Some(1));
+    // Two that stand level: no change for the noise in the distance; a nearer one is taken.
+    assert_eq!(id(2.1, (10.1, 2.0), (10.0, 2.5)), Some(1));
+    assert_eq!(id(2.1, (15.0, 2.0), (10.0, 2.5)), Some(2));
 }
 
 /// (c) A1.3: the trigger needs a standing flagged car in path within `D_EYE` and a speed up to

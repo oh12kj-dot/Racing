@@ -1676,3 +1676,211 @@ fn m2_slow_moving_car_is_not_a_breakdown() {
         "stop, spin or off track seen: a breakdown"
     );
 }
+
+// ------------------------------------------------------- racecraft v2 (contract 3.5)
+
+/// What racecraft v2 thinks of car 1 after `ticks` of the same view (`cars[0]` is car 1); `gain` is
+/// its acceleration.
+fn racing_after(rig: &mut Rig<'_>, cars: &[PerceivedCar], gain: f64, ticks: u32) -> (bool, bool) {
+    rig.model.set_running_not_broken(true);
+    rig.model.set_slow_accel_waiver(true);
+    let mut cars = cars.to_vec();
+    let v = cars[0].s_dot;
+    for n in 0..ticks {
+        cars[0].s_dot = v - gain * SIM_DT * f64::from(ticks - 1 - n);
+        rig.step(&cars);
+    }
+    (rig.model.is_racing(1), rig.model.is_anomalous(1))
+}
+
+#[test]
+fn a_slow_car_races_only_above_half_the_reference_speed_or_while_it_gains_speed() {
+    let fx = Fx::new();
+    let v_ref = rig_on_flat(&fx).v_ref(40.0);
+    let after =
+        |v: f64, gain: f64| racing_after(&mut rig_on_flat(&fx), &[car(1, 40.0, v)], gain, 120);
+    assert_eq!(
+        after(0.51 * v_ref, 0.0),
+        (true, false),
+        "half the reference"
+    );
+    assert_eq!(after(0.49 * v_ref, 0.0), (false, true), "below it");
+    assert_eq!(after(0.30 * v_ref, 1.3).0, true, "gains speed");
+    assert_eq!(
+        after(0.30 * v_ref, 0.7),
+        (false, true),
+        "hardly gains speed"
+    );
+    // A broken car at 18 km/h keeps the worst case.
+    assert_eq!(after(5.0, 0.0), (false, true));
+    // Below 15 km/h even a car that gains speed is standing.
+    assert!(!after(15.0 / 3.6 - 0.05, 1.3).0);
+    // With the switch off nobody is excused.
+    let mut rig = rig_on_flat(&fx);
+    for _ in 0..60 {
+        rig.step(&[car(1, 40.0, 0.51 * v_ref)]);
+    }
+    assert!(!rig.model.is_racing(1) && rig.model.is_anomalous(1));
+}
+
+#[test]
+fn a_car_that_slides_points_away_leaves_the_road_or_brakes_hard_does_not_race() {
+    let fx = Fx::new();
+    let v = 0.7 * rig_on_flat(&fx).v_ref(40.0);
+    let one = |c: PerceivedCar, gain: f64| racing_after(&mut rig_on_flat(&fx), &[c], gain, 120).0;
+    let fair = car(1, 40.0, v);
+    assert!(one(fair, 0.0));
+    assert!(!one(
+        PerceivedCar {
+            yaw_rel: 0.8,
+            ..fair
+        },
+        0.0
+    ));
+    assert!(!one(PerceivedCar { t_dot: 7.0, ..fair }, 0.0));
+    assert!(!one(PerceivedCar { t: 40.0, ..fair }, 0.0));
+    assert!(one(fair, -5.5));
+    assert!(!one(fair, -6.5));
+}
+
+#[test]
+fn a_quick_change_of_lane_is_not_a_slide() {
+    let fx = Fx::new();
+    let s = fx.flat_station(300.0);
+    let track = &fx.track;
+    let heading = fx.trajectory.heading_offset_at(track.wrap_s(s + 40.0));
+    let forward = |v: f64, t_dot: f64, yaw: f64| {
+        let c = PerceivedCar {
+            t_dot,
+            yaw_rel: heading + yaw,
+            ..car(1, 40.0, v)
+        };
+        crate::decision::points_forward(&c, s, &fx.hazard())
+    };
+    let along = |v: f64, t_dot: f64| (t_dot / v).atan() - heading;
+    assert!(
+        forward(70.0, 9.0, along(70.0, 9.0)),
+        "the body points where the car goes"
+    );
+    assert!(!forward(70.0, 9.0, 0.0), "it moves across its body");
+    assert!(!forward(40.0, 5.5, 0.0), "slower: 5 m/s");
+    assert!(forward(40.0, 4.5, 0.0));
+}
+
+#[test]
+fn a_car_slow_before_a_corner_races_only_in_a_queue() {
+    // It slowed early behind others: fast enough for the corner, slow for the place.
+    let fx = Fx::new();
+    let s = fx.braking_station(30.0, 120.0);
+    let v = 0.45 * fx.profile.v_at(fx.track.wrap_s(s + 40.0));
+    let mut alone = Rig::new(&fx, s);
+    assert!(!racing_after(&mut alone, &[car(1, 40.0, v)], 0.0, 120).0);
+    let behind = |ds: f64, u: f64| {
+        let mut rig = Rig::new(&fx, s);
+        racing_after(&mut rig, &[car(1, 40.0, v), car(2, ds, u)], 0.0, 120).0
+    };
+    assert!(behind(52.0, v), "close behind another car");
+    assert!(!behind(28.0, v), "the other car is behind it");
+    assert!(!behind(40.0 + 9.0 + v, v), "too far to be a queue");
+    assert!(!behind(52.0, v + 6.0), "the other car drives away");
+}
+
+#[test]
+fn a_slow_racing_car_is_not_expected_to_gain_more_speed_than_it_is_seen_to() {
+    let fx = Fx::new();
+    let v_ref = rig_on_flat(&fx).v_ref(40.0);
+    let limit = |v: f64, gain: f64| {
+        let mut rig = rig_on_flat(&fx);
+        racing_after(&mut rig, &[car(1, 40.0, v)], gain, 120);
+        rig.model.accel_limit(1)
+    };
+    let slow = limit(0.3 * v_ref, 2.0);
+    assert!((slow - 2.0).abs() < 0.2, "{slow}");
+    assert_eq!(limit(0.6 * v_ref, 0.0), 0.0);
+    assert_eq!(limit(v_ref, 0.0), f64::INFINITY, "a car at its pace");
+}
+
+#[test]
+fn the_brake_table_never_raises_the_limit() {
+    use crate::interaction::brake_accel;
+    let fx = Fx::new();
+    let wake = sim_vehicle::aero::AeroWake::NEUTRAL;
+    let mut lower = 0;
+    for s in (0..fx.track.length() as usize).step_by(60) {
+        let s = s as f64;
+        let v = 0.97 * fx.profile.v_at(s);
+        let k = fx.trajectory.curvature_at(s);
+        let a_brake = brake_accel(&fx.envelope, v, k, 1.0, wake);
+        let mut with = LeadModel::new();
+        with.set_brakes(Some(std::array::from_fn(|n| {
+            brake_accel(
+                &fx.envelope,
+                (10.0 * n as f64).min(v.max(10.0)),
+                k,
+                1.0,
+                wake,
+            )
+        })));
+        let without = LeadModel::new();
+        for (ds, share) in [(20.0, 0.9), (30.0, 0.5), (60.0, 0.2)] {
+            let c = car(1, ds, share * v);
+            let gap = ds - EGO_HL - c.half_length;
+            let bound = |m: &LeadModel| {
+                expected_bound(&fx.pred(m), &fx.track, s, &c, gap, a_brake, TAU, None)
+            };
+            let (a, b) = (bound(&with), bound(&without));
+            assert!(a <= b + 1e-3, "s {s} ds {ds}: {a} over {b}");
+            lower += u32::from(a < b - 0.1);
+        }
+    }
+    assert!(lower > 0, "at speed the brakes weaken, which must count");
+}
+
+#[test]
+fn the_trajectory_seen_later_is_the_same_one() {
+    let xc: [f64; PREDICT_STEPS + 1] = std::array::from_fn(|k| 0.02 * (k * k) as f64);
+    let (later, x) = trajectory_later(&xc);
+    assert_eq!(x, xc[LIFT_AHEAD_STEPS]);
+    assert_eq!(later[0], 0.0);
+    assert!((later[10] - (xc[10 + LIFT_AHEAD_STEPS] - x)).abs() < 1e-12);
+    assert!(later.windows(2).all(|w| w[1] > w[0]));
+}
+
+#[test]
+fn the_needed_braking_just_keeps_the_gap() {
+    // A lead that slows from 20 at 4 m/s^2 until it stands (within the horizon).
+    let still: [f64; PREDICT_STEPS + 1] = std::array::from_fn(|k| 20.0 * k as f64 * PREDICT_STEP_S);
+    let need = |gap: f64, v: f64, decel: f64| {
+        needed_decel(&still, 20.0, decel, gap, v, 0.2, 9.0, true, &|_| true)
+    };
+    assert_eq!(need(20.0, 20.0, 0.0), 0.0, "nobody slows down");
+    let a = need(20.0, 22.0, 4.0);
+    // Stops within the lead's way and the gap less one metre, after 0.2 s.
+    let exact = 22.0 * 22.0 / (2.0 * (20.0 * 20.0 / 8.0 + 19.0 - 22.0 * 0.2));
+    assert!(a >= exact - 0.05 && a < exact + 0.2, "{a} for {exact}");
+    assert!(need(10.0, 22.0, 4.0) > a && need(20.0, 25.0, 4.0) > a);
+    assert_eq!(need(0.5, 45.0, 4.0), 9.0, "never more than the car has");
+}
+
+#[test]
+fn a_car_is_an_obstacle_only_after_it_has_stood_on_the_track_for_five_seconds() {
+    let fx = Fx::new();
+    let after = |on: bool, t: f64, v: f64, ticks: u32| {
+        let mut rig = rig_on_flat(&fx);
+        rig.model.set_stood_is_obstacle(on);
+        let c = PerceivedCar {
+            t,
+            s_dot: v,
+            ..car(1, 30.0, 0.0)
+        };
+        for _ in 0..ticks {
+            rig.step(&[c]);
+        }
+        rig.model.has_stood(1)
+    };
+    assert!(after(true, 0.0, 0.0, STOOD_TICKS));
+    assert!(!after(true, 0.0, 0.0, STOOD_TICKS - 1), "it may still go");
+    assert!(!after(true, 0.0, 1.0, STOOD_TICKS), "a queue that creeps");
+    assert!(!after(true, 14.0, 0.0, STOOD_TICKS), "in the pit lane");
+    assert!(!after(false, 0.0, 0.0, STOOD_TICKS), "switch off");
+}

@@ -31,6 +31,11 @@ use sim_line::{PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::DetMath;
 use sim_track::{Track, TrackCoord};
 
+/// Racecraft v2: a car slower than this stands [m/s] ...
+const STANDING_MPS: f64 = 0.5;
+/// ... and after this long it is an obstacle (5 s).
+pub(crate) const STOOD_TICKS: u32 = 300;
+
 /// Time constant of the pace estimate [s].
 pub(crate) const PACE_TAU_S: f64 = 3.0;
 /// Lowest pace ratio.
@@ -62,6 +67,20 @@ pub(crate) const ANOMALY_CLEAR_TICKS: u32 = 120;
 /// alone that still moves at this share of the reference speed or more is a slow car (a
 /// mistake), not a breakdown.
 pub(crate) const MISTAKE_MOVING_RATIO: f64 = 0.5;
+/// Racecraft v2: a running car brakes no harder than this [m/s^2].
+pub(crate) const RUNNING_DECEL_MPS2: f64 = 6.0;
+/// Racecraft v2: how far ahead a braking zone is followed to its lowest speed, and the step [m].
+const CORNER_REACH_M: f64 = 150.0;
+const CORNER_STEP_M: f64 = 10.0;
+/// Racecraft v2: a car that holds its speed in a slow queue for this long is still racing [ticks],
+/// and how long braking without a slower place ahead is expected to go on [s].
+const SLOW_TICKS: u32 = 60;
+const T_KEEP_DAB_S: f64 = 0.5;
+/// Racecraft v2: a car is in a queue with another one this close ahead (centres) that is not this
+/// much faster.
+const QUEUE_GAP_M: f64 = 8.0;
+const QUEUE_GAP_S: f64 = 1.0;
+const QUEUE_FASTER_MPS: f64 = 5.0;
 /// Distance behind the car that the anticipation window reaches [m] (Amendment 1).
 pub(crate) const WINDOW_BEHIND_M: f64 = 30.0;
 /// How early a driver starts braking before the profile's braking point [s]; the window
@@ -133,10 +152,21 @@ pub(crate) fn slow_driver_allowance(
 /// (`W` wraps through the track's station math).
 pub(crate) fn window_min_v(profile: &SpeedProfile, track: &Track, s: f64, v: f64) -> f64 {
     let (start, step, n) = window_samples(s, v);
-    (0..=n)
-        .map(|i| profile.v_at(track.wrap_s(start + step * i as f64)))
-        .fold(f64::INFINITY, f64::min)
-        .max(V_REF_FLOOR_MPS)
+    let at = |i: usize| track.wrap_s(start + step * i as f64);
+    // The lowest is often at an end; a stretch that cannot be lower is left out (same result).
+    let mut low = profile.v_at(at(0)).min(profile.v_at(at(n)));
+    let mut i = 1;
+    while i < n {
+        let s = at(i);
+        let (bound, reach) = profile.low_ahead(s);
+        if bound >= low {
+            i += (reach / step) as usize + 1;
+        } else {
+            low = low.min(profile.v_at(s));
+            i += 1;
+        }
+    }
+    low.max(V_REF_FLOOR_MPS)
 }
 
 /// The profile over the anticipation window of a car at `s` with speed `v`.
@@ -166,6 +196,22 @@ pub(crate) fn window_stats(profile: &SpeedProfile, track: &Track, s: f64, v: f64
     }
 }
 
+/// Racecraft v2: the lowest reference speed of the braking zone at `s` (the speed at `s` itself
+/// where the profile does not fall), at most [`CORNER_REACH_M`] ahead.
+fn braking_zone_min_v(profile: &SpeedProfile, track: &Track, s: f64) -> f64 {
+    let mut v = profile.v_at(track.wrap_s(s));
+    let mut x = CORNER_STEP_M;
+    while x <= CORNER_REACH_M {
+        let next = profile.v_at(track.wrap_s(s + x));
+        if next >= v {
+            break;
+        }
+        v = next;
+        x += CORNER_STEP_M;
+    }
+    v.max(V_REF_FLOOR_MPS)
+}
+
 /// Per-car state of one observer.
 #[derive(Clone, Copy, Debug)]
 struct CarState {
@@ -191,6 +237,20 @@ struct CarState {
     breakdown: bool,
     /// Contract M2: the latest speed over the reference speed.
     ratio: f64,
+    /// Racecraft v2: moves forward, points forward, on the track, not flagged ...
+    forward: bool,
+    /// ... and not braking hard.
+    running: bool,
+    /// Racecraft v2: the latest speed over the lowest speed of the braking zone it is in (0 unless
+    /// it runs close behind another car): a car that slowed early behind others is on its way into
+    /// the corner.
+    corner_ratio: f64,
+    /// Racecraft v2: ticks since the anomaly latch was set.
+    normal_ticks: u32,
+    /// Racecraft v2: ticks since it was last quick enough or gaining speed.
+    slow_ticks: u32,
+    /// Racecraft v2: ticks it has stood still in a row.
+    stood_ticks: u32,
 }
 
 /// Read-only telemetry of the lead model.
@@ -243,6 +303,13 @@ pub(crate) struct LeadModel {
     /// Contract M2: a latched car that is only slow and still moving counts as a slow normal
     /// car. `false` keeps the detector's consumers bitwise.
     mistake_not_breakdown: bool,
+    /// Racecraft v2: a running car that is quick enough or gaining speed is not a breakdown.
+    running_not_broken: bool,
+    /// Racecraft v2 (contract 3.5 F), also while the columns of the grid are held.
+    stood_is_obstacle: bool,
+    /// Racecraft v2: the ego's planned braking at 0, 10, ... 100 m/s [m/s^2]. `None`: the braking
+    /// at the present speed is assumed all the way down.
+    brakes: Option<[f64; 11]>,
 }
 
 impl LeadModel {
@@ -255,6 +322,9 @@ impl LeadModel {
             slow_accel_waiver: false,
             suspended: false,
             mistake_not_breakdown: false,
+            running_not_broken: false,
+            stood_is_obstacle: false,
+            brakes: None,
             onsets_by_reason: [0; 4],
             last_onset: None,
         }
@@ -265,7 +335,9 @@ impl LeadModel {
     /// (it is predicted to stay slow).
     pub(crate) fn pace(&self, id: u32) -> f64 {
         self.state(id).map_or(1.0, |s| {
-            if self.slow_not_broken(s) {
+            if self.slow_not_broken(s)
+                || (self.racing(s) && s.anomalous && -s.decel < SLOW_ACCEL_WAIVER_MPS2)
+            {
                 s.pace.min(s.ratio)
             } else {
                 s.pace
@@ -276,6 +348,59 @@ impl LeadModel {
     /// Contract M2: latched by hard braking or slowness only, nothing worse seen, still moving.
     fn slow_not_broken(&self, s: &CarState) -> bool {
         self.mistake_not_breakdown && s.anomalous && !s.breakdown && s.ratio >= MISTAKE_MOVING_RATIO
+    }
+
+    /// Racecraft v2 (contract 3.5 A): running, and at half the reference speed or gaining speed.
+    fn racing(&self, s: &CarState) -> bool {
+        self.running_not_broken && s.running && s.slow_ticks <= SLOW_TICKS
+    }
+
+    /// Racecraft v2: whether `id` is a running car (false with the switch off).
+    pub(crate) fn is_running(&self, id: u32) -> bool {
+        self.running_not_broken && self.state(id).is_some_and(|s| s.running)
+    }
+
+    /// Racecraft v2 (contract 3.5 F): `id` has stood still so long that it is an obstacle, not the
+    /// tail of a queue (false with the switch off).
+    pub(crate) fn has_stood(&self, id: u32) -> bool {
+        self.stood_is_obstacle && self.state(id).is_some_and(|s| s.stood_ticks >= STOOD_TICKS)
+    }
+
+    /// Racecraft v2: whether `id` is on the track and points forward, however hard it brakes.
+    pub(crate) fn is_forward(&self, id: u32) -> bool {
+        self.running_not_broken && self.state(id).is_some_and(|s| s.forward)
+    }
+
+    /// Racecraft v2: whether `id` races normally however slow it is (false with the switch off).
+    pub(crate) fn is_racing(&self, id: u32) -> bool {
+        self.state(id).is_some_and(|s| self.racing(s))
+    }
+
+    /// Racecraft v2: `(is slow for the road, has a car ahead of it)`.
+    pub(crate) fn slow_racing(&self, id: u32) -> (bool, bool) {
+        self.state(id).map_or((false, false), |s| {
+            (self.racing(s) && s.anomalous, s.corner_ratio > 0.0)
+        })
+    }
+
+    /// Racecraft v2: the most `id` is expected to accelerate: a car that looks
+    /// broken but races, or did a moment ago, no more than it is seen to (`+inf` for every other).
+    pub(crate) fn accel_limit(&self, id: u32) -> f64 {
+        self.state(id)
+            .filter(|s| self.racing(s) && s.normal_ticks < ANOMALY_CLEAR_TICKS)
+            .map_or(f64::INFINITY, |s| (-s.decel).max(0.0))
+    }
+
+    pub(crate) fn set_brakes(&mut self, brakes: Option<[f64; 11]>) {
+        self.brakes = brakes;
+    }
+
+    pub(crate) fn set_stood_is_obstacle(&mut self, on: bool) {
+        self.stood_is_obstacle = on;
+    }
+
+    pub(crate) fn set_running_not_broken(&mut self, on: bool) {
+        self.running_not_broken = on;
     }
 
     /// Contract M2: a latched car that is only slow and still moving is a slow normal car.
@@ -311,7 +436,7 @@ impl LeadModel {
     /// Whether the anomaly flag of `id` is latched.
     pub(crate) fn is_anomalous(&self, id: u32) -> bool {
         self.state(id)
-            .is_some_and(|s| s.anomalous && !self.slow_not_broken(s))
+            .is_some_and(|s| s.anomalous && !self.slow_not_broken(s) && !self.racing(s))
     }
 
     /// Test hook (the G2 rows): releases every anomaly latch. The first ticks after a rolling
@@ -342,6 +467,12 @@ impl LeadModel {
             speed_only: false,
             breakdown: false,
             ratio: 1.0,
+            forward: false,
+            running: false,
+            corner_ratio: 0.0,
+            normal_ticks: ANOMALY_CLEAR_TICKS,
+            slow_ticks: 0,
+            stood_ticks: 0,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -366,7 +497,7 @@ impl LeadModel {
                 .cars
                 .iter()
                 .flatten()
-                .filter(|s| s.anomalous && !self.slow_not_broken(s))
+                .filter(|s| s.anomalous && !self.slow_not_broken(s) && !self.racing(s))
                 .count() as u32,
             onsets_by_reason: self.onsets_by_reason,
             latched_by_reason: {
@@ -387,7 +518,8 @@ impl LeadModel {
     /// is absent from the view is forgotten, so it starts again at pace 1.0 when it returns.
     pub(crate) fn update(&mut self, cars: impl Iterator<Item = PerceivedCar>, ctx: &UpdateCtx<'_>) {
         let mut seen: Vec<u32> = Vec::new();
-        for c in cars {
+        let cars: Vec<PerceivedCar> = cars.collect();
+        for c in cars.iter().copied() {
             seen.push(c.id);
             let id = c.id as usize;
             if self.cars.len() <= id {
@@ -404,6 +536,12 @@ impl LeadModel {
                 speed_only: false,
                 breakdown: false,
                 ratio: 1.0,
+                forward: false,
+                running: false,
+                corner_ratio: 0.0,
+                normal_ticks: ANOMALY_CLEAR_TICKS,
+                slow_ticks: 0,
+                stood_ticks: 0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -444,6 +582,24 @@ impl LeadModel {
                 && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
+            st.forward = self.running_not_broken
+                && !outside
+                && crate::decision::points_forward(&c, ctx.ego_s, ctx.hazard);
+            st.running = st.forward && st.decel <= RUNNING_DECEL_MPS2;
+            // Only in a queue: a car slow on its own is slow for a reason of its own.
+            let queued = || {
+                cars.iter().any(|o| {
+                    let ahead = o.ds - c.ds;
+                    ahead > 0.0
+                        && ahead <= QUEUE_GAP_M + QUEUE_GAP_S * v_c
+                        && o.s_dot <= c.s_dot + QUEUE_FASTER_MPS
+                })
+            };
+            st.corner_ratio = if st.running && queued() {
+                v_c / braking_zone_min_v(ctx.profile, ctx.track, s_abs)
+            } else {
+                0.0
+            };
             if self.suspended {
                 st.anomalous = false;
                 st.clear_ticks = 0;
@@ -479,6 +635,27 @@ impl LeadModel {
                     st.clear_ticks = 0;
                 }
             }
+            let going = st.ratio.max(st.corner_ratio) >= MISTAKE_MOVING_RATIO
+                || -st.decel >= SLOW_ACCEL_WAIVER_MPS2;
+            // Between the track's own edges: a car in its pit box is nobody's obstacle.
+            let edges = ctx.track.frame_at(s_abs);
+            let on_track = c.t <= edges.width_left && c.t >= -edges.width_right;
+            st.stood_ticks =
+                if on_track && c.s_dot.abs() < STANDING_MPS && c.t_dot.abs() < STANDING_MPS {
+                    st.stood_ticks.saturating_add(1)
+                } else {
+                    0
+                };
+            st.slow_ticks = if going {
+                0
+            } else {
+                st.slow_ticks.saturating_add(1)
+            };
+            st.normal_ticks = if st.anomalous {
+                0
+            } else {
+                st.normal_ticks.saturating_add(1)
+            };
             self.cars[id] = Some(st);
         }
         // Cars no longer in the view are forgotten.
@@ -626,9 +803,43 @@ pub(crate) fn lead_trajectory_braking(
     mode: LeadMode,
     decel: f64,
 ) -> [f64; PREDICT_STEPS + 1] {
+    lead_trajectory_limited(ctx, track, s0, v_c, pace, mode, decel, f64::INFINITY)
+}
+
+/// [`lead_trajectory_braking`] for a lead that gains speed at `a_max` at most.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lead_trajectory_limited(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    s0: f64,
+    v_c: f64,
+    pace: f64,
+    mode: LeadMode,
+    decel: f64,
+    a_max: f64,
+) -> [f64; PREDICT_STEPS + 1] {
     let keep = match mode {
         LeadMode::Normal => decel > 0.0,
         LeadMode::Mirror { .. } => decel > OWN_BRAKING_DECEL_MPS2,
+    };
+    let keep_s = match mode {
+        // Hard braking, and braking where the car's own pace falls, goes on; a dab on a straight
+        // does not.
+        LeadMode::Normal if ctx.model.running_not_broken => {
+            let v = v_c.max(0.0);
+            let soon = window_min_v(
+                ctx.profile,
+                track,
+                track.wrap_s(s0 + v * T_KEEP_BRAKING_S),
+                v,
+            );
+            if pace * soon < v - 2.0 || decel > RUNNING_DECEL_MPS2 {
+                T_KEEP_BRAKING_S
+            } else {
+                T_KEEP_DAB_S
+            }
+        }
+        _ => T_KEEP_BRAKING_S,
     };
     let mut x = [0.0; PREDICT_STEPS + 1];
     let mut v_acc = v_c.max(0.0);
@@ -646,7 +857,7 @@ pub(crate) fn lead_trajectory_braking(
     };
     for k in 0..PREDICT_STEPS {
         let t = k as f64 * PREDICT_STEP_S;
-        if keep && t < T_KEEP_BRAKING_S {
+        if keep && t < keep_s {
             v_acc = v_acc.min((v_c.max(0.0) - decel * t).max(0.0));
         }
         let s = track.wrap_s(s0 + x[k]);
@@ -660,7 +871,8 @@ pub(crate) fn lead_trajectory_braking(
         let a_acc = ctx
             .envelope
             .drive_accel(v_acc, 0.0, 1.0, ctx.trajectory.curvature_at(s))
-            .max(0.0);
+            .max(0.0)
+            .min(a_max);
         v_acc += a_acc * PREDICT_STEP_S;
     }
     x
@@ -792,12 +1004,49 @@ pub(crate) fn min_predicted_gap(
     u: f64,
     k_from: usize,
 ) -> f64 {
+    gap_down_to(
+        ctx,
+        track,
+        ego_s,
+        xc,
+        gap,
+        a_brake,
+        tau,
+        u,
+        k_from,
+        f64::NEG_INFINITY,
+    )
+}
+
+/// [`min_predicted_gap`], but it may stop at the first gap below `enough`.
+#[allow(clippy::too_many_arguments)]
+fn gap_down_to(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    xc: &[f64; PREDICT_STEPS + 1],
+    gap: f64,
+    a_brake: f64,
+    tau: f64,
+    u: f64,
+    k_from: usize,
+    enough: f64,
+) -> f64 {
     let mut x = 0.0_f64;
+    let mut braked = u;
     let mut min_gap = if k_from == 0 { gap } else { f64::INFINITY };
     for k in 0..PREDICT_STEPS {
         let t = k as f64 * PREDICT_STEP_S;
         let v_e = if t < tau {
             u
+        } else if let Some(table) = &ctx.model.brakes {
+            let n = (braked / 10.0).clamp(0.0, 10.0 - 1e-9);
+            let (i, f) = (n as usize, n - n.floor());
+            // Weaker brakes only: in a bend the slower car could brake harder, but the limit must
+            // not rise above the one without the table.
+            let a = (table[i] + f * (table[i + 1] - table[i])).min(a_brake);
+            braked = (braked - a * (t - tau).min(PREDICT_STEP_S)).max(0.0);
+            braked.min(ctx.profile.v_at(track.wrap_s(ego_s + x)))
         } else {
             (u - a_brake * (t - tau))
                 .max(0.0)
@@ -806,6 +1055,9 @@ pub(crate) fn min_predicted_gap(
         x += v_e * PREDICT_STEP_S;
         if k + 1 >= k_from {
             min_gap = min_gap.min(gap + xc[k + 1] - x);
+            if min_gap < enough {
+                break;
+            }
         }
     }
     min_gap
@@ -827,12 +1079,24 @@ pub(crate) fn expected_bound(
     tau: f64,
     pair: Option<PairExpect>,
 ) -> f64 {
+    let (xc, d_req) = expected_trajectory(ctx, track, ego_s, c, pair);
+    expected_bound_xc(ctx, track, ego_s, &xc, gap, a_brake, tau, d_req)
+}
+
+/// The lead trajectory of [`expected_bound`] and the gap it keeps.
+pub(crate) fn expected_trajectory(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    c: &PerceivedCar,
+    pair: Option<PairExpect>,
+) -> ([f64; PREDICT_STEPS + 1], f64) {
     let s_c = track.wrap_s(ego_s + c.ds);
     let (mode, d_req) = match pair {
         None => (LeadMode::Normal, D_PRED_M),
         Some(p) => (LeadMode::Mirror { k_b: p.k_b }, p.d_pair),
     };
-    let xc = lead_trajectory_braking(
+    let xc = lead_trajectory_limited(
         ctx,
         track,
         s_c,
@@ -840,8 +1104,83 @@ pub(crate) fn expected_bound(
         ctx.model.pace(c.id),
         mode,
         ctx.model.decel(c.id),
+        ctx.model.accel_limit(c.id),
     );
-    expected_bound_xc(ctx, track, ego_s, &xc, gap, a_brake, tau, d_req)
+    (xc, d_req)
+}
+
+/// Racecraft v2 (contract 3.5 C2): the same trajectory seen [`LIFT_AHEAD_STEPS`] later, and the
+/// distance covered until then.
+pub(crate) fn trajectory_later(xc: &[f64; PREDICT_STEPS + 1]) -> ([f64; PREDICT_STEPS + 1], f64) {
+    let x = xc[LIFT_AHEAD_STEPS];
+    let last = xc[PREDICT_STEPS] - xc[PREDICT_STEPS - 1];
+    let later = std::array::from_fn(|k| {
+        let n = k + LIFT_AHEAD_STEPS;
+        if n <= PREDICT_STEPS {
+            xc[n] - x
+        } else {
+            xc[PREDICT_STEPS] + last * (n - PREDICT_STEPS) as f64 - x
+        }
+    });
+    (later, x)
+}
+
+/// Racecraft v2: the driver looks this many prediction steps ahead for a limit (0.6 s).
+pub(crate) const LIFT_AHEAD_STEPS: usize = 6;
+
+/// Racecraft v2 (contract 3.5 C2): the least constant braking, from `lag` on, that keeps the gap at
+/// `min(1 m, gap)` behind a car that follows `xc` (with `worst` also behind one that keeps slowing at
+/// `decel` until it stands); at most `a_max` [m/s^2].
+pub(crate) fn needed_decel(
+    xc: &[f64; PREDICT_STEPS + 1],
+    v_c: f64,
+    decel: f64,
+    gap: f64,
+    v: f64,
+    lag: f64,
+    a_max: f64,
+    worst: bool,
+    blocked: &dyn Fn(f64) -> bool,
+) -> f64 {
+    let keep = D_PRED_M.min(gap);
+    let stop = if decel > 0.0 {
+        v_c / decel
+    } else {
+        f64::INFINITY
+    };
+    let ok = |a: f64| {
+        (1..=PREDICT_STEPS).all(|k| {
+            let t = k as f64 * PREDICT_STEP_S;
+            let b = (t - lag)
+                .max(0.0)
+                .min(if a > 0.0 { v / a } else { f64::INFINITY });
+            let x = if t < lag {
+                v * t
+            } else {
+                v * lag + v * b - 0.5 * a * b * b
+            };
+            let tc = t.min(stop);
+            let slowing = if worst {
+                v_c * tc - 0.5 * decel * tc * tc
+            } else {
+                f64::INFINITY
+            };
+            gap + xc[k].min(slowing) - x >= keep || !blocked(t)
+        })
+    };
+    if ok(0.0) {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0, a_max);
+    for _ in 0..12 {
+        let mid = 0.5 * (lo + hi);
+        if ok(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
 }
 
 /// [`expected_bound`] against a given lead trajectory `xc` and required gap `d_req` (the same
@@ -860,7 +1199,7 @@ pub(crate) fn expected_bound_xc(
     let g_req = d_req.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
-        |u: f64| min_predicted_gap(ctx, track, ego_s, xc, gap, a_brake, tau, u, 0) >= g_req;
+        |u: f64| gap_down_to(ctx, track, ego_s, xc, gap, a_brake, tau, u, 0, g_req) >= g_req;
     if feasible(v_cap) {
         return f64::INFINITY;
     }
@@ -913,7 +1252,7 @@ pub(crate) fn conflict_bound(
     mode: LeadMode,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
-    let xc = lead_trajectory_braking(
+    let xc = lead_trajectory_limited(
         ctx,
         track,
         s_c,
@@ -921,6 +1260,7 @@ pub(crate) fn conflict_bound(
         ctx.model.pace(c.id),
         mode,
         ctx.model.decel(c.id),
+        ctx.model.accel_limit(c.id),
     );
     let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
         return f64::INFINITY;

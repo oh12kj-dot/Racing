@@ -156,6 +156,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         for _ in 0..90 {
             let vs = synthetic_state(track_yaw, sideslip, yr);
             let obs = DriverObservation {
+                ego_center_x: 0.0,
                 sim_tick: 0,
                 blue_flag: None,
                 track: &track,
@@ -215,6 +216,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         let v = line.speed.v_at(s);
         let vs = synthetic_state_v(yaw, v);
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: 0,
             blue_flag: None,
             track: &track,
@@ -315,6 +317,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
         // 十分な tick 数（T-DRV-02 の 90 の 2 倍。開ループの一定入力なので過剰でも安全）。
         for _ in 0..180 {
             let obs = DriverObservation {
+                ego_center_x: 0.0,
                 sim_tick: 0,
                 blue_flag: None,
                 track: &track,
@@ -471,6 +474,7 @@ fn t_drv_05_performance() {
     // ウォームアップ。
     for (vs, coord) in &states {
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: 0,
             blue_flag: None,
             track: &track,
@@ -500,6 +504,7 @@ fn t_drv_05_performance() {
     let mut sink = 0.0;
     for (vs, coord) in &states {
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: 0,
             blue_flag: None,
             track: &track,
@@ -703,6 +708,7 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
         (0..120)
             .map(|k| {
                 let obs = DriverObservation {
+                    ego_center_x: 0.0,
                     sim_tick: k,
                     blue_flag: None,
                     track: &track,
@@ -777,6 +783,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
         (0..180)
             .map(|k| {
                 let obs = DriverObservation {
+                    ego_center_x: 0.0,
                     sim_tick: k,
                     blue_flag: None,
                     track: &track,
@@ -908,6 +915,7 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
             };
             let t = line.trajectory.t_at(s) + 1.2 * (0.013 * phase).dsin();
             let obs = DriverObservation {
+                ego_center_x: 0.0,
                 sim_tick: i as u64,
                 blue_flag: None,
                 track: &track,

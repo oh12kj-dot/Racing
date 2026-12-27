@@ -117,6 +117,7 @@ fn run_h(
             });
         }
         let obs = DriverObservation {
+            ego_center_x: 0.0,
             sim_tick: tick as u64,
             blue_flag: None,
             track: &track,

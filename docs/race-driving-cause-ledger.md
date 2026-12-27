@@ -541,3 +541,33 @@ Scope: local, remote and the existing desktop source marker agreed on d13c63e9 (
 61. **Do not remove necessary coasting merely because the old lane has a different leader after initiating the merge.** Dry ROAD 5/42, a pure native planner/controller observer, 25 s, all 6,000 comparable sampled rows unchanged. The decision to join for #3 at raw1209 (observation1192) sees the same ordinary leader #1 on both routes, both ceilings 48.327 m/s; hard safety is unlimited and the actual issued route matches the new merge. At raw1242 (observation1225) the routes first differ. At raw1244 the retained route sees #1 with bumper clearance 44.261 m and 49.3406 m/s soft ceiling; the active merge sees slower #2 with 15.839 m clearance and 39.8820 m/s ceiling (both hard ceilings still unlimited). Its actual throttle fell to zero by raw1250; the controller’s nominal brake demand was replaced by ordinary coasting, not an actual phantom brake application. By raw1279 #2 genuinely occupies even the old held route. Later the controller’s deadband permits zero pedals without a stale, persistent speed cap. Each tick of GapCoast is reassessed, not a stored timer. A constant-previous-acceleration extrapolation gives only +0.57 m in 0.617 s; that is an illustration, NOT feasible exit gain, proven optimum or grounds for abandoning the merge.
 
     A separate #11 merge at raw1290 initially sees the same #9 leader on both routes. At raw1324 #8 imposes a real hard bound on the active route only; raw1343 held #9 / 46.105 m/s vs active #8 / 32.912 m/s. By raw1358 #8 constrains both routes. This requires genuine braking/coasting when the vehicle comes into the chosen path, irrespective of whether earlier route choice can be improved. A camera-bearing reconstruction from the physical truth at original issue is not evidence for the exact driver's noisy observation of a peer that was not its then-recorded ordinary/hard leader. A future predictive selector must first demonstrate that the prospective conflict was actually observable and that avoiding it provides net progress through the exit under continuous steering/finite grip, not use this future data as legal input.
+
+## 2026-12-26 走行の刷新・段階 1 で足した原因（変更前の 48 レースを数えた結果。修正は未実装）
+
+基準は `1c095c18`（製品のプリセット）。F5・F5W・G5・G5W・R5・R5W × seed 8・42・137・12345・66231・88579・9317・20261219。数え方は [driving/baseline.md](driving/baseline.md)、全部の表は [driving/causes.md](driving/causes.md)。既知の ID がどれだけを占めるかも、そこに書いた。
+
+| ID / 状態 | 原因・再現条件 | 次回必ず使う対照 |
+|---|---|---|
+| SHARED-ANOM-05 / 1件ごとに相手の一致を確認（直した効果は未確認） | `predictive.rs` の「異常な車」の印が、1周を走っているときの速さを期待とするため、発進の加速中や列の中の普通の車にも付く（seed 42、理由の1位は3クラスとも「期待より遅い」）。印は故障車向けの最悪の上限とブレーキだけの回避を呼び、その間は攻めの判断も止まる。順番待ちの 29〜44%。回避の時間の 72〜82% は、回避の相手そのものに印がある（12レース） | 本当に止まった車、スピンした車、コースの外の車、旗の車、全力で止まる車では、今の扱いを残す |
+| SHARED-OPTION-06 / 件数を確認 | 後流も強いブレーキ区間もない場所（直線、立ち上がり）では、横の候補を作る仕組みがない（`no_dive_or_tow_straight`）。順番待ちの 8〜18%。候補まで進んで Gate G・T で断られたのは 1% 未満 | 2,818 案の観測（準備の候補が 0）と同じ向き。候補を作るだけで採用を増やさない |
+| SHARED-FF-07 / R5 の seed 42・8 と G5 の seed 42 で原因確認 | `planner.rs` の `safe_brake_decel` が、上限を少しでも超えると必要な減速に関係なく `a_b` を指令する。R5 は前車まで約 21 m、近づく速さ約 2.5 m/s で最大 38% のブレーキを約 0.3 秒ずつ、1レース約 2,400 回くり返す。ただし、上限が使う予測の軌道で計算し直すと、弱いブレーキで足りたのは R5 の一部（追加の最悪の上限の 48%）だけで、F・GT3 は 3〜10%。主因は、上限のぎりぎりまでアクセルを踏んで近づくこと | G5/8 の #16→#14（要るブレーキ 61%）を残す。上限の値は変えない |
+| SHARED-GAPBRAKE-08 / 件数を確認 | 目標の車間へ戻すためだけにブレーキを踏む（`FollowingGap`）。R5・R5W を除く4モードで、要らないブレーキによる失速の 49〜63% | 前車が本当に減速する場面、コーナーの手前 |
+
+- **外れた仮説（消さない）**: 「ブレーキだけの回避は、発進中の車を停止車と取り違えて入り、並走の間続く」。停止車の条件に当たる車が前にいたのは時間で 9〜20%、並んでいた時間は 21〜27% だけだった。
+- 数え方の落とし穴: 「経路に車が入ったか」を字面で数えると、GT3-YIELD-01 のような要らないブレーキも「要る」になる。踏まずに2秒進んで届いたかで数える。
+
+## 2026-12-27 走行の刷新・段階 5 で確認した原因（スイッチ `racecraft_v2` の中で直した。2026-12-27 から製品で入）
+
+証拠と数字は [driving/notes.md](driving/notes.md)、合格の表は [driving/results.md](driving/results.md)。
+
+| ID / 状態 | 原因・再現条件 | 次回必ず使う対照 |
+|---|---|---|
+| V2-STAND-01 / 原因確認・試作 | 印のない車が 1 台止まると、黄旗の規則（前の車を横位置に関係なく抜かない）で後ろが永久に待つ。G5W seed 8 | 前の車が止まっている時間と、`queue_cap` の相手 |
+| V2-STAND-02 / 原因確認・試作 | 斜めに止まった車は、車体を真横へ投影した幅で「まだ横にいない」と判定され、道が空いていても動かない。その後ろに全車がたまる。G5 seed 9317、377 秒、22 号車 | 実際に切るハンドルで進む道を、車体の四角で調べる。ゴール済みの車も見る（CSV には出ない） |
+| V2-STAND-03 / 原因確認・試作 | 一緒に回って壁ぎわに止まった 2 台は、互いを「40 m 以内の車」に数えて切り返しを始めない。同じレースの 16・23 号車 | `divider_clear` と相手の速さ |
+| V2-LOCK-01 / 原因確認・試作 | ブレーキ中に後輪だけがロックしたまま車体が回る。前輪のロックしか感じていなかった | 後輪のすべりと横すべりの時刻の順 |
+| V2-CORNER-01 / 原因確認・試作 | 速い車が遅い車の後ろに一列で並ぶ。見込みの計算が動き出しで急ブレーキを踏み、横へ出る案が実際より遅く見えていた。R5 | `corner7.py`（速さの差 8 km/h 以上の組） |
+
+- **外れた直し（消さない）**: 止まった車の横を通る余裕を 0.35 → 0.15 m に減らすだけ → 1 台だけ抜け、列は残った。余裕の大きさではなく、「横にいるか」の測り方が原因だった。
+- 外れた直し: 5 秒止まった車を数えないだけ → 前の車の 1 m 後ろに止まった車は、曲がる長さがなく動けない（後退が要る）。
+- 道具の落とし穴: `drive_review` の版の名前が `v2m<数字>` だと、部品を選ぶ指定として読まれる。

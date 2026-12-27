@@ -165,11 +165,26 @@ impl Corridor {
         clamp(t, r, l)
     }
 
+    /// [`Self::white_bounds`] between the stations `i0` and `i0 + 1` of `stations`, at the fraction
+    /// `f`; `None` if the corridor has other stations.
+    pub(crate) fn white_between(
+        &self,
+        stations: &Stations,
+        i0: isize,
+        f: f64,
+    ) -> Option<(f64, f64)> {
+        (self.stations == *stations).then(|| self.between(&self.white, i0, f))
+    }
+
     fn interp(&self, table: &[(f64, f64)], s: f64) -> (f64, f64) {
         let s = self.stations.wrap_s(s);
         let x = s / self.stations.step;
         let i0 = crate::floor_index(x);
-        let f = x - i0 as f64;
+        self.between(table, i0, x - i0 as f64)
+    }
+
+    #[inline]
+    fn between(&self, table: &[(f64, f64)], i0: isize, f: f64) -> (f64, f64) {
         let (ar, al) = table[self.stations.wrap_index(i0)];
         let (br, bl) = table[self.stations.wrap_index(i0 + 1)];
         (ar + (br - ar) * f, al + (bl - al) * f)

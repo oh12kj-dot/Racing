@@ -373,6 +373,8 @@ pub struct SpeedProfile {
     stations: Stations,
     closed: bool,
     v_max: Vec<f64>,
+    /// Per station: nothing within the next [`Self::LOW_CELLS`] cells is below this.
+    low: Vec<f64>,
 }
 
 impl SpeedProfile {
@@ -552,6 +554,7 @@ impl SpeedProfile {
         SpeedProfile {
             stations,
             closed: track.is_closed(),
+            low: Self::low_bounds(&v),
             v_max: v,
         }
     }
@@ -580,6 +583,29 @@ impl SpeedProfile {
     /// 限界速度 [m/s]。周期線形補間。
     pub fn v_at(&self, s: f64) -> f64 {
         self.stations.lerp_periodic(&self.v_max, s)
+    }
+
+    /// Cells a bound of [`Self::low_ahead`] covers.
+    const LOW_CELLS: usize = 16;
+
+    fn low_bounds(v_max: &[f64]) -> Vec<f64> {
+        // A little less than the lowest station, for the rounding of the interpolation.
+        (0..v_max.len())
+            .map(|i| {
+                (0..=Self::LOW_CELLS)
+                    .map(|k| v_max[(i + k) % v_max.len()])
+                    .fold(f64::INFINITY, f64::min)
+                    * (1.0 - 1.0e-9)
+            })
+            .collect()
+    }
+
+    /// `(bound, reach)`: [`Self::v_at`] is nowhere below `bound` from `s` to `s + reach` [m]. Lets a
+    /// search for the lowest speed over a stretch leave out what cannot be the lowest.
+    pub fn low_ahead(&self, s: f64) -> (f64, f64) {
+        let st = &self.stations;
+        let i = st.wrap_index(crate::floor_index(st.wrap_s(s) / st.step));
+        (self.low[i], (Self::LOW_CELLS - 1) as f64 * st.step)
     }
 
     /// トラック全長 [m]。

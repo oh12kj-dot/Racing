@@ -27,21 +27,21 @@
 | `-SimAppNoHud` | 切 | 2026-12-08 |  | 計時タワーと再生バーを出さない |
 | `-SimAppNoInstantReplay` | 切 | 2026-12-12 | ● | 即時リプレイを切る |
 | `-SimAppNoPip` | 切 | 2026-12-13 |  | 子画面（バトル・ピット）を切る |
-| `-SimAppNoRaceAudio` |  | 2026-12-12 |  | レース音を全部切る（RaceAudio が読む） |
+| `-SimAppNoRaceAudio` | 切 | 2026-12-12 |  | レース音を全部切る |
 | `-SimAppNoRearView` | 切 | 2026-12-12 |  | 運転席のバックミラー映像を切る |
 | `-SimAppNoRoster` | 切 | 2026-12-13 | ● | 選手名を使わず車番だけにする |
-| `-SimAppNoSurround51` |  | 2026-12-13 |  | 5.1ch を切る（Surround51 より優先）（RaceAudio が読む） |
+| `-SimAppNoSurround51` | 切 | 2026-12-13 |  | 5.1ch を切る（Surround51 より優先） |
 | `-SimAppNoVenueWalls` | 切 | 2026-12-23 |  | 会場（壁・退避路・景色・開始メニュー）を無しにする |
 | `-SimAppPip` | 切 | 2026-12-13 |  | 子画面を出す。スクリプト実行中でも出す |
 | `-SimAppPreset=` | SIM_PRESET_APP | 2026-12-08 |  | シミュレーションの設定 SIM_PRESET_* |
-| `-SimAppResetHeardMemory` |  | 2026-12-21 |  | 前のレースで聞いた実況の文の記憶を消す（RaceAudio が読む） |
+| `-SimAppResetHeardMemory` | 切 | 2026-12-21 |  | 前のレースで聞いた実況の文の記憶を消す |
 | `-SimAppRoad` | 切 | 2026-12-14 |  | Road Sport で、メニューを出さずに始める |
 | `-SimAppSeed=` | 起動のたびに別 | 2026-12-08 |  | レースの種（省略すると起動のたびに別） |
 | `-SimAppSeries=` | Saved/Series.txt | 2026-12-25 |  | このファイルの成績を使ったシリーズの1レースにする（なければ新しく作る） |
 | `-SimAppSmokeDeg=` | 10 | 2026-12-13 |  | 煙を出す横滑り角[度]（既定 10） |
 | `-SimAppSmokeSlip=` | 0.20 | 2026-12-16 |  | 煙を出すタイヤの滑り（既定 0.20） |
 | `-SimAppSunPath=` | default | 2026-12-18 |  | 太陽の時刻。morning / noon / sunset / default |
-| `-SimAppSurround51` |  | 2026-12-13 |  | 5.1ch にする（RaceAudio が読む） |
+| `-SimAppSurround51` | 切 | 2026-12-13 |  | 5.1ch にする |
 | `-SimAppTestDrive` | 切 | 2026-12-19 |  | ガレージの車で試乗を始める |
 | `-SimAppVenueScreenBrightness=` | 3 | 2026-12-24 |  | 会場の順位画面の明るさ（既定 3） |
 
@@ -51,47 +51,47 @@
 |---|---|---|---|---|
 | `-SimAppNoAoyamaStructure` | 切 | 2026-12-18 |  | 青山の構造物の材質を使わない |
 | `-SimAppNoAoyamaSurface` | 切 | 2026-12-12 |  | 青山の路面の材質を使わない |
-| `-SimAppNoAsides` |  | 2026-12-21 |  | 実況の余談を言わない（RaceAudio が読む） |
+| `-SimAppNoAsides` | 切 | 2026-12-21 |  | 実況の余談を言わない |
 | `-SimAppNoBackdropWoods` | 切 | 2026-12-24 |  | 奥の林と建物を出さない |
 | `-SimAppNoBackgroundFill` | 切 | 2026-12-21 |  | 背景を埋める物を出さない |
 | `-SimAppNoBrakeGlow` | 切 | 2026-12-13 |  | ブレーキの赤熱を切る |
 | `-SimAppNoClassExhaust` | 切 | 2026-12-26 |  | フォーミュラと一般車の排気の揺らぎと、一般車の炎を出さない |
 | `-SimAppNoCloudDrift` | 切 | 2026-12-23 |  | 雲の流れを止める |
-| `-SimAppNoCornerCompare` |  | 2026-12-24 |  | 2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない（RaceAudio が読む） |
+| `-SimAppNoCornerCompare` | 切 | 2026-12-24 |  | 2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない |
 | `-SimAppNoCrowdReaction` | 切 | 2026-12-16 |  | 観客の反応を切る |
 | `-SimAppNoDust` | 切 | 2026-12-13 |  | 土煙・タイヤスモークを切る |
 | `-SimAppNoEmblems` | 切 | 2026-12-20 |  | Road の車のエンブレムを付けない |
-| `-SimAppNoFactMemory` |  | 2026-12-21 |  | 実況の事実の記憶（同じ差・同じ2台の休み）を使わない（RaceAudio が読む） |
+| `-SimAppNoFactMemory` | 切 | 2026-12-21 |  | 実況の事実の記憶（同じ差・同じ2台の休み）を使わない |
 | `-SimAppNoGridShow` | 切 | 2026-12-24 |  | レース前の約25秒の場面を出さない |
-| `-SimAppNoGridTalk` |  | 2026-12-24 |  | レース前の映像の間に実況が話さない（場内アナウンスだけになる）（RaceAudio が読む） |
+| `-SimAppNoGridTalk` | 切 | 2026-12-24 |  | レース前の映像の間に実況が話さない（場内アナウンスだけになる） |
 | `-SimAppNoGT3Afterfire` | 切 | 2026-12-12 |  | GT3 の排気の炎を切る |
 | `-SimAppNoGT3Cockpit` | 切 | 2026-12-12 |  | GT3 の運転席を作らない |
 | `-SimAppNoGT3Effects` | 切 | 2026-12-12 |  | GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡） |
 | `-SimAppNoGT3Heat` | 切 | 2026-12-12 |  | GT3 の熱のゆらぎを切る |
-| `-SimAppNoHeardMemory` |  | 2026-12-21 |  | 前のレースで聞いた実況の文の記憶を使わない（RaceAudio が読む） |
+| `-SimAppNoHeardMemory` | 切 | 2026-12-21 |  | 前のレースで聞いた実況の文の記憶を使わない |
 | `-SimAppNoHeatShimmer` | 切 | 2026-12-26 |  | 長い直線の陽炎を出さない |
 | `-SimAppNoImpactFx` | 切 | 2026-12-13 |  | 接触の火花・ブレーキの赤熱を全部切る |
 | `-SimAppNoIncidentReplay` | 切 | 2026-12-24 |  | スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない |
-| `-SimAppNoIntensity` |  | 2026-12-24 |  | 同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる（RaceAudio が読む） |
+| `-SimAppNoIntensity` | 切 | 2026-12-24 |  | 同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる |
 | `-SimAppNoLensDrops` | 切 | 2026-12-26 |  | 雨のとき、コース脇のカメラのレンズに水滴を付けない |
 | `-SimAppNoLivery` | 切 | 2026-12-09 |  | 車体のデザインを貼らない |
 | `-SimAppNoMown` | 切 | 2026-12-15 |  | 芝の刈り目を出さない |
 | `-SimAppNoPaddockActivity` | 切 | 2026-12-16 |  | パドックの係員と台車を出さない |
 | `-SimAppNoPitCrew` | 切 | 2026-12-12 |  | ピット作業員を出さない |
 | `-SimAppNoPitMarkings` | 切 | 2026-12-12 |  | ピットの路面表示を出さない |
-| `-SimAppNoPostRace` |  | 2026-12-21 |  | レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない（RaceAudio が読む） |
-| `-SimAppNoPredictions` |  | 2026-12-21 |  | 実況の予想と追いつく見通しを言わない（RaceAudio が読む） |
-| `-SimAppNoRadioStrategy` |  | 2026-12-21 |  | ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない（RaceAudio が読む） |
+| `-SimAppNoPostRace` | 切 | 2026-12-21 |  | レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない |
+| `-SimAppNoPredictions` | 切 | 2026-12-21 |  | 実況の予想と追いつく見通しを言わない |
+| `-SimAppNoRadioStrategy` | 切 | 2026-12-21 |  | ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない |
 | `-SimAppNoRidges` | 切 | 2026-12-12 |  | 遠景の山並みを出さない |
 | `-SimAppNoRoadEdge` | 切 | 2026-12-12 |  | 路肩の作り込みを出さない |
 | `-SimAppNoRubberLine` | 切 | 2026-12-12 |  | 走行ラインのゴムの跡を出さない |
 | `-SimAppNoRunoffWear` | 切 | 2026-12-21 |  | 退避路の傷みを出さない |
-| `-SimAppNoSeriesTalk` |  | 2026-12-25 |  | 実況がシリーズ（ランキング、前のレースでの接触など）を話さない。順位表と保存はそのまま（RaceAudio が読む） |
+| `-SimAppNoSeriesTalk` | 切 | 2026-12-25 |  | 実況がシリーズ（ランキング、前のレースでの接触など）を話さない。順位表と保存はそのまま |
 | `-SimAppNoSparks` | 切 | 2026-12-13 |  | 火花を切る |
 | `-SimAppNoSpectatorBanks` | 切 | 2026-12-20 |  | 観客席の土手を出さない |
 | `-SimAppNoSponsorArt` | 切 | 2026-12-21 |  | 看板の絵を出さない |
-| `-SimAppNoStorylines` |  | 2026-12-21 |  | 実況の物語の回収を使わない（RaceAudio が読む） |
-| `-SimAppNoStrategyTalk` |  | 2026-12-24 |  | 作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない（RaceAudio が読む） |
+| `-SimAppNoStorylines` | 切 | 2026-12-21 |  | 実況の物語の回収を使わない |
+| `-SimAppNoStrategyTalk` | 切 | 2026-12-24 |  | 作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない |
 | `-SimAppNoSurfaceWear` | 切 | 2026-12-12 |  | 車体の汚れと、路面のゴムの跡・タイヤかすを出さない |
 | `-SimAppNoTireSpray` | 切 | 2026-12-13 |  | タイヤの水しぶきを切る |
 | `-SimAppNoTracksideCrowd` | 切 | 2026-12-21 |  | コース脇の観客を出さない |
@@ -130,24 +130,24 @@
 | `-SimAppNoCrowdThrottle` | 切 | 2026-12-22 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する |
 | `-SimAppNoGroundVariation` | 切 | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 芝と砂利のむらを消し、元の均一な材質にする |
 | `-SimAppNoReplayHold` | 切 | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | リプレイが実況の文の終わりを待たず、始まったあとも並走などで生中継に戻る（以前の動き） |
-| `-SimAppNoReplayHoldPA` |  | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | リプレイが場内放送の文の終わりを待たない（2026-12-24 より前の動き）（RaceAudio が読む） |
+| `-SimAppNoReplayHoldPA` | 切 | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | リプレイが場内放送の文の終わりを待たない（2026-12-24 より前の動き） |
 | `-SimAppNoRoosterTail` | 切 | 2026-12-26 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 雨の水の柱と水煙を出さず、前の低い霧に戻す |
-| `-SimAppNoTopicScore` |  | 2026-12-21 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 実況の話題を点数で選ばず、旧い順番と間隔で選ぶ（RaceAudio が読む） |
-| `-SimAppNoVenuePAEcho` |  | 2026-12-25 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を最寄りのスピーカー1か所だけにし、響きをつけない（RaceAudio が読む） |
-| `-SimAppNoVenuePALift` |  | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量）（RaceAudio が読む） |
+| `-SimAppNoTopicScore` | 切 | 2026-12-21 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 実況の話題を点数で選ばず、旧い順番と間隔で選ぶ |
+| `-SimAppNoVenuePAEcho` | 切 | 2026-12-25 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を最寄りのスピーカー1か所だけにし、響きをつけない |
+| `-SimAppNoVenuePALift` | 切 | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量） |
 
 ## 検証・計測・撮影（92）
 
 | オプション | 既定 | 入れた日 | 画面 | 説明 |
 |---|---|---|---|---|
-| `-SimAppAudioCapture=` |  | 2026-12-12 |  | 音を WAV に書き出す先（RaceAudio が読む） |
-| `-SimAppAudioCaptureNoDownshift` |  | 2026-12-12 |  | 書き出し時、シフトダウンの音を除く（RaceAudio が読む） |
-| `-SimAppAudioCaptureSeconds=` |  | 2026-12-24 |  | 書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない（RaceAudio が読む） |
-| `-SimAppAudioCaptureStems` |  | 2026-12-25 |  | WAV 書き出し時に同じ長さの機関音・接地と風・その他の3本も保存する（RaceAudio が読む） |
-| `-SimAppAudioReferenceAcoustics` |  | 2026-12-12 |  | 書き出し時、比較用の音響にする（RaceAudio が読む） |
-| `-SimAppAudioReferenceCabinContacts` |  | 2026-12-12 |  | 車内の接触音を比較用の旧い音にする（RaceAudio が読む） |
-| `-SimAppAudioSilentDeviceCheck` |  | 2026-12-12 |  | ごく小さい音量（0.8%）で出力機器を確かめる（RaceAudio が読む） |
-| `-SimAppAudioSolo=` |  | 2026-12-12 |  | 書き出し時、この番号（1〜）の車の音だけを残す（RaceAudio が読む） |
+| `-SimAppAudioCapture=` | なし | 2026-12-12 |  | 音を WAV に書き出す先 |
+| `-SimAppAudioCaptureNoDownshift` | 切 | 2026-12-12 |  | 書き出し時、シフトダウンの音を除く |
+| `-SimAppAudioCaptureSeconds=` | 135 | 2026-12-24 |  | 書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない |
+| `-SimAppAudioCaptureStems` | 切 | 2026-12-25 |  | WAV 書き出し時に同じ長さの機関音・接地と風・その他の3本も保存する |
+| `-SimAppAudioReferenceAcoustics` | 切 | 2026-12-12 |  | 書き出し時、比較用の音響にする |
+| `-SimAppAudioReferenceCabinContacts` | 切 | 2026-12-12 |  | 車内の接触音を比較用の旧い音にする |
+| `-SimAppAudioSilentDeviceCheck` | 切 | 2026-12-12 |  | ごく小さい音量（0.8%）で出力機器を確かめる |
+| `-SimAppAudioSolo=` | なし | 2026-12-12 |  | 書き出し時、この番号（1〜）の車の音だけを残す |
 | `-SimAppBarLog=` | なし | 2026-12-19 |  | 操作バーの表示・非表示の記録の出力先 |
 | `-SimAppBarReport=` | なし | 2026-12-19 |  | 操作バーの状態の出力先 |
 | `-SimAppBoardReport=` | なし | 2026-12-12 |  | 計時タワーの記録の出力先 |
@@ -229,14 +229,15 @@
 | `-SimAppVenueProbe=` | なし | 2026-12-12 |  | 会場を作る段階ごとの進み具合の出力先 |
 | `-SimAppVenueScreenTrace=` | なし | 2026-12-24 |  | 会場の順位画面に描いた内容の記録（CSV）の出力先。`tools/check_venue_screens.py` で照合する |
 | `-SimAppVenueSightTest` | 切 | 2026-12-12 |  | 会場の見通しの自己試験をして終わる |
-| `-SimAppVoiceCastReport=` |  | 2026-12-12 |  | 実況・無線の再生記録の出力先（RaceAudio が読む） |
+| `-SimAppVoiceCastReport=` | なし | 2026-12-12 |  | 実況・無線の再生記録の出力先 |
 | `-SimAppWallArtReport=` | なし | 2026-12-12 |  | 壁の装飾の記録の出力先 |
 | `-SimAppWetVisualReport=` | なし | 2026-12-13 |  | 雨の見た目の記録の出力先 |
 
-## そのほか（6）
+## そのほか（7）
 
 | オプション | 既定 | 入れた日 | 画面 | 説明 |
 |---|---|---|---|---|
+| `-nosound` |  | 2026-12-12 |  | 音の機器を使わない（書き出しと字幕は残る）（エンジンのオプション） |
 | `-nullrhi` |  | 2026-12-08 |  | 何も描かない（ダイジェスト）（エンジンのオプション） |
 | `-RenderOffscreen` |  | 2026-12-08 |  | 画面に出さずに描く（計測と撮影）（エンジンのオプション） |
 | `-SimAppFacilityStaticPrototype` | 切 | 2026-12-19 |  | 試作。施設を静的メッシュで描く |

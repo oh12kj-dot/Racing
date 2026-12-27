@@ -4,7 +4,7 @@
     py -I tools/list_simapp_options.py --check    exit 1 if the page is out of date or the table has a mistake (CI)
 
 ue/Source/RaceSpectator/SimAppOptionTable.inl is the only place that names the options: every column of the
-page comes from it. RaceAudio.* still reads its own options, so those are compared with its source here.
+page comes from it.
 """
 import argparse
 import re
@@ -16,7 +16,7 @@ SOURCE = ROOT / "ue/Source/RaceSpectator"
 ROWS = SOURCE / "SimAppOptionTable.inl"
 PAGE = ROOT / "docs/simapp-options.md"
 TEXT = r'"((?:[^"\\]|\\.)*)"'
-ROW = re.compile(rf'^SIMAPP_(SWITCH|VALUE|LINE|AUDIO|ENGINE)\((?:(\w+), )?(?:(\w+), )?{TEXT}, (\w+), (?:{TEXT}, )??{TEXT}, {TEXT}, {TEXT}\)$')
+ROW = re.compile(rf'^SIMAPP_(SWITCH|VALUE|LINE|ENGINE)\((?:(\w+), )?(?:(\w+), )?{TEXT}, (\w+), (?:{TEXT}, )??{TEXT}, {TEXT}, {TEXT}\)$')
 PANEL = re.compile(r"^SIMAPP_PANEL_(SWITCH|FEATURE|NUMBER)\((\w+),")
 CLASSES = {"Product": "製品の設定", "Off": "機能を切る（既定は入）", "Revert": "前の動きに戻す", "Check": "検証・計測・撮影", "Other": "そのほか"}
 HEAD = """# 観戦アプリの起動オプション（`-SimApp…`）
@@ -72,14 +72,6 @@ def mistakes(table, marked):
             bad.append(f"-{r['name']}: saved, it would skip the start menu or the HUD, so the settings could not be opened again")
     for member in marked - {r["member"] for r in table}:
         bad.append(f"settings screen row for {member}, which is not in the table")
-    audio = set()
-    for f in SOURCE.glob("RaceAudio.*"):
-        audio |= {a + b for a, b in re.findall(r'TEXT\("-?(SimApp\w+)(=?)"\)', f.read_text(encoding="utf-8"))}
-    listed = {r["name"] for r in table}
-    for n in sorted(audio - listed):
-        bad.append(f"RaceAudio reads -{n}, which has no row (add a SIMAPP_AUDIO row)")
-    for n in sorted({r["name"] for r in table if r["kind"] == "AUDIO"} - audio):
-        bad.append(f"-{n} has a SIMAPP_AUDIO row, but RaceAudio does not read it")
     return bad
 
 
@@ -90,7 +82,7 @@ def page(table):
         until = group == "Revert"
         out.append(f"\n## {title}（{len(part)}）\n\n| オプション | 既定 | 入れた日 | {'消してよい条件 | ' if until else ''}画面 | 説明 |\n|---|---|---|{'---|' if until else ''}---|---|\n")
         for r in part:
-            note = "（RaceAudio が読む）" if r["kind"] == "AUDIO" else "（エンジンのオプション）" if r["kind"] == "ENGINE" else ""
+            note = "（エンジンのオプション）" if r["kind"] == "ENGINE" else ""
             out.append(f"| `-{r['name']}` | {r['default'] if r['kind'] != 'SWITCH' else '切'} | {r['since']} | {r['until'] + ' | ' if until else ''}{'●' if r['marked'] else ''} | {r['what']}{note} |\n")
     return "".join(out)
 

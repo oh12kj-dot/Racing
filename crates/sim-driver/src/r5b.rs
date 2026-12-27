@@ -138,6 +138,18 @@ impl R5b {
         Some(c)
     }
 
+    /// The same C2 handoff to any target, without a bound on the excursion: the caller checks the
+    /// whole path itself (racecraft v2, `docs/driving/DESIGN-CONTRACT.md` 3.2).
+    pub(crate) fn build_free(y: f64, d: f64, e: f64, target: f64, h: f64) -> Option<Self> {
+        let side = if target >= y { 1.0 } else { -1.0 };
+        let mut c = Self::build(0.0, y, d, e, target, h, side, f64::MAX);
+        if c.outcome == R5bOutcome::SpanInvalid || !c.p.iter().all(|p| p.is_finite()) {
+            return None;
+        }
+        c.outcome = R5bOutcome::HandoffPass;
+        Some(c)
+    }
+
     /// Value and derivatives with respect to u, deterministic, no FMA.
     pub(crate) fn eval_u(&self, u: f64) -> (f64, f64, f64) {
         let mut v = self.p;
