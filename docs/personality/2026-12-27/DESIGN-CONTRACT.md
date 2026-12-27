@@ -101,6 +101,14 @@ int32_t sim_race_create_with_personas(const char *track_json, const char *vehicl
 - `SimRaceSetup` ほか今ある形は変えない。`weather` は今の `sim_race_create_with_weather` と同じ値。
 - UE は `GetDllExport` で取り、無い DLL（ABI 4）では今の抽選と今の作り方に戻る。
 
+#### 3.3.1 レース構成の作業との調整（2026-12-28、race-setup のセッションから。master に入った時点で実物を確かめる）
+- ABI 版は race-setup が 5 を使う。こちらは始める時の master の値 +1。
+- race-setup の第3段からメニューのレースは `sim_race_create_from_setup` を通る。個性はその道にも付ける。
+  `SimRaceSetupV2` の形は変えず、個性つきの関数を別に足す（今ある構造体を変えない決まり）。
+- `Pb2Config::personas` の既定は None（`resolve` の結果がプリセットと等しい試験がある）。
+- `Series.setup.json` は知らない鍵を持ち続ける形なので、個性の有無は鍵を 1 つ足す。
+- レースの seed から引く流れの名前は `"grid_order"` と `"fuel_plan"` を避ける。台数は 1〜24（24 固定にしない）。
+
 ### 3.4 記録・再生・シリーズ
 - 人物はレースの間 変わらない。`SimRecording` は変えない。UE は `RaceRoster` に 1 回入れ、seek と再生はそれを読む。
 - シリーズ（§11 の 2 で決定）: 第1戦の「人物と車」を 5 戦固定し、調子の揺らぎはレースごとに変える。
