@@ -5,7 +5,6 @@
 //   SIMAPP_SWITCH(bMember, "SimAppName",  Class, "date added", "when it may go", "what it does")   -SimAppName
 //   SIMAPP_VALUE (Member, Type, "SimAppName=", Class, "default", ...)   -SimAppName=value; it ends at a comma or a space
 //   SIMAPP_LINE  (Member, "SimAppName=", Class, "default", ...)         text up to the next space, commas included
-//   SIMAPP_AUDIO ("SimAppName", Class, ...)                  still read by RaceAudio.*; listed here, no member yet
 //   SIMAPP_ENGINE(bMember, "Name", ...)                      a switch of the engine that the app looks at too
 //
 // Class: Product = a setting of the product; Off = turns a feature off; Revert = brings the former behaviour
@@ -21,9 +20,6 @@
 #endif
 #ifndef SIMAPP_LINE
 #define SIMAPP_LINE(...)
-#endif
-#ifndef SIMAPP_AUDIO
-#define SIMAPP_AUDIO(...)
 #endif
 #ifndef SIMAPP_ENGINE
 #define SIMAPP_ENGINE(...)
@@ -69,52 +65,68 @@ SIMAPP_SWITCH(bNoDirector, "SimAppNoDirector", Product, "2026-12-08", "", "自�
 SIMAPP_SWITCH(bNoHud, "SimAppNoHud", Product, "2026-12-08", "", "計時タワーと再生バーを出さない")
 SIMAPP_SWITCH(bNoInstantReplay, "SimAppNoInstantReplay", Product, "2026-12-12", "", "即時リプレイを切る")
 SIMAPP_SWITCH(bNoPip, "SimAppNoPip", Product, "2026-12-13", "", "子画面（バトル・ピット）を切る")
+SIMAPP_SWITCH(bNoRaceAudio, "SimAppNoRaceAudio", Product, "2026-12-12", "", "レース音を全部切る")
 SIMAPP_SWITCH(bNoRearView, "SimAppNoRearView", Product, "2026-12-12", "", "運転席のバックミラー映像を切る")
 SIMAPP_SWITCH(bNoRoster, "SimAppNoRoster", Product, "2026-12-13", "", "選手名を使わず車番だけにする")
+SIMAPP_SWITCH(bNoSurround51, "SimAppNoSurround51", Product, "2026-12-13", "", "5.1ch を切る（Surround51 より優先）")
 SIMAPP_SWITCH(bNoVenueWalls, "SimAppNoVenueWalls", Product, "2026-12-23", "", "会場（壁・退避路・景色・開始メニュー）を無しにする")
 SIMAPP_SWITCH(bPip, "SimAppPip", Product, "2026-12-13", "", "子画面を出す。スクリプト実行中でも出す")
 SIMAPP_VALUE(Preset, uint32, "SimAppPreset=", Product, "SIM_PRESET_APP", "2026-12-08", "", "シミュレーションの設定 SIM_PRESET_*")
+SIMAPP_SWITCH(bResetHeardMemory, "SimAppResetHeardMemory", Product, "2026-12-21", "", "前のレースで聞いた実況の文の記憶を消す")
 SIMAPP_SWITCH(bRoad, "SimAppRoad", Product, "2026-12-14", "", "Road Sport で、メニューを出さずに始める")
 SIMAPP_VALUE(Seed, uint64, "SimAppSeed=", Product, "起動のたびに別", "2026-12-08", "", "レースの種（省略すると起動のたびに別）")
 SIMAPP_VALUE(Series, FString, "SimAppSeries=", Product, "Saved/Series.txt", "2026-12-25", "", "このファイルの成績を使ったシリーズの1レースにする（なければ新しく作る）")
 SIMAPP_VALUE(SmokeDeg, double, "SimAppSmokeDeg=", Product, "10", "2026-12-13", "", "煙を出す横滑り角[度]（既定 10）")
 SIMAPP_VALUE(SmokeSlip, double, "SimAppSmokeSlip=", Product, "0.20", "2026-12-16", "", "煙を出すタイヤの滑り（既定 0.20）")
 SIMAPP_VALUE(SunPath, FString, "SimAppSunPath=", Product, "default", "2026-12-18", "", "太陽の時刻。morning / noon / sunset / default")
+SIMAPP_SWITCH(bSurround51, "SimAppSurround51", Product, "2026-12-13", "", "5.1ch にする")
 SIMAPP_SWITCH(bTestDrive, "SimAppTestDrive", Product, "2026-12-19", "", "ガレージの車で試乗を始める")
 SIMAPP_VALUE(VenueScreenBrightness, float, "SimAppVenueScreenBrightness=", Product, "3", "2026-12-24", "", "会場の順位画面の明るさ（既定 3）")
 
 // ---- Turn a feature off
 SIMAPP_SWITCH(bNoAoyamaStructure, "SimAppNoAoyamaStructure", Off, "2026-12-18", "", "青山の構造物の材質を使わない")
 SIMAPP_SWITCH(bNoAoyamaSurface, "SimAppNoAoyamaSurface", Off, "2026-12-12", "", "青山の路面の材質を使わない")
+SIMAPP_SWITCH(bNoAsides, "SimAppNoAsides", Off, "2026-12-21", "", "実況の余談を言わない")
 SIMAPP_SWITCH(bNoBackdropWoods, "SimAppNoBackdropWoods", Off, "2026-12-24", "", "奥の林と建物を出さない")
 SIMAPP_SWITCH(bNoBackgroundFill, "SimAppNoBackgroundFill", Off, "2026-12-21", "", "背景を埋める物を出さない")
 SIMAPP_SWITCH(bNoBrakeGlow, "SimAppNoBrakeGlow", Off, "2026-12-13", "", "ブレーキの赤熱を切る")
 SIMAPP_SWITCH(bNoClassExhaust, "SimAppNoClassExhaust", Off, "2026-12-26", "", "フォーミュラと一般車の排気の揺らぎと、一般車の炎を出さない")
 SIMAPP_SWITCH(bNoCloudDrift, "SimAppNoCloudDrift", Off, "2026-12-23", "", "雲の流れを止める")
+SIMAPP_SWITCH(bNoCornerCompare, "SimAppNoCornerCompare", Off, "2026-12-24", "", "2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない")
 SIMAPP_SWITCH(bNoCrowdReaction, "SimAppNoCrowdReaction", Off, "2026-12-16", "", "観客の反応を切る")
 SIMAPP_SWITCH(bNoDust, "SimAppNoDust", Off, "2026-12-13", "", "土煙・タイヤスモークを切る")
 SIMAPP_SWITCH(bNoEmblems, "SimAppNoEmblems", Off, "2026-12-20", "", "Road の車のエンブレムを付けない")
+SIMAPP_SWITCH(bNoFactMemory, "SimAppNoFactMemory", Off, "2026-12-21", "", "実況の事実の記憶（同じ差・同じ2台の休み）を使わない")
 SIMAPP_SWITCH(bNoGridShow, "SimAppNoGridShow", Off, "2026-12-24", "", "レース前の約25秒の場面を出さない")
+SIMAPP_SWITCH(bNoGridTalk, "SimAppNoGridTalk", Off, "2026-12-24", "", "レース前の映像の間に実況が話さない（場内アナウンスだけになる）")
 SIMAPP_SWITCH(bNoGT3Afterfire, "SimAppNoGT3Afterfire", Off, "2026-12-12", "", "GT3 の排気の炎を切る")
 SIMAPP_SWITCH(bNoGT3Cockpit, "SimAppNoGT3Cockpit", Off, "2026-12-12", "", "GT3 の運転席を作らない")
 SIMAPP_SWITCH(bNoGT3Effects, "SimAppNoGT3Effects", Off, "2026-12-12", "", "GT3 の車の効果を全部切る（熱、排気の炎、尾灯、車体の汚れ、タイヤの跡）")
 SIMAPP_SWITCH(bNoGT3Heat, "SimAppNoGT3Heat", Off, "2026-12-12", "", "GT3 の熱のゆらぎを切る")
+SIMAPP_SWITCH(bNoHeardMemory, "SimAppNoHeardMemory", Off, "2026-12-21", "", "前のレースで聞いた実況の文の記憶を使わない")
 SIMAPP_SWITCH(bNoHeatShimmer, "SimAppNoHeatShimmer", Off, "2026-12-26", "", "長い直線の陽炎を出さない")
 SIMAPP_SWITCH(bNoImpactFx, "SimAppNoImpactFx", Off, "2026-12-13", "", "接触の火花・ブレーキの赤熱を全部切る")
 SIMAPP_SWITCH(bNoIncidentReplay, "SimAppNoIncidentReplay", Off, "2026-12-24", "", "スピン・接触・コースオフのリプレイと、リプレイの前後のひとことを使わない")
+SIMAPP_SWITCH(bNoIntensity, "SimAppNoIntensity", Off, "2026-12-24", "", "同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる")
 SIMAPP_SWITCH(bNoLensDrops, "SimAppNoLensDrops", Off, "2026-12-26", "", "雨のとき、コース脇のカメラのレンズに水滴を付けない")
 SIMAPP_SWITCH(bNoLivery, "SimAppNoLivery", Off, "2026-12-09", "", "車体のデザインを貼らない")
 SIMAPP_SWITCH(bNoMown, "SimAppNoMown", Off, "2026-12-15", "", "芝の刈り目を出さない")
 SIMAPP_SWITCH(bNoPaddockActivity, "SimAppNoPaddockActivity", Off, "2026-12-16", "", "パドックの係員と台車を出さない")
 SIMAPP_SWITCH(bNoPitCrew, "SimAppNoPitCrew", Off, "2026-12-12", "", "ピット作業員を出さない")
 SIMAPP_SWITCH(bNoPitMarkings, "SimAppNoPitMarkings", Off, "2026-12-12", "", "ピットの路面表示を出さない")
+SIMAPP_SWITCH(bNoPostRace, "SimAppNoPostRace", Off, "2026-12-21", "", "レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない")
+SIMAPP_SWITCH(bNoPredictions, "SimAppNoPredictions", Off, "2026-12-21", "", "実況の予想と追いつく見通しを言わない")
+SIMAPP_SWITCH(bNoRadioStrategy, "SimAppNoRadioStrategy", Off, "2026-12-21", "", "ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない")
 SIMAPP_SWITCH(bNoRidges, "SimAppNoRidges", Off, "2026-12-12", "", "遠景の山並みを出さない")
 SIMAPP_SWITCH(bNoRoadEdge, "SimAppNoRoadEdge", Off, "2026-12-12", "", "路肩の作り込みを出さない")
 SIMAPP_SWITCH(bNoRubberLine, "SimAppNoRubberLine", Off, "2026-12-12", "", "走行ラインのゴムの跡を出さない")
 SIMAPP_SWITCH(bNoRunoffWear, "SimAppNoRunoffWear", Off, "2026-12-21", "", "退避路の傷みを出さない")
+SIMAPP_SWITCH(bNoSeriesTalk, "SimAppNoSeriesTalk", Off, "2026-12-25", "", "実況がシリーズ（ランキング、前のレースでの接触など）を話さない。順位表と保存はそのまま")
 SIMAPP_SWITCH(bNoSparks, "SimAppNoSparks", Off, "2026-12-13", "", "火花を切る")
 SIMAPP_SWITCH(bNoSpectatorBanks, "SimAppNoSpectatorBanks", Off, "2026-12-20", "", "観客席の土手を出さない")
 SIMAPP_SWITCH(bNoSponsorArt, "SimAppNoSponsorArt", Off, "2026-12-21", "", "看板の絵を出さない")
+SIMAPP_SWITCH(bNoStorylines, "SimAppNoStorylines", Off, "2026-12-21", "", "実況の物語の回収を使わない")
+SIMAPP_SWITCH(bNoStrategyTalk, "SimAppNoStrategyTalk", Off, "2026-12-24", "", "作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない")
 SIMAPP_SWITCH(bNoSurfaceWear, "SimAppNoSurfaceWear", Off, "2026-12-12", "", "車体の汚れと、路面のゴムの跡・タイヤかすを出さない")
 SIMAPP_SWITCH(bNoTireSpray, "SimAppNoTireSpray", Off, "2026-12-13", "", "タイヤの水しぶきを切る")
 SIMAPP_SWITCH(bNoTracksideCrowd, "SimAppNoTracksideCrowd", Off, "2026-12-21", "", "コース脇の観客を出さない")
@@ -150,9 +162,21 @@ SIMAPP_SWITCH(bNoCrowdSplit, "SimAppNoCrowdSplit", Revert, "2026-12-23", "KJ が
 SIMAPP_SWITCH(bNoCrowdThrottle, "SimAppNoCrowdThrottle", Revert, "2026-12-22", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "観客の姿勢を 20 Hz 刻みではなく毎フレーム更新する")
 SIMAPP_SWITCH(bNoGroundVariation, "SimAppNoGroundVariation", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "芝と砂利のむらを消し、元の均一な材質にする")
 SIMAPP_SWITCH(bNoReplayHold, "SimAppNoReplayHold", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "リプレイが実況の文の終わりを待たず、始まったあとも並走などで生中継に戻る（以前の動き）")
+SIMAPP_SWITCH(bNoReplayHoldPA, "SimAppNoReplayHoldPA", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "リプレイが場内放送の文の終わりを待たない（2026-12-24 より前の動き）")
 SIMAPP_SWITCH(bNoRoosterTail, "SimAppNoRoosterTail", Revert, "2026-12-26", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "雨の水の柱と水煙を出さず、前の低い霧に戻す")
+SIMAPP_SWITCH(bNoTopicScore, "SimAppNoTopicScore", Revert, "2026-12-21", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "実況の話題を点数で選ばず、旧い順番と間隔で選ぶ")
+SIMAPP_SWITCH(bNoVenuePAEcho, "SimAppNoVenuePAEcho", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "場内放送を最寄りのスピーカー1か所だけにし、響きをつけない")
+SIMAPP_SWITCH(bNoVenuePALift, "SimAppNoVenuePALift", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量）")
 
 // ---- Tests, measuring and pictures
+SIMAPP_VALUE(AudioCapture, FString, "SimAppAudioCapture=", Check, "なし", "2026-12-12", "", "音を WAV に書き出す先")
+SIMAPP_SWITCH(bAudioCaptureNoDownshift, "SimAppAudioCaptureNoDownshift", Check, "2026-12-12", "", "書き出し時、シフトダウンの音を除く")
+SIMAPP_VALUE(AudioCaptureSeconds, int32, "SimAppAudioCaptureSeconds=", Check, "135", "2026-12-24", "", "書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない")
+SIMAPP_SWITCH(bAudioCaptureStems, "SimAppAudioCaptureStems", Check, "2026-12-25", "", "WAV 書き出し時に同じ長さの機関音・接地と風・その他の3本も保存する")
+SIMAPP_SWITCH(bAudioReferenceAcoustics, "SimAppAudioReferenceAcoustics", Check, "2026-12-12", "", "書き出し時、比較用の音響にする")
+SIMAPP_SWITCH(bAudioReferenceCabinContacts, "SimAppAudioReferenceCabinContacts", Check, "2026-12-12", "", "車内の接触音を比較用の旧い音にする")
+SIMAPP_SWITCH(bAudioSilentDeviceCheck, "SimAppAudioSilentDeviceCheck", Check, "2026-12-12", "", "ごく小さい音量（0.8%）で出力機器を確かめる")
+SIMAPP_VALUE(AudioSolo, int32, "SimAppAudioSolo=", Check, "なし", "2026-12-12", "", "書き出し時、この番号（1〜）の車の音だけを残す")
 SIMAPP_VALUE(BarLog, FString, "SimAppBarLog=", Check, "なし", "2026-12-19", "", "操作バーの表示・非表示の記録の出力先")
 SIMAPP_VALUE(BarReport, FString, "SimAppBarReport=", Check, "なし", "2026-12-19", "", "操作バーの状態の出力先")
 SIMAPP_VALUE(BoardReport, FString, "SimAppBoardReport=", Check, "なし", "2026-12-12", "", "計時タワーの記録の出力先")
@@ -234,6 +258,7 @@ SIMAPP_SWITCH(bVenuePATest, "SimAppVenuePATest", Check, "2026-12-21", "", "場�
 SIMAPP_VALUE(VenueProbe, FString, "SimAppVenueProbe=", Check, "なし", "2026-12-12", "", "会場を作る段階ごとの進み具合の出力先")
 SIMAPP_VALUE(VenueScreenTrace, FString, "SimAppVenueScreenTrace=", Check, "なし", "2026-12-24", "", "会場の順位画面に描いた内容の記録（CSV）の出力先。`tools/check_venue_screens.py` で照合する")
 SIMAPP_SWITCH(bVenueSightTest, "SimAppVenueSightTest", Check, "2026-12-12", "", "会場の見通しの自己試験をして終わる")
+SIMAPP_VALUE(VoiceCastReport, FString, "SimAppVoiceCastReport=", Check, "なし", "2026-12-12", "", "実況・無線の再生記録の出力先")
 SIMAPP_VALUE(WallArtReport, FString, "SimAppWallArtReport=", Check, "なし", "2026-12-12", "", "壁の装飾の記録の出力先")
 SIMAPP_VALUE(WetVisualReport, FString, "SimAppWetVisualReport=", Check, "なし", "2026-12-13", "", "雨の見た目の記録の出力先")
 
@@ -242,39 +267,10 @@ SIMAPP_SWITCH(bFacilityStaticPrototype, "SimAppFacilityStaticPrototype", Other, 
 SIMAPP_VALUE(Preroll, double, "SimAppPreroll=", Other, "10", "2026-12-08", "", "再生を始める前に先に計算する秒数（既定 10）")
 SIMAPP_SWITCH(bRoadStockFinish, "SimAppRoadStockFinish", Other, "2026-12-15", "", "Road の車の塗装と車内の色を元の仕上げにする")
 
-// ---- Read by RaceAudio.cpp itself, until that file is split
-SIMAPP_AUDIO("SimAppAudioCapture=", Check, "2026-12-12", "", "音を WAV に書き出す先")
-SIMAPP_AUDIO("SimAppAudioCaptureNoDownshift", Check, "2026-12-12", "", "書き出し時、シフトダウンの音を除く")
-SIMAPP_AUDIO("SimAppAudioCaptureSeconds=", Check, "2026-12-24", "", "書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない")
-SIMAPP_AUDIO("SimAppAudioReferenceAcoustics", Check, "2026-12-12", "", "書き出し時、比較用の音響にする")
-SIMAPP_AUDIO("SimAppAudioReferenceCabinContacts", Check, "2026-12-12", "", "車内の接触音を比較用の旧い音にする")
-SIMAPP_AUDIO("SimAppAudioSilentDeviceCheck", Check, "2026-12-12", "", "ごく小さい音量（0.8%）で出力機器を確かめる")
-SIMAPP_AUDIO("SimAppAudioSolo=", Check, "2026-12-12", "", "書き出し時、この番号（1〜）の車の音だけを残す")
-SIMAPP_AUDIO("SimAppNoAsides", Off, "2026-12-21", "", "実況の余談を言わない")
-SIMAPP_AUDIO("SimAppNoCornerCompare", Off, "2026-12-24", "", "2台のコーナーごとの比較（2周続けて速い・遅い、直線の最高速、ブレーキの奥さ）を言わない")
-SIMAPP_AUDIO("SimAppNoFactMemory", Off, "2026-12-21", "", "実況の事実の記憶（同じ差・同じ2台の休み）を使わない")
-SIMAPP_AUDIO("SimAppNoGridTalk", Off, "2026-12-24", "", "レース前の映像の間に実況が話さない（場内アナウンスだけになる）")
-SIMAPP_AUDIO("SimAppNoHeardMemory", Off, "2026-12-21", "", "前のレースで聞いた実況の文の記憶を使わない")
-SIMAPP_AUDIO("SimAppNoIntensity", Off, "2026-12-24", "", "同じ2台の争いを、落ち着いた・普通・熱いの3段階で話し分けるのをやめる")
-SIMAPP_AUDIO("SimAppNoPostRace", Off, "2026-12-21", "", "レース後のまとめに足した文（ドライバー・オブ・ザ・デイ）を言わない")
-SIMAPP_AUDIO("SimAppNoPredictions", Off, "2026-12-21", "", "実況の予想と追いつく見通しを言わない")
-SIMAPP_AUDIO("SimAppNoRaceAudio", Product, "2026-12-12", "", "レース音を全部切る")
-SIMAPP_AUDIO("SimAppNoRadioStrategy", Off, "2026-12-21", "", "ピットインの無線の放送と、ドライバーが差を聞くやり取りを使わない")
-SIMAPP_AUDIO("SimAppNoReplayHoldPA", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "リプレイが場内放送の文の終わりを待たない（2026-12-24 より前の動き）")
-SIMAPP_AUDIO("SimAppNoSeriesTalk", Off, "2026-12-25", "", "実況がシリーズ（ランキング、前のレースでの接触など）を話さない。順位表と保存はそのまま")
-SIMAPP_AUDIO("SimAppNoStorylines", Off, "2026-12-21", "", "実況の物語の回収を使わない")
-SIMAPP_AUDIO("SimAppNoStrategyTalk", Off, "2026-12-24", "", "作戦の説明（アンダーカットなどのピットの結果、タイヤの新しさ、ペースの切り替え）を言わない")
-SIMAPP_AUDIO("SimAppNoSurround51", Product, "2026-12-13", "", "5.1ch を切る（Surround51 より優先）")
-SIMAPP_AUDIO("SimAppNoTopicScore", Revert, "2026-12-21", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "実況の話題を点数で選ばず、旧い順番と間隔で選ぶ")
-SIMAPP_AUDIO("SimAppNoVenuePAEcho", Revert, "2026-12-25", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "場内放送を最寄りのスピーカー1か所だけにし、響きをつけない")
-SIMAPP_AUDIO("SimAppNoVenuePALift", Revert, "2026-12-24", "KJ が前の画や音と比べて、新しい方だけでよいと決めたら", "場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量）")
-SIMAPP_AUDIO("SimAppResetHeardMemory", Product, "2026-12-21", "", "前のレースで聞いた実況の文の記憶を消す")
-SIMAPP_AUDIO("SimAppSurround51", Product, "2026-12-13", "", "5.1ch にする")
-SIMAPP_AUDIO("SimAppVoiceCastReport=", Check, "2026-12-12", "", "実況・無線の再生記録の出力先")
-
 // ---- Switches of the engine
 SIMAPP_ENGINE(bRenderOffscreen, "RenderOffscreen", Other, "2026-12-08", "", "画面に出さずに描く（計測と撮影）")
 SIMAPP_ENGINE(bNullRhi, "nullrhi", Other, "2026-12-08", "", "何も描かない（ダイジェスト）")
+SIMAPP_ENGINE(bNoSound, "nosound", Other, "2026-12-12", "", "音の機器を使わない（書き出しと字幕は残る）")
 SIMAPP_ENGINE(bUnattended, "unattended", Other, "2026-12-08", "", "人がいない実行。開始メニューを出さない")
 
 // ---- The settings screen (F8). RaceSettings.cpp makes one control per row, in this order.
@@ -315,7 +311,6 @@ SIMAPP_PANEL_FEATURE(bNoInstantReplay, Extras, 6, "即時リプレイ")
 #undef SIMAPP_SWITCH
 #undef SIMAPP_VALUE
 #undef SIMAPP_LINE
-#undef SIMAPP_AUDIO
 #undef SIMAPP_ENGINE
 #undef SIMAPP_PANEL_GROUP
 #undef SIMAPP_PANEL_CHOICE

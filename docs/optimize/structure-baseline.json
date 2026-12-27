@@ -1,7 +1,5 @@
 {
- "files": {
-  "RaceAudio.cpp": 5660
- },
+ "files": {},
  "functions": {
   "DirectorSelfTest.cpp:RunDirectorSelfTest": 379,
   "GT3CabinControls.inl:SteeringWheel": 217,
@@ -10,13 +8,12 @@
   "PitCrewFormula.cpp:FPitCrewPlayback::FormulaService": 630,
   "PitCrewMesh.cpp:CoreShape": 151,
   "PitCrewPlayback.cpp:FPitCrewPlayback::Apply": 928,
-  "RaceAudio.cpp:FRaceAudio::DispatchScored": 532,
-  "RaceAudio.cpp:FRaceAudio::DispatchSpeech": 610,
-  "RaceAudio.cpp:FRaceAudio::Generate": 428,
-  "RaceAudio.cpp:FRaceAudio::Init": 152,
-  "RaceAudio.cpp:FRaceAudio::LoadExtraSpeech": 156,
-  "RaceAudio.cpp:FRaceAudio::PlaySpeech": 340,
-  "RaceAudio.cpp:FRaceAudio::Update": 379,
+  "RaceAudio.cpp:FRaceAudio::Update": 371,
+  "RaceAudioMix.cpp:FRaceAudio::Generate": 428,
+  "RaceAudioSpeechBank.cpp:FRaceAudio::LoadExtraSpeech": 156,
+  "RaceAudioSpeechPlay.cpp:FRaceAudio::PlaySpeech": 340,
+  "RaceAudioSpeechRace.cpp:FRaceAudio::DispatchSpeech": 610,
+  "RaceAudioSpeechTopics.cpp:FRaceAudio::DispatchScored": 532,
   "RaceDirectorV1.cpp:FRaceDirectorV1::BuildCandidates": 302,
   "RaceDirectorV1.cpp:FRaceDirectorV1::UpdateWith": 209,
   "RaceHud.cpp:SRaceHud::Construct": 203,
@@ -42,12 +39,21 @@
   "VenueRoadEdge.inl:AddRunoff": 175,
   "VenueScene.cpp:FVenueScene::Build": 219
  },
- "command_line": {
-  "RaceAudio.cpp": 62
- },
+ "command_line": {},
  "check_options": {
   "PitCrewSetup.cpp": [
    "bFixedPitProbe"
+  ],
+  "RaceAudio.cpp": [
+   "AudioCapture",
+   "AudioCaptureSeconds",
+   "AudioSolo",
+   "VoiceCastReport",
+   "bAudioCaptureNoDownshift",
+   "bAudioCaptureStems",
+   "bAudioReferenceAcoustics",
+   "bAudioReferenceCabinContacts",
+   "bAudioSilentDeviceCheck"
   ],
   "RaceDisplayModes.cpp": [
    "bResolutionTestDesktop"

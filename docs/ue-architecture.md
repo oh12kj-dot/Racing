@@ -73,9 +73,28 @@ GameMode（`ARaceSpectatorGameMode`）は、部品を作り、決まった順番
 | `RaceHud*`、`RaceStartMenu`、`RaceSettings`、`Race*Widget` | 画面のウィジェット（Slate） |
 | `RaceSectors`、`RaceOrder`、`RaceIncidentRules`、`RaceGridShots`、`CornerCompare`、`CommentaryMemory`、`SeriesStore` | UE の型を使わない計算。`tools/` の C++ 試験で確かめる |
 | `RoadSculpt*.inl`、`AoyamaVenueLayout.h` | 生成物。手で直さない。大きさの検査からも外す |
-| `RaceAudio` | 音と実況。まだ 1 つの大きいファイル（音の作業が終わってから分ける） |
+| `RaceAudio*` | 音と実況。クラスは `FRaceAudio` の 1 つで、仕事ごとにファイルを分けてある（下の表） |
 
 これらのファイルは、GameMode のヘッダを include しない。
+
+音と実況（`FRaceAudio`）のファイル:
+
+| ファイル | 中身 |
+|---|---|
+| `RaceAudio.cpp` | 始まり、1 コマごとの更新、シーク、終わり |
+| `RaceAudioAcoustics.cpp` | 聞こえ方。壁、ピットの建物、金網、路面、場内のスピーカーの向き |
+| `RaceAudioMix.cpp` | 音を作って混ぜる 1 サンプルごとの計算 |
+| `RaceAudioTone.h` | 車ごとの機関音の数字と、音を形づくる小さな計算 |
+| `RaceAudioSettings.cpp` | 音量、消音、字幕、5.1ch と、その保存 |
+| `RaceAudioReport.cpp` | WAV と、何を話したかの記録 |
+| `RaceAudioSpeechBank.cpp` | 録音した文。読み込み、字幕の時刻、前のレースで聞いた文 |
+| `RaceAudioSpeechPlay.cpp` | 1 つの文を話す。言い回し、順番待ち、画面との一致 |
+| `RaceAudioSpeechRace.cpp` | 走っている間の実況。差、バトル、周回、ピット、無線 |
+| `RaceAudioSpeechEvents.cpp` | 出来事の実況。スタート前、追い抜き、事故、リプレイ、レース後 |
+| `RaceAudioSpeechTopics.cpp` | 何も無いときの話題。点数で選ぶ話題、コーナー、シリーズ、予想、選手の紹介 |
+| `RaceAudioCues.h` | 実況のファイルが共に使う小さな計算 |
+
+`RaceAudioMix.cpp` の計算は、関数に出すだけでも丸めが変わり、音が 1/32768 だけ変わることがある（2026-12-27 に確かめた）。変えたら `run_checks.py` の `sound`（`tools/check/listen.py`）で前の版と比べる。
 
 ## 3. 毎フレームの順番
 

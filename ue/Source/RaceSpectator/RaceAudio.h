@@ -120,6 +120,8 @@ private:
     struct FPatch { FVector P[4]; uint8 Kind; };
     struct FAcousticWall { FVector A,B; double TopA,TopB; };
     struct FPitAcousticBay { FVector Front, Along, Lateral; float HalfWidth=0.f; };
+    void ReadOptions();
+    void LoadTyreWidth(int32 S,const FString& Assets);
     void SetupAcoustics(const FTrackGeometry& Track,const FString& Assets);
     void RefreshAcousticWalls(const FVector& Ear);
     float PitRoomWeight(const FVector& Ear) const;
@@ -148,7 +150,12 @@ private:
     static constexpr int32 TargetFrames=2880;
     static FIntPoint Cell(const FVector& P);
     uint8 Ground(const FVector& Hub,double Radius,const FTrackGeometry& Track,double S) const;
-    void Generate(int32 Frames,bool bRunning);
+    int32 FramesToMake(URaceOutputWave* W,double Dt);
+    void QueueBlock(URaceOutputWave& W);
+    template<bool bCapture>
+    void Generate(int32 Frames,bool bRunning,int32 CaptureFrames=0);
+    void CaptureEngineTap(int32 Sample,int32 Car);
+    static void SaveCaptureWave(const FString& Path,const TArray<int16>& PCM);
     float Sample(const TArray<float>& Wave,float Phase) const;
     float Noise();
     void LoadMono(const FString& File,TArray<float>& Out);
@@ -286,6 +293,7 @@ private:
     TWeakObjectPtr<URaceOutputWave> Stream;
     static constexpr int32 EngineBandCapacity=5;
     TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
+    float RoadTyreWidth[RoadSportRoster::FamilyCount]={};
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; the spoken car callout is two pieces played in
@@ -672,7 +680,22 @@ private:
     int32 OutputFrameBytes() const { return OutputChannels()*int32(sizeof(int16)); }
     FString CapturePath, Trace;
     int32 CaptureSeconds=135;
-    bool bCapturePlayingOnly=false;
+    bool bCapturePlayingOnly=false, bCaptureStems=false;
+    struct FCaptureTap
+    {
+        int32 Sample, Car, Style, Gear, Cabin;
+        float Rpm, TargetRpm, RecordedRpm, Load, Speed, Range, Dop, TargetDop, Rear;
+    };
+    struct FCaptureTiming
+    {
+        int32 Sample, Frames;
+        double Milliseconds;
+    };
+    TArray<FCaptureTap> CaptureTaps;
+    TArray<FCaptureTiming> CaptureTimings;
+    TArray<int16> CaptureEngine, CaptureRoad, CaptureOther;
+    float CaptureRecordedRpm[MaxCars]={};
+    bool bCaptureSoloValid=false;
     FVector Stands[2]={}, LastListener=FVector::ZeroVector;
     // Points along the crest of the grass spectator banks (VenueSpectatorBanks.h): a thinner crowd than the stands.
     TArray<FVector> BankCrowd;

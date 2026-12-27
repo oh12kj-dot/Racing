@@ -1,0 +1,4 @@
+metric,perspective,reference_count,reference,before,first,verdict
+order_8_db,cabin,1,-16.5,-4.64,-8.79,partial; development car and estimated RPM
+order_12_db,cabin,1,-23.2,-10.69,-18.69,partial; development car and estimated RPM
+centroid_hz,cabin,1,570,1816.07,1887.07,difference increased; low-frequency signal is not isolated

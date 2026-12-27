@@ -1,0 +1,15 @@
+metric,view,before,after,result,evidence
+order_spectrum_bands,cabin,3 of 6 requested bands have windows,,pending,cabin.bands.csv and no qualified reference
+order_spectrum_bands,exterior,1 of 6 requested bands has windows within 60 m,,pending,exterior.bands.csv and no qualified reference
+recorded_rpm_pitch,cabin,1766 of 1788 windows within 1 percent,,baseline_fail,cabin.orders.csv
+recorded_rpm_pitch,exterior,142 of 142 windows within 1 percent,,baseline_pass,exterior.orders.csv
+doppler_pass_ratio,exterior,"-0.091/+0.164/+0.151 percent",,baseline_pass,exterior.passes.csv
+true_peak,cabin,-0.57 dBTP,,baseline_fail,cabin.dynamics.txt
+true_peak_first_26s,cabin,,-0.21 dBTP,fail,preview-captures-matched-soft/cabin.wav
+recorded_rpm_pitch_first_26s,cabin,498 of 507 windows within 1 percent,499 of 507 windows within 1 percent,fail,preview-captures-matched-soft/cabin.orders.csv
+true_peak,exterior,-1.24 dBTP,,baseline_pass,exterior.dynamics.txt
+full_scale_pcm_samples,cabin,0,,baseline_pass,cabin.dynamics.txt
+full_scale_pcm_samples,exterior,0,,baseline_pass,exterior.dynamics.txt
+voice_to_engine_ratio,both,,,pending,voice was not isolated from ambient effects
+shift_and_lift_dynamics,both,,,pending,no qualified reference
+frame_and_gpu_performance,road_24,,,pending,isolated Shipping run required

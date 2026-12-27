@@ -16,14 +16,6 @@ namespace
 		return TempC > W.t_opt_c + 0.5 * W.d_t_hot_c ? ECarTyreBand::Hot : ECarTyreBand::Good;
 	}
 
-	/** As RaceText::LapClock, with the seconds always two digits ("1:08.867"). */
-	FString Clock(double Seconds)
-	{
-		if (!FMath::IsFinite(Seconds) || Seconds < 60.0) { return RaceText::LapClock(Seconds); }
-		const int64 Ms = FMath::RoundToInt64(Seconds * 1000.0); // rounded first, so 119.9996 is not "1:60.000"
-		return FString::Printf(TEXT("%lld:%06.3f"), Ms / 60000, (Ms % 60000) / 1000.0);
-	}
-
 	void FillTyres(FCarPanelData& Out, const FCarPanelInput& In)
 	{
 		for (int32 W = 0; W < 4; ++W)
@@ -34,8 +26,6 @@ namespace
 			const FString RemainText = Remain == SimNoTyreRemain ? FString(TEXT("--%")) : FString::Printf(TEXT("%u%%"), Remain);
 			FCarPanelTyre& T = Out.Tyres[W];
 			const int64 Key = (static_cast<int64>(Temp) << 8) | Remain;
-			T.Temp.Set(Key, [&TempText]() { return TempText; });
-			T.Remain.Set(Key, [&RemainText]() { return RemainText; });
 			T.Both.Set(Key, [&]() { return TempText + TEXT("  ") + RemainText; });
 			T.Band = BandOf(Temp, In.Window);
 		}
@@ -73,6 +63,12 @@ float RaceCarPanel::ReadLimiterRpm(const TCHAR* SpecFile)
 	return static_cast<float>(Limiter);
 }
 
+namespace
+{
+	// The tank of every car: FuelParams::default in sim-vehicle (no specification under assets/vehicles has its own "fuel").
+	constexpr double TankKg = 90.0;
+}
+
 void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 {
 	const SimCarStatus& Now = In.Shown->Status[In.Index];
@@ -89,9 +85,9 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 	});
 	Out.Gap.Set(In.Gap.IsEmpty() ? FString(TEXT("-")) : In.Gap);
 	Out.Interval.Set(In.Interval.IsEmpty() ? FString(TEXT("-")) : In.Interval);
-	Out.Last.Set(Clock(In.LastLap));
-	Out.Best.Set(Clock(In.BestLap));
-	Out.Current.Set(Clock(In.CurrentLap));
+	Out.Last.Set(RaceText::LapClock(In.LastLap));
+	Out.Best.Set(RaceText::LapClock(In.BestLap));
+	Out.Current.Set(RaceText::LapClock(In.CurrentLap));
 	Out.Sectors.Set(In.Sectors);
 
 	const int32 Kmh = FMath::IsFinite(Step.speed_mps) ? FMath::RoundToInt(3.6 * FMath::Max(0.0, Step.speed_mps)) : 0;
@@ -110,7 +106,7 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 	const int64 FuelKey = (static_cast<int64>(FMath::IsFinite(Fuel) ? FMath::RoundToInt(Fuel * 10.0) : -1) << 16) | Step.stops;
 	Out.Fuel.Set(FuelKey, [Fuel, &Step]()
 	{
-		return FMath::IsFinite(Fuel) ? FString::Printf(TEXT("FUEL %.1f KG   STOPS %u"), Fuel, Step.stops)
+		return FMath::IsFinite(Fuel) ? FString::Printf(TEXT("FUEL %d%%  %.1f/%.0f KG   STOPS %u"), FMath::RoundToInt(Fuel / TankKg * 100.0), Fuel, TankKg, Step.stops)
 			: FString::Printf(TEXT("FUEL --   STOPS %u"), Step.stops);
 	});
 	FillTyres(Out, In);
