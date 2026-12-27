@@ -41,6 +41,23 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 }
 
 impl Rng {
+    /// The complete deterministic stream state, in snapshot word order.
+    #[cfg(feature = "snapshot-tools")]
+    pub fn snapshot_words(&self) -> [u64; 4] {
+        let Self { s } = self;
+        *s
+    }
+
+    /// Construct a new stream at a saved position. An all-zero state would
+    /// never advance and is rejected.
+    #[cfg(feature = "snapshot-tools")]
+    pub fn from_snapshot_words(s: [u64; 4]) -> Option<Self> {
+        if s == [0; 4] {
+            return None;
+        }
+        Some(Self { s })
+    }
+
     /// シードから生成器を作る。同じシードからは常に同じ列が得られる。
     pub fn from_seed(seed: u64) -> Self {
         // SplitMix64 で 256bit へ拡張する。全ゼロ状態は xoshiro が縮退するため回避する。

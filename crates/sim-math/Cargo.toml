@@ -12,5 +12,8 @@ description = "Deterministic math foundation for the race simulation core."
 [dependencies]
 libm = "=0.2.16"
 
+[features]
+snapshot-tools = []
+
 [dev-dependencies]
 approx = "0.5"
