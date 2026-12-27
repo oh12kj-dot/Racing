@@ -72,3 +72,12 @@ UE・sim-ffi ABI・sim-wasm 公開面・素材は維持する。第1段は契約
 着手時の snapshot ブランチは clean で `2d41ac81`。本体 `master` と `origin/master` は着手時・終了時ともに `89225d28`。走行ロジックは統合済み。並行するレース構成には `world.rs`、`pit.rs`、`sim-session/src/lib.rs`、`team_pit.rs` などに未統合の差分がある。次段着手時はこの重なりを再確認する。ADR-0018 はレース構成とドライバー個性の両ブランチが既に使っているため、本設計は ADR-0020 とした。
 
 Rust、UE、素材は基準と同じ。第0段のログから製品7組の一致を再照合した。今回のレース実行・打ち切り・実行時間は0、ログ照合は7件。復元比較・全体テストは実装段に残る。第0段報告の末尾にあった文字化けをログから復元した。
+
+## 第2段の引き継ぎ
+
+第2段は途中。legacy の終点は9,000 tick。着手時の snapshot ブランチは clean で `b99d0c60`。再取得後も本体 `master` と `origin/master` は `89225d28`。並行中のレース構成 `adbcdb67` には `crates/sim-session/src/lib.rs`、`team_pit.rs`、`crates/sim-core/src/world.rs`、`crates/sim-race/src/pit.rs` の未統合差分がある。同作業の第2段報告では受け入れ未達5件が判断待ち。保存対象のセッション構築、台数、チームピットとピット管制が変わるため、依頼にある並行作業の変更ファイルを編集しない。統合後の基準で棚卸しの差分を更新してから接続すると、構築・復元境界の作り直しを抑えられる。
+
+- `84a2b5d9` で検証終点を更新。 `501a50cc` はメモリのバイナリ表現、内部指紋に使う SHA-256、Rng の新規構築用の状態アクセス。 `1e6ff841` はバイト表現と乱数列の試験。
+- GPT-6.3 Astra（high）の独立レビューで、最初のエンコーダはコールバックから所有バッファを奪えて途中失敗時に確定済みデータを失う指摘。コールバックを追記用の借用型に直し、再レビューは APPROVED。Rng の状態アクセスも APPROVED。
+- `cargo test --locked --offline --release -p sim-snapshot -p sim-math --features sim-math/snapshot-tools` は49合格、2 ignored。確定済みフィールドを残すロールバックの追加事例は同じテスト1件を絞って確認した。 `sim-snapshot` の clippy と対象の整形確認も合格。証拠は `target/snapshot-20261228/stage2-primitives-test.log` と `stage2-rollback-test.log`。
+- レース実行0、打ち切り0。RaceSession の保存・復元、車・Driver・管制の接続、短い・長い組の証明、製品7ダイジェストの第2段照合は未実施。今回の一時ファイル削除は0。ログと作業ツリーを保持する。
