@@ -19,6 +19,8 @@ public:
 	bool RunSettingsSelfTests();
 	bool ReadMenuTests();
 	void TickSettingsTest(double MenuAge);
+	/** Values, files and screens of the race setup (-SimAppRaceSetupTest=). */
+	void TickRaceSetupTest(double MenuAge);
 	FString SettingsReport() const;
 	void ReportStartMenuTest();
 	void RunScript(float DeltaSeconds);
@@ -35,6 +37,9 @@ public:
 	FString SettingsTestReport, SettingsTestCapture;
 	double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
 	int32 SettingsTestExit=0;
+	int32 RaceSetupStep = 0;
+	double RaceSetupStepAt = 0.;
+	FString RaceSetupReport, RaceSetupWrong;
 	bool bStartMenuTestMouse = false;
 	bool bStartMenuTestRain = false;
 	bool bStartMenuTestDamage = false;

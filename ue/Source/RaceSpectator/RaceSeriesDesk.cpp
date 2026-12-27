@@ -32,6 +32,8 @@
 #include "RaceAudio.h"
 #include "PitComparison.h"
 #include "SeriesStore.h"
+#include "RaceLineup.h"
+#include "RaceSetup.h"
 #include "SimAppOptions.h"
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
@@ -118,12 +120,24 @@ using namespace RaceText;
 
 namespace
 {
-    const TCHAR* const SeriesSection = TEXT("RaceSpectator.Series");
     FString SeriesFile()
     {
         FString Path;
         if (FSimAppOptions::Get().Series.Read(Path)) { return Path; }
         return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Series.txt"));
+    }
+    // The cars of the series: what every one of its races must have in common.
+    FString GridFile() { return FPaths::ChangeExtension(SeriesFile(), TEXT("setup.json")); }
+    void WriteGrid(const FRaceSetup& Setup)
+    {
+        TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
+        if (!Json) { Json = MakeShared<FJsonObject>(); }
+        // Only these keys are ours; others keep what they had.
+        const TSharedRef<FJsonObject> All = Setup.ToJson();
+        for (const TCHAR* Key : {TEXT("class"), TEXT("field_size"), TEXT("lineup"), TEXT("counts"), TEXT("grid")}) { Json->SetField(Key, All->TryGetField(Key)); }
+        FString Text;
+        FJsonSerializer::Serialize(Json.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
+        FRaceSetupFile::Replace(GridFile(), Text);
     }
     // False when there is no file or it cannot be read; Store is then empty.
     bool LoadSeries(RaceSeries::FStore& Store)
@@ -134,35 +148,26 @@ namespace
     }
     void WriteSeries(const RaceSeries::FStore& Store)
     {
-        const FString Path = SeriesFile(), Draft = Path + TEXT(".tmp");
-        IFileManager& Files = IFileManager::Get();
-        Files.MakeDirectory(*FPaths::GetPath(Path), true);
-        if (!FFileHelper::SaveStringToFile(FString(ANSI_TO_TCHAR(Store.Encode().c_str())), *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-            || !Files.Move(*Path, *Draft, true, true))
-        {
-            Files.Delete(*Draft, false, false, true);
-            UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series could not be saved to %s"), *Path);
-        }
+        FRaceSetupFile::Replace(SeriesFile(), FString(ANSI_TO_TCHAR(Store.Encode().c_str())));
     }
-}
-
-bool FRaceSeriesDesk::SeriesChosen() const
-{
-    bool bOn = false;
-    if (GConfig) { GConfig->GetBool(SeriesSection, TEXT("On"), bOn, GGameUserSettingsIni); }
-    return bOn;
-}
-
-void FRaceSeriesDesk::ChooseSeries(bool bOn)
-{
-    if (!GConfig) { return; }
-    GConfig->SetBool(SeriesSection, TEXT("On"), bOn, GGameUserSettingsIni);
-    GConfig->Flush(false, GGameUserSettingsIni);
 }
 
 void FRaceSeriesDesk::RestartSeries()
 {
     IFileManager::Get().Delete(*SeriesFile(), false, false, true);
+    IFileManager::Get().Delete(*GridFile(), false, false, true);
+}
+
+bool FRaceSeriesDesk::NeedsRestart(const FRaceSetup& Next) const
+{
+    const TUniquePtr<RaceSeries::FStore> Store = MakeUnique<RaceSeries::FStore>();
+    LoadSeries(*Store);
+    if (Store->Races == 0 || Store->Complete()) { return false; }
+    if (Store->Cars != int32(Next.Cars)) { return true; }
+    // A series from before setups, or one of scripts, has no file about its cars: any class may join it, as it could then.
+    FRaceSetup Under;
+    const TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
+    return Json && FRaceSetup::FromJson(Json, Under) && !Under.SameGrid(Next);
 }
 
 int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
@@ -172,7 +177,7 @@ int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
     const int32 Top = Store->Leader();
     if (Top < 0 || Store->Complete())
     {
-        Text = FString::Printf(TEXT("%d races, the same 24 drivers, 25-18-15-12-10-8-6-4-2-1 points"), RaceSeries::Length);
+        Text = FString::Printf(TEXT("%d races, the same %u drivers, 25-18-15-12-10-8-6-4-2-1 points"), RaceSeries::Length, Host.Setup.Chosen.Cars);
         return 0;
     }
     Text = FString::Printf(TEXT("Next: round %d of %d  /  leader #%d, %d points"), Store->Races + 1, RaceSeries::Length, Top + 1, Store->Points(Top));
@@ -180,11 +185,11 @@ int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
 }
 
 // Called by StartRace before the drivers are drawn. Returns the seed for the draw.
-uint64 FRaceSeriesDesk::BeginSeriesRace(bool bFromMenu)
+uint64 FRaceSeriesDesk::BeginSeriesRace()
 {
     Series.Reset();
     FString Forced;
-    if (Host.Run.bGarage || Host.Run.bTestDrive || Host.Run.TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || (bFromMenu && SeriesChosen())))
+    if (Host.Run.bGarage || Host.Run.bTestDrive || Host.Run.TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || Host.Setup.WantsSeries()))
     {
         return Host.Run.Seed;
     }
@@ -196,7 +201,11 @@ uint64 FRaceSeriesDesk::BeginSeriesRace(bool bFromMenu)
         IFileManager::Get().Move(*(SeriesFile() + TEXT(".bad")), *SeriesFile(), true, true);
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series file not readable, kept as .bad"));
     }
-    if (Store.Races == 0 || Store.Complete()) { Store.Reset(Host.Run.Seed); }
+    if (Store.Races == 0 || Store.Complete() || Store.Cars != RaceLineup::Num())
+    {
+        Store.Reset(Host.Run.Seed, RaceLineup::Num());
+        IFileManager::Get().Delete(*GridFile(), false, false, true);
+    }
     Series->After = Store;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series seed=%llu round=%d of %d leader=%d"), Store.Seed, Store.Races + 1, RaceSeries::Length, Store.Leader() + 1);
     return Store.Seed;
@@ -226,7 +235,7 @@ void FRaceSeriesDesk::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool&
     for (uint32 I = 0; I < GridFrame.ClassCount; ++I)
         if (GridFrame.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[GridFrame.Classification[I]] = int32(I) + 1; }
     bAll = Running == 0;
-    bTopTen = bAll || Flagged.Num() >= 10;
+    bTopTen = bAll || Flagged.Num() >= FMath::Min<int32>(10, F.CarCount);
 }
 
 // Every frame, after the flags have been scanned and before the commentary and the HUD.
@@ -266,6 +275,7 @@ void FRaceSeriesDesk::SaveSeries(int64 Frame)
         if (int64(P.tick - Tick0) <= Frame) { Store.NotePass(int32(P.car), int32(P.opponent)); }
     for (const FRaceIncidentNote& Note : Host.IncidentLog.IncidentNotes)
         if (Note.Kind == FRaceIncidentNote::Contact && Note.Frame <= Frame) { Store.NoteContact(Note.Car, Note.Car2); }
+    if (Host.Setup.InUse()) { WriteGrid(Host.Setup.Chosen); }
     WriteSeries(Store);
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series saved round=%d frame=%lld leader=%d points=%d"), Store.Races, Frame, Store.Leader() + 1, Store.Points(Store.Leader()));
 }
@@ -284,7 +294,7 @@ void FRaceSeriesDesk::UpdateSeriesHud(FHudModel& M) const
     if (Store.Races == 0) { return; }
     int32 ByPlace[RaceSeries::MaxCars];
     for (int32 C = 0; C < RaceSeries::MaxCars; ++C) { ByPlace[Store.Standing(C) - 1] = C; }
-    for (int32 I = 0; I < 10; ++I)
+    for (int32 I = 0; I < FMath::Min(10, Store.Cars); ++I)
     {
         const int32 Car = ByPlace[I];
         FSeriesRow& Row = M.SeriesRows.AddDefaulted_GetRef();

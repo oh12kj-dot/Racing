@@ -20,6 +20,7 @@ namespace
 	const FLinearColor Muted(0.63f, 0.71f, 0.76f);
 	const FLinearColor Lime(0.67f, 0.97f, 0.42f);
 	const FLinearColor Gold(1.f, 0.66f, 0.29f);
+	const FLinearColor Faint(0.27f, 0.32f, 0.36f);
 
 	const FSlateColorBrush& Background()
 	{
@@ -178,6 +179,22 @@ namespace
         static const FSlateRoundedBoxBrush Brush(FLinearColor(.034f,.048f,.071f),9.f);
         return SNew(SBorder).BorderImage(&Brush).Padding(Pad)[W];
     }
+    FText RoadModels()
+    {
+        FString Names(TEXT("Road Sport grid:\n"));
+        for (int32 Family=0; Family<RoadSportRoster::FamilyCount; ++Family)
+        {
+            if (Family>0) Names+=(Family%3==0 ? TEXT("\n") : TEXT("  /  "));
+            Names+=RoadSportRoster::DisplayNames[Family];
+        }
+        return FText::FromString(Names);
+    }
+    TSharedRef<SButton> Command(const TCHAR* Label, TFunction<FReply()> Press)
+    {
+        return SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+            .ContentPadding(FMargin(18,12)).OnClicked_Lambda([Press=MoveTemp(Press)](){ return Press(); })
+            [Text(Label,17,Paper,true)];
+    }
     TSharedRef<SButton> Option(const TCHAR* Label, FLinearColor Accent, TFunction<bool()> Selected,
         TFunction<FReply()> Choose)
     {
@@ -198,50 +215,47 @@ namespace
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
     Actions = MoveTemp(InActions);
-    bSeriesSelected = Actions.bSeries;
-    ReadSeries();
-    GT3Choice = Option(TEXT("GT3"),Red,[this](){ return SelectedClass==ERaceClass::GT3; },
-        [this](){ return SetClass(ERaceClass::GT3); });
-    FormulaChoice = Option(TEXT("Formula AX-26"),Ice,[this](){ return SelectedClass==ERaceClass::Formula; },
-        [this](){ return SetClass(ERaceClass::Formula); });
-    RoadChoice = Option(TEXT("Road Sport"),Gold,[this](){ return SelectedClass==ERaceClass::Road; },
-        [this](){ return SetClass(ERaceClass::Road); });
+    Refresh();
+    GT3Choice = Option(TEXT("GT3"),Red,[this](){ return IsClass(FRaceSetup::GT3); },
+        [this](){ return SetClass(FRaceSetup::GT3); });
+    FormulaChoice = Option(TEXT("Formula AX-26"),Ice,[this](){ return IsClass(FRaceSetup::Formula); },
+        [this](){ return SetClass(FRaceSetup::Formula); });
+    RoadChoice = Option(TEXT("Road Sport"),Gold,[this](){ return IsClass(FRaceSetup::Road); },
+        [this](){ return SetClass(FRaceSetup::Road); });
 
-    FString RoadLineup(TEXT("Road Sport grid:\n"));
-    for (int32 Family=0; Family<RoadSportRoster::FamilyCount; ++Family)
-    {
-        if (Family>0) RoadLineup+=(Family%3==0 ? TEXT("\n") : TEXT("  /  "));
-        RoadLineup+=RoadSportRoster::DisplayNames[Family];
-    }
-    RoadChoice->SetToolTipText(FText::FromString(RoadLineup));
+    RoadChoice->SetToolTipText(RoadModels());
 
-    SprintChoice = Option(TEXT("5 laps"),Lime,[this](){ return SelectedLaps==5; },[this](){ return SetLaps(5); });
-    FeatureChoice = Option(TEXT("8 laps"),Lime,[this](){ return SelectedLaps==8; },[this](){ return SetLaps(8); });
-    FeatureChoice->SetToolTipText(FText::FromString(TEXT("One required stop in laps 3-5 for all classes.")));
+    SprintChoice = Option(TEXT("5 laps"),Lime,[this](){ return Setup().Laps==5; },[this](){ return SetLaps(5); });
+    FeatureChoice = Option(TEXT("8 laps"),Lime,[this](){ return Setup().Laps==8; },[this](){ return SetLaps(8); });
+    FeatureChoice->SetToolTipText(FText::FromString(TEXT("One required stop unless the race setup says otherwise.")));
 
-    const auto ClearChoice = Option(TEXT("Clear"),Lime,[this](){ return !bRainSelected; },[this](){ return SetWeather(false); });
-    RainChoice = Option(TEXT("Light rain"),Ice,[this](){ return bRainSelected; },[this](){ return SetWeather(true); });
+    const auto ClearChoice = Option(TEXT("Clear"),Lime,[this](){ return !Setup().Weather; },[this](){ return SetWeather(false); });
+    RainChoice = Option(TEXT("Light rain"),Ice,[this](){ return Setup().Weather!=0; },[this](){ return SetWeather(true); });
     DamageChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(14,9)).OnClicked_Lambda([this](){ return ToggleDamage(); })
         [
             SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
-            .ColorAndOpacity_Lambda([this]() -> FSlateColor { return bDamageSelected ? Red : Muted; })
-            .Text_Lambda([this](){ return FText::FromString(bDamageSelected ? TEXT("Damage on  [D]") : TEXT("Damage off  [D]")); })
+            .ColorAndOpacity_Lambda([this]() -> FSlateColor { return Setup().Damage ? Red : Muted; })
+            .Text_Lambda([this](){ return FText::FromString(Setup().Damage ? TEXT("Damage on  [D]") : TEXT("Damage off  [D]")); })
         ];
     DamageChoice->SetToolTipText(FText::FromString(TEXT("Strong car-to-car impacts can reduce power when enabled. Contact forces are always active.")));
-    GarageChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
-        .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return OpenGarage(); })
-        [Text(TEXT("GARAGE  [V]"),17,Paper,true)];
+    GarageChoice = Command(TEXT("GARAGE  [V]"),[this](){ return OpenGarage(); });
     GarageChoice->SetToolTipText(FText::FromString(TEXT("View each car of the selected class in 360 degrees.")));
     StartChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return StartSelected(); })
-        [Text(TEXT("START RACE  [ENTER]"),17,Lime,true)];
+        [
+            SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",17))
+            .ColorAndOpacity_Lambda([this]() -> FSlateColor { return Reason ? Faint : bConfirmRestart ? Red : Lime; })
+            .Text_Lambda([this](){ return FText::FromString(bConfirmRestart ? TEXT("NEW SERIES?  [ENTER]") : TEXT("START RACE  [ENTER]")); })
+        ];
+    SetupChoice = Command(TEXT("RACE SETUP  [C]"),[this](){ return OpenSetup(); });
+    SetupChoice->SetToolTipText(FText::FromString(TEXT("Cars, laps, pit stops, time of day, seed and kept setups.")));
 
-    const auto SingleChoice = Option(TEXT("Single race"),Lime,[this](){ return !bSeriesSelected; },[this](){ return SetSeries(false); });
-    const auto SeriesChoice = Option(TEXT("Series"),Gold,[this](){ return bSeriesSelected; },[this](){ return SetSeries(true); });
+    const auto SingleChoice = Option(TEXT("Single race"),Lime,[this](){ return !Setup().Series; },[this](){ return SetSeries(false); });
+    const auto SeriesChoice = Option(TEXT("Series"),Gold,[this](){ return Setup().Series!=0; },[this](){ return SetSeries(true); });
     const auto NewSeriesChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(14,9)).OnClicked_Lambda([this](){ return StartNewSeries(); })
-        .Visibility_Lambda([this](){ return bSeriesSelected && SeriesRaces>0 ? EVisibility::Visible : EVisibility::Hidden; })
+        .Visibility_Lambda([this](){ return Setup().Series && SeriesRaces>0 ? EVisibility::Visible : EVisibility::Hidden; })
         [
             SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13))
             .ColorAndOpacity_Lambda([this]() -> FSlateColor { return bConfirmNewSeries ? Red : Muted; })
@@ -254,7 +268,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
         [
             SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
             [
-                SNew(SBox).WidthOverride(920.f)
+                SNew(SBox).WidthOverride(1000.f)
                 [
                     SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight()[Text(TEXT("LIVE RACE SERIES  /  AOYAMA RING"),13,Red,true)]
@@ -270,9 +284,9 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                         + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
                         [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
                             .Text_Lambda([this](){ return FText::FromString(
-                                SelectedClass==ERaceClass::Road
+                                IsClass(FRaceSetup::Road)
                                 ? FString::Printf(TEXT("%d street models  /  fastest cars start at the back"),RoadSportRoster::FamilyCount)
-                                : FString(SelectedClass==ERaceClass::Formula ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars")));
+                                : FString(IsClass(FRaceSetup::Formula) ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars")));
                             })], FMargin(16.f))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [
@@ -286,8 +300,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 + SHorizontalBox::Slot().AutoWidth()[FeatureChoice.ToSharedRef()]]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                                .Text_Lambda([this](){ return FText::FromString(SelectedLaps==8
-                                    ? TEXT("One required stop  /  laps 3-5") : TEXT("Sprint  /  no pit stops")); })], FMargin(16.f))]
+                                .Text_Lambda([this](){ return FText::FromString(PitText); })], FMargin(16.f))]
                         + SHorizontalBox::Slot().FillWidth(1.f).Padding(5,0,0,0)
                         [Panel(SNew(SVerticalBox)
                             + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("03  /  WEATHER  [R]"),12,Muted,true)]
@@ -298,9 +311,9 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 + SHorizontalBox::Slot().AutoWidth()[DamageChoice.ToSharedRef()]]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                                .Text_Lambda([this](){ return FText::FromString(SelectedClass==ERaceClass::Road
-                                    ? (bRainSelected ? TEXT("Wet surface  /  treaded road tyres") : TEXT("Dry surface  /  treaded road tyres"))
-                                    : (bRainSelected ? TEXT("Wet surface  /  rain tyres") : TEXT("Dry surface  /  slick tyres"))); })], FMargin(16.f))]
+                                .Text_Lambda([this](){ return FText::FromString(IsClass(FRaceSetup::Road)
+                                    ? (Setup().Weather ? TEXT("Wet surface  /  treaded road tyres") : TEXT("Dry surface  /  treaded road tyres"))
+                                    : (Setup().Weather ? TEXT("Wet surface  /  rain tyres") : TEXT("Dry surface  /  slick tyres"))); })], FMargin(16.f))]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [Panel(SNew(SVerticalBox)
@@ -311,16 +324,20 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             + SHorizontalBox::Slot().AutoWidth().Padding(0,0,14,0)[SeriesChoice]
                             + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                                .Text_Lambda([this](){ return FText::FromString(bSeriesSelected ? SeriesText : FString(TEXT("One race on its own, new drivers every time"))); })]
+                                .Text_Lambda([this](){ return FText::FromString(Setup().Series ? SeriesText : FString(TEXT("One race on its own, new drivers every time"))); })]
                             + SHorizontalBox::Slot().AutoWidth()[NewSeriesChoice]], FMargin(16.f))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [Panel(SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-                        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).ColorAndOpacity(Paper)
-                            .Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s  /  %u LAPS  /  %s"),
-                                SelectedClass==ERaceClass::Road ? TEXT("ROAD SPORT") :
-                                    SelectedClass==ERaceClass::Formula ? TEXT("FORMULA AX-26") : TEXT("GT3"),
-                                SelectedLaps,bRainSelected ? TEXT("LIGHT RAIN") : TEXT("CLEAR"))); })]
+                        [SNew(SVerticalBox)
+                            + SVerticalBox::Slot().AutoHeight()
+                            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).ColorAndOpacity(Paper).AutoWrapText(true)
+                                .Text_Lambda([this](){ return FText::FromString(SummaryText); })]
+                            + SVerticalBox::Slot().AutoHeight()
+                            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Gold).AutoWrapText(true)
+                                .Visibility_Lambda([this](){ return WarningText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+                                .Text_Lambda([this](){ return FText::FromString(WarningText()); })]]
+                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)[SetupChoice.ToSharedRef()]
                         + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)[GarageChoice.ToSharedRef()]
                         + SHorizontalBox::Slot().AutoWidth()[StartChoice.ToSharedRef()], FMargin(16,10))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,0)
@@ -341,68 +358,97 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     ];
 }
 
-void SRaceStartMenu::ReadSeries()
+FString SRaceStartMenu::WarningText() const
 {
-    SeriesRaces = Actions.SeriesProgress ? Actions.SeriesProgress(SeriesText) : 0;
+    if (Reason) return ReasonText;
+    if (bConfirmRestart) return TEXT("The series under way has other cars. Press again to erase its points and start a new one.");
+    return Actions.Notice ? Actions.Notice() : FString();
+}
+
+void SRaceStartMenu::Refresh()
+{
+    Shown = Setup();
+    Reason = RaceSetupRules::Reason(Shown);
+    ReasonText = Reason ? RaceSetupRules::Words(Reason) : FString();
+    PitText = RaceSetupRules::PitWords(Shown);
+    SummaryText = RaceSetupRules::Summary(Shown);
+    SeriesRaces = Shown.Series && Actions.SeriesProgress ? Actions.SeriesProgress(SeriesText) : 0;
+    bSeriesNeedsRestart = Shown.Series && Actions.SeriesNeedsRestart && Actions.SeriesNeedsRestart();
+}
+
+void SRaceStartMenu::Tick(const FGeometry& Geometry, double Now, float Delta)
+{
+    SCompoundWidget::Tick(Geometry, Now, Delta);
+    if (Shown == Setup()) return;
+    bConfirmRestart = bConfirmNewSeries = false;
+    Refresh();
 }
 
 FReply SRaceStartMenu::SetSeries(bool bOn)
 {
-    bSeriesSelected = bOn;
-    bConfirmNewSeries = false;
-    if (Actions.Series) Actions.Series(bOn);
+    Setup().Series = bOn;
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::StartNewSeries()
 {
     // The points of a series under way are lost, so it takes a second press.
-    if (!bSeriesSelected || SeriesRaces==0) return FReply::Handled();
+    if (!Setup().Series || SeriesRaces==0) return FReply::Handled();
     if (!bConfirmNewSeries) { bConfirmNewSeries = true; return FReply::Handled(); }
     bConfirmNewSeries = false;
     if (Actions.NewSeries) Actions.NewSeries();
-    ReadSeries();
+    Refresh();
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::OpenGarage()
 {
-    if (Actions.Garage)
-        Actions.Garage(SelectedClass==ERaceClass::Road ? 2 : SelectedClass==ERaceClass::Formula ? 1 : 0);
+    if (Actions.Garage) Actions.Garage();
     return FReply::Handled();
 }
 
-FReply SRaceStartMenu::SetClass(ERaceClass RaceClass)
+FReply SRaceStartMenu::OpenSetup()
 {
-    SelectedClass = RaceClass;
+    if (Actions.EditSetup) Actions.EditSetup();
+    return FReply::Handled();
+}
+
+FReply SRaceStartMenu::SetClass(uint32 Class)
+{
+    Setup().Class = Class;
+    Setup().FitToClass();
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::SetLaps(uint32 Laps)
 {
-    if (Laps==5 || Laps==8) SelectedLaps = Laps;
+    Setup().Laps = Laps;
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::StartSelected()
 {
-    if (SelectedClass==ERaceClass::Road) Actions.Road(SelectedLaps);
-    else if (SelectedClass==ERaceClass::Formula) Actions.Formula(SelectedLaps);
-    else Actions.Start(SelectedLaps);
+    Refresh();
+    if (Reason) return FReply::Handled();
+    if (bSeriesNeedsRestart)
+    {
+        // Points only add up over the same cars, so this start ends the series under way: it takes a second press.
+        if (!bConfirmRestart) { bConfirmRestart = true; return FReply::Handled(); }
+        Actions.NewSeries();
+    }
+    Actions.Start();
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::SetWeather(bool bRain)
 {
-    bRainSelected = bRain;
-    if (Actions.Weather) Actions.Weather(bRain);
+    Setup().Weather = bRain;
     return FReply::Handled();
 }
 
 FReply SRaceStartMenu::ToggleDamage()
 {
-    bDamageSelected = !bDamageSelected;
-    if (Actions.ContactDamage) Actions.ContactDamage(bDamageSelected);
+    Setup().Damage = !Setup().Damage;
     return FReply::Handled();
 }
 
@@ -413,26 +459,27 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
     if (Key==EKeys::Enter) return StartSelected();
     if (Key==EKeys::Five || Key==EKeys::NumPadFive || Key==EKeys::Eight || Key==EKeys::NumPadEight)
     {
-        SetClass(ERaceClass::GT3);
+        SetClass(FRaceSetup::GT3);
         SetLaps((Key==EKeys::Five || Key==EKeys::NumPadFive) ? 5 : 8);
         return StartSelected();
     }
     if (Key==EKeys::F || Key==EKeys::G)
     {
-        SetClass(ERaceClass::Formula);
+        SetClass(FRaceSetup::Formula);
         SetLaps(Key==EKeys::F ? 5 : 8);
         return StartSelected();
     }
     if (Key==EKeys::T || Key==EKeys::Y)
     {
-        SetClass(ERaceClass::Road);
+        SetClass(FRaceSetup::Road);
         SetLaps(Key==EKeys::T ? 5 : 8);
         return StartSelected();
     }
     if (Key==EKeys::V) return OpenGarage();
-    if (Key==EKeys::S) return SetSeries(!bSeriesSelected);
+    if (Key==EKeys::C) return OpenSetup();
+    if (Key==EKeys::S) return SetSeries(!Setup().Series);
     if (Key==EKeys::N) return StartNewSeries();
-    if (Key==EKeys::R) return SetWeather(!bRainSelected);
+    if (Key==EKeys::R) return SetWeather(!Setup().Weather);
 	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();
 	else if (Key == EKeys::F8) Actions.Settings();
@@ -460,23 +507,24 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bD
         const FKeyEvent Event(Key,FModifierKeysState(),0,false,0,0);
         return OnKeyDown(GetCachedGeometry(),Event).IsEventHandled();
     };
+    const auto DamageOn = [this]() { return Setup().Damage!=0; };
     // A fresh menu starts OFF. Exercise ON and, when requested, return to OFF.
     // Keyboard quick-start must carry the selection through its class switch.
     const auto ChangeDamage = [&]() { return bMouse ? Click(DamageChoice) : Press(EKeys::D); };
-    if (bDamageSelected || (!bMouse && (!ChangeDamage() || !bDamageSelected))) return false;
+    if (DamageOn() || (!bMouse && (!ChangeDamage() || !DamageOn()))) return false;
     if (bMouse)
     {
         // Distance is independent of class: switching to Road keeps the 8-lap selection.
-        if (bRoad && (!Click(FeatureChoice) || SelectedLaps!=8)) return false;
+        if (bRoad && (!Click(FeatureChoice) || Setup().Laps!=8)) return false;
         if (!Click(bRoad ? RoadChoice : bFormula ? FormulaChoice : GT3Choice)) return false;
-        if (bRoad && SelectedLaps!=8) return false;
+        if (bRoad && Setup().Laps!=8) return false;
         if (!Click(Laps==5 ? SprintChoice : FeatureChoice)) return false;
     }
     if (bRain && !(bMouse ? Click(RainChoice) : Press(EKeys::R))) return false;
-    if (bMouse && (!ChangeDamage() || !bDamageSelected)) return false;
-    if (!bDamage && (!ChangeDamage() || bDamageSelected)) return false;
-    if (bRainSelected!=bRain || bDamageSelected!=bDamage) return false;
+    if (bMouse && (!ChangeDamage() || !DamageOn())) return false;
+    if (!bDamage && (!ChangeDamage() || DamageOn())) return false;
+    if ((Setup().Weather!=0)!=bRain || DamageOn()!=bDamage) return false;
     if (bMouse) return Click(StartChoice);
     return Press(bRoad ? (Laps==5 ? EKeys::T : EKeys::Y) : bFormula ? (Laps==5 ? EKeys::F : EKeys::G)
-        : Laps==5 ? EKeys::Five : EKeys::Eight) && bDamageSelected==bDamage;
+        : Laps==5 ? EKeys::Five : EKeys::Eight) && DamageOn()==bDamage;
 }

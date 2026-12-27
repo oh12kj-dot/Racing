@@ -34,6 +34,12 @@ public:
 	void ToggleSettings();
 	void CloseSettings(bool bRestore=true);
 	void FocusSettings();
+	void FocusOn(const TSharedPtr<SWidget>& Screen);
+	/** The class and conditions of the chosen race, for the parts that ask Run. */
+	void TakeChosen();
+	void StartChosen();
+	void OpenSetupScreen();
+	void CloseSetupScreen(bool bRestore);
 	void OpenStartMenuPrompt();
 	void CloseStartMenuPrompt(bool bRestore);
 	void ChooseStartMenuReturn(bool bReturn);

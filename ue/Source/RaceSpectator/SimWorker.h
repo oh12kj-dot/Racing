@@ -21,6 +21,12 @@ struct FSimRaceInputs
 	std::string PitJson;
 	SimRaceSetup Setup{};
 	decltype(&sim_race_create_with_weather) CreateWetRace = nullptr;
+	// A race made from a setup (RaceSetupDesk): Chosen and Conditions instead of Setup, except its total_laps.
+	bool bFromSetup = false;
+	SimRaceSetupV2 Chosen{};
+	SimRaceConditions Conditions{};
+	bool bWet = false;
+	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
     // Borrowed function pointers; the game thread keeps sim_ffi loaded for the process.
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
@@ -70,6 +76,7 @@ public:
 	virtual void Stop() override { bStopRequested.store(true, std::memory_order_release); }
 
 private:
+	int32 CreateRace(SimRace*& Race);
 	bool RecordFrame(SimRace* Race);
 	bool ReadPasses(SimRace* Race);
     bool RecordTyres(SimRace* Race, FSimFrame& F);
