@@ -20,25 +20,6 @@ fn paired_handover_keeps_a_real_shoulder_open() {
     assert!(dense[4] <= 19, "single file at 600 m: {dense:?}");
 }
 
-/// The same start with the reworked racecraft (`racecraft_v2`), still off in the presets.
-#[test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "24-car production replay; run in release mode"
-)]
-fn paired_handover_with_the_reworked_racecraft() {
-    let dense = crossings(
-        40493,
-        include_str!("../../../assets/vehicles/road_supra.spec.json"),
-        StrategyArm::None,
-        Pb2Config {
-            racecraft_v2: true,
-            ..Pb2Config::app_road()
-        },
-    );
-    assert!(dense[4] <= 19, "single file at 600 m: {dense:?}");
-}
-
 #[test]
 #[cfg_attr(
     debug_assertions,

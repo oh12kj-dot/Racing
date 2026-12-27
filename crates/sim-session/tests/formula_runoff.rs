@@ -103,7 +103,11 @@ fn formula_narrow_outward_wall_recovers_from_every_nearby_start() {
             .filter_map(|(ds, dt, run)| (!run.join().unwrap()).then_some((ds, dt)))
             .collect()
     });
-    assert!(failed.is_empty(), "{} of 25 stayed: {failed:?}", failed.len());
+    assert!(
+        failed.is_empty(),
+        "{} of 25 stayed: {failed:?}",
+        failed.len()
+    );
 }
 
 fn recovers(ds: f64, dt: f64) -> bool {
@@ -115,10 +119,9 @@ fn recovers(ds: f64, dt: f64) -> bool {
         sim_track::Track::build(&track).unwrap(),
         sim_track::surface::SurfaceCondition::Dry,
     );
-    let params = VehicleParams::from_json_str(include_str!(
-        "../../../assets/vehicles/formula_x.spec.json"
-    ))
-    .unwrap();
+    let params =
+        VehicleParams::from_json_str(include_str!("../../../assets/vehicles/formula_x.spec.json"))
+            .unwrap();
     world.enable_overtaking_foundation();
     world
         .attach_spectator_gt3_lines(

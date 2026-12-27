@@ -54,7 +54,12 @@ struct Measures {
     slow_follow: u64,
 }
 
-fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std::error::Error>> {
+fn race(
+    mode: &str,
+    seed: u64,
+    assets: &Path,
+    v2: bool,
+) -> Result<RaceSession, Box<dyn std::error::Error>> {
     // A trailing C turns on the severe-contact consequence, as the app and collision_eval do.
     let (mode, consequence) = match mode.strip_suffix('C') {
         Some(rest) => (rest, true),
@@ -83,6 +88,7 @@ fn race(mode: &str, seed: u64, assets: &Path) -> Result<RaceSession, Box<dyn std
         ),
         _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8, with W added for the wet (F5W) and C for the contact consequence (G5C)".into()),
     };
+    config.racecraft_v2 = v2;
     if wet {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
@@ -121,9 +127,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let deadline = seconds
         .checked_mul(HZ)
         .ok_or("Invalid simulation duration")?;
-    let mut r = race(mode, seed, assets)?;
-    // A TAG that starts with "v2" turns racecraft v2 on; "v2m5..." only the parts of the mask 5.
+    // A TAG that starts with "v2" drives as the product does (racecraft v2); any other tag drives
+    // the old way. "v2m5..." has only the parts of the mask 5.
     let v2 = tag.starts_with("v2");
+    let mut r = race(mode, seed, assets, v2)?;
     if v2 {
         let digits: String = tag
             .strip_prefix("v2m")

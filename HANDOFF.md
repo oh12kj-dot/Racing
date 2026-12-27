@@ -1,11 +1,13 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 走行の刷新（2026-12-27、ブランチ `driving-v2-20261226`、段階5まで終わり、KJ の判断待ち）
+## 走行の刷新（2026-12-27、ブランチ `driving-v2-20261226`、配布の前に見つけた接触を直す途中で中断）
+- **KJ の決定（2026-12-27）**: 表の不合格の行は受け入れる。製品でスイッチを入れ、master へのマージ・push・配布まで進める。
+- **まだ配布できない**: スイッチを入れると、スタートから 15 秒の接触が増えていた（GT3 60 レース中 4 → 47）。表に無かった退行なので、受け入れの対象外。直しで GT3 1/60、Formula 4/24（線は 3）まで減った。残りと続きの手順は `docs/driving/notes.md` の最後の節。
+- ブランチの先頭は**途中の版**（単体テスト 1 件が落ちる。digest は直す前の値で、取り直しが必要。S1–S4 も未記録）。master・push・配布はしていない。master はこのあと `2ee77243`（パネル改修）へ進んだので、再開したら先に取り込む。
+- 中断は KJ の指示（車両パネル改修のセッションに譲る）。
 - 合格の表は [docs/driving/results.md](docs/driving/results.md)（不合格の行もそこにある。緩めていない）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`、依頼 `docs/driving/REBUILD-PROMPT-DRIVING.md`。
 - 走りのコードの最後は `eb7de559`。独立点検は注意つきで承認（必須の指摘 0）。master の `c3c517b5` を取り込み済み。
-- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットはすべて切。切のときは digest 7 件と 1 台走りが前と一致。切でも変わるのは、壁ぎわに落ちた車の復帰（段階 1b、`rejoin.rs`）と計算の速さだけ。
-- **KJ の判断待ち**: 不合格の行を受け入れるか、2周目以降の抜きを増やすか、製品でスイッチを入れるか、master へのマージ・push・配布。どれもまだしていない。
-- 製品でスイッチを入れるときは、別のコミットにして digest の新しい値を記録し、`paired_handover_keeps_a_real_shoulder_open` の行を TODO と `tools/known-failing-tests.txt` から消す（合格を確かめてから）。
+- スイッチは `Pb2Config::racecraft_v2`。製品のプリセットは、このブランチでだけ入（master は切）。切のときは digest 7 件と 1 台走りが前と一致。切でも変わるのは、壁ぎわに落ちた車の復帰（段階 1b、`rejoin.rs`）と計算の速さだけ。
 - 映像: `target/driving/video/{baseline,v2,compare}/`（seed 42、3クラス、晴れと小雨）。アプリの窓だけを撮る道具は `target/driving/record3.ps1`。
 - 検証用のアプリ `target/app1/package_Shipping_drivingv2_6420feab` は、`sim_ffi.dll` だけをスイッチ入の `eb7de559` に差し替えたもの。
 - 計測の道具と記録は `target/driving/`（Git 管理外。消すと作り直しになる）。最後の 57 本は `v2z`、数字は `v2f57/`。

@@ -1195,6 +1195,15 @@ impl Driver {
                     .trajectory
                     .heading_offset_at(obs.track.wrap_s(perceived.s)),
         );
+        // The two columns of the grid stay parallel until the exit of the first corner: over that
+        // stretch the line crosses the road, and a field that leaves its columns there moves
+        // diagonally all at once. The racecraft takes over, lateral and pedals, where the hold ends
+        // (contract 3.4).
+        let in_grid_columns = self.start_lanes && self.planner.paired_hold(obs.track, perceived.s);
+        let lift = self.racecraft.on(crate::racecraft::part::LIFT) && !in_grid_columns;
+        if self.racecraft.on(crate::racecraft::part::LIFT) {
+            self.planner.set_lift(lift);
+        }
         let gap_fix = crate::interaction::GapFix {
             delay_s: self
                 .follow_gap_fix
@@ -1210,7 +1219,7 @@ impl Driver {
                 && rejoin_cmd.is_none()
                 && retire.is_none()
                 && !any_hazard,
-            foresee: self.racecraft.on(crate::racecraft::part::LIFT),
+            foresee: lift,
             ease: view_fresh && view.is_complete(),
             lanes: None,
         };
@@ -1804,6 +1813,7 @@ impl Driver {
                             .brake_watch_car()
                             .is_some_and(|id| self.lead_model.is_running(id))),
                 blocked: self.race_over
+                    || in_grid_columns
                     || target_owner != PathOwner::Scenario
                     || scenario_offset != 0.0
                     || self.yielding.is_active()
@@ -1937,6 +1947,7 @@ impl Driver {
             // speed, and also while a flag or a stopped car keeps it from comparing.
             let own_room = racecraft_input.as_ref().filter(|_| {
                 !self.race_over
+                    && !in_grid_columns
                     && target_owner == PathOwner::Scenario
                     && scenario_offset == 0.0
                     && !self.yielding.is_active()
@@ -2547,7 +2558,7 @@ impl Driver {
             (
                 T::EngagementAbort,
                 self.engagement.abort_speed_cap().filter(|_| {
-                    !self.racecraft.on(crate::racecraft::part::LIFT)
+                    !lift
                         || self.engagement.belief().is_none_or(|b| {
                             view.car(b.opponent, obs.track).is_none_or(|c| {
                                 let (in_path, overlapping) = hz_entry_path.relation(&c);

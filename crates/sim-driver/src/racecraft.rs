@@ -334,6 +334,32 @@ impl Neighbour {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// The least the ego may leave free on the side `side` of this car, `other` left free on the
+    /// other side: `need` from where the car is seen to go, but no more than what keeps the share
+    /// of the road the ego has now at the offset `q` (it does not come closer, it is not pushed).
+    fn least(&self, g: &Ground<'_>, side: f64, other: f64, need: f64, q: f64) -> f64 {
+        let own = |s: f64, gap: f64| {
+            let u = share::place(g.track, g.trajectory, g.corridor, s).0;
+            let (here, far) = if side > 0.0 {
+                (u, 1.0 - u)
+            } else {
+                (1.0 - u, u)
+            };
+            (gap + other * far) / here.max(0.05)
+        };
+        let most = [0.0, 0.5, 1.0, 1.5]
+            .iter()
+            .map(|&tau| {
+                let s = g.track.wrap_s(g.s + self.ds + self.v * tau);
+                own(
+                    s,
+                    need - side * (self.t_at(g, tau) - g.trajectory.t_at(s)),
+                )
+            })
+            .fold(0.0, f64::max);
+        most.min(own(g.s, -side * q)).max(0.0)
+    }
+
     /// The least room between the bodies over the next `time` [s] while they overlap, for an ego
     /// on `path` that is `off` it now and slows to `cap` (`INFINITY`: keeps its speed).
     /// `INFINITY`: no overlap.
@@ -1361,9 +1387,22 @@ impl Racecraft {
             asked.0.min(most(1.0, left).max(0.0)),
             asked.1.min(most(-1.0, right).max(0.0)),
         );
+        // A car beside that has not taken its share yet (the line crosses the road, it still moves
+        // over) keeps its room where it is.
+        let q = t - i.trajectory.t_at(g.s);
+        let least = |side: f64, other: f64| {
+            let cars = near.iter().zip(&room.beside).filter(|(n, _)| n.0 == side);
+            cars.map(|(n, c)| c.least(&g, side, other, n.4, q))
+                .fold(0.0, f64::max)
+        };
+        let duty = (asked.0.max(right), asked.1.max(left));
+        let duty = (
+            duty.0.max(least(-1.0, duty.1)),
+            duty.1.max(least(1.0, duty.0)),
+        );
         let to = (
-            hold(-1.0, asked.0.max(right), self.asked.0),
-            hold(1.0, asked.1.max(left), self.asked.1),
+            hold(-1.0, duty.0, self.asked.0),
+            hold(1.0, duty.1, self.asked.1),
         );
         // A share, or the way back another owner left behind: that one does not know the road.
         let on_share = match i.lateral {

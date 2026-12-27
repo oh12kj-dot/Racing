@@ -815,8 +815,10 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
-    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. Off in every
-    /// product preset until it is accepted.
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. On in the
+    /// product presets since 2026-12-27; off gives the old driving bit for bit (except the return
+    /// from a wall, `rejoin.rs`). The old driving may be removed when the user has watched races
+    /// of the released app and does not want it back.
     pub racecraft_v2: bool,
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
@@ -934,6 +936,7 @@ impl Pb2Config {
             real_grid: true,
             start_lanes: true,
             incident_flags: true,
+            racecraft_v2: true,
             seeded_field: true,
             ..Self::pb2_current(mixed)
         }
@@ -951,7 +954,6 @@ impl Pb2Config {
         Pb2Config {
             spectator_gt3: true,
             spectator_gt3_expanded: expanded,
-            racecraft_v2: false,
             tow_look: 3,
             ..Self::app(true, total_laps)
         }
@@ -966,7 +968,6 @@ impl Pb2Config {
     pub fn app_road_laps(laps: u32) -> Self {
         Self {
             spectator_road: true,
-            racecraft_v2: false,
             tow_look: 3,
             // Drivers need road-tyre braking and turn-in margin instead of
             // carrying the theoretical limit into every corner.
@@ -2622,7 +2623,6 @@ mod tests {
         let stripped = Pb2Config {
             spectator_gt3: false,
             spectator_gt3_expanded: false,
-            racecraft_v2: false,
             tow_look: 0,
             ..gt3
         };
