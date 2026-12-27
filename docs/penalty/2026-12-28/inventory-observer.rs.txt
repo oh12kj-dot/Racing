@@ -1,0 +1,65 @@
+use sim_core::VehicleId;
+use sim_session::{Pb2Config, RaceSession, StrategyArm, CARS};
+use std::path::Path;
+fn race(
+    mode: &str,
+    seed: u64,
+    assets: &Path,
+    v2: bool,
+) -> Result<RaceSession, Box<dyn std::error::Error>> {
+    // A trailing C turns on the severe-contact consequence, as the app and collision_eval do.
+    let (mode, consequence) = match mode.strip_suffix('C') {
+        Some(rest) => (rest, true),
+        None => (mode, false),
+    };
+    // A trailing W runs the same preset in the wet (W5/W8 stay the GT3 names).
+    let (base, wet) = match mode.strip_suffix('W') {
+        Some(base) => (base, true),
+        None => (mode, mode.starts_with('W')),
+    };
+    let (mut config, spec, arm) = match base {
+        "F5" | "F8" => (
+            Pb2Config::app(false, base[1..].parse()?),
+            "formula_x",
+            StrategyArm::All,
+        ),
+        "G5" | "G8" | "W5" | "W8" => (
+            Pb2Config::app_gt3(true, base[1..].parse()?),
+            "gt_proto_a",
+            StrategyArm::All,
+        ),
+        "R5" | "R8" => (
+            Pb2Config::app_road_laps(base[1..].parse()?),
+            "road_supra",
+            StrategyArm::None,
+        ),
+        _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8, with W added for the wet (F5W) and C for the contact consequence (G5C)".into()),
+    };
+    config.racecraft_v2 = v2;
+    if wet {
+        config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
+    }
+    let read = |path: &str| std::fs::read_to_string(assets.join(path));
+    let mut session = RaceSession::new_with_config(
+        &read("tracks/aoyama_ring.track.json")?,
+        &read(&format!("vehicles/{spec}.spec.json"))?,
+        &read("tracks/aoyama_ring.pit.json")?,
+        seed,
+        arm,
+        &config.with_desktop_pits(),
+    )?;
+    session.configure_venue_walls(&read("tracks/aoyama_ring.venue.json")?)?;
+    session.configure_contact_consequence(consequence);
+    Ok(session)
+}
+
+fn main() -> Result<(),Box<dyn std::error::Error>> {
+ let a: Vec<String> = std::env::args().collect();
+ let mut r = race(&a[1], a[2].parse()?, Path::new("assets"), true)?;
+ println!("tick,car,lap,s,t,force,run_state");
+ loop { r.step(1); let Some(g) = r.green_tick() else { continue }; let tick=r.sim_tick()-g;
+ let w=r.world(); let st=r.car_status();
+ for (i,c) in w.vehicles().iter().enumerate() { let f=w.last_vehicle_contact(VehicleId(i)).map_or(0., |x| x.force.length());
+ if ![f,c.coord.s,c.coord.t].iter().all(|v| v.is_finite()) { return Err("nonfinite sample".into()); }
+ println!("{tick},{i},{},{:.9},{:.9},{:.9},{}",st[i].laps,c.coord.s,c.coord.t,f,st[i].run_state); }
+ if tick>=7200 { break; } } Ok(()) }
