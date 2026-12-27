@@ -152,10 +152,21 @@ pub(crate) fn slow_driver_allowance(
 /// (`W` wraps through the track's station math).
 pub(crate) fn window_min_v(profile: &SpeedProfile, track: &Track, s: f64, v: f64) -> f64 {
     let (start, step, n) = window_samples(s, v);
-    (0..=n)
-        .map(|i| profile.v_at(track.wrap_s(start + step * i as f64)))
-        .fold(f64::INFINITY, f64::min)
-        .max(V_REF_FLOOR_MPS)
+    let at = |i: usize| track.wrap_s(start + step * i as f64);
+    // The lowest is often at an end; a stretch that cannot be lower is left out (same result).
+    let mut low = profile.v_at(at(0)).min(profile.v_at(at(n)));
+    let mut i = 1;
+    while i < n {
+        let s = at(i);
+        let (bound, reach) = profile.low_ahead(s);
+        if bound >= low {
+            i += (reach / step) as usize + 1;
+        } else {
+            low = low.min(profile.v_at(s));
+            i += 1;
+        }
+    }
+    low.max(V_REF_FLOOR_MPS)
 }
 
 /// The profile over the anticipation window of a car at `s` with speed `v`.
@@ -986,6 +997,34 @@ pub(crate) fn min_predicted_gap(
     u: f64,
     k_from: usize,
 ) -> f64 {
+    gap_down_to(
+        ctx,
+        track,
+        ego_s,
+        xc,
+        gap,
+        a_brake,
+        tau,
+        u,
+        k_from,
+        f64::NEG_INFINITY,
+    )
+}
+
+/// [`min_predicted_gap`], but it may stop at the first gap below `enough`.
+#[allow(clippy::too_many_arguments)]
+fn gap_down_to(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    xc: &[f64; PREDICT_STEPS + 1],
+    gap: f64,
+    a_brake: f64,
+    tau: f64,
+    u: f64,
+    k_from: usize,
+    enough: f64,
+) -> f64 {
     let mut x = 0.0_f64;
     let mut braked = u;
     let mut min_gap = if k_from == 0 { gap } else { f64::INFINITY };
@@ -1009,6 +1048,9 @@ pub(crate) fn min_predicted_gap(
         x += v_e * PREDICT_STEP_S;
         if k + 1 >= k_from {
             min_gap = min_gap.min(gap + xc[k + 1] - x);
+            if min_gap < enough {
+                break;
+            }
         }
     }
     min_gap
@@ -1150,7 +1192,7 @@ pub(crate) fn expected_bound_xc(
     let g_req = d_req.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
-        |u: f64| min_predicted_gap(ctx, track, ego_s, xc, gap, a_brake, tau, u, 0) >= g_req;
+        |u: f64| gap_down_to(ctx, track, ego_s, xc, gap, a_brake, tau, u, 0, g_req) >= g_req;
     if feasible(v_cap) {
         return f64::INFINITY;
     }

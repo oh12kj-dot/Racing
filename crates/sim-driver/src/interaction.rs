@@ -35,7 +35,7 @@
 //! `tau` the perception delay plus the pedal lag.
 
 use crate::perception::PerceivedCar;
-use crate::predictive::{conflict_bound, expected_bound, LeadMode, PairExpect, PredictCtx};
+use crate::predictive::{conflict_bound, LeadMode, PairExpect, PredictCtx};
 use crate::risk::PairClearance;
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
@@ -376,13 +376,26 @@ impl PathCtx<'_> {
     /// the plan (`e_track = 0`) the result is exactly the plan value, so an ego on a
     /// curving line is predicted on the line, not cutting across it.
     pub(crate) fn predicted_ego_t(&self, ds: f64) -> f64 {
-        let s_c = self.track.wrap_s(self.ego_s + ds);
-        let t_plan = (self.planned_t)(s_c);
+        self.predicted_from(self.tracking_error(), ds)
+    }
+
+    /// The tracking error now and the length over which it decays [m].
+    pub(crate) fn tracking_error(&self) -> (f64, f64) {
         let e_track = self.ego_t - (self.planned_t)(self.track.wrap_s(self.ego_s));
+        let l_conv = if e_track == 0.0 {
+            0.0
+        } else {
+            (self.transition_len)(e_track.abs())
+        };
+        (e_track, l_conv)
+    }
+
+    /// [`Self::predicted_ego_t`] for a [`Self::tracking_error`] worked out before.
+    pub(crate) fn predicted_from(&self, (e_track, l_conv): (f64, f64), ds: f64) -> f64 {
+        let t_plan = (self.planned_t)(self.track.wrap_s(self.ego_s + ds));
         if e_track == 0.0 {
             return t_plan;
         }
-        let l_conv = (self.transition_len)(e_track.abs());
         let remaining = if l_conv > 0.0 {
             (1.0 - ds / l_conv).clamp(0.0, 1.0)
         } else {
@@ -552,11 +565,10 @@ impl GapFix<'_> {
     #[allow(clippy::too_many_arguments)]
     fn need(
         &self,
-        ctx: &PathCtx<'_>,
         pred: Option<&PredictCtx<'_>>,
         c: &PerceivedCar,
         (c_b, gap): (&PerceivedCar, f64),
-        paired: Option<PairExpect>,
+        seen: Option<&Expected>,
         v: f64,
         a_brake: f64,
         strict: bool,
@@ -565,12 +577,12 @@ impl GapFix<'_> {
         let q = pred?;
         let v_c = c_b.s_dot.max(0.0);
         let decel = q.model.decel(c.id);
-        let normal = !q.model.is_anomalous(c.id);
-        if !normal && !q.model.is_forward(c.id) {
+        // A normal car has been foreseen for its limit already (`seen`).
+        if seen.is_none() && !q.model.is_forward(c.id) {
             return None;
         }
-        let xc = if normal {
-            p::expected_trajectory(q, ctx.track, ctx.ego_s, c_b, paired).0
+        let xc = if let Some((xc, _)) = seen {
+            *xc
         } else {
             // It keeps its braking for a while, then its speed.
             std::array::from_fn(|k| {
@@ -1104,12 +1116,17 @@ pub(crate) fn assess_with_fix(
         if !(in_path || overlapping || braking_on_route || road_closure || meets) {
             continue;
         }
+        let mut seen: Option<Expected> = None;
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
-                let bound =
-                    expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                let (xc, d_req) =
+                    crate::predictive::expected_trajectory(p, ctx.track, ctx.ego_s, &c_b, paired);
+                let bound = crate::predictive::expected_bound_xc(
+                    p, ctx.track, ctx.ego_s, &xc, gap_b, a_brake, tau, d_req,
+                );
+                seen = Some((xc, d_req));
                 if fix.paired_compression && in_path && overlapping {
                     if let (Some(pair), Some(yaw)) = (paired, fix.geom_ego_yaw) {
                         if let Some(cap) = paired_compression_bound(
@@ -1186,9 +1203,8 @@ pub(crate) fn assess_with_fix(
             );
         if fix.foresee && (bound < v + 2.0 || soon || wary) {
             let strict = road_closure || braking_on_route || compression;
-            let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
             out.need_soon |= soon;
-            let got = fix.need(ctx, pred, &c, (&c_b, gap_b), paired, v, a_brake, strict);
+            let got = fix.need(pred, &c, (&c_b, gap_b), seen.as_ref(), v, a_brake, strict);
             let got = got.map(|(n, f)| {
                 if wary {
                     out.need_soon = true;
@@ -1211,7 +1227,7 @@ pub(crate) fn assess_with_fix(
             binding = fix.foresee.then(|| Binding {
                 car: c_b,
                 gap: gap_b,
-                pair: pair.filter(|q| q.opp_id == c.id).map(|q| q.expect),
+                seen,
                 strict: road_closure || braking_on_route || compression,
             });
         }
@@ -1240,11 +1256,15 @@ pub(crate) fn assess_with_fix(
     out
 }
 
+/// What a normal car is expected to do ([`crate::predictive::expected_trajectory`]): its way, and the
+/// gap kept to it.
+type Expected = ([f64; crate::predictive::PREDICT_STEPS + 1], f64);
+
 /// The car whose limit is the lowest, as that limit saw it (racecraft v2).
 struct Binding {
     car: PerceivedCar,
     gap: f64,
-    pair: Option<PairExpect>,
+    seen: Option<Expected>,
     /// The worst-case limit applies beside the expected one.
     strict: bool,
 }
@@ -1264,10 +1284,8 @@ impl Binding {
         let v_c = self.car.s_dot.max(0.0);
         let decel = pred.map_or(0.0, |q| q.model.decel(self.car.id));
         let (a, tau) = (out.a_brake, out.tau);
-        out.v_ahead = match pred.filter(|q| !q.model.is_anomalous(self.car.id)) {
-            Some(q) => {
-                let (xc, d_req) =
-                    p::expected_trajectory(q, ctx.track, ctx.ego_s, &self.car, self.pair);
+        out.v_ahead = match pred.zip(self.seen) {
+            Some((q, (xc, d_req))) => {
                 let (xc_later, x) = p::trajectory_later(&xc);
                 let gap = self.gap + x - v * later;
                 let ego_s = ctx.track.wrap_s(ctx.ego_s + v * later);

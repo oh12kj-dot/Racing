@@ -1250,20 +1250,34 @@ impl Driver {
             };
             let half = |l, w, yaw| crate::traffic_gate::projected_half_extents(l, w, yaw);
             let ego = half(obs.ego_half_length, obs.ego_half_width, psi_p);
-            let lanes =
-                |c: &crate::perception::PerceivedCar, tau: f64| {
-                    let (half_length, half_width) = half(c.half_length, c.half_width, c.yaw_rel);
-                    let body = crate::perception::PerceivedCar {
-                        half_length,
-                        half_width,
-                        ..*c
-                    };
-                    let (at, wide) = crate::racecraft::Neighbour::new(&ground, &body, ego)
-                        .beside_path(&ground, |ds| path_ctx.predicted_ego_t(ds), tau);
-                    // The ego's own motion towards the car takes from the room, never adds to it.
-                    let less = (own_off.after(tau) * at.signum()).max(0.0);
-                    (at.signum() * (at.abs() - less).max(0.0), wide)
+            // One car is asked about at several times in a row: its place is worked out once,
+            // and so is the ego's error on its path.
+            let last = std::cell::Cell::new(None);
+            let error = std::cell::OnceCell::new();
+            let lanes = |c: &crate::perception::PerceivedCar, tau: f64| {
+                let (half_length, half_width) = half(c.half_length, c.half_width, c.yaw_rel);
+                let body = crate::perception::PerceivedCar {
+                    half_length,
+                    half_width,
+                    ..*c
                 };
+                let beside = match last.get() {
+                    Some((of, n)) if of == *c => n,
+                    _ => crate::racecraft::Neighbour::new(&ground, &body, ego),
+                };
+                last.set(Some((*c, beside)));
+                let (at, wide) = beside.beside_path(
+                    &ground,
+                    |ds| {
+                        path_ctx
+                            .predicted_from(*error.get_or_init(|| path_ctx.tracking_error()), ds)
+                    },
+                    tau,
+                );
+                // The ego's own motion towards the car takes from the room, never adds to it.
+                let less = (own_off.after(tau) * at.signum()).max(0.0);
+                (at.signum() * (at.abs() - less).max(0.0), wide)
+            };
             let mut gap_fix = gap_fix;
             if gap_fix.foresee && view_fresh && view.is_complete() {
                 gap_fix.lanes = Some(&lanes);

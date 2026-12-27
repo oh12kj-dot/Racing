@@ -1381,7 +1381,7 @@ impl Racecraft {
             let w = (0..=6)
                 .map(|n| {
                     let s = i.track.wrap_s(i.s + 20.0 * f64::from(n));
-                    share::place(i.track, i.trajectory, i.corridor, s).1
+                    share::line_place(i.trajectory, i.corridor, s).1
                 })
                 .fold(f64::INFINITY, f64::min);
             share::fitted(to, w)

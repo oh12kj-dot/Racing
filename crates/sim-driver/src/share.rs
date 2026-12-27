@@ -33,7 +33,10 @@ pub(crate) const SAME_M: f64 = 0.05;
 
 /// The bounds of the body's middle: the white lines less a little, and always the line itself.
 pub(crate) fn bounds(corridor: &Corridor, t_line: f64, s: f64) -> (f64, f64) {
-    let (lo, hi) = corridor.white_bounds(s);
+    between(corridor.white_bounds(s), t_line)
+}
+
+fn between((lo, hi): (f64, f64), t_line: f64) -> (f64, f64) {
     (
         (lo + EDGE_KEEP_M).min(t_line),
         (hi - EDGE_KEEP_M).max(t_line),
@@ -42,8 +45,8 @@ pub(crate) fn bounds(corridor: &Corridor, t_line: f64, s: f64) -> (f64, f64) {
 
 /// Where the line itself lies between the right (0) and the left (1) edge, and the usable width [m].
 pub(crate) fn line_place(trajectory: &Trajectory, corridor: &Corridor, s: f64) -> (f64, f64) {
-    let t = trajectory.t_at(s);
-    let (lo, hi) = bounds(corridor, t, s);
+    let (t, white) = trajectory.t_and_white(corridor, s);
+    let (lo, hi) = between(white, t);
     let w = (hi - lo).max(1e-6);
     ((t - lo) / w, w)
 }
