@@ -21,6 +21,8 @@ git に入っていない物は、写さずにジャンクションで指す。
 | `build\venue-pa` | `build\shared\venue-pa` |
 | `build\race-speech-generated` | 本体の `build\race-speech-generated` |
 
+本体と `build\release-trunk` も、同じ所を指す（2026-12-27 から）。`reflect_to_desktop.ps1` は素材を作り直さず、目録と違えば組み立ての前に止まる。
+
 音声バンクを別の場所から使うときは、これまでどおり `RACE_SPEECH_ASSETS` で指定する。
 
 ## 素材を変えるとき
@@ -96,4 +98,4 @@ py -I tools\ue_build\check_content.py --content <フォルダ>\ue\Content     # 
 robocopy <フォルダ>\ue\Content C:\AI\App_Dev\Racing\build\shared\ue-Content /E
 ```
 
-`distribution` と `venue-pa` は `build\release-trunk\build\` から写す。
+見つからないときは、控えの `build\retention-manifests\shared-assets-20261227.zip`（`ue/Content`、`build/distribution`、`build/venue-pa`。2026-12-27 の中身）を使う。

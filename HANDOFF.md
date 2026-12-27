@@ -1,8 +1,9 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 観戦アプリの軽量化と整理（2026-12-27、`master` と配布版へ反映済み。GitHub へは未 push）
+## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
 - 配布版は `cd6e958c`（`-dirty` は UAT が足す `SecurityToken` の行だけ）。直前の版は `dist/RaceSpectator-rollback-94155242-20261227-095639`。
-- **`reflect_to_desktop.ps1` をそのまま使わないこと。** `build/release-trunk` の `ue/Content` は配布版の素材と違い（6 個足りず 13 個違う）、そこで組み立てると見た目が変わる。素材が目録と一致する作業フォルダ（`docs/worktrees.md`）で `package_app.ps1 -NoMirror` を実行し、起動試験、控え、写しの順に入れた。素材の置き場を 1 つにする件は KJ の返事待ち（報告の 8 節）。
+- **素材の実物は `build/shared` の 1 か所**（KJ の決定、2026-12-27）。本体と `build/release-trunk` も、そこへのジャンクション。変え方は `docs/worktrees.md`。前の中身のうち共有と違う物は `build/retention-manifests/old-assets-20261227`、共有の控えは同じ場所の `shared-assets-20261227.zip`（同じディスクなので、ディスクの故障には効かない）。
+- `reflect_to_desktop.ps1` は、素材を作り直さなくなり、目録と違えば組み立ての前に止まる。取り込みとつなぎの確認までは動かした。**組み立てから先は、直したあとまだ一度も通していない。**
 - 報告は `docs/optimize/2026-12-26/REPORT.md`（数字、不合格と減らした確認、KJ に決めてほしいこと）。設計は同じフォルダの `DESIGN-CONTRACT.md`。
 - GameMode を 25 個の部品に分けた。部品の地図と置き場所の決まりは `docs/ue-architecture.md`、前の関数の行き先は `docs/optimize/2026-12-26/gamemode-map.md`。
 - 起動オプションは `SimAppOptionTable.inl` の 1 つの表。構造の検査は `tools/check_ue_structure.py`、確認の入口は `tools/check/run_checks.py`。
@@ -86,7 +87,7 @@
 - ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
 - 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
 - 完了（2026-12-24）: 会場その2・市販車 3 台と一緒に master へ統合し、デスクトップ版（`2497b5d9`）へ反映した。配布版の確認は、計算の結果が先頭 12,000 tick でテスト済みの版と一致、自己テスト 4 本合格、画像差は撮影の揺らぎの範囲（場内アナウンスの音は聞いていない）。下書き PR #83 は閉じた。壊れた診断スクリプト 4 本は消したまま（KJ の決定）。`docs/simapp-options.md` の抜けと説明の書き忘れは CI で検査する。残りは GameMode の分割だけで、PR #76 が master に入った後に行う。
-- パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
+- パッケージの素材は `build/shared/ue-Content`（2026-12-27 から 1 か所）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
 
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved. 〔監査 2026-12-21 注記: この節は 2026-12-20 17:35 の記録。同日 22:04 の記録（下の「市販車の電子速度リミッター追加」節の「配布」行）ではショートカットを `dist/RaceSpectator`（`9a3bfd92`）へ切替済みとあり、こちらが後。`f4e954eb` は `9a3bfd92` に含まれる。現在の先は KJPC で要確認〕
