@@ -1,5 +1,23 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 走行の刷新（2026-12-27、KJ の指示で `master`・GitHub・配布版へ反映）
+- **製品のプリセット（`app`・`app_gt3`・`app_road`・`app_road_laps`）でスイッチ `Pb2Config::racecraft_v2` は入**。戻すスイッチとして残し、`default()` は切。消してよい条件は `sim-session/src/lib.rs` のそのフィールドの説明。digest はこの版で取り直した。
+- 合格の表は [docs/driving/results.md](docs/driving/results.md)。不合格の行は KJ が受け入れた（判定は残してある）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`。
+- 配布の前に、スタート直後の接触の退行（GT3 60 レース中 4 → 47）を見つけて直した: グリッドの 2 列は 1 コーナーの出口（s = 280 m）まで保ち、その間の走りは前のまま（契約 3.4）。代わりに順番待ちは増えた。
+- 配布版は `db9d8ced`（2026-12-28 に反映、起動と GT3 のスタートを録画で確認）。直前の版は `dist/RaceSpectator-rollback-86746b57-20261228-003633`。**速度は未測定**（Windows の検索インデックスの負荷で 2 回とも計測にならず）。画面・カメラ・音の比較は基準の記録が無く未実行。
+- 走りが変わったので、この版より前の digest とは一致しない（新しい値は `tools/check/digests.json`）。
+- 走りのコードの最後は `9dc7630a`。独立点検は注意つきで承認、必須の指摘 2 件は対応済み。
+- **残り（KJ が次を決める）**: 2 周目以降の抜き（Formula が先の案）、順番待ち（M2）、2・3 コーナーの 1 周目の接触。
+- 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
+- 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
+
+## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
+- KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
+- 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
+- 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
+- `RaceAudio.cpp` は 10 ファイルに分けた（2026-12-27、KJ の指示で `master` と GitHub へ反映。配布版は次の反映のとき）。どの関数がどのファイルかは `docs/ue-architecture.md` 2 節。音声の起動オプションも `SimAppOptionTable.inl` の普通の行になり、`SIMAPP_AUDIO` の種類は無くなった。音は 4 場面 × 60 秒で前とサンプル単位で同じ。`Generate` だけは分けると丸めが変わるので、理由を書いて長いまま残した。
+- 数値基準の未達と未確認は [全車の試聴・検証結果](docs/sound/final-results.md)。
+
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
 - `master`・GitHub・配布版は同じ版にそろえた（KJ の指示、2026-12-27）。配布版の版は `dist/RaceSpectator/SOURCE_COMMIT.txt`（`-dirty` は UAT が足す `SecurityToken` の行だけ）、直前の版は `dist/RaceSpectator-rollback-cd6e958c-*`。
 - **素材の実物は `build/shared` の 1 か所**（KJ の決定、2026-12-27）。本体と `build/release-trunk` も、そこへのジャンクション。変え方は `docs/worktrees.md`。共有の控えは `build/retention-manifests/shared-assets-20261227.zip`（同じディスクなので、ディスクの故障には効かない）。共有と違う古い素材は、KJ の指示で 2026-12-27 に消した。
@@ -11,8 +29,12 @@
 - 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
-- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
+- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。`RaceAudio` は音の作業のあとに分けた（上の節）。
 - 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `build/release-trunk/target/app1`（前の版は本体の `target/app1`）のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
+
+## 車パネルの作り直し（2026-12-27、ブランチ `hud-panel-20261227`、KJ の指示で master と配布版へ反映、push なし。重さは未測定）
+
+タワー下のパネルを案 B にした（車名、FL/FR/RL/RR、再生バーと同じく操作後 4 秒だけ全部を表示）。`FSimFrame` に欄、`sim-ffi` に読み出し 2 関数が増えた。[結果](docs/hud/2026-12-27/02-result.md)。
 
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
@@ -21,7 +43,7 @@
 - `ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
 - 2026-12-26 に KJ の指示で作業フォルダ7個（eelpout・isopod・megamouth・noddy・periwinkle・staghorn・tripletail）を消した。ブランチは残る。手本の写真とスクリプトの控えは `C:\AI\App_Dev\Racing\build\retention-manifests\wt-backup-20261226`。この文書のほかの節にある `target/…` のうち、消したフォルダのものは控えだけが残る。
 - 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.46 ms（上限 14.0）。描画を足すときは先に軽くする。
-- 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
+- 音の作業 `sound-real-20261225` は 2026-12-27 に master へ統合した。
 
 ## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
 - 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
@@ -98,6 +120,42 @@
 - Before any future scenery changes, establish actual purpose, connections and normal-broadcast visibility. Do not restore the rejected structures. Recheck live release and shortcut before promotion due to parallel work.
 
 # HANDOFF.md — 現在状態
+
+## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
+
+- KJがR8の最終車内比較を承認したため、全27種の試聴候補を `4f7cdd6c` で確定した。今回の開始時点の作業ツリーはクリーン。数値基準の合否と試聴承認は別に記録する。承認版の音声処理時間（描画なし、前後各1回）はGenerate p95が0.910→0.752 msで基準内。描画込みの性能判定は保留。 [全車の試聴・検証結果](docs/sound/final-results.md)
+- クリーンな `3f1e7f6b` からR8の排気の強弱を調整。車内で低音が繰り返す強さは0.129→0.376（実車0.423）、55〜115 Hzのレベル差は前回比+0.08 dB。DevelopmentとShippingの差分ビルドと音響解析の自己テスト23件が通り、車内の交互試聴を `target/sound/final/body/listen/road_r8-cycle-real-sim.mp3` に追加。 [R8の調整記録](docs/sound/cars/road_r8.md)
+
+- R8の低いゴロゴロ音を再調整。開始時はクリーンな `6b762f7e`。低い排気共鳴を約103 Hzに移し、同じ車内試聴区間の55〜115 Hzを実車比−4.8→+0.7 dBに近づけた。最終Development・Shipping、音の解析テスト23件、交互試聴の順序・音量を確認。更新版は `target/sound/final/body/listen/road_r8-low-real-sim.mp3`。車外と全回転域、KJの再試聴は保留。[R8の測定結果](docs/sound/cars/road_r8.md)
+- KJは全27種の交互試聴でR8以外を了承。開始時はクリーンな `546bad97`。R8だけ上側の共鳴、減衰、車内の高域、吸気を再調整し、同じ車内区間で実車に対する680〜1,300 Hzが+5.7→+0.4 dB。410〜680 Hzは+8.8→+6.8 dBで差が残る。Development、Shipping、音解析23件を確認。新しい試聴は `target/sound/final/body/listen/road_r8-midrange-real-sim.mp3`。R8の車外再録と耳での確認は保留。[R8の結果](docs/sound/cars/road_r8.md)
+- KJ の低音の指摘を受けて全27種を再分析し、実車の回転同期による低い響きが不足していたRoad Sport 13種・GT3 5種を調整した。開始時はクリーンな `afc89c9d`。重みの総和と点火時刻を保ち、ゲインをInitの波形表に適用。再録の55〜230 Hzの実車との差の中央値は5.52→2.15 dB。R8、Cayman、Revueltoの高域差は改善したが残る。品質判断に使う `target/sound/final/body/` の測定と交互試聴を更新済み。まだ同条件で比較できない9種の設定は維持。Development・Shippingと音解析23件を確認。全レース・全回転域とKJの耳による確認は保留。[確認結果](docs/sound/final-results.md)
+- 全27種の交互試聴後、KJ 指摘の13車種を再調整し、同条件で再録した。Revueltoの重心777→452 Hz、DB11は505→366 Hz、車内参考を確認したCaymanは425→367 Hz。GT-Rは機関ステムのノイズ床が約5.7 dB下がった。SupraとR8の同型車の車内参考を追加。回転同期成分と全ミックスの指標を両方残した。指定外の行、点火間隔、回転数、Formulaは変更対象外。DevelopmentとShippingと音解析23件を確認。再試聴と実車との将来の精密照合は保留。成果物は `target/sound/final/resound/` とチャットの音声添付。[確認結果](docs/sound/final-results.md)
+- R8の再試聴で高い響きが残ったため、前回候補の機関ステムを分析し、7.5次に近い共鳴と車外のエッジを抑えた。開始時の `sound-real-20261225` は `1dfb3391` でクリーン。7.5次／5次は車内 −0.97→−6.26 dB、車外 −0.31→−3.53 dB。Development と Shipping が成功し、車内外を再収録した。FreesoundのCC BY 4.0のR8通過音を補助試聴に使用し、年式・仕様未確認のため正式判定から除外。チャット用の実車先行試聴は18種類（Road 13、AX-26 5）。未収録は Road の Camaro、DB11、Revuelto、Charger と GT3 5種。[R8の記録](docs/sound/cars/road_r8.md)
+- 追加の試聴指摘で R8 と ZR1 の低域を強めた。前回候補に対する低域比は R8 車内 +2.83 dB・車外 +2.74 dB、ZR1 車内 +8.15 dB・車外 +2.57 dB。両車の車内と車外を再録し、試聴ページの各行に前の候補も残した。Development と Shipping のビルド済み。実車との正式判定は保留。[確認結果](docs/sound/final-results.md)
+- 2026-12-27 の KJ の試聴指摘を反映。Supra と R8 の排気・車内の低い成分を強め、Development と Shipping を再ビルド。アプリ録音の同条件で低域／上側の比は Supra 車内 +3.97 dB・車外 +4.92 dB、R8 車内 +5.96 dB・車外 +5.43 dB。試聴ページ `target/sound/final/listen/index.html` に全27車種の通過直前7秒を前後各1本追加。立ち上がりまで最大0.15秒、元の車外60秒版も開ける。実車との正式判定と KJ の再試聴は未実施。[確認結果](docs/sound/final-results.md)
+- 2026-12-26 に KJ が全車を連続で調整し、比較試聴を最後にまとめるよう指示した。作業ツリーは開始時 `abf21e23` でクリーン。ADD4 を含む `origin/master` の `0497603c` を作業ブランチに取り込み、比較の基準を統合コミット `efc17e63` に固定した。既存の Mustang 試聴承認を引き継ぐ。 [全車の参考候補](docs/sound/reference-roster.md)
+- 統合後の Development ベースラインはビルド成功。車内90秒は27種類で録音済み。保存先は `target/sound/baseline/roster27/`。初回に270秒でタイムアウトした Revuelto は同条件で制限時間を延ばし、`retry-fixed/` に録った。別作業も動いている時間のため性能判定には使わない。
+- [BMW M2](docs/sound/cars/road_m2.md)、[GR86](docs/sound/cars/road_gr86.md)、[Nissan Z](docs/sound/cars/road_z.md)、[Civic Type R](docs/sound/cars/road_fl5.md) の調整候補を Development で再録した。M2 は同じ3速で1.5次が −22.93 から −6.86 dB、重心が 1,471 から 1,082 Hz へ近づいた。GR86 は最初の外の通過で4次と6次が実車値に約1 dBまで近づいた。Z と Civic は低い成分と重心に差が残る。各車の `check.csv` に未達と確認範囲を記載。最終合否と全車の試聴セットは未確定。
+- `ad26a0ec` で Z と Civic の車内過給ノイズを調整し、3速で重心がそれぞれ約1,194 Hz、1,186 Hzまで実車側に近づいた。Camaro の過給機はクランク15次から、GM公表の4ローブと最高回転数を使った推定12.5次に変更。続く一括ビルドで [Cayman](docs/sound/cars/road_718.md) と [MC20](docs/sound/cars/road_mc20.md) を再録した。Cayman の6次・9次は試聴素材の約0.2／0.7 dB差。MC20 は非補正クランクピンに合わせて90°／150°の交互点火を実装し、実車との照合は継続。
+- 再録せずに基準の車内録音27種類を解析し、加速39/81条件、アクセルオフ59/81条件に使える窓を確認した。全車種の窓数と結果の場所は [基準の測定](docs/sound/baseline.md)。次の再録は、実車区間が決まり、既存キャプチャに一致する条件がない場合に絞る。
+- [ZR1](docs/sound/cars/road_zr1.md) は開発車の4速で比較し、低域に風・路面音が含まれる可能性を記録。[Supra](docs/sound/cars/road_supra.md) は spec の285 kW級・8ATに候補を絞り直した。欧州6MT、初期250 kW車、765LT Spider の採否は [全車の参考候補](docs/sound/reference-roster.md) と車種別台帳に記録。
+- KJ の追加指示を受け、実車側の RPM・ギア・負荷が照合できない場合に推定を使うことを [Design Contract](docs/sound/DESIGN-CONTRACT.md) に記録。GT-R、ZR1、296 GTB、765LT の排気共鳴と減衰を暫定調整した。Development の結果は `target/sound/road/roster-candidate-06/`、296 GTB と765LTの車外基準は `target/sound/baseline/roster27/add4-exterior/`。同時刻の比較窓、実車の推定根拠、未判定事項は車別ノートを参照。既存の UBT アクションを再実行してコンパイル・リンク・ビルドメタデータの生成を通した。最終 Shipping、ミックス、性能、全車試聴は未実施。
+- `37447261` からの候補は、Road Sport の残り5台と [GT3・Formula](docs/sound/track-classes.md) に機関資料に基づく暫定設定を入れた。Road Sportにタイヤ幅と速度に応じた転がり音と外から聞こえる風を追加し、全クラスの出力ピークの余裕を増やした。車幅の根拠は車両 spec、音量係数は推定。今回の数値は実車の全条件で合格した扱いにしない。
+- 独立レビューで、極端に大きなタイヤ幅で PCM まで NaN が伝わる条件を採用し、読み取り値を0.10〜0.60 mに制限した。既存17車の前後34値は範囲内。再レビューでは必須指摘なし。休止・消音経路、ステム、共有出力の小音量側を静的に確認した。
+- ビルド、27車の収録、操作試験、Cargo、digest の出力は `target/sound/final/`。車内前後各60秒と各車の公開参考を載せる試聴ページは `target/sound/final/listen/index.html`。公開プレーヤーの録音を取得していない車はリンクで比較する。車内外の正式な3回転帯のブラインド比較、性能、実車混入の分離検証は個別の結果を確認して判定する。
+- 27車の車内90秒と車外の通常走行3通過を確認した。Ridgeで超過したピークのため共有出力の上限を0.775に下げた。Ridgeの再録は−1.106 dBTP、Shipping操作録音は−2.206 dBTP、最終Shippingの5周は−1.9 dBTP。試聴ページの車内外の前後各60秒、計108本を検査した。数値基準の未達（音程・ドップラーの一部、実況8 dB、描画込み性能）と実車較正の未判定項目は [候補の結果](docs/sound/final-results.md) を参照。物理のdigest 7件は一致し、計測用の例ファイルは削除済み。
+- 既知の Formula テストで `cargo test --release` が中断。そこまで1,035件合格。統合後の基準ダイジェスト7件と `gt3_5` の再現を記録した。仮の Rust 例は削除済み。音の変更差分に crate・車両 spec はない。KJ の指示を受けて同じ録音を再利用し、部位に対応する区間を測ってから変更をまとめてビルドする。 [基準記録](docs/sound/baseline.md)
+- 試聴用の区間は `tools/sound/match_listening_take.py` で RPM・負荷・ギアの条件を合わせ、`--listen` で実車→アプリ→実車→アプリを出力できる。参考が推定値の場合は車別の資料に記録する。解析自己テスト23件は合格。最終確認では統合基準との7ダイジェスト、Cargo release、Development と Shipping、車内外、ミックス、性能を確認する。
+
+- `origin/master` の `b661df4b` を基準に [Design Contract](docs/sound/DESIGN-CONTRACT.md) と [車両追加手順](docs/sound/ADD-A-CAR.md) を作成した。ADD4 は基準に含まれず、Road Sport は13台。Mustang GT の資料と参考録音の候補は [車別ノート](docs/sound/cars/road_mustang.md) に記録した。
+- KJ の追記に従い公開動画と個人・第三者の録音も対象にした。Ford の B-roll のクーペとコンバーチブルから車外の通過波形を確保した。負荷・変速比の照合に必要な情報が不足している。Daily Motor の6速MT車内候補は公開ページで確認し、波形は未取得。Mustang7G の直接配布は停止中のエンジンまたはペダル近接。較正の適格録音は車内0・外0。出典と用途は [sources.csv](docs/sound/cars/road_mustang/sources.csv) を参照。提供元への問い合わせは行っていない。
+- CarExpert の純正6速MTの「Pure Sound」を174秒取得。映像で車内走行とシフト操作の候補を確認した。速度・ギアの表示を確認できず、点火周波数からの回転推定は変速比で照合できていない。較正条件の緩和が必要なら KJ に確認する。詳細は [車別ノート](docs/sound/cars/road_mustang.md#carexpert-の6速mt車内走行)。
+- KJ の承認を受けて Mustang 1台の暫定試聴を実装。Development で録音した現行・暫定3組と51秒のまとめは `target/sound/road/road_mustang/listen/`。音量・ピークと記録 RPM の照合結果は [試聴の記録](docs/sound/cars/road_mustang/notes.md#暫定試聴の結果) に記載。正式な較正と暫定版の Shipping は未実施。
+- 低い排気成分を強めた新版の実車→暫定比較は `target/sound/road/road_mustang/listen/real-vs-preview-v3/`。実車とアプリの回転数・負荷の照合は未成立。測定値と試乗モードの制約は [KJ 試聴後の記録](docs/sound/cars/road_mustang/notes.md#kj-試聴後の再調整) に記載した。
+- KJ は Mustang の `a41172d2` を試聴承認した。Shipping のビルドと短い操作検証は通過。車内の −1 dBTP、音程の全窓 ±1%、実車との全条件の数値判定は未達または未確認。機関全体のゲイン調整でもピークが未達で、試聴承認時の値に戻した。詳細は [車別ノート](docs/sound/cars/road_mustang/notes.md)。
+- キャプチャ時専用の10 msテレメトリー、3ステム、Generate 時間と解析を追加した。独立レビューを実施し、Development の短い検証でステムの有無による主 WAV の一致を確認した。Mustang の車内90秒、固定カメラでの車外3周を測定した。車内ピークは −0.57 dBTP で基準を超え、音程が記録 RPM の ±1% を外れる区間があった。外のドップラーは3回とも基準内。[基準記録](docs/sound/baseline.md) と [Mustang GT の測定ノート](docs/sound/cars/road_mustang/notes.md) を参照。
+- Shipping のパッケージ検証と短い操作試験が完了した。M キー、一時停止とシーク、4倍速による無音を PCM で確認した。
+- 23車種の変更前録音と回転数帯の分析を取得し、計測追加後の製品プリセット7件は基準と一致した。一時の digest 例は削除済み。24台の性能測定は中断した。正式な設定調整は較正に使える実車波形がそろうまで保留。次の車両の音は調整していない。
 
 ## コースを賑やかにする改修と観客の土手（2026-12-23、ブランチ `venue-liveliness-2-20261221`、KJ の指示で配布版へ反映）
 - 内容: 観客の土手（#68、[docs/spectator-banks.md](docs/spectator-banks.md)）と #75（架空スポンサー 10 社、壁際の立ち見・テラス、駐車場・テント、旗、ランオフの走行跡、場内アナウンス）。記録・スイッチは [docs/venue/notes.md](docs/venue/notes.md)。描画と音だけ。

@@ -65,10 +65,8 @@ class Classify(unittest.TestCase):
 class Load(unittest.TestCase):
     def test_repo_list_parses(self):
         known = tf.load_known_failures(os.path.join(HERE, "known-failing-tests.txt"))
-        self.assertEqual(known["launch_shoulder/test"],
-                         {"paired_handover_keeps_a_real_shoulder_open"})
-        self.assertEqual(known["formula_runoff/test"],
-                         {"formula_narrow_outward_wall_can_recover_when_clear"})
+        # Both entries were closed on 2026-12-27 (TODO.md "既知の失敗テスト").
+        self.assertEqual(dict(known), {})
 
     def test_malformed_line_is_an_error(self):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:

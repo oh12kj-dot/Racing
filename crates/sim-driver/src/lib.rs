@@ -23,6 +23,7 @@
 #![warn(missing_docs)]
 
 mod attack;
+mod back_off;
 mod blue_flag;
 mod controller;
 mod dash;
@@ -49,9 +50,12 @@ mod pit;
 mod planner;
 mod predictive;
 mod r5b;
+#[doc(hidden)]
+pub mod racecraft;
 mod rejoin;
 mod risk;
 mod room;
+pub mod share;
 mod snapshot;
 mod traffic_gate;
 mod traffic_view;

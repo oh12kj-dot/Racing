@@ -10,6 +10,7 @@ FFI 経由では `SIM_PRESET_APP`（`sim_race_create_with_setup`）が同じ設�
 - 追従ギャップ補正: `follow_gap_dr = true`, `follow_gap_geom = true`
 - スタート: `real_grid = true`（8 m グリッド）, `start_lanes = true`（S10b 2列レーン）
 - `incident_flags = true`, `seeded_field = true`
+- `racecraft_v2 = true`（2026-12-27 から、KJ の決定。GT3 と一般車も `app()` から受け継ぐ。[結果](driving/results.md)）
 - `start_yield_crossing = false`（Y1 は不合格のため既定オフのまま）
 - `total_laps`: アプリ既定は 5（引数で変更可）
 

@@ -192,10 +192,26 @@ impl Trajectory {
     /// 横位置 `t` [m]。一様 Catmull-Rom（C1 連続）で評価する。
     pub fn t_at(&self, s: f64) -> f64 {
         let st = &self.stations;
-        let s = st.wrap_s(s);
-        let x = s / st.step;
+        let x = st.wrap_s(s) / st.step;
+        let i0 = crate::floor_index(x);
+        self.t_between(i0, x - i0 as f64)
+    }
+
+    /// [`Self::t_at`] and [`crate::Corridor::white_bounds`] at the same station, looked up once.
+    pub fn t_and_white(&self, corridor: &crate::Corridor, s: f64) -> (f64, (f64, f64)) {
+        let st = &self.stations;
+        let x = st.wrap_s(s) / st.step;
         let i0 = crate::floor_index(x);
         let f = x - i0 as f64;
+        let white = corridor
+            .white_between(st, i0, f)
+            .unwrap_or_else(|| corridor.white_bounds(s));
+        (self.t_between(i0, f), white)
+    }
+
+    #[inline]
+    fn t_between(&self, i0: isize, f: f64) -> f64 {
+        let st = &self.stations;
         let p0 = self.lateral[st.wrap_index(i0 - 1)];
         let p1 = self.lateral[st.wrap_index(i0)];
         let p2 = self.lateral[st.wrap_index(i0 + 1)];

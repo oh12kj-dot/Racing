@@ -146,6 +146,19 @@ fn marked_nose_reverses_brakes_and_drives_out_under_its_own_power() {
     check_recovery(165.58, 1.646);
 }
 
+/// The Ion's body sits ahead of its centre of gravity, so at a shallower angle its nose is on
+/// the divider while the centre of gravity is still 0.6 m clear of the paint.
+#[test]
+fn a_body_ahead_of_the_centre_of_gravity_is_still_recognised_at_the_divider() {
+    for wet in [false, true] {
+        let r = run(4, wet, 165.58, 1.274, true, true, true);
+        assert!(
+            r.first_reverse.is_some_and(|t| t >= 90) && r.progress > 40.0 && r.speed > 15.0,
+            "wet={wet}: {r:?}"
+        );
+    }
+}
+
 #[test]
 #[ignore = "70 additional full-physics releases; run in release mode"]
 fn other_angles_and_both_sides_of_the_timing_line() {

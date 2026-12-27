@@ -35,7 +35,7 @@
 //! `tau` the perception delay plus the pedal lag.
 
 use crate::perception::PerceivedCar;
-use crate::predictive::{conflict_bound, expected_bound, LeadMode, PairExpect, PredictCtx};
+use crate::predictive::{conflict_bound, LeadMode, PairExpect, PredictCtx};
 use crate::risk::PairClearance;
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
@@ -161,6 +161,18 @@ pub struct Interaction {
     pub(crate) v_safe_car: Option<u32>,
     /// The pair opponent was bounded with the mirror braking model this tick (G1).
     pub(crate) mirror_pair: bool,
+    /// Racecraft v2: the cars (bit per id) that race normally however slow they are; the
+    /// stopped-car test of the Avoidance does not apply to them. 0 with the switch off.
+    pub(crate) racing: u64,
+    /// Racecraft v2: the limit of [`Interaction::v_safe_car`] as it will be 0.6 s from now if the ego
+    /// keeps its speed (`+inf` with the switch off): above it the driver lifts.
+    pub(crate) v_ahead: f64,
+    /// Racecraft v2: the car of [`Interaction::v_safe_car`] races normally; this constant braking
+    /// [m/s^2] is enough for it (`None`: the limit itself is braked for).
+    pub(crate) need: Option<f64>,
+    /// Racecraft v2: a car is caught up with so quickly that the braking starts early.
+    pub(crate) need_soon: bool,
+    pub(crate) fear: (f64, f64, bool),
 }
 
 /// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
@@ -208,6 +220,11 @@ impl WorstCase {
 }
 
 impl Interaction {
+    /// Racecraft v2: whether `id` races normally however slow it is.
+    pub(crate) fn races(&self, id: u32) -> bool {
+        id < 64 && self.racing >> id & 1 == 1
+    }
+
     /// Would another response interval of coasting already violate the
     /// ordinary braking-distance bound? The expected trajectory can rely on
     /// the lead picking up speed again. While its braking is observed and
@@ -260,6 +277,11 @@ impl Interaction {
             v_x: f64::INFINITY,
             v_safe_car: None,
             mirror_pair: false,
+            racing: 0,
+            v_ahead: f64::INFINITY,
+            need: None,
+            need_soon: false,
+            fear: (0.0, 0.0, false),
         }
     }
 }
@@ -353,14 +375,27 @@ impl PathCtx<'_> {
     /// `e_track = t_ego - t_plan(s_ego)` decays over the production transition length. On
     /// the plan (`e_track = 0`) the result is exactly the plan value, so an ego on a
     /// curving line is predicted on the line, not cutting across it.
-    fn predicted_ego_t(&self, ds: f64) -> f64 {
-        let s_c = self.track.wrap_s(self.ego_s + ds);
-        let t_plan = (self.planned_t)(s_c);
+    pub(crate) fn predicted_ego_t(&self, ds: f64) -> f64 {
+        self.predicted_from(self.tracking_error(), ds)
+    }
+
+    /// The tracking error now and the length over which it decays [m].
+    pub(crate) fn tracking_error(&self) -> (f64, f64) {
         let e_track = self.ego_t - (self.planned_t)(self.track.wrap_s(self.ego_s));
+        let l_conv = if e_track == 0.0 {
+            0.0
+        } else {
+            (self.transition_len)(e_track.abs())
+        };
+        (e_track, l_conv)
+    }
+
+    /// [`Self::predicted_ego_t`] for a [`Self::tracking_error`] worked out before.
+    pub(crate) fn predicted_from(&self, (e_track, l_conv): (f64, f64), ds: f64) -> f64 {
+        let t_plan = (self.planned_t)(self.track.wrap_s(self.ego_s + ds));
         if e_track == 0.0 {
             return t_plan;
         }
-        let l_conv = (self.transition_len)(e_track.abs());
         let remaining = if l_conv > 0.0 {
             (1.0 - ds / l_conv).clamp(0.0, 1.0)
         } else {
@@ -464,8 +499,8 @@ pub(crate) fn bumper_gap(c: &PerceivedCar, ego_half_length: f64) -> f64 {
 /// default off). They change only the gap (and the lead's start station) the safety bound of an
 /// in-path or overlapping car is computed from; the in-path relation, the lead and every other
 /// consumer keep the perceived gap.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct GapFix {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GapFix<'a> {
     /// C-d1: the perception delay `d` [s]. `ds' = ds + (v_c - v_ego) d` with the perceived
     /// (equally delayed) speeds: the relative motion over the delay.
     pub(crate) delay_s: Option<f64>,
@@ -476,17 +511,103 @@ pub(crate) struct GapFix {
     /// A long-braking-road-car field has less reserve against rapid compression.
     pub(crate) road_grid: bool,
     pub(crate) paired_compression: bool,
+    /// Racecraft v2 (contract 3.5 C2): look 0.6 s ahead at the limit, and brake no harder than
+    /// needed for the worst case of a car that brakes normally (`ease`).
+    pub(crate) foresee: bool,
+    pub(crate) ease: bool,
+    /// Racecraft v2 (contract 3.5 E): `(where a car will be beside the ego's path after a time,
+    /// signed, both half widths)` [m].
+    #[allow(clippy::type_complexity)]
+    pub(crate) lanes: Option<&'a dyn Fn(&PerceivedCar, f64) -> (f64, f64)>,
 }
 
-impl GapFix {
+impl GapFix<'_> {
     /// Both corrections off.
     #[cfg(test)]
-    pub(crate) const OFF: GapFix = GapFix {
+    pub(crate) const OFF: GapFix<'static> = GapFix {
         delay_s: None,
         geom_ego_yaw: None,
         road_grid: false,
         paired_compression: false,
+        foresee: false,
+        ease: false,
+        lanes: None,
     };
+
+    /// Racecraft v2 (contract 3.5 E): the car's lane stays clear of the ego's for the next
+    /// [`APART_S`], on the side it is on now.
+    fn lanes_apart(&self, c: &PerceivedCar, margin: f64) -> bool {
+        self.lanes.is_some_and(|lanes| {
+            let (now, wide) = lanes(c, 0.0);
+            let need = wide + margin;
+            now.abs() >= need
+                && (1..=APART_STEPS).all(|k| {
+                    let at = lanes(c, APART_S * k as f64 / APART_STEPS as f64).0;
+                    at * now.signum() >= need
+                })
+        })
+    }
+
+    /// Racecraft v2 (contract 3.5 E): the ego catches this car quickly and will not have the room to
+    /// go past it when it gets there.
+    fn meets(&self, c: &PerceivedCar, closing: f64, gap: f64) -> bool {
+        closing > SOON_CLOSING_MPS
+            && self.lanes.is_some_and(|lanes| {
+                let t = gap.max(0.0) / closing;
+                let (at, wide) = lanes(c, t);
+                t < APART_S && at.abs() < wide + APART_M + MEET_CLOSING_S * closing
+            })
+    }
+
+    /// Racecraft v2 (contract 3.5 E): the constant braking [m/s^2] that keeps the ego off this car
+    /// while the two are in one lane, and what is expected of the car (telemetry). `None`: a car
+    /// that has spun, stopped or left the track is braked for by its limit.
+    #[allow(clippy::too_many_arguments)]
+    fn need(
+        &self,
+        pred: Option<&PredictCtx<'_>>,
+        c: &PerceivedCar,
+        (c_b, gap): (&PerceivedCar, f64),
+        seen: Option<&Expected>,
+        v: f64,
+        a_brake: f64,
+        strict: bool,
+    ) -> Option<(f64, (f64, f64, bool))> {
+        use crate::predictive as p;
+        let q = pred?;
+        let v_c = c_b.s_dot.max(0.0);
+        let decel = q.model.decel(c.id);
+        // A normal car has been foreseen for its limit already (`seen`).
+        if seen.is_none() && !q.model.is_forward(c.id) {
+            return None;
+        }
+        let xc = if let Some((xc, _)) = seen {
+            *xc
+        } else {
+            // It keeps its braking for a while, then its speed.
+            std::array::from_fn(|k| {
+                let t = k as f64 * p::PREDICT_STEP_S;
+                let b = t.min(p::T_KEEP_BRAKING_S).min(v_c / decel.max(0.01));
+                v_c * t - decel * b * (t - 0.5 * b)
+            })
+        };
+        let beside: [bool; APART_STEPS + 1] = std::array::from_fn(|k| {
+            self.lanes.is_some_and(|lanes| {
+                let (at, wide) = lanes(c, APART_S * k as f64 / APART_STEPS as f64);
+                at.abs() >= wide + apart_m(v - v_c)
+            })
+        });
+        let blocked = |t: f64| {
+            let k = t / APART_S * APART_STEPS as f64;
+            !(beside[(k as usize).min(APART_STEPS)] && beside[(k.ceil() as usize).min(APART_STEPS)])
+        };
+        // Who brakes this hard may go on until it stands.
+        let worst = strict || decel > p::RUNNING_DECEL_MPS2;
+        let n = p::needed_decel(
+            &xc, v_c, decel, gap, v, NEED_LAG_S, a_brake, worst, &blocked,
+        );
+        Some((n, (decel, v_c - (xc[6] - xc[5]) / 0.1, worst)))
+    }
 
     /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
     /// unchanged when both are off. `v` is the perceived ego speed.
@@ -909,7 +1030,7 @@ pub(crate) fn assess_with_fix(
     pred: Option<&PredictCtx<'_>>,
     conflict: Option<&ConflictReq>,
     pair: Option<&PairReq>,
-    fix: GapFix,
+    fix: GapFix<'_>,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -917,6 +1038,10 @@ pub(crate) fn assess_with_fix(
         out.worst_case = WorstCase::ALL;
     }
     let mut lead_ds = f64::INFINITY;
+    let mut binding: Option<Binding> = None;
+    // Racecraft v2: the hardest braking a car needs, and a car that is braked for by its limit.
+    let mut need = (0.0, (0.0, 0.0, false));
+    let mut by_limit = !fix.ease;
     let mut cars = cars;
     let paired_traffic: Vec<_> = if fix.paired_compression && pair.is_some() {
         cars.by_ref().collect()
@@ -924,6 +1049,9 @@ pub(crate) fn assess_with_fix(
         Vec::new()
     };
     for c in paired_traffic.iter().copied().chain(cars) {
+        if c.id < 64 && pred.is_some_and(|p| p.model.is_racing(c.id)) {
+            out.racing |= 1 << c.id;
+        }
         if let (Some(req), Some(p)) = (conflict, pred) {
             // The latched opponent of an armed committed pass, in path or not. A car that is
             // no longer ahead has nothing to conflict about (the waiver releases the bound).
@@ -942,13 +1070,20 @@ pub(crate) fn assess_with_fix(
                     req.k_b,
                 );
                 out.v_x = out.v_x.min(v_x);
+                by_limit |= v_x < v;
                 if v_x < out.v_safe {
+                    binding = None;
                     out.v_safe_car = Some(c.id);
                 }
                 out.v_safe = out.v_safe.min(v_x);
             }
         }
         if !(c.ds > 0.0 && c.ds <= horizon) {
+            continue;
+        }
+        if pred.is_some_and(|p| !p.model.is_anomalous(c.id))
+            && fix.lanes_apart(&c, apart_m(v - c.s_dot))
+        {
             continue;
         }
         let (in_path, overlapping) = ctx.relation(&c);
@@ -977,15 +1112,21 @@ pub(crate) fn assess_with_fix(
                     && near.abs() < reach
                     && moved.abs() < reach + 0.08
             });
-        if !(in_path || overlapping || braking_on_route || road_closure) {
+        let meets = fix.meets(&c, v - c.s_dot, gap_b);
+        if !(in_path || overlapping || braking_on_route || road_closure || meets) {
             continue;
         }
+        let mut seen: Option<Expected> = None;
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
-                let bound =
-                    expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired);
+                let (xc, d_req) =
+                    crate::predictive::expected_trajectory(p, ctx.track, ctx.ego_s, &c_b, paired);
+                let bound = crate::predictive::expected_bound_xc(
+                    p, ctx.track, ctx.ego_s, &xc, gap_b, a_brake, tau, d_req,
+                );
+                seen = Some((xc, d_req));
                 if fix.paired_compression && in_path && overlapping {
                     if let (Some(pair), Some(yaw)) = (paired, fix.geom_ego_yaw) {
                         if let Some(cap) = paired_compression_bound(
@@ -1045,8 +1186,50 @@ pub(crate) fn assess_with_fix(
         } else {
             bound
         };
+        let closing = v - c_b.s_dot;
+        let soon = closing > SOON_CLOSING_MPS && gap_b * a_brake < closing * SOON_MPS;
+        // Looks slow for a reason nobody can see, so it may brake at any moment: enough room is
+        // kept for that, though less than by the limit.
+        let (slow, queued) = pred.map_or((false, false), |p| p.model.slow_racing(c.id));
+        let wary = fix.foresee
+            && slow
+            && closing > if queued { WARY_QUEUE_MPS } else { 0.0 }
+            && v > safe_speed(
+                c_b.s_dot * (a_brake / WARY_DECEL_MPS2.min(a_brake)).sqrt(),
+                gap_b + D0_M - WARY_GAP_M,
+                v,
+                a_brake,
+                WARY_TAU * tau,
+            );
+        if fix.foresee && (bound < v + 2.0 || soon || wary) {
+            let strict = road_closure || braking_on_route || compression;
+            out.need_soon |= soon;
+            let got = fix.need(pred, &c, (&c_b, gap_b), seen.as_ref(), v, a_brake, strict);
+            let got = got.map(|(n, f)| {
+                if wary {
+                    out.need_soon = true;
+                    (n.max(0.5 * a_brake), f)
+                } else {
+                    (n, f)
+                }
+            });
+            match got {
+                Some(n) if n.0 > need.0 => need = n,
+                Some(_) => {}
+                None => {
+                    by_limit = true;
+                    out.fear = (-2.0, f64::from(c.id + 1), false);
+                }
+            }
+        }
         if bound < out.v_safe {
             out.v_safe_car = Some(c.id);
+            binding = fix.foresee.then(|| Binding {
+                car: c_b,
+                gap: gap_b,
+                seen,
+                strict: road_closure || braking_on_route || compression,
+            });
         }
         out.v_safe = out.v_safe.min(bound);
         if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
@@ -1060,7 +1243,94 @@ pub(crate) fn assess_with_fix(
             });
         }
     }
+    if fix.foresee {
+        if !by_limit {
+            (out.need, out.fear) = (Some(need.0), need.1);
+        } else if !fix.ease {
+            out.fear.0 = -1.0;
+        }
+        if let Some(b) = binding {
+            b.look_ahead(&mut out, ctx, pred, v);
+        }
+    }
     out
+}
+
+/// What a normal car is expected to do ([`crate::predictive::expected_trajectory`]): its way, and the
+/// gap kept to it.
+type Expected = ([f64; crate::predictive::PREDICT_STEPS + 1], f64);
+
+/// The car whose limit is the lowest, as that limit saw it (racecraft v2).
+struct Binding {
+    car: PerceivedCar,
+    gap: f64,
+    seen: Option<Expected>,
+    /// The worst-case limit applies beside the expected one.
+    strict: bool,
+}
+
+impl Binding {
+    /// Contract 3.5 C2: the same limit 0.6 s from now, with the ego at its present speed and the
+    /// other car on the trajectory its limit assumes; and the braking that is enough.
+    fn look_ahead(
+        &self,
+        out: &mut Interaction,
+        ctx: &PathCtx<'_>,
+        pred: Option<&PredictCtx<'_>>,
+        v: f64,
+    ) {
+        use crate::predictive as p;
+        let later = p::LIFT_AHEAD_STEPS as f64 * p::PREDICT_STEP_S;
+        let v_c = self.car.s_dot.max(0.0);
+        let decel = pred.map_or(0.0, |q| q.model.decel(self.car.id));
+        let (a, tau) = (out.a_brake, out.tau);
+        out.v_ahead = match pred.zip(self.seen) {
+            Some((q, (xc, d_req))) => {
+                let (xc_later, x) = p::trajectory_later(&xc);
+                let gap = self.gap + x - v * later;
+                let ego_s = ctx.track.wrap_s(ctx.ego_s + v * later);
+                let bound =
+                    p::expected_bound_xc(q, ctx.track, ego_s, &xc_later, gap, a, tau, d_req);
+                if self.strict {
+                    let v_later = (xc_later[1] / p::PREDICT_STEP_S).min(v_c);
+                    bound.min(safe_speed(v_later, gap, v, a, tau))
+                } else {
+                    bound
+                }
+            }
+            None => {
+                let v_later = (v_c - decel * later).max(0.0);
+                let gap = self.gap + 0.5 * (v_c + v_later) * later - v * later;
+                safe_speed(v_later, gap, v, a, tau)
+            }
+        };
+    }
+}
+
+/// How far ahead two lanes are compared [s] (in steps), and the room between the bodies there [m].
+const APART_S: f64 = 2.5;
+const APART_STEPS: usize = 10;
+const APART_M: f64 = 0.2;
+const APART_CLOSING_S: f64 = 0.05;
+/// A car is caught up with quickly from this closing speed on [m/s] when the time to it is below
+/// this speed over the plan's braking [m/s]: 1 to 3.5 s, longer with weak brakes.
+const SOON_CLOSING_MPS: f64 = 5.0;
+const SOON_MPS: f64 = 30.0;
+/// Room asked beside a car the ego is about to go past, for each m/s of closing [s].
+const MEET_CLOSING_S: f64 = 0.03;
+/// A slow car that races is taken to brake at up to this [m/s^2]; this gap [m] and this share of the
+/// reaction are kept for it. In a queue it is slow for a reason, and only one caught up with faster
+/// than this counts [m/s].
+const WARY_DECEL_MPS2: f64 = 9.0;
+const WARY_GAP_M: f64 = 1.0;
+const WARY_TAU: f64 = 0.5;
+const WARY_QUEUE_MPS: f64 = 4.0;
+/// The pedal lag in the braking a car needs [s].
+const NEED_LAG_S: f64 = 0.05;
+
+/// The room asked between two lanes [m]: more for a car that is caught up with quickly.
+fn apart_m(closing: f64) -> f64 {
+    APART_M + APART_CLOSING_S * closing.max(0.0)
 }
 
 #[cfg(test)]
@@ -1472,6 +1742,35 @@ mod tests {
         }
     }
 
+    /// Contract 3.5 E1: only a car whose lane stays clear on its present side, with more room the
+    /// faster it is caught up with, sets no limit.
+    #[test]
+    fn a_car_in_a_lane_of_its_own_is_one_that_stays_there() {
+        let c = car(1, 20.0, 3.0, 30.0);
+        let apart = |at: &dyn Fn(f64) -> f64, closing: f64| {
+            let lanes = |_: &PerceivedCar, t: f64| (at(t), 1.9);
+            GapFix {
+                lanes: Some(&lanes),
+                ..GapFix::OFF
+            }
+            .lanes_apart(&c, apart_m(closing))
+        };
+        assert!(apart(&|_| 2.2, 0.0));
+        assert!(apart(&|_| -2.2, 0.0), "either side");
+        assert!(!apart(&|_| 2.0, 0.0), "too narrow");
+        assert!(!apart(&|_| 2.2, 10.0), "too narrow for this closing speed");
+        assert!(apart(&|_| 2.7, 10.0));
+        assert!(!apart(&|t| 3.0 - 0.5 * t, 0.0), "comes across");
+        assert!(
+            !apart(&|t| if t < 1.0 { 3.0 } else { -3.0 }, 0.0),
+            "crosses the path"
+        );
+        assert!(
+            !GapFix::OFF.lanes_apart(&c, 0.0),
+            "without the switch every car counts"
+        );
+    }
+
     /// Safety bound contract C-d1/C-d2: off is bitwise the perceived car and gap; the delay
     /// correction moves ds by the relative motion over the delay; the geometry correction is
     /// the mid-line arc less both projected half lengths, and a yawed ego is longer on the axis.
@@ -1489,10 +1788,8 @@ mod tests {
         );
         // Closing at 10 m/s over 0.2 s: 2 m nearer.
         let dr = GapFix {
-            road_grid: false,
-            paired_compression: false,
             delay_s: Some(0.2),
-            geom_ego_yaw: None,
+            ..GapFix::OFF
         };
         let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
         assert!(
@@ -1502,10 +1799,8 @@ mod tests {
         // Geometry: the formula, and a yawed ego takes more of the gap.
         let geom = |psi: f64| {
             GapFix {
-                road_grid: false,
-                paired_compression: false,
-                delay_s: None,
                 geom_ego_yaw: Some(psi),
+                ..GapFix::OFF
             }
             .apply(&ctx, &c, 40.0, gap)
             .1
@@ -1516,10 +1811,9 @@ mod tests {
         assert!(geom(0.1) < geom(0.0));
         // Both: the delay-corrected ds goes into the geometry.
         let both = GapFix {
-            road_grid: false,
-            paired_compression: false,
             delay_s: Some(0.2),
             geom_ego_yaw: Some(0.0),
+            ..GapFix::OFF
         };
         let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
         let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);

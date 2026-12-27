@@ -80,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     match o.lateral {
                         LateralPath::Lane(l) if l.merge.is_none() => "HeldStart",
                         LateralPath::Lane(_) => "StartMerge",
+                        LateralPath::Share(_) => "Share",
                         LateralPath::Offset(_) => "Offset",
                         LateralPath::Settling(_) => "Settling",
                     },

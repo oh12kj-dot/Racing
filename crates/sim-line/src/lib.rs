@@ -46,7 +46,7 @@ pub(crate) fn floor_index(x: f64) -> isize {
 ///
 /// 3 つの構造体はそれぞれ独自の `step_m` を持ってよい。相互参照はすべて弧長 `s` の
 /// 補間で行うため、グリッドが一致している必要はない。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Stations {
     length: f64,
     /// 相異なるステーション数（>= 4）。

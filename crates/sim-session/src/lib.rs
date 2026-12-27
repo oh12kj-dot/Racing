@@ -43,6 +43,7 @@ use sim_track::{SurfaceKind, Track, TrackIoError};
 use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::sync::Arc;
 
+mod pass_watch;
 pub mod player;
 mod team_pit;
 pub use player::{
@@ -814,6 +815,11 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
+    /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. On in the
+    /// product presets since 2026-12-27; off gives the old driving bit for bit (except the return
+    /// from a wall, `rejoin.rs`). The old driving may be removed when the user has watched races
+    /// of the released app and does not want it back.
+    pub racecraft_v2: bool,
     /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
     /// 2 on). Off: bit-identical.
     pub tow_look: u8,
@@ -856,6 +862,7 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
             spectator_road: false,
@@ -901,6 +908,7 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
             spectator_road: false,
@@ -928,6 +936,7 @@ impl Pb2Config {
             real_grid: true,
             start_lanes: true,
             incident_flags: true,
+            racecraft_v2: true,
             seeded_field: true,
             ..Self::pb2_current(mixed)
         }
@@ -1053,6 +1062,9 @@ impl Pb2Config {
         if self.start_lanes {
             world.set_start_lanes(true);
         }
+        if self.racecraft_v2 {
+            world.set_racecraft_v2(true);
+        }
         if self.tow_look != 0 {
             world.set_tow_look(self.tow_look);
         }
@@ -1113,6 +1125,8 @@ pub struct RaceSession {
     decision_prev: Vec<&'static str>,
     /// Read-only: the completed passes so far.
     passes: Vec<PassEvent>,
+    /// Racecraft v2: finds the passes in the cars' movement (`None` with the switch off).
+    pass_watch: Option<pass_watch::PassWatch>,
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
     spectator_stall_review: bool,
@@ -1258,6 +1272,7 @@ impl RaceSession {
                 follow_gap_dr: config.follow_gap_dr,
                 follow_gap_geom: config.follow_gap_geom,
                 surface_condition: config.surface_condition,
+                racecraft_v2: config.racecraft_v2,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -1677,6 +1692,7 @@ impl RaceSession {
             last_hazards: [false; CARS],
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
+            pass_watch: config.racecraft_v2.then(Default::default),
             incident_flags: config.incident_flags,
             spectator_stall_review: (config.spectator_gt3 || config.spectator_road)
                 && config.incident_flags,
@@ -1915,6 +1931,11 @@ impl RaceSession {
                                 .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
+            for (i, done) in self.results.order.iter().enumerate() {
+                if done.is_some() {
+                    self.world.note_race_over(VehicleId(i));
+                }
+            }
         }
     }
 
@@ -1964,7 +1985,33 @@ impl RaceSession {
     }
 
     /// Records the cars whose engagement decision has just become `pass_completed` (read-only).
+    /// With racecraft v2 on the passes are read from the cars' movement ([`pass_watch`]).
     fn observe_passes(&mut self, tick: u64) {
+        if let Some(mut watch) = self.pass_watch.take() {
+            let track = self.world.track();
+            let (sf, length) = (track.start_finish_s(), track.length());
+            let cars: Vec<_> = (self.world.vehicles().iter().enumerate())
+                .map(|(i, e)| pass_watch::Seen {
+                    distance: e.laps_completed as f64 * length
+                        + sim_track::distance_from_start_finish(e.coord.s, sf, length),
+                    half: e.vehicle.params().collision_box().length * 0.5,
+                    speed: e.vehicle.state().forward_speed(),
+                    racing: self.pit_phase(i) == PIT_RACING
+                        && track.surface_at(e.coord) != SurfaceKind::PitLane
+                        && !self.rc.is_retired(i),
+                })
+                .collect();
+            let green = tick - self.green_tick.unwrap_or(tick);
+            for (car, opponent) in watch.look(tick, green, TICKS_PER_S, &cars) {
+                self.passes.push(PassEvent {
+                    tick,
+                    car,
+                    opponent: Some(opponent),
+                });
+            }
+            self.pass_watch = Some(watch);
+            return;
+        }
         for i in 0..CARS {
             let Some(d) = self.world.driver(VehicleId(i)) else {
                 continue;
@@ -2085,6 +2132,12 @@ impl RaceSession {
     /// The World (read-only).
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Test hook: only some parts of racecraft v2 (`World::set_racecraft_parts`).
+    #[doc(hidden)]
+    pub fn set_racecraft_parts(&mut self, parts: u32) {
+        self.world.set_racecraft_parts(parts);
     }
 
     /// The track hazard flags delivered on the last tick (one per car): a car retired on the

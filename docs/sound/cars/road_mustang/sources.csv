@@ -1,0 +1,31 @@
+url,recordist,license,date_saved,sha256,duration_s,perspective,mic_position,used_intervals_s,exclusion_reason
+https://freesound.org/people/noiseloop/sounds/455926/,noiseloop,CC BY 3.0,,,11.457,interior,Zoom H2 in cabin,,2019年公開でS650以前
+https://freesound.org/people/Walking.With.Microphones/sounds/650639/,Walking.With.Microphones,CC BY-NC 4.0,,,42.267,exterior,2 m,,競技用Hemi ProModで純正Coyoteではない
+https://commons.wikimedia.org/wiki/File%3AFord_Mustang_GT_%28S550%29_-_engine_and_exhaust_sound_%28YouTube_2ceiDjGgpI8%29.opus,Cestni dirkač,CC BY 3.0表記・Commonsで未審査,,,181,unknown,,,S550でYouTube由来
+https://lmr.com/products/2024-2025-mustang-gt-active-exhast-stock-sound-clips,Late Model Restoration,不明,,,,exterior,,,純正可変バルブ車だがYouTube埋め込み
+https://lmr.com/products/2024-2025-mustang-gt-non-active-exhaust-stock-sound-clips,Late Model Restoration,不明,,,,exterior,,,純正標準排気車だがYouTube埋め込み
+https://www.mustang7g.com/forums/threads/2024-mustang-gt-5-0-pov-drive-pure-sounds-only.158011/,S550jay,不明,,,,interior,,,S650 GT走行の候補だが単独音声ファイルと使用条件を確認できない
+https://www.sweetsfx.com/product/ford-mustang-gt/,Sweet SFX,商用ライブラリ,,,,interior/exterior,,,2017年型で社外排気
+https://fordauthority.com/2017/04/ford-offers-the-2018-mustang-gts-exhaust-note-as-a-ringtone/,Ford,着信音として無料配布,,,,vehicle-mounted,,,2018年型S550の10速AT
+https://www.roadandtrack.com/news/a43643091/2024-ford-mustang-remote-rev-video/,Ford,不明,,,,exterior,,,Dark Horseの停車空ぶかし動画
+https://pole.se/product/ford-mustang-gt-sound-effects/,Pole Position Production,Royalty-free Single User License,,,,interior/exterior,,,2019年型S550の有料ライブラリ
+https://www.asoundeffect.com/sound-library/golden-state-mustang/,Jesse Jones Sound Artist,Royalty-free 有料ライブラリ,,,,interior/exterior,,,収録は2024年だが車両は2021 EcoBoost 2.3 L
+https://mustang.fordpresskits.com/multimedia/2024_FORD_MUSTANG_COUPE_B-Roll.zip,Ford,欧州の報道素材 LIC03,,,,unknown,,,ZIPの索引を確認した結果はMP4とmacOSメタデータのみ。動画は保存せず
+https://mustang.fordpresskits.com/multimedia/2024_FORD_MUSTANG_CONVERTIBLE_B-Roll.zip,Ford,欧州の報道素材 LIC03,,,,unknown,,,ZIPの索引を確認した結果はMP4とmacOSメタデータのみ。動画は保存せず
+https://www.youtube.com/watch?v=fEwJcOBesMA,Daily Motor / Winding Road Magazine,単独音声の利用条件は未確認,,,,interior,運転者の耳元バイノーラル,,2024 GT 6MT 昼の走行はYouTube動画のみ確認
+https://www.youtube.com/watch?v=H09A6zhUy3Y,Daily Motor / Winding Road Magazine,単独音声の利用条件は未確認,,,,interior,運転者の耳元バイノーラル,,2024 GT 6MT 夜の走行はYouTube動画のみ確認
+https://www.youtube.com/watch?v=KgQ8nQq7f8E,CORSA Performance,単独音声の利用条件は未確認,,,,unknown,,,2024 GTの純正と社外排気の比較はYouTube動画のみ確認
+https://www.roadblazing.com/2024-ford-mustang-gt-bottom-line-review/,Roadblazing.com,単独音声の利用条件は未確認,,,,unknown,,,2024 GT 6MTの試乗動画はYouTubeで公開
+https://zenodo.org/records/18777405,Dejan Ciric / Marko Milivojević,CC BY 4.0,,,,exterior,地下駐車場入口,,ガソリン車の公開ファイル一覧137件は車種の付かない録音番号。純正S650 GTを特定できない
+https://mustang.fordpresskits.com/multimedia/lowres/2024_FORD_MUSTANG_COUPE_B-Roll-LOW.zip,Ford,??????? LIC03,2026-12-25,65D8CC5E5B5CE0BFFC629B534A25784584B29F228D1D7BD05D58ACE9ADA47D19,936.276,exterior,???????????????,644.40?651.85 / 665.00?671.40,MP4???SHA-256??????????????????????
+https://mustang.fordpresskits.com/multimedia/lowres/2024_FORD_MUSTANG_CONVERTIBLE_B-Roll-LOW.zip,Ford,??????? LIC03,2026-12-25,AE8024B959C24104E847E9E0F030D12A596BE2370454D68ECEC687A6019A22B9,696.020,exterior,???????????????,452.95?462.35 / 483.85?494.05,MP4???SHA-256??????????????????????
+https://cdn.mustang7g.com/data/video/554/554164-2497ffb5ecc598b6b0ced177fd25d7cb.mp4,Interstellar,?????????????,2026-12-25,807D81BC07FB281C74A9D85927C3CE2F44DA8602339B231CD74502EF4C8E5369,7.706667,exterior,???????????,,????????????10?AT?????????????
+https://cdn.mustang7g.com/data/video/552/552877-f5b53aa99c498f9505741a4ed597fdbd.mp4,RyanB3239,?????????????,2026-12-25,B3C7C6E9D9BDBBB38D06289DE8730C3AD089083023400A986DCFC477D16EA068,6.750000,interior,?????,,6MT???????????????????????
+https://cdn.mustang7g.com/data/video/552/552878-9c4e0c25d5c33d2eaf9148ef0b7c8621.mp4,RyanB3239,?????????????,2026-12-25,91449858F0465E7B1AC7DE8821E064B2B362D9D8D2C1B4EA55F64755C1AB1EA3,14.200000,interior,?????,,6MT???????????????????????
+https://cdn.mustang7g.com/data/video/552/552879-1dc8e6b7a42bac5d811ff8f91b8c5c17.mp4,Mustang7G???,?????????????,2026-12-25,4146236D4D681DF7BBE4136E007A0BFD1EFBFE10F99F8B5054DA54C23236530D,22.188345,unknown,???????,,????????????????????
+https://cdn.mustang7g.com/data/video/578/578131-aefa9b3febe9ef3e4b122f82c1501805.mp4,Atan,?????????????,2026-12-25,B0262012E84AE5AF257E031043C255ED8D015FECABEA1DD2B9AC65E911E0F0B5,24.852938,interior,??????,3?6,????????????????????????????
+https://cdn.mustang7g.com/data/video/586/586998-0c9c48ee5082b0cc7bfed38f62a02c21.mp4,dannygoering,?????????????,2026-12-25,3F8287E84FD4DF1704608678D8FE8AE5DEB89650A8211B4D367451B35CE058F6,9.966667,unknown,?????,,??????????????????????
+https://cdn.mustang7g.com/data/video/545/545871-df737c707877affa0527604b12ba703a.mp4,ThreePedalPlow,?????????????,2026-12-25,61F3A614FD233EE87AC4D2A15AD1B089B8B63CBCA5D6E9F71755C85310EF6AA9,90.133333,interior/exterior,?????????????,,???????????????????
+https://cdn.mustang7g.com/data/video/545/545879-7390ee48f024f2877bee72f6fc5e4116.mp4,Carter1776,?????????????,2026-12-25,CA09B065DD3E32C57ED1D9979839ACF1557EEC1FEEEA151C916DB3887569C1D8,15.366,exterior,???,,???????????????????????
+https://www.carexpert.com.au/car-videos/watch/ford-mustang-v8-video-review-QSJ9p6Mu,CarExpert / Paul Maric,???????????????????????,2026-12-25,7B48C9F7C5094B930164A2A27F2A2423FEC27C293F6A97091D98DBF0453BD6B2,174.000,interior/near-exhaust,???????????????????????,???1081?1255???????1122?1199,??WAV?SHA-256?????????????????AAC?? https://cdn.jwplayer.com/videos/QSJ9p6Mu-sXx1j190.m4a
+https://www.carexpert.com.au/car-videos/watch/ford-mustang-v8-video-review-QSJ9p6Mu,CarExpert / Paul Maric,?????????????,2026-12-26,246E0F2DC3E07D2D7294EADBE11963248CBA3B9F1C17E9276F7E392DE61C714A,7.250,interior,???????????????,???1312.4?1313.2,??WAV?SHA-256??????????????????????????
