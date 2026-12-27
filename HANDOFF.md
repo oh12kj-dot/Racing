@@ -1,17 +1,18 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## 観戦アプリの軽量化と整理（2026-12-27、ブランチ `optimize-20261226`。master・配布版・GitHub には未反映、KJ の返事待ち）
+## 観戦アプリの軽量化と整理（2026-12-27、`master` と配布版へ反映済み。GitHub へは未 push）
+- 配布版は `cd6e958c`（`-dirty` は UAT が足す `SecurityToken` の行だけ）。直前の版は `dist/RaceSpectator-rollback-94155242-20261227-095639`。
+- **`reflect_to_desktop.ps1` をそのまま使わないこと。** `build/release-trunk` の `ue/Content` は配布版の素材と違い（6 個足りず 13 個違う）、そこで組み立てると見た目が変わる。素材が目録と一致する作業フォルダ（`docs/worktrees.md`）で `package_app.ps1 -NoMirror` を実行し、起動試験、控え、写しの順に入れた。素材の置き場を 1 つにする件は KJ の返事待ち（報告の 8 節）。
 - 報告は `docs/optimize/2026-12-26/REPORT.md`（数字、不合格と減らした確認、KJ に決めてほしいこと）。設計は同じフォルダの `DESIGN-CONTRACT.md`。
 - GameMode を 25 個の部品に分けた。部品の地図と置き場所の決まりは `docs/ue-architecture.md`、前の関数の行き先は `docs/optimize/2026-12-26/gamemode-map.md`。
 - 起動オプションは `SimAppOptionTable.inl` の 1 つの表。構造の検査は `tools/check_ue_structure.py`、確認の入口は `tools/check/run_checks.py`。
 - 軽くしたもの: Nanite の置き場 512 → 128 MB、使わないプラグインを外す、レースの計算を会場作りと同時に始める。シェーダーの事前準備は効果が無く、外した。
-- 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、このブランチの `ab0b7e7c` で直した。配布版ではまだ起きる。
+- 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
 
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
-- 配布版は `94155242`（master に含まれる）。
 - 雨で車の後ろに残る影は `8c007837` でやり直し（前回の直しは効いていなかった）、助手席から見る水滴は `94155242` で作り直した。KJ の目での確認待ち。GT3 の助手席は約 +0.6 ms（上限 +0.3 を超えうる、KJ 受け入れ済み。混雑中の値）。
 - 未解決: 配布版が 2026-12-26 に3回、`world leaks` で異常終了した（以前の版から。メニューへ戻るときか、未確認）。詳細は notes.md の末尾。
 - 控えは `dist/RaceSpectator-rollback-7e75d1ee-*` と `RaceSpectator-rollback-c4985d06-20261226-142214`。`ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
