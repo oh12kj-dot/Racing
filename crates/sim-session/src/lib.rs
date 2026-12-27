@@ -44,6 +44,7 @@ use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::sync::Arc;
 
 mod pass_watch;
+pub mod personas;
 pub mod player;
 mod team_pit;
 pub use player::{
