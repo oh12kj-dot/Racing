@@ -1,6 +1,6 @@
 # レースの構成 Design Contract
 
-状態: 第3版。独立した点検は APPROVED WITH NOTES で、指摘は反映した（末尾の 13 章）。基準 `c3c517b5`。前提は `00-inventory.md`。
+状態: 第3版。独立した点検は APPROVED WITH NOTES で、指摘は反映した（末尾の 13 章）。第2段で決まった値と変わった所は 14 章で、本文と違うときは 14 章が正しい。基準は `c3c517b5`、第2段は走りの作り直しが入った `98a037aa`。前提は `00-inventory.md`。
 
 ## 0. KJ の決定（2026-12-27）
 
@@ -43,8 +43,8 @@ Rust `sim_session::race_setup::RaceSetup`、UE `FRaceSetup`。画面、保存、
 **Rust に置く。** 理由: プリセットと顔ぶれの表が Rust にあり、「1 ビットも違わない」をレースを走らせずに試験できる。画面の選べない判定も同じ関数を使える。
 
 ```
-resolve(&RaceSetup) -> Result<Resolved, Reason>
-Resolved { config: Pb2Config, field: Vec<Slot { class, model }>, arm, pit_windows, start_fuel_kg: Vec<f64>, wear: Option<StrategyWear> }
+resolve(&RaceSetup, seed) -> Result<Resolved, Reason>      // 種は並べ替えと燃料の選び方だけに使う
+Resolved { class, config: Pb2Config, field: Vec<Slot { class, model }>, arm, start_fuel_kg: Vec<f64>, wear: Option<StrategyWear> }
 RaceSession::new_from_resolved(track, spec, pit, seed, &Resolved)
 ```
 
@@ -254,7 +254,7 @@ Formula は停車が 3 秒で給油の余裕（約 7 kg）が小さいので、�
 typedef struct { uint32_t size, weather, start_minute /* UINT32_MAX = default */, reserved; } SimRaceConditions;
 typedef struct {
   uint32_t size, klass, field_size, lineup, grid, total_laps, pit, contact_damage;
-  uint32_t arm, follow_gap_dr, follow_gap_geom, reserved;
+  uint32_t arm, follow_gap_dr, follow_gap_geom, series;   /* series は「混走とシリーズ」の判定だけに使う */
   uint64_t seed;
   uint8_t  gt3_counts[8], road_counts[24];
   const SimRaceConditions* conditions;
@@ -415,3 +415,19 @@ SAVED       1 Evening 12   Load  Save  Rename  Delete      … 5 枠
 | F5〜F10 周の数え方、車ごとの期限、基準の空振り、技量、1 台、小雨の混走 | 直した |
 
 2 回目（`d5811dad`）は **APPROVED WITH NOTES**。R1（燃料の 2 つの基準が両立しない）、R2（技量の低いドライバーが遅くなりすぎる）、R3（30 周の散らばり）、R4（`pace_loss` を割る順番）を反映した。
+
+## 14. 第2段で決まった値と、変わった所（2026-12-28）
+
+測った値と判定は `03-stage2-measurements.md`。
+
+| 章 | 本文 | 実際 |
+|---|---|---|
+| 2 | `resolve(&RaceSetup)` | 種も受け取る（`shuffled` と燃料の選び方に使う） |
+| 4 | 呼び出しを取り消すのは窓を過ぎた車 | チームが決めた周にレーンへ入らなければ取り消す。横のコースを通り過ぎても、速度違反を記録しない |
+| 4 | `K_wear` は第2段で登録 | 5.0 秒/周（任意のピットのレースを走らせる前に登録） |
+| 4b | `life` はクラスで約 104 周 | 車種・天気ごとの表。Road は約 2 倍長く、倍率が上限の 16 に当たる周回数がある |
+| 4b | `m` はクラスで 1 つ | 車ごと。中央値より減りの速い車種は、その車種の `life` で倍率を下げる |
+| 4b | `q` は 1.0 | 停車があるとき、晴れ 0.85・小雨 0.70。停車なしは 0.7 のまま |
+| 4b | 見込みは `0.00133 × (m + c − 1) ÷ c` | 同じ形。公称の値を車種の `life` とタイヤの落ち方で直し、`World::set_brief_extra_wear` で渡す |
+| 8 | 構造体の `reserved` | `series` にした（§5 の番号 2 を Rust で判定するため） |
+| 8 | ABI は 5 | 5 に上げた |
