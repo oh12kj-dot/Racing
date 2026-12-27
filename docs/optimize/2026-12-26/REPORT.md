@@ -156,7 +156,7 @@
 5. 戻すスイッチのうち `-SimAppNoFastRail`、`-SimAppNoVenueSight`、`-SimAppLegacyClearSky`、`-SimAppNoRigSight` を消す。残り 24 個は残す。
 6. 設定画面に「選手名の表示」と「即時リプレイ」を足す（次の起動から効く）。太陽の時刻はレース設定画面の計画（PR #98）と一緒に決める。陽炎の強さと操作バーの秒数は足さない。
 7. 中身が全部 `master` にあったブランチを消した（手元 121 本、GitHub 3 本）。元のコミットは `build/retention-manifests/branches-deleted-20261227.txt`。`master` に無いコミットを含むブランチは残した。
-8. `RaceAudio` は、音の作業が `master` に入ってから分ける。→ 2026-12-27 に分けた（ブランチ `raceaudio-20261227`。4 場面 × 60 秒で、前とサンプル単位で同じ音、同じ実況）。
+8. `RaceAudio` は、音の作業が `master` に入ってから分ける。→ 2026-12-27 に分けた（`master` へ反映。4 場面 × 60 秒で、前とサンプル単位で同じ音、同じ実況）。
 
 ## 9. ほかの作業との順番
 
