@@ -10,6 +10,9 @@ from distribution import ROOT, load_manifest, validate_glb, content
 sys.path.insert(0, str(ROOT / "tools/ue_python"))
 import ue_env
 
+sys.path.insert(0, str(ROOT / "tools/worktree"))
+import content_lock
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -22,6 +25,8 @@ def main():
     if not args.skip_import:
         validate_glb(load_manifest(),glb)
     out = glb.parent
+    content_lock.require(out)  # shared by all work folders (docs/worktrees.md)
+    content_lock.require(args.ue / "Content")
     aggregate=out / "T_AoyamaAggregate.png"
     subprocess.run([sys.executable,str(ROOT/"tools/ue_python/bake_aoyama_aggregate.py"),str(aggregate)],check=True)
     result=ue_env.run_ue_python(ROOT/"tools/ue_python/build_distribution_assets.py",

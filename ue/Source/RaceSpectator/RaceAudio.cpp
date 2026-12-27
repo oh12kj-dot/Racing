@@ -1,3 +1,4 @@
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 #include "RaceAudio.h"
 #include "VenueSpectatorBanks.h"
 #include "RaceSpectator.h"
@@ -227,6 +228,7 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
     return {FMath::FloorToInt32(P.X/CellCm),FMath::FloorToInt32(P.Y/CellCm)};
 }
 
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
 {
     bSingleSeater=bFormula;
@@ -235,7 +237,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
     bGridPreviewPlayed=false;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
-    bCaptureStems=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureStems"));
+    bCaptureStems=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureStems")); // structure-allow: 表に行がある。RaceAudio のほかの音声オプションと同じ読み方
     // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
     // the pauses out (the recording may still be computed for a long time before the start).
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds))
@@ -698,6 +700,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
     }
 }
 
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
     const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview)
 {
@@ -1137,6 +1140,7 @@ void FRaceAudio::CaptureEngineTap(int32 Sample,int32 Car)
         CaptureRecordedRpm[Car],V.TLoad,V.TSpeed,V.TRange,V.Dop,V.TDop,V.TRear});
 }
 
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 template<bool bCapture>
 void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
 {

@@ -16,13 +16,22 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE / "tools" / "worktree"))
+import content_lock  # noqa: E402
+
+# build/ and dist/ are those of the main checkout, also when this file runs in
+# a linked worktree. Looking at the worktree's own (empty) build/ made `check`
+# pass whatever the real one held.
+REPO = content_lock.main_checkout(HERE)
 
 # Rollback generation. The live shortcut is resolved separately: its target
 # is not necessarily the canonical mirror and changes between checkouts.
@@ -46,15 +55,30 @@ def load_keep_extra() -> list[str]:
 
 
 def is_kept(path: Path) -> bool:
+    if HERE.is_relative_to(path.resolve()) and path.resolve() != REPO:
+        return True  # the checkout this file runs from
     text = path.as_posix()
     return any(k in text for k in KEEP_SUBSTRINGS + load_keep_extra())
+
+
+def is_link(path) -> bool:
+    """A symlink or a Windows directory junction.
+
+    os.path.islink and Path.is_symlink say False for a junction, and os.walk
+    then goes into it: into the shared ue/Content of a worktree, for one.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == 0xA0000003  # IO_REPARSE_TAG_MOUNT_POINT; Linux has no name for it
 
 
 def dir_size(path: Path) -> int:
     total = 0
     for root, dirs, files in os.walk(path, followlinks=False):
         # Do not descend into junctions/symlinked dirs (e.g. crates/target links).
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in files:
             try:
                 total += os.path.getsize(os.path.join(root, name))
@@ -67,7 +91,7 @@ def git(*args: str, cwd: Path | None = None) -> str:
     # Resolve REPO at call time (not as a default argument) so tests can
     # point the tool at a temporary repository.
     out = subprocess.run(
-        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True, check=False
+        ["git", *args], cwd=str(cwd or REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
     return out.stdout
 
@@ -94,7 +118,7 @@ def worktrees() -> list[dict]:
         path = Path(entry["path"])
         dirty = git("status", "--porcelain", "--untracked-files=no", cwd=path)
         entry["tracked_dirty"] = len([ln for ln in dirty.splitlines() if ln])
-        entry["kept"] = is_kept(path) or path.resolve() == REPO
+        entry["kept"] = is_kept(path) or path.resolve() in (REPO, HERE)
         if entry["kept"]:
             entry["class"] = "KEEP-PINNED"
         elif entry["tracked_dirty"]:
@@ -201,7 +225,7 @@ def manifest_for(dist: Path) -> dict:
     files = []
     trio = {}
     for root, dirs, names in os.walk(dist, followlinks=False):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in names:
             full = Path(root) / name
             rel = full.relative_to(dist).as_posix()
@@ -235,8 +259,6 @@ def cmd_inventory(args) -> int:
 
 def rmtree_force(path: Path, failures: list[str]) -> None:
     """Windows-friendly rmtree: clear read-only flags and never abort midway."""
-    import stat
-
     def onerror(func, p, exc_info):
         try:
             os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
@@ -270,6 +292,9 @@ KEEP_BUILD_TOPS = {
     # (2026-12-15) made every later package ship without commentary, team
     # radio or subtitles, with only a warning at build time.
     "race-speech-generated",
+    # What every worktree links to (tools/worktree/new_worktree.ps1).
+    "shared",
+    "locks",
     # The permanent reflect worktree (tools/ue_build/reflect_to_desktop.ps1).
     # reflect only writes build/.keep-workspaces.json when that file does not
     # exist yet, so the pin has to live here; losing it reseeds ue/Content.
@@ -295,7 +320,7 @@ def measure(path: Path) -> tuple[int, float]:
     total = 0
     latest = 0.0
     for root, dirs, files in os.walk(path, followlinks=False):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
         for name in files:
             try:
                 st = os.stat(os.path.join(root, name))
@@ -307,7 +332,7 @@ def measure(path: Path) -> tuple[int, float]:
 
 
 def strip_links(path: Path) -> int:
-    """Remove symlink/junction entries inside path (bottom-up).
+    """Remove symlink/junction entries inside path.
 
     Junction targets (repo crates/, target/, ue/Content) must survive when a
     staging tree is deleted, and neither shutil.rmtree nor git worktree
@@ -315,19 +340,20 @@ def strip_links(path: Path) -> int:
     junction itself; os.unlink handles file links.
     """
     removed = 0
-    for root, dirs, files in os.walk(path, topdown=False, followlinks=False):
+    for root, dirs, files in os.walk(path, followlinks=False):
+        links = [d for d in dirs if is_link(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if d not in links]  # never into a target
+        for name in links:
+            p = os.path.join(root, name)
+            try:
+                os.rmdir(p)
+            except OSError:
+                os.unlink(p)
+            removed += 1
         for name in files:
-            p = Path(root) / name
-            if p.is_symlink():
-                p.unlink()
-                removed += 1
-        for name in dirs:
-            p = Path(root) / name
-            if p.is_symlink():
-                try:
-                    p.rmdir()
-                except OSError:
-                    p.unlink()
+            p = os.path.join(root, name)
+            if is_link(p):
+                os.unlink(p)
                 removed += 1
     return removed
 
@@ -356,7 +382,7 @@ def backup_worktree(wt_path: Path, dest: Path) -> None:
             skipped.append(rel + " (generated/binary ext)")
             continue
         try:
-            if src.is_symlink() or src.stat().st_size > 200_000_000:
+            if is_link(src) or src.stat().st_size > 200_000_000:
                 skipped.append(rel)
                 continue
         except OSError:
@@ -451,7 +477,7 @@ def copy_evidence(top: Path, dest_base: Path) -> int:
     for root, dirs, files in os.walk(top, followlinks=False):
         dirs[:] = [
             d for d in dirs
-            if not os.path.islink(os.path.join(root, d)) and d not in EVIDENCE_EXCLUDE_PARTS
+            if not is_link(os.path.join(root, d)) and d not in EVIDENCE_EXCLUDE_PARTS
         ]
         for name in files:
             if Path(name).suffix.lower() not in EVIDENCE_EXTS:
@@ -493,7 +519,7 @@ def cmd_prune_build(args) -> int:
     now = time.time()
     plan = []  # (action, top_path, size, detail)
     for top in sorted(build.iterdir(), key=lambda p: p.name.lower()):
-        if not top.is_dir() or top.is_symlink():
+        if not top.is_dir() or is_link(top):
             plan.append(("KEEP", top, top.stat().st_size if top.exists() else 0, "file"))
             continue
         size, latest = measure(top)
@@ -633,7 +659,7 @@ def cmd_check(args) -> int:
     build = REPO / "build"
     if build.is_dir():
         for top in build.iterdir():
-            if top.is_dir() and not top.is_symlink():
+            if top.is_dir() and not is_link(top):
                 build_total += measure(top)[0]
     print(f"build: {build_total / 1e9:.2f} GB (budget {CHECK_BUILD_BUDGET_BYTES / 1e9:.0f} GB)")
     if build_total > CHECK_BUILD_BUDGET_BYTES:
@@ -730,6 +756,186 @@ def cmd_prune_worktrees(args) -> int:
     return 2 if failed else 0
 
 
+def folder_state(path: Path) -> tuple[int, int]:
+    """(files, bytes) behind a path, following the path itself but no link below it."""
+    real = Path(os.path.realpath(path))
+    return sum(len(f) for _, _, f in walk_own(real)), dir_size(real)
+
+
+def walk_own(path: Path):
+    for root, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d))]
+        yield root, dirs, files
+
+
+def links_in(path: Path) -> list[Path]:
+    out = []
+    for root, dirs, _ in os.walk(path, followlinks=False):
+        links = [d for d in dirs if is_link(os.path.join(root, d))]
+        out += [Path(root) / d for d in links]
+        dirs[:] = [d for d in dirs if d not in links]
+    return out
+
+
+def unpin(names: tuple[str, ...]) -> bool:
+    """Takes a removed worktree out of build/.keep-workspaces.json."""
+    pins = REPO / "build" / ".keep-workspaces.json"
+    if not pins.is_file():
+        return False
+    data = json.loads(pins.read_text(encoding="utf-8-sig"))
+    before = data.get("keep_substrings", [])
+    data["keep_substrings"] = [s for s in before if s not in names]
+    if data["keep_substrings"] == before:
+        return False
+    pins.write_text(json.dumps(data, ensure_ascii=False, indent=4), encoding="utf-8")
+    return True
+
+
+# What a build leaves in a work folder. Anything else that git ignores there may be the only copy of something.
+WORK_OUTPUT = ("ue/Binaries", "ue/Intermediate", "ue/Saved", "ue/DerivedDataCache", "ue/Build", "target", ".session-env.ps1",
+               "build/race-pa")  # package_app.ps1 speaks these two announcements anew for every package
+
+
+def private_files(path: Path) -> list[str]:
+    """Git-ignored files and folders of a worktree that no build makes, such as a private copy of ue/Content."""
+    found = []
+    for line in git("-c", "core.quotepath=off", "status", "--porcelain", "--ignored=matching", "--untracked-files=normal", "-z", cwd=path).split("\0"):
+        rel = line[3:].rstrip("/")
+        if not line.startswith("!! ") or f"{rel}/".startswith(tuple(f"{w}/" for w in WORK_OUTPUT)) or rel.endswith(("__pycache__", ".pyc")):
+            continue
+        if (path / rel).is_file() or not os.path.lexists(path / rel):  # a name that cannot be read counts as someone's file
+            found.append(rel)
+        elif not is_link(path / rel):
+            for root, dirs, files in os.walk(path / rel):
+                dirs[:] = [d for d in dirs if not is_link(os.path.join(root, d)) and d != "__pycache__"
+                           and Path(root, d).relative_to(path).as_posix() not in WORK_OUTPUT]
+                if files:
+                    found.append(Path(root).relative_to(path).as_posix())
+                    dirs[:] = []
+    return sorted(found)
+
+
+def in_use(path: Path) -> bool:
+    """Windows does not rename a folder while a program stands in it or holds one of its files."""
+    probe = path.with_name(path.name + ".in-use-probe")
+    try:
+        path.rename(probe)
+    except OSError:
+        return True
+    for _ in range(50):
+        try:
+            probe.rename(path)
+            return False
+        except OSError:  # a virus scanner that just opened it
+            time.sleep(0.1)
+    raise SystemExit(f"STOP: {probe} could not get its name back; rename it to {path.name} by hand")
+
+
+def why_not_remove(path: Path, discard: list[str]) -> str | None:
+    if (why := worktree_removal_blocker(path, 0)) is not None:
+        return why
+    left = git("status", "--porcelain", "--untracked-files=all", cwd=path).splitlines()
+    if left:
+        return f"{len(left)} files that git does not know, {left[0][3:]} for one"
+    private = [p for p in private_files(path) if not any(p == d or p.startswith(d + "/") for d in discard)]
+    if private:
+        return f"files that only this folder has: {', '.join(private[:5])}. Copy them away, or pass --discard PATH (-Discard PATH)"
+    mark = content_lock.holder(path)
+    if content_lock.is_mine(mark, path.resolve()):
+        return f"it holds the mark for changing the shared assets ({mark['why']}); release it first"
+    n = content_lock.alive(path)
+    if n is None:
+        return "cannot tell whether a process of this folder is running"
+    return f"{n} processes of this folder are running" if n else None
+
+
+def has_repository(path: Path) -> bool:
+    """Whether a folder is a checkout of anything. What a removal left behind has no .git, or one that points nowhere."""
+    dot = path / ".git"
+    if dot.is_file():
+        return Path(dot.read_text("utf-8", "replace").partition(":")[2].strip()).exists()
+    return dot.exists()
+
+
+def cmd_remove_worktree(args) -> int:
+    """One session's own work folder, build/wt-<name>, with everything built in it. The branch stays."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", args.name):  # no dots, no slashes: the path stays below build/
+        print(f"STOP: {args.name!r} is not a name; give what follows build/wt-")
+        return 2
+    path = REPO.resolve() / "build" / f"wt-{args.name}"
+    begun = REPO / "build" / "locks" / f"removing-wt-{args.name}"  # an earlier removal passed the checks and was cut short
+    if path == HERE.resolve() or HERE.resolve().is_relative_to(path):
+        print("STOP: run this from another checkout, not from the folder to be removed")
+        return 2
+    if is_link(path) or path.resolve() != path:
+        print(f"STOP: {path} is a link to {path.resolve()}")
+        return 2
+    entry = next((w for w in worktree_blocks() if Path(w[0]).resolve() == path), None)
+    why = None
+    if entry is None:
+        if not (begun.is_file() and path.is_dir()) or has_repository(path):
+            print(f"STOP: {path} is not a worktree of this repository")
+            return 2
+        print(f"an earlier removal of {path} was cut short; finishing it")
+    elif entry[1]:
+        why = "locked with git worktree lock"
+    else:
+        why = why_not_remove(path, [d.replace("\\", "/").strip("/") for d in args.discard])
+    if why is None and in_use(path):
+        why = "in use: a program stands in it or has one of its files open"
+    if why is not None:
+        print(f"STOP: {path}: {why}")
+        return 2
+    links = links_in(path)
+    shared = {p: folder_state(p) for p in links if p.exists()}
+    verb = "" if args.apply else "WOULD "
+    for p in links:
+        print(f"{verb}UNLINK {p.relative_to(path).as_posix()} -> {os.path.realpath(p)}")
+    for rel in ("ue/Binaries", "ue/Intermediate", "ue/Saved", "target", *(d for d in args.discard)):
+        if (path / rel).is_dir() and not is_link(path / rel):
+            print(f"{verb}DELETE {rel} ({dir_size(path / rel) / 1e9:.2f} GB)")
+    print(f"{verb}DELETE {path} ({dir_size(path) / 1e9:.2f} GB); its branch stays")
+    if not args.apply:
+        print("(dry-run; pass --apply)")
+        return 0
+    targets = {Path(os.path.realpath(p)): s for p, s in shared.items()}
+    begun.parent.mkdir(parents=True, exist_ok=True)
+    begun.write_text(str(path), encoding="utf-8")
+    strip_links(path)
+    if links_in(path):
+        print("STOP: a link is still there; nothing else was deleted. Run it again")
+        return 2
+    said = ""
+    if entry is not None:
+        out = subprocess.run(["git", "worktree", "remove", "--force", str(path)],
+                             cwd=str(REPO), capture_output=True, text=True, check=False)
+        said = out.stderr.strip()[:200]
+        if any(Path(w[0]).resolve() == path for w in worktree_blocks()):
+            print(f"STOP: git did not remove it: {said}")
+            return 2
+    failures: list[str] = []
+    if path.exists():  # git gives up at the first file it cannot delete
+        rmtree_force(path, failures)
+    unpin((f"build/wt-{args.name}", f"wt-{args.name}"))
+    for p, was in targets.items():
+        now = folder_state(p) if p.is_dir() else (0, 0)
+        print(f"{'same' if now == was else 'CHANGED'}: {p} {was[0]} files, {was[1]} bytes" + ("" if now == was else f" -> {now}"))
+        if now != was:
+            failures.append(str(p))
+    if path.exists() or failures:
+        print(f"NOT CLEAN: {said} {failures[:5]}. Run it again to finish", file=sys.stderr)
+        return 2
+    begun.unlink(missing_ok=True)
+    print(f"removed {path}")
+    return 0
+
+
+def worktree_blocks() -> list[tuple[str, bool]]:
+    """(path, locked) of every registered worktree."""
+    blocks = [b.splitlines() for b in git("worktree", "list", "--porcelain").split("\n\n") if b.strip()]
+    return [(b[0][len("worktree "):], any(x.split(" ")[0] == "locked" for x in b)) for b in blocks]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -751,6 +957,12 @@ def main() -> int:
                        help="keep worktrees changed within this many hours "
                             f"(default {WT_GRACE_HOURS_DEFAULT:g}; 0 disables)")
         p.set_defaults(fn=fn)
+    p_rm = sub.add_parser("remove-worktree", help="remove build/wt-NAME with its build output; keeps the branch and the shared assets")
+    p_rm.add_argument("name")
+    p_rm.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
+    p_rm.add_argument("--discard", action="append", default=[], metavar="PATH",
+                      help="a private, git-ignored file or folder that may go with it, e.g. ue/Content")
+    p_rm.set_defaults(fn=cmd_remove_worktree)
     p_check = sub.add_parser("check")
     p_check.add_argument("--with-target", action="store_true", help="also report target/ size")
     p_check.set_defaults(fn=cmd_check)

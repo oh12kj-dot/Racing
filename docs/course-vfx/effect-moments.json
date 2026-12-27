@@ -1,0 +1,318 @@
+{
+ "S1": [
+  {
+   "name": "launch",
+   "t": 5.3,
+   "car": 1,
+   "view": "gt3rear1",
+   "seq": 1
+  },
+  {
+   "name": "afterfire",
+   "t": 77.55,
+   "car": 14,
+   "view": "gt3rear14",
+   "seq": 10
+  },
+  {
+   "name": "grass",
+   "t": 81.4,
+   "car": 2,
+   "view": "gt3rear2",
+   "seq": 1
+  },
+  {
+   "name": "contact",
+   "t": 81.35,
+   "car": 21,
+   "view": "gt3rear21",
+   "seq": 10
+  },
+  {
+   "name": "lock_hard",
+   "t": 82.15,
+   "car": 2,
+   "view": "gt3front2",
+   "seq": 1
+  },
+  {
+   "name": "kerb",
+   "t": 143.4,
+   "car": 6,
+   "view": "gt3rear6",
+   "seq": 10
+  },
+  {
+   "name": "gravel",
+   "t": 143.8,
+   "car": 6,
+   "view": "gt3rear6",
+   "seq": 10
+  },
+  {
+   "name": "gravel_tv",
+   "t": 144.0,
+   "car": 6,
+   "view": "chase",
+   "seq": 1
+  },
+  {
+   "name": "brake_wheel",
+   "t": 168.5,
+   "car": 16,
+   "view": "gt3wheel16",
+   "seq": 1
+  },
+  {
+   "name": "brake_front",
+   "t": 168.5,
+   "car": 16,
+   "view": "gt3front16",
+   "seq": 1
+  },
+  {
+   "name": "lock",
+   "t": 173.7,
+   "car": 22,
+   "view": "gt3front22",
+   "seq": 10
+  },
+  {
+   "name": "slide",
+   "t": 183.4,
+   "car": 2,
+   "view": "gt3rear2",
+   "seq": 10
+  },
+  {
+   "name": "slide_tv",
+   "t": 184.0,
+   "car": 2,
+   "view": "chase",
+   "seq": 1
+  },
+  {
+   "name": "wake",
+   "t": 164.6,
+   "car": 14,
+   "view": "gt3rear14",
+   "seq": 1
+  }
+ ],
+ "S2": [
+  {
+   "name": "launch",
+   "t": 11.2,
+   "car": 16,
+   "view": "gt3rear16",
+   "seq": 1
+  },
+  {
+   "name": "gravel",
+   "t": 39.9,
+   "car": 18,
+   "view": "gt3rear18",
+   "seq": 10
+  },
+  {
+   "name": "gravel_tv",
+   "t": 40.4,
+   "car": 18,
+   "view": "chase",
+   "seq": 1
+  },
+  {
+   "name": "lock",
+   "t": 45.0,
+   "car": 16,
+   "view": "gt3front16",
+   "seq": 10
+  },
+  {
+   "name": "kerb",
+   "t": 50.8,
+   "car": 24,
+   "view": "gt3rear24",
+   "seq": 1
+  },
+  {
+   "name": "contact",
+   "t": 104.95,
+   "car": 19,
+   "view": "gt3rear19",
+   "seq": 10
+  },
+  {
+   "name": "brake_wheel",
+   "t": 165.0,
+   "car": 19,
+   "view": "gt3wheel19",
+   "seq": 1
+  },
+  {
+   "name": "brake_front",
+   "t": 165.0,
+   "car": 19,
+   "view": "gt3front19",
+   "seq": 1
+  },
+  {
+   "name": "slide",
+   "t": 168.0,
+   "car": 24,
+   "view": "gt3rear24",
+   "seq": 10
+  },
+  {
+   "name": "afterfire",
+   "t": 137.2,
+   "car": 14,
+   "view": "gt3rear14",
+   "seq": 1
+  }
+ ],
+ "S3": [
+  {
+   "name": "lock_launch",
+   "t": 6.65,
+   "car": 13,
+   "view": "gt3front13",
+   "seq": 1
+  },
+  {
+   "name": "spin",
+   "t": 46.5,
+   "car": 20,
+   "view": "gt3rear20",
+   "seq": 10
+  },
+  {
+   "name": "brake_wheel",
+   "t": 68.0,
+   "car": 17,
+   "view": "gt3wheel17",
+   "seq": 1
+  },
+  {
+   "name": "brake_front",
+   "t": 68.0,
+   "car": 17,
+   "view": "gt3front17",
+   "seq": 1
+  },
+  {
+   "name": "contact",
+   "t": 75.9,
+   "car": 19,
+   "view": "gt3rear19",
+   "seq": 10
+  },
+  {
+   "name": "kerb",
+   "t": 103.75,
+   "car": 12,
+   "view": "gt3rear12",
+   "seq": 10
+  },
+  {
+   "name": "gravel",
+   "t": 118.6,
+   "car": 9,
+   "view": "gt3rear9",
+   "seq": 10
+  },
+  {
+   "name": "gravel_tv",
+   "t": 119.0,
+   "car": 9,
+   "view": "chase",
+   "seq": 1
+  },
+  {
+   "name": "lock",
+   "t": 148.2,
+   "car": 11,
+   "view": "gt3front11",
+   "seq": 3
+  },
+  {
+   "name": "afterfire",
+   "t": 158.85,
+   "car": 9,
+   "view": "gt3rear9",
+   "seq": 1
+  }
+ ],
+ "S4": [
+  {
+   "name": "spray_pack",
+   "t": 20.0,
+   "car": 20,
+   "view": "gt3rear20",
+   "seq": 10
+  },
+  {
+   "name": "lock",
+   "t": 38.0,
+   "car": 20,
+   "view": "gt3front20",
+   "seq": 10
+  },
+  {
+   "name": "gravel",
+   "t": 59.0,
+   "car": 5,
+   "view": "gt3rear5",
+   "seq": 1
+  },
+  {
+   "name": "grass",
+   "t": 59.8,
+   "car": 5,
+   "view": "gt3rear5",
+   "seq": 1
+  },
+  {
+   "name": "contact",
+   "t": 98.5,
+   "car": 20,
+   "view": "gt3rear20",
+   "seq": 1
+  },
+  {
+   "name": "slide",
+   "t": 108.0,
+   "car": 2,
+   "view": "gt3rear2",
+   "seq": 10
+  },
+  {
+   "name": "spray_fast",
+   "t": 137.2,
+   "car": 14,
+   "view": "gt3rear14",
+   "seq": 10
+  },
+  {
+   "name": "spray_front",
+   "t": 137.5,
+   "car": 14,
+   "view": "gt3front14",
+   "seq": 1
+  },
+  {
+   "name": "spray_tv",
+   "t": 137.6,
+   "car": 14,
+   "view": "chase",
+   "seq": 1
+  },
+  {
+   "name": "brake_front",
+   "t": 173.5,
+   "car": 1,
+   "view": "gt3front1",
+   "seq": 1
+  }
+ ]
+}

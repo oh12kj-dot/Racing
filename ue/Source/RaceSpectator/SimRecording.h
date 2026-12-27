@@ -30,6 +30,7 @@ struct FSimSurfaceMark
 {
     FVector3f Point, Normal, Direction; // UE centimetres / unit axes
     uint8 Kind=0, Strength=0;
+    uint8 Wheel=0, Speed=0; // FL, FR, RL, RR; m/s. Drawing only: the width and length of the streak.
 };
 constexpr int32 SimMarksPerFrame=3;
 constexpr int32 SimMarkCadence=6;
@@ -61,7 +62,14 @@ struct FSimFrame
     FSimSurfaceMark SurfaceMarks[SimMarksPerFrame];
     uint8 LockCount=0;
     FSimLockSmoke LockSmoke[SimLockEvents];
+    // Tyres, FL, FR, RL, RR, in the units the screen shows (car panel): whole degrees Celsius and percent left.
+    int16 TyreTempC[SimMaxCars][4];
+    uint8 TyreRemainPct[SimMaxCars][4];
 };
+
+/** Stored in TyreTempC / TyreRemainPct for a car without a tyre model. */
+constexpr int16 SimNoTyreTemp = MIN_int16;
+constexpr uint8 SimNoTyreRemain = MAX_uint8;
 
 /**
  * Append-only frame store shared by exactly one writer (the sim worker) and readers on any
@@ -80,6 +88,9 @@ public:
 
 	FSimRecording(const FSimRecording&) = delete;
 	FSimRecording& operator=(const FSimRecording&) = delete;
+
+	/** Temperature window of each car's compound. The writer sets it before the first Publish(); it does not change. */
+	SimTyreWindow TyreWindow[SimMaxCars] = {};
 
 	/** Writer only. Returns the slot for the next frame, or nullptr when full. Not visible to readers until Publish(). */
 	FSimFrame* BeginAppend();

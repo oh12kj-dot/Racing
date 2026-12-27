@@ -1,8 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
+#include "SimAppOptions.h"
 
 // Grass spectator banks on the Aoyama Ring, the way real circuits fill the corners that the broadcast
 // shows most (docs/spectator-banks.md). Presentation only: a sloped grass berm laid over the visual
@@ -40,7 +39,7 @@ namespace VenueSpectatorBanks
 
     inline bool Enabled()
     {
-        return !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoSpectatorBanks"));
+        return !FSimAppOptions::Get().bNoSpectatorBanks;
     }
 
     // Height of the berm above the terrain, in metres, at arc length S and distance D from the centre

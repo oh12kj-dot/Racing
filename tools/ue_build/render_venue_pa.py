@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worktree"))
+import content_lock  # noqa: E402
 import render_race_speech as speech  # noqa: E402  (POOL, spoken_number, write_wav, RATE)
 
 VOICE = ("bm_lewis", "en-gb", 0.98)  # not used by any broadcast or radio role
@@ -198,6 +200,7 @@ def main() -> int:
         return 0
     if a.model_dir is None or a.out is None:
         p.error("--model-dir and --out are required")
+    content_lock.require(a.out)
     import onnxruntime as ort
     from kokoro_onnx import Kokoro
     a.out.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
 """Apply shared weather settings to the existing shipping maps without rebuilding the scene."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import json
 import os
 import sys

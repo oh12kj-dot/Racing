@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RaceCarPanel.h"
 #include "Styling/SlateBrush.h"
 #include "RaceAudio.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -94,14 +95,9 @@ struct FHudModel
 
 	// Focus-car panel: lap/sector times, consumables and telemetry (filled per frame).
 	bool bPanelVisible = false;
-	FString PanelTitle;
-	FString PanelLapText;
-	FString PanelSectorText;
-	FString PanelTyreText;
-	FString PanelFuelText;
-	FString PanelTeleText;
-	float PanelThrottle = 0.f;
-	float PanelBrake = 0.f;
+
+	// The car panel under the tower.
+	FCarPanelData Car;
 
 	// Track map: normalized [0,1] centreline and per-car dots (index = car id, negative = hidden).
 	bool bMapVisible = false;
@@ -187,7 +183,6 @@ private:
 	TSharedRef<SWidget> MakeTower();
 	TSharedRef<SWidget> MakeBar();
 	TSharedRef<SWidget> MakeHelp();
-	TSharedRef<SWidget> MakeCarPanel();
 	TSharedRef<SWidget> MakeStandings();
 	TSharedRef<SWidget> MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color);
 

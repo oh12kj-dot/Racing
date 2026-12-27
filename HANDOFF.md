@@ -1,5 +1,32 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
+- `master`・GitHub・配布版は同じ版にそろえた（KJ の指示、2026-12-27）。配布版の版は `dist/RaceSpectator/SOURCE_COMMIT.txt`（`-dirty` は UAT が足す `SecurityToken` の行だけ）、直前の版は `dist/RaceSpectator-rollback-cd6e958c-*`。
+- **素材の実物は `build/shared` の 1 か所**（KJ の決定、2026-12-27）。本体と `build/release-trunk` も、そこへのジャンクション。変え方は `docs/worktrees.md`。共有の控えは `build/retention-manifests/shared-assets-20261227.zip`（同じディスクなので、ディスクの故障には効かない）。共有と違う古い素材は、KJ の指示で 2026-12-27 に消した。
+- `reflect_to_desktop.ps1` は、素材を作り直さなくなり、目録と違えば組み立ての前に止まる。2026-12-27 の反映（音声 3,500 本の版）で、取り込みから配布版の更新まで通した。
+- 報告は `docs/optimize/2026-12-26/REPORT.md`（数字、不合格と減らした確認、KJ に決めてほしいこと）。設計は同じフォルダの `DESIGN-CONTRACT.md`。
+- GameMode を 25 個の部品に分けた。部品の地図と置き場所の決まりは `docs/ue-architecture.md`、前の関数の行き先は `docs/optimize/2026-12-26/gamemode-map.md`。
+- 起動オプションは `SimAppOptionTable.inl` の 1 つの表。構造の検査は `tools/check_ue_structure.py`、確認の入口は `tools/check/run_checks.py`。
+- 軽くしたもの: Nanite の置き場 512 → 128 MB、使わないプラグインを外す、レースの計算を会場作りと同時に始める。シェーダーの事前準備は効果が無く、外した。
+- 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
+- 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
+- 作業フォルダの作り方と消し方は `docs/worktrees.md`。
+- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
+- 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `build/release-trunk/target/app1`（前の版は本体の `target/app1`）のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
+
+## 車パネルの作り直し（2026-12-27、ブランチ `hud-panel-20261227`、KJ の指示で master と配布版へ反映、push なし。重さは未測定）
+
+タワー下のパネルを案 B にした（車名、FL/FR/RL/RR、再生バーと同じく操作後 4 秒だけ全部を表示）。`FSimFrame` に欄、`sim-ffi` に読み出し 2 関数が増えた。[結果](docs/hud/2026-12-27/02-result.md)。
+
+## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
+- 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
+- 雨で車の後ろに残る影は `8c007837` でやり直し（前回の直しは効いていなかった）、助手席から見る水滴は `94155242` で作り直した。KJ の目での確認待ち。GT3 の助手席は約 +0.6 ms（上限 +0.3 を超えうる、KJ 受け入れ済み。混雑中の値）。
+- 未解決: 配布版が 2026-12-26 に3回、`world leaks` で異常終了した（以前の版から。メニューへ戻るときか、未確認）。詳細は notes.md の末尾。
+- `ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
+- 2026-12-26 に KJ の指示で作業フォルダ7個（eelpout・isopod・megamouth・noddy・periwinkle・staghorn・tripletail）を消した。ブランチは残る。手本の写真とスクリプトの控えは `C:\AI\App_Dev\Racing\build\retention-manifests\wt-backup-20261226`。この文書のほかの節にある `target/…` のうち、消したフォルダのものは控えだけが残る。
+- 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.46 ms（上限 14.0）。描画を足すときは先に軽くする。
+- 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
+
 ## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
 - 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
 - 依頼文は `docs/car-references/add4/ADD4-PROMPT-ROAD.md`。その後の KJ との合意が優先: 正式な採点はしない。
@@ -66,7 +93,7 @@
 - ブランチ `audit-section6-fixes-20261223`。項目・証拠・判断台帳は [SECTION6-RESULTS.md](docs/audit/2026-12-21/SECTION6-RESULTS.md)、取り直した基準ダイジェストは `docs/audit/2026-12-21/section6-digests.csv`。
 - 56 レースで変わったのは gt3_8 の種 1 だけ（sim-driver の DetMath 化。完走・追い抜き・ゴール時刻は同じ）。見た目が変わるのは `-SimAppSunPath` を付けたときだけ。
 - 完了（2026-12-24）: 会場その2・市販車 3 台と一緒に master へ統合し、デスクトップ版（`2497b5d9`）へ反映した。配布版の確認は、計算の結果が先頭 12,000 tick でテスト済みの版と一致、自己テスト 4 本合格、画像差は撮影の揺らぎの範囲（場内アナウンスの音は聞いていない）。下書き PR #83 は閉じた。壊れた診断スクリプト 4 本は消したまま（KJ の決定）。`docs/simapp-options.md` の抜けと説明の書き忘れは CI で検査する。残りは GameMode の分割だけで、PR #76 が master に入った後に行う。
-- パッケージの素材は `build/release-trunk/ue/Content` を使う（本体の `ue/Content` は GT3 車体など 839 個が古い）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
+- パッケージの素材は `build/shared/ue-Content`（2026-12-27 から 1 か所）。パッケージ作成は `DefaultEngine.ini` に `SecurityToken` を書き足すので、コミットしない。
 
 ## Existing first-corner terrace, 2026-12-20
 - Desktop shortcut points to `C:/AI/App_Dev/Racing/dist/RaceSpectator-f4e954eb/RaceSpectator.exe` with `-SimAppVenueWalls`; deployed source `f4e954ebbf7d7f9c6ae0e452d721c408a9ea73c6`. Previous release at `dist/RaceSpectator` is preserved. 〔監査 2026-12-21 注記: この節は 2026-12-20 17:35 の記録。同日 22:04 の記録（下の「市販車の電子速度リミッター追加」節の「配布」行）ではショートカットを `dist/RaceSpectator`（`9a3bfd92`）へ切替済みとあり、こちらが後。`f4e954eb` は `9a3bfd92` に含まれる。現在の先は KJPC で要確認〕

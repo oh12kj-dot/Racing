@@ -1,4 +1,5 @@
 """Author Road Sport body clear coat and glazing without touching the race trims."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))

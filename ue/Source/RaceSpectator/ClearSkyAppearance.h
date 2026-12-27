@@ -1,6 +1,8 @@
 #pragma once
 
 #include "RaceSpectator.h"
+#include "SimAppOptions.h"
+#include "CourseLook.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -11,8 +13,6 @@
 #include "Engine/SkyLight.h"
 #include "Engine/DirectionalLight.h"
 #include "EngineUtils.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 namespace RaceClearSky
 {
@@ -99,23 +99,38 @@ namespace RaceClearSky
 
     inline void Apply(UWorld* World)
     {
-        if (!World || FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyClearSky")))
+        if (!World)
         {
             return;
         }
 
         // Process time-of-day sun preset from command line
         FString SunPath;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppSunPath="), SunPath) && !SunPath.IsEmpty())
+        if (FSimAppOptions::Get().SunPath.Read(SunPath) && !SunPath.IsEmpty())
         {
             ApplySunPreset(World, SunPath);
         }
+
+        // Daylight as a camera balanced for daylight records it. The map's sun carries a colour temperature
+        // of its own, and the noon preset multiplied a second one into it, which turned grey asphalt brown.
+        // Morning and sunset keep their warm light.
+        const bool bDay = CourseLook::DayLight();
+        if (bDay)
+            for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+                if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
+                {
+                    Sun->SetUseTemperature(false);
+                    Sun->SetLightColor(FLinearColor(1.05f, 1.f, 1.f));
+                    // Thin fair-weather cloud: the ground under it dims, it does not go dark.
+                    Sun->CloudShadowStrength = .72f; Sun->MarkRenderStateDirty();
+                }
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx day_light=%d"), bDay ? 1 : 0);
 
         // The cloud shadow map covers a 150 km radius by default and is drawn again for every view
         // (~1.6 ms each, small windows included). Nothing on the map is farther than the 25 km ridge
         // silhouettes, so cover less ground at the same metres per texel: same picture, fewer texels.
         float ShadowKm = 37.5f;
-        FParse::Value(FCommandLine::Get(), TEXT("SimAppCloudShadowKm="), ShadowKm);
+        FSimAppOptions::Get().CloudShadowKm.Read(ShadowKm);
         ShadowKm = FMath::Clamp(ShadowKm, 37.5f, 150.0f);
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
             if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
@@ -130,7 +145,7 @@ namespace RaceClearSky
         for (TActorIterator<ASkyLight> It(World); It; ++It)
             if (auto* Fill=It->FindComponentByClass<USkyLightComponent>())
             {
-                Fill->SetIntensity(1.24f);
+                Fill->SetIntensity(bDay ? 1.8f : 1.24f);
                 Fill->SetLowerHemisphereColor(FLinearColor(.082f,.080f,.075f));
             }
         for (TActorIterator<ASkyAtmosphere> It(World); It; ++It)
@@ -139,7 +154,8 @@ namespace RaceClearSky
             {
                 // Match the map generator's fair-weather preset. This colors the sky itself,
                 // without grading the cars or changing sunlight, fog, clouds or exposure.
-                Sky->SetSkyLuminanceFactor(FLinearColor(.27f, .49f, 1.01f, 1.0f));
+                Sky->SetSkyLuminanceFactor(bDay ? FLinearColor(.725f, .762f, 1.13f, 1.0f)
+                    : FLinearColor(.27f, .49f, 1.01f, 1.0f));
             }
         }
         for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
@@ -157,7 +173,14 @@ namespace RaceClearSky
                 Fog->SetDirectionalInscatteringStartDistance(8000.f);
                 Fog->SetDirectionalInscatteringColor(FLinearColor(.55f, .42f, .27f));
                 Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(.86f, .94f, 1.08f));
+                // Distant hills in the photographs are paler than the near ground, not a dark blue cut-out.
+                if (bDay && CourseLook::Haze())
+                {
+                    Fog->SetSkyAtmosphereAmbientContributionColorScale(FLinearColor(1.62f, 1.72f, 1.98f));
+                    Fog->SetFogMaxOpacity(.72f);
+                }
             }
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP course_vfx haze=%d"), bDay && CourseLook::Haze() ? 1 : 0);
         for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
             if (auto* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
                 if (auto* Parent = Cloud->GetMaterial())
@@ -171,7 +194,7 @@ namespace RaceClearSky
                     if (Material)
                     {
                         Material->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), -.22f);
-                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), .008f);
+                        Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), bDay ? .011f : .008f);
                     }
                 }
     }

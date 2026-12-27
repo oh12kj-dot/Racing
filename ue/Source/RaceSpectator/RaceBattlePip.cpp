@@ -1,4 +1,6 @@
 #include "RaceBattlePip.h"
+#include "SimAppOptions.h"
+#include "SmallView.h"
 
 #include "PitCrewPlayback.h"
 #include "RaceDirector.h"
@@ -11,8 +13,6 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Fonts/SlateFontInfo.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 #include "Slate/SceneViewport.h"
 
 namespace
@@ -85,30 +85,13 @@ FRaceBattlePip::EMode FRaceBattlePip::Choose(const FSimRecording& Rec, int64 Fra
 bool FRaceBattlePip::Create(UWorld* World)
 {
 	auto* Viewport = World ? World->GetGameViewport() : nullptr;
-	if (!Viewport || IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("nullrhi"))) { return false; }
+	if (!Viewport || IsRunningDedicatedServer() || FSimAppOptions::Get().bNullRhi) { return false; }
 	auto* Rig = World->SpawnActor<ASceneCapture2D>();
 	auto* Camera = Rig ? Rig->GetCaptureComponent2D() : nullptr;
 	if (!Camera) { return false; }
-	// Same lean setup as the rear-view mirror: no shadows, GI, reflections or eye adaptation.
-	Camera->bCaptureEveryFrame = false;
-	Camera->bCaptureOnMovement = false;
-	Camera->bAlwaysPersistRenderingState = false;
+	MakeSmallView(*Camera);
 	Camera->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
 	Camera->MaxViewDistanceOverride = 12000.f;
-	Camera->LODDistanceFactor = 2.f;
-	Camera->CaptureSource = SCS_FinalColorLDR;
-	Camera->ShowFlags.SetDynamicShadows(false);
-	Camera->ShowFlags.SetMotionBlur(false);
-	Camera->ShowFlags.SetEyeAdaptation(false);
-	Camera->ShowFlags.SetBloom(false);
-	Camera->ShowFlags.SetScreenSpaceReflections(false);
-	Camera->ShowFlags.SetAmbientOcclusion(false);
-	Camera->ShowFlags.SetVolumetricFog(false);
-	Camera->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod = true;
-	Camera->PostProcessSettings.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
-	Camera->PostProcessSettings.bOverride_ReflectionMethod = true;
-	Camera->PostProcessSettings.ReflectionMethod = EReflectionMethod::None;
-	Camera->PostProcessBlendWeight = 1.f;
 	auto* RT = NewObject<UTextureRenderTarget2D>(Rig, TEXT("BattlePipVideo"));
 	RT->ClearColor = FLinearColor(.031f, .046f, .056f, 1.f);
 	RT->InitCustomFormat(VideoW, VideoH, PF_B8G8R8A8, false);
@@ -122,7 +105,7 @@ bool FRaceBattlePip::Create(UWorld* World)
 void FRaceBattlePip::Update(UWorld* World, const FInput& In)
 {
 	// The command line does not change while the process runs: read -SimAppNoPip on the first update only.
-	if (!bCommandLineChecked) { bCommandLineChecked = true; bDisabledByCommandLine = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoPip")); }
+	if (!bCommandLineChecked) { bCommandLineChecked = true; bDisabledByCommandLine = FSimAppOptions::Get().bNoPip; }
 	if (!bEnabled || bDisabledByCommandLine || bCreateFailed || !In.bAllowed || !In.Recording || !In.Shot || !In.Cars || !In.Actors)
 	{
 		Hide();

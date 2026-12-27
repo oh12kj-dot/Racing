@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$Out,[ValidateSet(5,9,13)][int]$ExpectedRoadFamilies=13)
+param([Parameter(Mandatory)][string]$Package,[Parameter(Mandatory)][string]$Out,[ValidateSet(5,9,13,17)][int]$ExpectedRoadFamilies=17)
 $ErrorActionPreference='Stop'
 $Package=(Resolve-Path -LiteralPath $Package).Path
 $Out=(New-Item -Path $Out -ItemType Directory -Force).FullName
@@ -39,7 +39,7 @@ foreach($case in $cases){
     $v=(Get-Content -LiteralPath $report -Raw).Trim()
     if($v -notmatch ('menu=pass.*'+$case.Match)){throw "Unexpected result: $v"}
     if($name -like 'road-*'){
-        if($ExpectedRoadFamilies -eq 13){
+        if($ExpectedRoadFamilies -ge 13){
             if($v -notmatch 'family_order=(\d{1,2}(?:,\d{1,2}){23})$'){throw "Missing complete native family order: $v"}
             $order=@($Matches[1].Split(',') | ForEach-Object {[int]$_})
             if($order[-1] -ne 9 -or @($order | Where-Object { $_ -eq 9 }).Count -ne 1){throw "Expected one Corvette ZR1, starting last: $v"}

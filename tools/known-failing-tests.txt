@@ -1,0 +1,16 @@
+# Known failing tests that CI runs but does not count (tools/test-fast.py --known-failures).
+# KJ 2026-12-26: "CIだけ既知の失敗にする". The tests themselves and the local
+# `cargo test --release` are unchanged; every failure still counts there.
+# Each entry must also stand in TODO.md "既知の失敗テスト" with its cause.
+# Format: <test binary as test-fast.py names it> <test name>
+# When a test here starts passing, CI fails until the line is removed (and the TODO.md entry closed).
+
+# Formula cannot back out from a narrow outward wall since the full-size collision box
+# (box centre 36.6 cm ahead of the CG, rejoin.rs still uses the CG). Fixed by the driving
+# rebuild, stage 1b (docs/driving/REBUILD-PROMPT-DRIVING.md on driving-prompt-2026-12-25).
+formula_runoff/test formula_narrow_outward_wall_can_recover_when_clear
+
+# 20 road cars in one 1.5 m strip at 600 m (limit 19) since the Charger moved to 19th on the
+# grid; no side re-check during the start-lane merge. Passes when the driving rebuild's new
+# line is switched on in the product presets (stage 5).
+launch_shoulder/test paired_handover_keeps_a_real_shoulder_open

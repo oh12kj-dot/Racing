@@ -1,29 +1,130 @@
-// The series (docs/commentary/design-contract-2.md 8): five races with the same 24 drivers, their points and who has
-// met whom, kept in one text file. Display and commentary only: the race seed, the grid and the race itself are the
-// same with and without it. A race counts once the winner has been seen to finish and every other car has finished or
-// retired; a race left before that is not counted.
+#include "RaceSeriesDesk.h"
 #include "RaceSpectatorGameMode.h"
-#include "RaceSpectator.h"
+#include "BrakeLockSmoke.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "GameFramework/GameModeBase.h"
+#include "RaceHud.h"
+#include "RaceDirector.h"
+#include "RaceDirectorV1.h"
+#include "RaceCameraStabilizer.h"
+#include "BroadcastReplay.h"
+#include "TrackMesh.h"
+#include "VenueScene.h"
+#include "VenueMotion.h"
+#include "VenueFacilities.h"
+#include "VenueScreens.h"
+#include "CineCameraSettings.h"
+#include "GT3Effects.h"
+#include "RaceWetVisuals.h"
+#include "RaceDust.h"
+#include "CourseSmoke.h"
+#include "CourseHeatShimmer.h"
+#include "CourseLensDrops.h"
+#include "RaceYellowFlags.h"
+#include "RaceImpactFx.h"
+#include "RaceBattlePip.h"
+#include "GT3Cockpit.h"
+#include "FormulaGrid.h"
+#include "RoadCarGrid.h"
+#include "GaragePhotoCamera.h"
+#include "GT3RearView.h"
+#include "PitCrewPlayback.h"
+#include "RaceAudio.h"
+#include "PitComparison.h"
+#include "SeriesStore.h"
+#include "SimAppOptions.h"
+#include "VenueCrowdAnimation.h"
+#include "RoadSportRoster.h"
+#include "GT3Roster.h"
+#include "CoreGlobals.h"
+#include "RaceBroadcastIntro.h"
+#include "RaceDisplayPresets.h"
+#include "ClearSkyAppearance.h"
+#include "RoadHotParts.h"
+#include "CourseLook.h"
+#include "RaceRainAppearance.h"
+#include "RaceStartMenu.h"
+#include "RaceSettings.h"
+#include "VenueRoadDetail.h"
 #include "RaceRoster.h"
+#include "RaceGarageStudio.h"
+#include "RaceQaViews.h"
+#include "RaceSpectator.h"
+#include "SimCoords.h"
 #include "SimRecording.h"
+#include "SimWorker.h"
+#include "Misc/App.h"
+#include "Misc/MessageDialog.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Components/InputComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "InputCoreTypes.h"
+#include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
-#include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
+#include "UnrealClient.h"
+#include "Slate/SceneViewport.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "GameFramework/SpectatorPawn.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
+#include "Misc/ConfigCacheIni.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "Widgets/SWindow.h"
+#include "SceneViewExtension.h"
+#include "SceneView.h"
+#include "DynamicResolutionState.h"
 #include "Misc/Paths.h"
+#include "RenderCore.h"
+#include "RHI.h"
+#include "HDRHelper.h"
+#include "RaceScreenshot.h"
+#include "RaceHdrOutput.h"
+#include "RaceHudAutoHide.h"
+#include "Components/PointLightComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "SpectatorBodyMesh.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "RaceFiles.h"
+#include "RaceText.h"
+
+using namespace RaceFiles;
+using namespace RaceText;
 
 namespace
 {
     const TCHAR* const SeriesSection = TEXT("RaceSpectator.Series");
-
     FString SeriesFile()
     {
         FString Path;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppSeries="), Path)) { return Path; }
+        if (FSimAppOptions::Get().Series.Read(Path)) { return Path; }
         return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Series.txt"));
     }
-
     // False when there is no file or it cannot be read; Store is then empty.
     bool LoadSeries(RaceSeries::FStore& Store)
     {
@@ -31,7 +132,6 @@ namespace
         if (!FFileHelper::LoadFileToString(Text, *SeriesFile())) { Store.Reset(0); return false; }
         return Store.Decode(TCHAR_TO_ANSI(*Text));
     }
-
     void WriteSeries(const RaceSeries::FStore& Store)
     {
         const FString Path = SeriesFile(), Draft = Path + TEXT(".tmp");
@@ -46,26 +146,26 @@ namespace
     }
 }
 
-bool ARaceSpectatorGameMode::SeriesChosen() const
+bool FRaceSeriesDesk::SeriesChosen() const
 {
     bool bOn = false;
     if (GConfig) { GConfig->GetBool(SeriesSection, TEXT("On"), bOn, GGameUserSettingsIni); }
     return bOn;
 }
 
-void ARaceSpectatorGameMode::ChooseSeries(bool bOn)
+void FRaceSeriesDesk::ChooseSeries(bool bOn)
 {
     if (!GConfig) { return; }
     GConfig->SetBool(SeriesSection, TEXT("On"), bOn, GGameUserSettingsIni);
     GConfig->Flush(false, GGameUserSettingsIni);
 }
 
-void ARaceSpectatorGameMode::RestartSeries()
+void FRaceSeriesDesk::RestartSeries()
 {
     IFileManager::Get().Delete(*SeriesFile(), false, false, true);
 }
 
-int32 ARaceSpectatorGameMode::SeriesProgress(FString& Text) const
+int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
 {
     const TUniquePtr<RaceSeries::FStore> Store = MakeUnique<RaceSeries::FStore>();
     LoadSeries(*Store);
@@ -80,13 +180,13 @@ int32 ARaceSpectatorGameMode::SeriesProgress(FString& Text) const
 }
 
 // Called by StartRace before the drivers are drawn. Returns the seed for the draw.
-uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
+uint64 FRaceSeriesDesk::BeginSeriesRace(bool bFromMenu)
 {
     Series.Reset();
     FString Forced;
-    if (bGarage || bTestDrive || TotalLaps == 0 || !(FParse::Value(FCommandLine::Get(), TEXT("SimAppSeries="), Forced) || (bFromMenu && SeriesChosen())))
+    if (Host.Run.bGarage || Host.Run.bTestDrive || Host.Run.TotalLaps == 0 || !(FSimAppOptions::Get().Series.Read(Forced) || (bFromMenu && SeriesChosen())))
     {
-        return Seed;
+        return Host.Run.Seed;
     }
     Series = MakeUnique<FSeriesRace>();
     RaceSeries::FStore& Store = Series->Before;
@@ -96,19 +196,19 @@ uint64 ARaceSpectatorGameMode::BeginSeriesRace(bool bFromMenu)
         IFileManager::Get().Move(*(SeriesFile() + TEXT(".bad")), *SeriesFile(), true, true);
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series file not readable, kept as .bad"));
     }
-    if (Store.Races == 0 || Store.Complete()) { Store.Reset(Seed); }
+    if (Store.Races == 0 || Store.Complete()) { Store.Reset(Host.Run.Seed); }
     Series->After = Store;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series seed=%llu round=%d of %d leader=%d"), Store.Seed, Store.Races + 1, RaceSeries::Length, Store.Leader() + 1);
     return Store.Seed;
 }
 
 // The order at a frame after the leader's finish: the cars that have taken the flag, those still running, the retired.
-void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const
+void FRaceSeriesDesk::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const
 {
-    const FSimFrame& F = Recording->Get(Frame);
-    const TArray<uint32> Flagged = FinishOrderAt(Frame);
+    const FSimFrame& F = Host.Playback.Recording->Get(Frame);
+    const TArray<uint32> Flagged = Host.Facts.FinishOrderAt(Frame);
     Out = RaceSeries::FRace();
-    Out.Laps = int32(TotalLaps);
+    Out.Laps = int32(Host.Run.TotalLaps);
     int32 Place = 0, Running = 0;
     for (const uint32 Car : Flagged) { if (Car < uint32(RaceSeries::MaxCars)) { Out.Position[Car] = ++Place; } }
     for (int32 Pass = 0; Pass < 2; ++Pass)
@@ -122,61 +222,61 @@ void ARaceSpectatorGameMode::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out
             Out.bDnf[Car] = bOut;
             Running += !bOut;
         }
-    const FSimFrame& Grid = Recording->Get(0);
-    for (uint32 I = 0; I < Grid.ClassCount; ++I)
-        if (Grid.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[Grid.Classification[I]] = int32(I) + 1; }
+    const FSimFrame& GridFrame = Host.Playback.Recording->Get(0);
+    for (uint32 I = 0; I < GridFrame.ClassCount; ++I)
+        if (GridFrame.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[GridFrame.Classification[I]] = int32(I) + 1; }
     bAll = Running == 0;
     bTopTen = bAll || Flagged.Num() >= 10;
 }
 
 // Every frame, after the flags have been scanned and before the commentary and the HUD.
-void ARaceSpectatorGameMode::UpdateSeries()
+void FRaceSeriesDesk::UpdateSeries()
 {
     if (!Series) { return; }
-    const int64 Frame = ShownFrame();
+    const int64 Frame = Host.Playback.ShownFrame();
     Series->bFinished = Series->bTopTen = Series->bAll = false;
-    if (Frame >= 0 && LeaderFinishFrame >= 0 && Frame >= LeaderFinishFrame)
+    if (Frame >= 0 && Host.Facts.LeaderFinishFrame >= 0 && Frame >= Host.Facts.LeaderFinishFrame)
     {
         Series->bFinished = true;
         ReadSeriesOrder(Frame, Series->Now, Series->bTopTen, Series->bAll);
         if (Series->bAll) { SaveSeries(Frame); }
     }
-    RaceAudio.SetSeries(&Series->Before, Series->bFinished ? &Series->Now : nullptr, Series->bTopTen);
+    Host.RaceAudio.SetSeries(&Series->Before, Series->bFinished ? &Series->Now : nullptr, Series->bTopTen);
 }
 
 // Leaving after the winner's finish: the race counts when the rest of the field is already known.
-void ARaceSpectatorGameMode::LeaveSeries()
+void FRaceSeriesDesk::LeaveSeries()
 {
-    if (!Series || !Recording || Series->bSaved || LeaderFinishFrame < 0 || ShownFrame() < LeaderFinishFrame) { return; }
-    const int64 Edge = Recording->NumPublished() - 1;
-    ScanFlags();
-    if (Track.Stations.Num() >= 2 && bUseDirector) { ScanIncidents(); }
+    if (!Series || !Host.Playback.Recording || Series->bSaved || Host.Facts.LeaderFinishFrame < 0 || Host.Playback.ShownFrame() < Host.Facts.LeaderFinishFrame) { return; }
+    const int64 Edge = Host.Playback.Recording->NumPublished() - 1;
+    Host.Facts.ScanFlags();
+    if (Host.Venue.Track.Stations.Num() >= 2 && Host.Run.bUseDirector) { Host.IncidentLog.ScanIncidents(); }
     ReadSeriesOrder(Edge, Series->Now, Series->bTopTen, Series->bAll);
     if (Series->bAll) { SaveSeries(Edge); }
 }
 
-void ARaceSpectatorGameMode::SaveSeries(int64 Frame)
+void FRaceSeriesDesk::SaveSeries(int64 Frame)
 {
     if (Series->bSaved) { return; }
     Series->bSaved = true;
     RaceSeries::FStore& Store = Series->After;
     Store.AddRace(Series->Now);
-    const uint64 Tick0 = Recording->Get(0).SimTick;
-    for (const SimPassEvent& P : PassCache)
+    const uint64 Tick0 = Host.Playback.Recording->Get(0).SimTick;
+    for (const SimPassEvent& P : Host.Playback.PassCache)
         if (int64(P.tick - Tick0) <= Frame) { Store.NotePass(int32(P.car), int32(P.opponent)); }
-    for (const FRaceIncidentNote& Note : IncidentNotes)
+    for (const FRaceIncidentNote& Note : Host.IncidentLog.IncidentNotes)
         if (Note.Kind == FRaceIncidentNote::Contact && Note.Frame <= Frame) { Store.NoteContact(Note.Car, Note.Car2); }
     WriteSeries(Store);
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series saved round=%d frame=%lld leader=%d points=%d"), Store.Races, Frame, Store.Leader() + 1, Store.Points(Store.Leader()));
 }
 
 // The standings: over the pictures of the grid, and again once the whole field has finished. Never during the race.
-void ARaceSpectatorGameMode::UpdateSeriesHud(FHudModel& M) const
+void FRaceSeriesDesk::UpdateSeriesHud(FHudModel& M) const
 {
     M.SeriesTitle.Reset();
     M.SeriesRows.Reset();
     if (!Series) { return; }
-    const bool bBefore = GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !InstantReplay.OnAir().IsSet();
+    const bool bBefore = Host.Playback.GridShow < 0.0, bAfter = Series->bFinished && Series->bAll && Series->bSaved && !Host.Replay.InstantReplay.OnAir().IsSet();
     if (!bBefore && !bAfter) { return; }
     const RaceSeries::FStore& Store = bAfter ? Series->After : Series->Before;
     M.SeriesTitle = bBefore ? FString::Printf(TEXT("SERIES   ROUND %d OF %d"), Store.Races + 1, RaceSeries::Length)

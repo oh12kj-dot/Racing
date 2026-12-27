@@ -1,9 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SimAppOptions.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 // Turf and gravel with patches of dry, lush and bare ground (venue-liveliness-2, I). The varied materials
 // are copies; -SimAppNoGroundVariation goes back to the even ones.
@@ -11,7 +10,7 @@ namespace VenueGround
 {
     inline bool Varied()
     {
-        static const bool bVaried=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGroundVariation"));
+        static const bool bVaried=!FSimAppOptions::Get().bNoGroundVariation;
         return bVaried;
     }
     // The terrain and the spectator banks share this, so the pattern runs on from one to the other.

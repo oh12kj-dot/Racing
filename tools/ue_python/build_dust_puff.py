@@ -1,6 +1,7 @@
 """Author M_DustPuff: an unlit translucent soft puff for run-off dust and tyre smoke (editor only).
 Per-vertex colour supplies the tint (RGB) and the opacity (A); the material adds a soft round,
 slightly ragged window. Presentation only."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 folder='/Game/Spike/Materials'
 mel=u.MaterialEditingLibrary

@@ -4,6 +4,7 @@
 // (RoadEmblemData.h); each run is one quad. Emblems are placed on the actual
 // body surface found by projecting along the car's X axis.
 #include "RoadEmblemData.h"
+#include "SimAppOptions.h"
 #include "RoadEmblemDataAdd4.h"
 namespace Emblems
 {
@@ -220,7 +221,7 @@ namespace Emblems
             return *Brand[Family];
         };
         const FSpot& Sp=Spots[Family];
-        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppEmblemProfile")))
+        if(FSimAppOptions::Get().bEmblemProfile)
         {
             for(int Side=0;Side<2;++Side)
             {

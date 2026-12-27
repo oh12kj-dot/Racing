@@ -3,6 +3,7 @@
 The two source materials are never changed: -SimAppNoGroundVariation uses them. Run after
 build_aoyama_ground.py and build_aoyama_surfaces.py. The variation depends on world position only.
 """
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 
 m=u.MaterialEditingLibrary

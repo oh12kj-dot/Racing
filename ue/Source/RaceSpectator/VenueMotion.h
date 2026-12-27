@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/World.h"
@@ -8,15 +9,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 // Wind of the venue (docs/venue/design-contract-2.md, G and H). Presentation only. Everything here is a pure
 // function of the race seed and the picture time: pause stops it, and a seek or a replay shows the same picture.
 // Engine time is never used. -SimAppNoTreeSway keeps the still canopy material, -SimAppNoCloudDrift the still sky.
 namespace VenueMotion
 {
-    inline bool TreeSwayWanted() { return !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTreeSway")); }
+    inline bool TreeSwayWanted() { return !FSimAppOptions::Get().bNoTreeSway; }
 
     // Horizontal direction the wind blows towards: one per race, shared by the flags, the trees and the clouds.
     inline FVector WindDirection(uint64 Seed)
@@ -47,9 +46,7 @@ namespace VenueMotion
                         C->SetVectorParameterValue(TEXT("Wind"),FLinearColor(float(Wind.X),float(Wind.Y),0.f,1.f));
                 }
             }
-            // The legacy sky keeps its own still look.
-            if (!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoCloudDrift"))
-                && !FParse::Param(FCommandLine::Get(),TEXT("SimAppLegacyClearSky")))
+            if (!FSimAppOptions::Get().bNoCloudDrift)
             {
                 for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
                 {

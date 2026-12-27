@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SimAppOptions.h"
 #include "Components/ActorComponent.h"
 #include "VenueCrowdMesh.h"
 #include "VenueCrowdAnimation.generated.h"
@@ -31,7 +32,7 @@ struct FVenueCrowdStimulus
     // part of the pose's definition, so pause, seek and replay at the same picture time still agree.
     static double PoseSeconds(double PictureSeconds)
     {
-        static const bool bEvery = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoCrowdThrottle"));
+        static const bool bEvery = FSimAppOptions::Get().bNoCrowdThrottle;
         return bEvery || !FMath::IsFinite(PictureSeconds) ? PictureSeconds : FMath::FloorToDouble(PictureSeconds * 20.0) / 20.0;
     }
 };

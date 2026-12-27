@@ -81,9 +81,12 @@ namespace BodyBuck
 
     // Place rubber and the two articulated arms against the actual
     // laminated surface. V rises from the cowl, U runs across the car.
+    // Set while the grid is built for a wet race: FRaceWetVisuals draws the working wipers instead.
+    inline bool bWorkingWipers=false;
     template<class Pane>
     static void ParkedWipers(FMesh& M,Pane Wind,bool RightHand)
     {
+        if(bWorkingWipers) return;
         const auto At=[&](double V,double U,double Height) {
             const FVector Across=Wind(V,U+.001)-Wind(V,U-.001);
             const FVector Up=Wind(V+.001,U)-Wind(V-.001,U);

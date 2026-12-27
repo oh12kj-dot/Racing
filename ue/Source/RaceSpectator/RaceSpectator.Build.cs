@@ -19,6 +19,9 @@ public class RaceSpectator : ModuleRules
 
 		if (Target.bBuildEditor) PrivateDependencyModuleNames.AddRange(new string[] { "Renderer", "MeshDescription", "StaticMeshDescription", "AssetRegistry" });
 
+		// Checks that no measurement of a Shipping package uses. SimAppOptions.cpp lists their options.
+		PrivateDefinitions.Add("RACE_QA_TOOLS=" + (Target.Configuration == UnrealTargetConfiguration.Shipping ? "0" : "1"));
+
 		// <repo>/ue/Source/RaceSpectator -> <repo>
 		string RepoRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", ".."));
 		string FfiInclude = Path.Combine(RepoRoot, "crates", "sim-ffi", "include");

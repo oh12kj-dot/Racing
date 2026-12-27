@@ -1,9 +1,11 @@
 #include "VenueScene.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
 #include "VenueSpectatorBanks.h"
 #include "VenueMotion.h"
 #include "VenueGround.h"
+#include "CourseLook.h"
 #include "VenueBackdropSites.h"
 
 #include "Engine/World.h"
@@ -11,9 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 
 namespace
 {
@@ -41,6 +41,7 @@ namespace
         TArray<FVector2D> UV;
         TArray<FVector2D> Sway;   // foliage only: metres above the root, phase of the plant (VenueMotion.h)
         double RootZ=0.0, Phase=0.0;
+        FLinearColor Tint=FLinearColor::White;  // foliage only: the plant's own colour (RootPlant)
         TArray<int32> Tri;
         void CrownFace(FVector A,FVector B,FVector C,FVector NA,FVector NB,FVector NC)
         {
@@ -277,7 +278,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
         {
             Turf.V.Add(Xyz(I,J));
             Turf.Normal.Add(Nrm(I,J));
-            Turf.Color.Add(GroundTint(I,J));
+            Turf.Color.Add(CourseLook::Turf(GroundTint(I,J)));
             Turf.UV.Add(FVector2D(Turf.V.Last().X,Turf.V.Last().Y)*.01);
             if(I==NX-1 || J==NY-1) continue;
             const int32 K=J*NX+I;
@@ -362,7 +363,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     if(TurfMaterial)
     {
         UMaterialInstanceDynamic* TurfInstance=UMaterialInstanceDynamic::Create(TurfMaterial,Mesh);
-        if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        if (bPolish && Track.IsAoyamaRing())
         {
             const double Stations[]={1105.,2565.,3337.};
             const double Laterals[]={-49.,-52.,-48.};
@@ -373,9 +374,11 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
                 TurfInstance->SetVectorParameterValue(*FString::Printf(TEXT("MownArea%d"),I+1),
                     FLinearColor(float(P.X*.01),float(P.Y*.01),float(FMath::Atan2(A.Y,A.X)),0.f));
             }
+            TurfInstance->SetVectorParameterValue(TEXT("SeasonTone"),CourseLook::GroundTone() ? FLinearColor(1.40f,.99f,1.03f) : FLinearColor::White);
             TurfInstance->SetScalarParameterValue(TEXT("MownEnabled"),
-                FParse::Param(FCommandLine::Get(),TEXT("SimAppNoMown")) ? 0.f : 1.f);
+                FSimAppOptions::Get().bNoMown ? 0.f : 1.f);
         }
+        TurfInstance->SetScalarParameterValue(TEXT("Wet"),CourseLook::bWetGround ? 1.f : 0.f);
         Mesh->SetMaterial(0,TurfInstance);
     }
     else
@@ -388,7 +391,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     int32 BackgroundTriangles=0;
     AddPlantMeshes(Mesh,Master,Woods,1,BackgroundTriangles);
     if(bPolish && !AddPlantedLandscape(Actor,Mesh,Master,*this,Track,Reference,Trees,GroveTrees,BackgroundTriangles,TurfMaterial!=nullptr)) return false;
-    if(bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
+    if(bPolish && Track.IsAoyamaRing()) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
     UE_LOG(LogRaceSpectator, Display,TEXT("SIMAPP scenery grid=%dx%d trees=%d trees_triangles=%d wall_cells=%d turf=%d canopy_sway=%d"),
         NX,NY,Trees,BackgroundTriangles,WallCells.Num(),TurfMaterial?1:0,SwayCanopy()?1:0);
     return true;

@@ -16,6 +16,8 @@ import numpy as np
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import driver_bios  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worktree"))
+import content_lock  # noqa: E402
 import phase456_texts as p456  # noqa: E402
 import commentary_variety_texts as cv  # noqa: E402
 import commentary_variety2_texts as cv2  # noqa: E402
@@ -985,6 +987,7 @@ def main():
         return
     if a.model_dir is None or a.out is None:
         p.error("--model-dir and --out are required")
+    content_lock.require(a.out)
     import onnxruntime as ort
     from kokoro_onnx import Kokoro
     a.out.mkdir(parents=True,exist_ok=True)

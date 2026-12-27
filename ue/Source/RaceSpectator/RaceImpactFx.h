@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CourseSmoke.h"
 
 class AActor;
 class FSimRecording;
@@ -22,17 +23,30 @@ class UProceduralMeshComponent;
  * carried between pictures), and nothing reaches the sim: no puncture, no damage, no change to any
  * lap time or result.
  *
+ * -SimAppLegacySparks brings back the thin dim lines of before 2026-12-26.
  * -SimAppNoImpactFx turns all of it off; -SimAppNoBrakeGlow and -SimAppNoSparks turn off one part.
  */
 class FRaceImpactFx
 {
 public:
-	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors);
+	// A brake disc inside a wheel mesh: centimetres in the wheel's own space, the axle along Y.
+	struct FWheelDisc
+	{
+		USceneComponent* Wheel = nullptr;
+		int32 Car = INDEX_NONE;
+		bool bFront = true;
+		double Face = 0.0, Inner = 10.0, Outer = 18.0;
+		// Where the caliper covers the disc, in the car's side view: radians from forward towards up, and half its length.
+		double Caliper = UE_DOUBLE_HALF_PI, Half = 0.47;
+	};
+	void Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs = {});
 	void Update(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
 	void WriteReport(const FString& Path) const;
 	// Read-only count over the whole recording: kerb strikes, bottoming and contacts, and hot-brake frames.
 	static FString Census(const FSimRecording& Rec);
 	bool IsBound() const { return bBound; }
+	// How many sparks, how hot and what makes them depend on the class. Before Bind or Update.
+	void SetClass(ECourseCar InClass) { Class = InClass; }
 
 	// 0..1 glow of one disc at Frame. Front discs run hotter than rear ones.
 	static float DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, bool bFront);
@@ -46,13 +60,18 @@ private:
 		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
 		float Shown = 0.f;
 	};
+	UProceduralMeshComponent* MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces, double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc, double Caliper, double Half);
 	void UpdateGlow(const FSimRecording& Rec, int64 Frame);
 	void DrawParticles(const FSimRecording& Rec, int64 Frame, const FVector& Eye);
 
 	TArray<FDisc> Discs;
 	TWeakObjectPtr<ULineBatchComponent> Lines;
+	TWeakObjectPtr<UProceduralMeshComponent> Streaks; // daylight sparks; the line batch cannot be brighter than white
+	ECourseCar Class = ECourseCar::GT3;
+	bool bRadial = false; // the shaded disc of 2026-12-26; false: the former flat ring
 	bool bBound = false, bGlow = false, bSparks = false;
 	int64 LastFrame = INDEX_NONE;
+	FVector LastEye = FVector::ZeroVector;
 
 	// Report counters.
 	int32 GlowFramesPeak = 0;

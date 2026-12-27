@@ -4,6 +4,7 @@
 
 class UWorld;
 class AActor;
+class UMaterialInstanceDynamic;
 
 /** One station of the sim's own track frame table (sim-track `frame_at`), sim world units. */
 struct FTrackStation
@@ -79,6 +80,8 @@ struct FTrackGeometry
 	FVector ToUe(double S, double T, double Up = 0.0) const;
 	/** Signed shortest arc distance from A to B in (-L/2, L/2]. */
 	double Delta(double A, double B) const;
+	/** The app's own course (4139.087 m, line at 0): only it has the hand-placed buildings, banks and grid show. */
+	bool IsAoyamaRing() const { return FMath::Abs(Length - 4139.087) < 1. && FMath::Abs(StartFinishS) < .1; }
 };
 
 /**
@@ -88,4 +91,6 @@ struct FTrackGeometry
  * bVenueSurfaces also builds the venue run-off, kerbs and walls (the game mode decides).
  * Returns the actor, or nullptr with Error set.
  */
+// The wet paving, whose rings of rain move with the picture time.
+TArray<TWeakObjectPtr<UMaterialInstanceDynamic>>& WetPavingMaterials();
 AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet, bool bVenueSurfaces);

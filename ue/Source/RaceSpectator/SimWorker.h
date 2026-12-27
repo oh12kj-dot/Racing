@@ -72,6 +72,7 @@ public:
 private:
 	bool RecordFrame(SimRace* Race);
 	bool ReadPasses(SimRace* Race);
+    bool RecordTyres(SimRace* Race, FSimFrame& F);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;

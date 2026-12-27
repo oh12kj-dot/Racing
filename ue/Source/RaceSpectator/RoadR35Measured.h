@@ -1,4 +1,5 @@
 #pragma once
+#include "SimAppOptions.h"
 // MY24 Premium measured exterior. No images or licensed CAD are shipped.
 // Photo and estimated 3D constraints: docs/road-metrology/. Offsets from a
 // regularized fit to multi-view landmarks, with the old side and floor
@@ -39,7 +40,7 @@ inline FVector Correction(double U,double V)
     for(const auto& K:Land)
         D+=K.Delta*FMath::Exp(-Sq(A-K.U)/.0961-Sq(V-K.V)/.1156);
     // The landmark fit dented the nose (GT-R front corner, 2026-12-20 evidence: scale 1 crumpled, 0 smooth). Default off; -SimAppR35CorrScale=<f> restores it.
-    static const double QaScale=[]{ double V=0.; FParse::Value(FCommandLine::Get(),TEXT("SimAppR35CorrScale="),V); return V; }();
+    static const double QaScale=[]{ double V=0.; FSimAppOptions::Get().R35CorrScale.Read(V); return V; }();
     return FVector(D.X,FMath::Sign(U)*D.Y*Ease(A/.2),D.Z)*Fade*QaScale;
 }
 // Secondary GT-R depth fit from calibrated side and yawed measurements.

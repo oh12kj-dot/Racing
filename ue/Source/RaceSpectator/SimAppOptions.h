@@ -1,44 +1,33 @@
 #pragma once
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
-// Command-line options that more than one file needs, or that are needed every frame.
-// Read once, on first use: the command line does not change while the app runs.
-// An option used at a single place during start-up stays at that place. The full list is
-// docs/simapp-options.md (tools/list_simapp_options.py writes it).
+/** The value of one -SimAppName= option. Unset when the option was not given. */
+template <typename T>
+struct TSimAppValue : TOptional<T>
+{
+	/** Overwrites Out only when the option was given, as FParse::Value does, and says whether it was. */
+	bool Read(T& Out) const
+	{
+		if (this->IsSet()) { Out = this->GetValue(); }
+		return this->IsSet();
+	}
+};
+
+/**
+ * The command line, read once on first use: it does not change while the app runs.
+ * One member per row of SimAppOptionTable.inl. Nothing else reads the command line, except RaceAudio.*.
+ */
 struct FSimAppOptions
 {
-	bool bFreezeCrowd = false;          // -SimAppFreezeCrowd
-	bool bNoTracksideFurniture = false; // -SimAppNoTracksideFurniture
-	bool bNoRidges = false;             // -SimAppNoRidges
-	bool bNoSurfaceWear = false;        // -SimAppNoSurfaceWear
-	bool bPip = false;                  // -SimAppPip
-	bool bRenderOffscreen = false;      // -RenderOffscreen (engine option)
-	TOptional<FString> Garage;          // -SimAppGarage=<class>
-	TOptional<FString> GaragePhoto;     // -SimAppGaragePhoto=<camera>, commas included
-	TOptional<FString> RoadMeshDump;    // -SimAppRoadMeshDump=<dir>
+#define SIMAPP_SWITCH(Member, Text, Class, Since, Until, What) bool Member = false;
+#define SIMAPP_VALUE(Member, Type, Text, Class, Default, Since, Until, What) TSimAppValue<Type> Member;
+#define SIMAPP_LINE(Member, Text, Class, Default, Since, Until, What) TSimAppValue<FString> Member;
+#define SIMAPP_ENGINE(Member, Text, Class, Since, Until, What) bool Member = false;
+#include "SimAppOptionTable.inl"
 
-	static const FSimAppOptions& Get()
-	{
-		static const FSimAppOptions Options = Read(FCommandLine::Get());
-		return Options;
-	}
+	static const FSimAppOptions& Get();
 
-private:
-	static FSimAppOptions Read(const TCHAR* Cmd)
-	{
-		FSimAppOptions O;
-		O.bFreezeCrowd = FParse::Param(Cmd, TEXT("SimAppFreezeCrowd"));
-		O.bNoTracksideFurniture = FParse::Param(Cmd, TEXT("SimAppNoTracksideFurniture"));
-		O.bNoRidges = FParse::Param(Cmd, TEXT("SimAppNoRidges"));
-		O.bNoSurfaceWear = FParse::Param(Cmd, TEXT("SimAppNoSurfaceWear"));
-		O.bPip = FParse::Param(Cmd, TEXT("SimAppPip"));
-		O.bRenderOffscreen = FParse::Param(Cmd, TEXT("RenderOffscreen"));
-		FString Value;
-		if (FParse::Value(Cmd, TEXT("SimAppGarage="), Value)) { O.Garage = Value; }
-		if (FParse::Value(Cmd, TEXT("SimAppGaragePhoto="), Value, false)) { O.GaragePhoto = Value; }
-		if (FParse::Value(Cmd, TEXT("SimAppRoadMeshDump="), Value)) { O.RoadMeshDump = Value; }
-		return O;
-	}
+	/** A start option that has a row on the settings screen: its saved value, used from the next start. */
+	static double SavedNumber(const TCHAR* Member, double Default);
+	static void SaveNumber(const TCHAR* Member, double Value);
 };
