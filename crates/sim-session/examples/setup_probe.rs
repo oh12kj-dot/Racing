@@ -139,12 +139,42 @@ fn main() {
     let (mut last_laps, mut last_fuel) = (vec![0u32; n], vec![f64::NAN; n]);
     let (mut last_tick, mut dry) = (vec![0u64; n], vec![None; n]);
     let limit = 60 * 60 * 90;
+    // trace=1: twice a second, every slow car and every car on the pit surface.
+    let mut trace = String::from("t_s,car,laps,s,t,speed,steer,throttle,brake,kn,run_state\n");
+    let tracing = on("trace");
     loop {
         s.step(1);
         let Some(green) = s.green_tick() else {
             continue;
         };
         let t = s.sim_tick() - green;
+        if tracing && t % 30 == 0 {
+            let status = s.car_status();
+            for i in 0..n {
+                let e = &s.world().vehicles()[i];
+                let speed = e.vehicle.state().forward_speed();
+                let pit = s.world().track().surface_at(e.coord) == SurfaceKind::PitLane;
+                if s.world().is_withdrawn(VehicleId(i)) || !(pit || speed < 12.0) {
+                    continue;
+                }
+                let kn = s.world().last_vehicle_contact(VehicleId(i));
+                let c = s.world().last_tick_inputs()[i];
+                writeln!(
+                    trace,
+                    "{:.1},{i},{},{:.2},{:.2},{speed:.2},{:.2},{:.2},{:.2},{:.1},{}",
+                    t as f64 / 60.0,
+                    e.laps_completed,
+                    e.coord.s,
+                    e.coord.t,
+                    c.steer,
+                    c.throttle,
+                    c.brake,
+                    kn.map_or(0.0, |c| c.force.length() / 1000.0),
+                    status[i].run_state,
+                )
+                .unwrap();
+            }
+        }
         let mut crossed = false;
         for i in 0..n {
             let id = VehicleId(i);
@@ -293,6 +323,9 @@ fn main() {
             dry[i].map_or("-".into(), |(l, f)| format!("{l},{f}")),
         )
         .unwrap();
+    }
+    if tracing {
+        std::fs::write(out.join("trace.csv"), trace).unwrap();
     }
     std::fs::write(out.join("laps.csv"), laps).unwrap();
     std::fs::write(out.join("summary.txt"), &sum).unwrap();
