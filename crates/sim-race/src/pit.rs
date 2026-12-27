@@ -526,6 +526,10 @@ impl PitControl {
                                 >= REACH_ZONE_DEADLINE_S * per_s
                         })
                     {
+                        if matches!(self.policy, PitCallPolicy::Optional { .. }) {
+                            car.state = PitState::Done;
+                            continue;
+                        }
                         car.wants_retire = true;
                     }
                     if stopped && in_box {
@@ -986,6 +990,29 @@ mod tests {
         assert!((0..3).all(|i| !c.wants_retire(i) && c.stops(i) == 0));
         assert!(c.violations().is_empty());
         assert!(!c.is_called(0));
+    }
+
+    /// Held on the entry ramp until the deadline, an optional stop is given up, not the race.
+    #[test]
+    fn an_optional_stop_held_on_the_ramp_is_given_up() {
+        for optional in [true, false] {
+            let mut c = ctl(1, u32::MAX);
+            let (first, last) = (3, 5);
+            c.set_call_policy(if optional {
+                PitCallPolicy::Optional { first, last }
+            } else {
+                PitCallPolicy::Laps { first, last }
+            });
+            assert!(c.call_for_team_strategy(0, 4, 3310.0));
+            c.update(100, Some(0), &[car(4, 3310.0, 0.0, 25.0, 0)]);
+            let ticks = (REACH_ZONE_DEADLINE_S * c.rules.ticks_per_s) as u64;
+            for k in 1..=ticks + 1 {
+                c.update(100 + k, Some(0), &[car(4, 3750.0, 12.0, 0.0, 0)]);
+            }
+            assert!(c.cars[0].entry_lap.is_some() && c.cars[0].zone_entered.is_none());
+            assert_eq!(c.state(0) == PitState::Done, optional);
+            assert_eq!(c.wants_retire(0), !optional);
+        }
     }
 
     #[test]
