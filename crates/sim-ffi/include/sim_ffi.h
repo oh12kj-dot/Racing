@@ -66,7 +66,7 @@
  * `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
  * `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
  * レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
- * `sim_race_setup_field`）を足して 5。
+ * `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
  */
 #define SIM_FFI_ABI_VERSION 5
 
@@ -643,6 +643,40 @@ typedef struct SimFieldSlot {
 } SimFieldSlot;
 
 /**
+ * What a race that can be started comes to ([`sim_race_setup_facts`]).
+ */
+typedef struct SimRaceSetupFacts {
+    /**
+     * 1 no stops, 2 optional, 3 one mandatory stop: `SimRaceSetupV2::pit` with 0 worked out.
+     */
+    uint32_t pit;
+    /**
+     * First lap of the pit window, 0 without stops.
+     */
+    uint32_t window_first;
+    /**
+     * Last lap of the pit window, 0 without stops.
+     */
+    uint32_t window_last;
+    /**
+     * 1 when the tyres wear to suit the race.
+     */
+    uint32_t tyre_wear;
+    /**
+     * 1 when the race has a fuel plan.
+     */
+    uint32_t fuel_plan;
+    /**
+     * 0.
+     */
+    uint32_t reserved;
+    /**
+     * Seconds a recording of the whole race must have room for.
+     */
+    double recording_seconds;
+} SimRaceSetupFacts;
+
+/**
  * 完了した追い抜き 1 件（`RaceSession::passes()` の 1 行）。
  */
 typedef struct SimPassEvent {
@@ -1048,6 +1082,15 @@ int32_t sim_race_setup_field(const struct SimRaceSetupV2 *setup,
                              struct SimFieldSlot *out,
                              uint32_t cap,
                              uint32_t *written);
+
+/**
+ * The pit rule, its window and the length of the recording of `setup`, for the screen and the
+ * recorder. An error where [`sim_race_setup_check`] has a reason.
+ *
+ * # Safety
+ * As [`sim_race_setup_check`]; `out` is writable.
+ */
+ int32_t sim_race_setup_facts(const struct SimRaceSetupV2 *setup, struct SimRaceSetupFacts *out);
 
 /**
  * Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those

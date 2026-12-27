@@ -448,6 +448,8 @@ struct PitWiring {
     refuel_kg: f64,
     /// Racing laps and every car's fuel per lap, where the stop refuels for the rest of the race.
     refuel: Option<(u32, Vec<f64>)>,
+    /// Seconds the stop takes longer for every kilogram put in, the same for every car.
+    refuel_s_per_kg: f64,
     held_call: Vec<bool>,
     requested: Vec<bool>,
     retired_on_pit: Vec<u32>,
@@ -466,6 +468,7 @@ impl PitWiring {
             fit_temp_c: 60.0,
             refuel_kg: 0.0,
             refuel: None,
+            refuel_s_per_kg: 0.0,
             held_call: vec![false; n],
             requested: vec![false; n],
             retired_on_pit: vec![0; n],
@@ -567,7 +570,9 @@ impl PitWiring {
                     world.request_service(
                         id,
                         ServiceRequest {
-                            tyre_time_s: Some(self.ctl.tyre_time_s(i)),
+                            tyre_time_s: Some(
+                                self.ctl.tyre_time_s(i) + self.refuel_s_per_kg * refuel_kg,
+                            ),
                             refuel_kg,
                             fit_temp_c: self.fit_temp_c,
                         },
@@ -1745,6 +1750,8 @@ impl RaceSession {
             .and_then(|r| r.wear.as_ref())
             .and_then(|w| w.refuel_per_lap_kg.clone())
             .map(|per_lap| (config.total_laps, per_lap));
+        pit.refuel_s_per_kg =
+            (race.and_then(|r| r.wear.as_ref())).map_or(0.0, |w| w.refuel_s_per_kg);
         if let Some((first, last)) = window {
             if team_strategy {
                 pit.team_strategy = Some(team_pit::TeamPit::new(

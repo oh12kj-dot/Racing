@@ -221,13 +221,16 @@ pub struct StrategyWear {
     pub last_lap: Vec<u32>,
     /// Fuel per lap to plan with [kg], where the stop refuels.
     pub refuel_per_lap_kg: Option<Vec<f64>>,
+    /// Seconds the stop takes longer for every kilogram put in: one rate for the whole class.
+    pub refuel_s_per_kg: f64,
 }
 
 /// From this many laps the tyres wear to suit the race.
 pub const WEAR_FROM_LAPS: u32 = 8;
 /// From this many laps a GT3 or road race with a mandatory stop is also a race of fuel.
 pub const FUEL_FROM_LAPS: u32 = 10;
-/// Fuel that goes in while the tyres are changed: 9.5 s at 2.5 kg/s is 23.75 kg. A stop never waits for it.
+/// The most fuel a stop puts in: 9.5 s at 2.5 kg/s is 23.75 kg, so the hose is never what a car
+/// waits for beyond [`StrategyWear::refuel_s_per_kg`].
 pub const REFUEL_MAX_KG: f64 = 23.5;
 /// Tank [kg]; every spec has the default one.
 const TANK_KG: f64 = 90.0;
@@ -243,6 +246,9 @@ const WEAR_WITH_STOP: [f64; 2] = [0.85, 0.70];
 pub(crate) const K_WEAR_S_PER_LAP: f64 = 5.0;
 /// Laps the usual tyres last on the car the driver's nominal loss (`DEG_PER_LAP_NOMINAL`) was fitted to.
 const NOMINAL_LIFE_LAPS: f64 = 104.0;
+/// What a kilogram costs at the stop, over what a car gains by not carrying it to the middle of the
+/// window. Above 1 because a car that starts light also finishes lighter (contract 15).
+const REFUEL_COST: f64 = 1.1;
 /// What the light start gains until the first lap of the window [s].
 const LIGHT_START_GAIN_S: f64 = 1.5;
 
@@ -366,6 +372,7 @@ fn plan_tyres_and_fuel(
         burn_scale: 1.0,
         last_lap: vec![window.map_or(u32::MAX, |w| w.1); race.field.len()],
         refuel_per_lap_kg: None,
+        refuel_s_per_kg: 0.0,
     };
     if let (PitCallPolicy::Laps { .. }, true) = (
         race.config.pit_call_policy,
@@ -400,6 +407,8 @@ fn plan_tyres_and_fuel(
             );
         }
         wear.refuel_per_lap_kg = Some(per_lap);
+        let (first, last) = pit_window(laps);
+        wear.refuel_s_per_kg = REFUEL_COST * data.s_per_kg * f64::from(first + last) / 2.0;
     }
     race.wear = Some(wear);
     Ok(())
@@ -611,6 +620,39 @@ pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reaso
         return Err(Reason::RecordingTooLong);
     }
     Ok(())
+}
+
+/// What the length of a race and its pit rule come to, for the words on the screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facts {
+    /// The pit rule, never [`PitChoice::Auto`].
+    pub pit: PitChoice,
+    /// First and last lap of the pit window, `(0, 0)` without stops.
+    pub window: (u32, u32),
+    /// Room the recording needs [s].
+    pub recording_seconds: f64,
+    /// Tyres that wear to suit the race.
+    pub tyre_wear: bool,
+    /// A fuel plan.
+    pub fuel_plan: bool,
+}
+
+/// The [`Facts`] of a race that can be run.
+pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
+    let race = resolve(setup, seed)?;
+    let (pit, window) = match race.config.pit_call_policy {
+        PitCallPolicy::Optional { first, last } => (PitChoice::Optional, (first, last)),
+        PitCallPolicy::Laps { first, last } => (PitChoice::Mandatory, (first, last)),
+        _ => (PitChoice::None, (0, 0)),
+    };
+    let wear = race.wear.as_ref();
+    Ok(Facts {
+        pit,
+        window,
+        recording_seconds: recording_seconds(setup),
+        tyre_wear: wear.is_some(),
+        fuel_plan: wear.is_some_and(|w| w.refuel_per_lap_kg.is_some()),
+    })
 }
 
 /// Tests only: [`resolve`] without the tyre and fuel scale of the race length.
@@ -852,6 +894,9 @@ mod tests {
                             && class != RaceClass::Formula
                             && pit == PitChoice::Mandatory;
                         assert_eq!(w.refuel_per_lap_kg.is_some(), fuel);
+                        // Fuel costs time only where the stop refuels, and never much.
+                        assert_eq!(w.refuel_s_per_kg > 0.0, fuel);
+                        assert!(w.refuel_s_per_kg * REFUEL_MAX_KG < 6.5, "{class:?} {laps}");
                         for (i, slot) in race.field.iter().enumerate() {
                             let p = burn[slot.model] * w.burn_scale;
                             let start = race.start_fuel_kg[i];

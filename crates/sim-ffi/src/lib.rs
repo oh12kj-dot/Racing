@@ -768,7 +768,7 @@ pub mod ffi {
     /// `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
     /// `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
     /// レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
-    /// `sim_race_setup_field`）を足して 5。
+    /// `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
     pub const SIM_FFI_ABI_VERSION: u32 = 5;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
@@ -2153,6 +2153,73 @@ pub mod ffi {
                         })
                         .collect();
                     copy_to_buffer(slots, out, cap, written)
+                }
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
+    /// What a race that can be started comes to ([`sim_race_setup_facts`]).
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct SimRaceSetupFacts {
+        /// 1 no stops, 2 optional, 3 one mandatory stop: `SimRaceSetupV2::pit` with 0 worked out.
+        pub pit: u32,
+        /// First lap of the pit window, 0 without stops.
+        pub window_first: u32,
+        /// Last lap of the pit window, 0 without stops.
+        pub window_last: u32,
+        /// 1 when the tyres wear to suit the race.
+        pub tyre_wear: u32,
+        /// 1 when the race has a fuel plan.
+        pub fuel_plan: u32,
+        /// 0.
+        pub reserved: u32,
+        /// Seconds a recording of the whole race must have room for.
+        pub recording_seconds: f64,
+    }
+
+    /// The pit rule, its window and the length of the recording of `setup`, for the screen and the
+    /// recorder. An error where [`sim_race_setup_check`] has a reason.
+    ///
+    /// # Safety
+    /// As [`sim_race_setup_check`]; `out` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_setup_facts(
+        setup: *const SimRaceSetupV2,
+        out: *mut SimRaceSetupFacts,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        guarded(|| {
+            use sim_session::race_setup as rs;
+            // SAFETY: by the caller's contract.
+            let facts = unsafe { read_setup(setup) }
+                .and_then(|(v, s)| rs::facts(&s, v.seed).map_err(|r| r.text().into()));
+            match facts {
+                Ok(f) => {
+                    let of = SimRaceSetupFacts {
+                        pit: match f.pit {
+                            rs::PitChoice::Auto => 0,
+                            rs::PitChoice::None => 1,
+                            rs::PitChoice::Optional => 2,
+                            rs::PitChoice::Mandatory => 3,
+                        },
+                        window_first: f.window.0,
+                        window_last: f.window.1,
+                        tyre_wear: f.tyre_wear.into(),
+                        fuel_plan: f.fuel_plan.into(),
+                        reserved: 0,
+                        recording_seconds: f.recording_seconds,
+                    };
+                    // SAFETY: checked above.
+                    unsafe { ptr::write(out, of) };
+                    SIM_OK
                 }
                 Err(e) => {
                     set_last_error(e);
@@ -3802,6 +3869,25 @@ mod race_tests {
         s.total_laps = 30;
         assert_eq!(check(&s, 0).1, 0);
         assert_eq!(check(&s, 20_000).1, 9);
+        // What the screen says about it.
+        let mut facts = std::mem::MaybeUninit::<SimRaceSetupFacts>::uninit();
+        let mut told = |s: &SimRaceSetupV2| {
+            assert_eq!(
+                unsafe { sim_race_setup_facts(s, facts.as_mut_ptr()) },
+                SIM_OK
+            );
+            // SAFETY: written on SIM_OK.
+            let f = unsafe { facts.assume_init() };
+            let window = (f.window_first, f.window_last);
+            (f.pit, window, f.tyre_wear, f.fuel_plan, f.recording_seconds)
+        };
+        assert_eq!(told(&base), (1, (0, 0), 0, 0, 1080.0));
+        assert_eq!(told(&setup_v2(0, 8, 1)), (3, (3, 5), 1, 0, 1470.0));
+        assert_eq!(told(&setup_v2(2, 12, 1)), (3, (4, 8), 1, 1, 2380.0));
+        assert_eq!(
+            unsafe { sim_race_setup_facts(&setup_v2(0, 31, 1), facts.as_mut_ptr()) },
+            SIM_ERR_INVALID_ARGUMENT
+        );
         // Not a choice of the screen: an error.
         s = base;
         s.pit = 9;
