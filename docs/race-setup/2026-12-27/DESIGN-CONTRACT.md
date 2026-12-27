@@ -4,7 +4,7 @@
 
 ## 0. KJ の決定（2026-12-27）
 
-- 24 台より少ないレースを**作る**。この設計では 12〜24 台（依頼文の例 12〜23 台）。
+- 24 台より少ないレースを**作る**。下限は 1 台（KJ 2026-12-27。1 台だけの走行にも使う）。範囲は 1〜24 台。自動の起動・試乗・ガレージを今の道に残すことも承認（KJ 2026-12-27）。クラス混走は 2 台以上。
 - ピットの既定は「5 周以下はなし、6 周以上は義務 1 回」。
 - ほかは依頼文の既定値どおり。
 
@@ -15,7 +15,7 @@ Rust `sim_session::race_setup::RaceSetup`、UE `FRaceSetup`。画面、保存、
 | 項目（保存の名前） | 型と範囲 | 既定 | 画面の名前（まとまり） | 起動オプション | 今の製品と同じ値 |
 |---|---|---|---|---|---|
 | `class` | gt3 / formula / road / mixed | gt3 | Class（Cars） | `SimAppFormula`、`SimAppRoad` | gt3 / formula / road |
-| `field_size` | 12〜24 | 24 | Cars on the grid（Cars） | なし | 24 |
+| `field_size` | 1〜24 | 24 | Cars on the grid（Cars） | なし | 24 |
 | `lineup` | auto / auto_three（GT3 の 3 車種） / counts | auto | Line-up（Cars） | `SimAppMixed=`（2 は auto_three、3 は auto） | auto。`L_Expanded` 以外の地図で起動したときの既定は auto_three |
 | `counts` | 車種 ID → 台数（GT3 5 車種、Road 17 車種） | 空 | 車種ごとの行（Cars） | なし | 空 |
 | `grid` | usual / shuffled | usual | Starting order（Cars） | なし | usual |
@@ -63,7 +63,7 @@ RaceSession::new_from_resolved(track, spec, pit, seed, &Resolved)
 - `CARS = 24` は配列の容量として残す。車を回すループは全部 n にする（`lib.rs` の `0..CARS` は、グリッド・ピット予定・戦略のほか 1776・1799・1852・1968・2226 付近にもある）。
 - `team_pit.rs:159, 166` は配列を作る中で `cars[i]` を引くので、`i < n` の確認を足す。
 - Formula のピット枠の逆順（`lib.rs:1605-1607`）は、枠 `CARS-1-i` を使う（出口側から。24 台では今と同じ）。
-- 試験: 12 台と 23 台で、作成、FFI の全部の読み出し、1 周の完走。
+- 試験: 1・2・12・23 台で、作成、FFI の全部の読み出し、1 周の完走。
 - UE は `SimMaxCars = 24` のまま、車を回す所を記録の `CarCount` にする。cook 済みの地図の余った車は隠す。順位表の行は `CarCount`。
 - シリーズは §6。
 
@@ -269,7 +269,7 @@ SAVED       1 Evening 12   Load  Save  Rename  Delete      … 5 枠
 
 - 車ごとのクラスは `World` の車の要素に持つ。
 - 車ごとにする値: 計画グリップ、消耗品、並びの準備、短いピット作業と最短停車時間、Formula の判定。路面は場全体のまま。
-- 顔ぶれ: 既定は GT3 12 + Road 12（n 台なら GT3 が切り上げの半分）。速いクラスが前、クラスの間は 1 列（2 枠）あける。`shuffled` はクラスの中だけ。
+- 顔ぶれ: 既定は GT3 12 + Road 12（n 台なら GT3 が切り上げの半分）。`counts` でクラスごとの台数と車種を自由に変えられる（合計は `field_size`、各クラス 1 台以上）。速いクラスが前、クラスの間は 1 列（2 枠）あける。`shuffled` はクラスの中だけ。
 - ピットの窓はクラスごと。周回数は全体の首位の周回数で、遅いクラスは少なく走る。遅いクラスの窓は、そのクラスの予想の周回数 `ceil(N × 速いクラスの 1 周 / 自クラスの 1 周)` に §3 の式を当てる（GT3 86.6 秒、Road 117.3 秒。8 周なら Road は 6 周で窓 2〜4）。
 - 青旗: `BlueFlagCar` にクラスの速さの順を足し、後ろが速いクラスで近づいていれば、同じ周でも合図を出す。同じクラスの中は今と同じ。スイッチ `multi_class` の後ろ。
 - 道を譲る動き: `sim-driver` を変える前に、必ず止まって KJ の「はい」を待つ。
