@@ -369,18 +369,6 @@ void FRaceSpectatorQa::ReportStartMenuTest()
 }
 
 /** The checks that need a prepared race. True: one was asked for and the app is ending. */
-void FRaceSpectatorQa::ApplyHudCheckOptions()
-{
-#if RACE_QA_TOOLS
-	FString Style;
-	if (FSimAppOptions::Get().CarPanel.Read(Style))
-	{
-		Host.Screen.HudModel->CarPanelStyle = Style.Equals(TEXT("a"), ESearchCase::IgnoreCase) ? ECarPanelStyle::A
-			: Style.Equals(TEXT("b"), ESearchCase::IgnoreCase) ? ECarPanelStyle::B : ECarPanelStyle::Old;
-	}
-#endif
-}
-
 bool FRaceSpectatorQa::RunSelfTests()
 {
 	if (FSimAppOptions::Get().bDirectorTest)
@@ -790,6 +778,40 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunHudReportStep(const FString& 
 			}
 			Line += TEXT("\n");
 			FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+		}
+	}
+	else if (Op == TEXT("carpanel"))
+	{
+		// The panel's words beside the recorded values they were made from, for one comparison.
+		FString Out;
+		const int64 I = Host.Playback.ShownFrame();
+		if (FSimAppOptions::Get().BoardReport.Read(Out) && I >= 0)
+		{
+			Host.HudDesk.UpdateHud();
+			const FHudModel& M = *Host.Screen.HudModel;
+			const FCarPanelData& P = M.Car;
+			const FSimFrame& F = Host.Playback.Recording->Get(I);
+			const FSimFrame& Step = Host.Playback.Recording->Get(I - I % (SimFrameHz / 10));
+			const int32 Index = FindCarIndex(F, static_cast<uint32>(M.MapFocusCar));
+			if (Index >= 0)
+			{
+				FString Line = FString::Printf(TEXT("%s frame=%lld car=%d shown=[%s|%s|%s|gap %s|int %s|kmh %s|gear %s|rpm %s|last %s|best %s|cur %s|%s|%s]"),
+					*Arg, I, M.MapFocusCar + 1, *P.Position.Text.ToString(), *P.Model.Text.ToString(), *P.Driver.Text.ToString(),
+					*P.Gap.Text.ToString(), *P.Interval.Text.ToString(), *P.Speed.Text.ToString(), *P.Gear.Text.ToString(), *P.Rpm.Text.ToString(),
+					*P.Last.Text.ToString(), *P.Best.Text.ToString(), *P.Current.Text.ToString(),
+					*P.Compound.Text.ToString().Replace(TEXT("\n"), TEXT(" ")), *P.Fuel.Text.ToString());
+				Line += FString::Printf(TEXT(" record=[kmh %.3f|gear %d|rpm %.3f|stops %u|stint_laps %u|fuel %.3f] tyres="),
+					3.6 * Step.Status[Index].speed_mps, F.Gear[Index], Step.EngineRpm[Index], Step.Status[Index].stops,
+					Step.Status[Index].stint_laps, Step.Status[Index].fuel_kg);
+				for (int32 W = 0; W < 4; ++W)
+				{
+					Line += FString::Printf(TEXT(" %s/%d/%d/%d"), *P.Tyres[W].Both.Text.ToString(), Step.TyreTempC[Index][W],
+						Step.TyreRemainPct[Index][W], static_cast<int32>(P.Tyres[W].Band));
+				}
+				const SimTyreWindow& Window = Host.Playback.Recording->TyreWindow[Index];
+				Line += FString::Printf(TEXT(" window=%.1f-%.1f/+%.1f\n"), Window.t_opt_c, Window.d_t_cold_c, Window.d_t_hot_c);
+				FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+			}
 		}
 	}
 	else return EScriptStep::Unknown;

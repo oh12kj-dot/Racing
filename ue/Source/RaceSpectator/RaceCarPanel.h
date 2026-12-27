@@ -3,9 +3,6 @@
 #include "CoreMinimal.h"
 #include "SimRecording.h"
 
-/** -SimAppCarPanel= (check only, until a proposal is chosen). */
-enum class ECarPanelStyle : uint8 { Old, A, B };
-
 /** A line of the panel. The FText is remade only when its value changes. */
 struct FCarPanelText
 {

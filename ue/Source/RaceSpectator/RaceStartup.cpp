@@ -223,7 +223,6 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	if (!PrepareCars(Inputs.SpecJson, Plan.Mixed)) return;
 	Host.Facts.ResetFacts();
 	ResetViews();
-	Host.Qa.ApplyHudCheckOptions();
 	if (Host.Qa.RunSelfTests()) return;
 	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.

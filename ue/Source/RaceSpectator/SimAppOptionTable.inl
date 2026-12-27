@@ -162,7 +162,6 @@ SIMAPP_VALUE(BroadcastIntroCapture, FString, "SimAppBroadcastIntroCapture=", Che
 SIMAPP_VALUE(BroadcastIntroReport, FString, "SimAppBroadcastIntroReport=", Check, "なし", "2026-12-13", "", "導入画面の記録の出力先")
 SIMAPP_VALUE(BroadcastReport, FString, "SimAppBroadcastReport=", Check, "なし", "2026-12-12", "", "中継の内容の記録の出力先")
 SIMAPP_VALUE(CockpitMouseReport, FString, "SimAppCockpitMouseReport=", Check, "なし", "2026-12-12", "", "運転席視点のマウス操作の記録の出力先")
-SIMAPP_VALUE(CarPanel, FString, "SimAppCarPanel=", Check, "old", "2026-12-27", "", "検証用、第2段で消す。車パネルの案（old / a / b）。Shipping では効かない")
 SIMAPP_SWITCH(bDebugVenue, "SimAppDebugVenue", Check, "2026-12-12", "", "会場の壁を検査用の色で描く")
 SIMAPP_SWITCH(bDirectorTest, "SimAppDirectorTest", Check, "2026-12-09", "", "自動カメラの規則の自己試験をして終わる")
 SIMAPP_SWITCH(bDisplayPresetTest, "SimAppDisplayPresetTest", Check, "2026-12-13", "", "画面サイズの選択の自己試験")

@@ -237,7 +237,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 			[
 				SNew(SBox)
 				.Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bPanelVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
-				[RaceHudCarPanel::Make(Model.ToSharedRef(), MakeCarPanel())]
+				[RaceHudCarPanel::Make(Model.ToSharedRef())]
 			]
 		]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,55.f,24.f,0.f)
@@ -650,94 +650,6 @@ TSharedRef<SWidget> SRaceHud::MakeStandings()
 	return SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(10.f, 7.f))
 		.Visibility_Lambda([M]() { return M->bShowBoard && !M->SeriesTitle.IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 		[Lines];
-}
-
-TSharedRef<SWidget> SRaceHud::MakeCarPanel()
-{
-	const TSharedPtr<FHudModel> M = Model;
-	auto Line = [M](FString FHudModel::* Member, int32 Size, FLinearColor Color)
-	{
-		return SNew(STextBlock).Font(Font(Size)).ColorAndOpacity(Color)
-			.Text_Lambda([Ptr = M.Get(), Member]() { return FText::FromString(Ptr->*Member); });
-	};
-	// Sector, tyre and fuel lines belong to the full view.
-	auto Detail = [M, &Line](FString FHudModel::* Member, int32 Size, FLinearColor Color)
-	{
-		return SNew(SBox)
-			.Visibility_Lambda([Ptr = M.Get()]() { return Ptr->bTowerExpanded ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
-			[Line(Member, Size, Color)];
-	};
-	auto PedalBar = [M](const TCHAR* Label, float FHudModel::* Member, FLinearColor Fill)
-	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
-			[
-				SNew(SBox).WidthOverride(34.f)
-				[
-					SNew(STextBlock).Font(Font(10, true)).ColorAndOpacity(DimColor).Text(FText::FromString(Label))
-				]
-			]
-			+ SHorizontalBox::Slot().AutoWidth()
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot()
-				[
-					SNew(SBox).WidthOverride(120.f).HeightOverride(8.f)
-					[
-						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
-						.ColorAndOpacity(FLinearColor(0.16f, 0.17f, 0.18f, 1.f))
-						.Visibility(EVisibility::HitTestInvisible)
-					]
-				]
-				+ SOverlay::Slot()
-				[
-					SNew(SBox).HeightOverride(8.f)
-					.WidthOverride_Lambda([Ptr = M.Get(), Member]() { return 120.f * FMath::Clamp(Ptr->*Member, 0.f, 1.f); })
-					[
-						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
-						.ColorAndOpacity(Fill)
-						.Visibility(EVisibility::HitTestInvisible)
-					]
-				]
-			];
-	};
-
-	return SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(10.f, 7.f))
-	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			Line(&FHudModel::PanelTitle, 14, FocusColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
-		[
-			Line(&FHudModel::PanelLapText, 13, TextColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
-		[
-			Detail(&FHudModel::PanelSectorText, 12, TextColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
-		[
-			Detail(&FHudModel::PanelTyreText, 12, TextColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
-		[
-			Detail(&FHudModel::PanelFuelText, 12, TextColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
-		[
-			Line(&FHudModel::PanelTeleText, 13, TextColor)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
-		[
-			PedalBar(TEXT("THR"), &FHudModel::PanelThrottle, FLinearColor(0.25f, 0.8f, 0.3f, 1.f))
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
-		[
-			PedalBar(TEXT("BRK"), &FHudModel::PanelBrake, FLinearColor(0.9f, 0.2f, 0.15f, 1.f))
-		]
-	];
 }
 
 TSharedRef<SWidget> SRaceHud::MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color)

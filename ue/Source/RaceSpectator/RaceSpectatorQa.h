@@ -13,8 +13,6 @@ public:
 	enum class EScriptStep : uint8 { Unknown, Done, Repeat };
 
 	bool RunSelfTests();
-	/** -SimAppCarPanel=old|a|b, until a proposal is chosen. */
-	void ApplyHudCheckOptions();
 	bool TickMenuTestReport();
 	void BeginMenuTestReport();
 	void TickMenuTests();

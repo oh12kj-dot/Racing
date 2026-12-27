@@ -6,6 +6,6 @@ struct FHudModel;
 
 namespace RaceHudCarPanel
 {
-	/** The car panel in the style the model asks for: the old widget, or proposal A or B, which read Model->Car only. */
-	TSharedRef<SWidget> Make(TSharedRef<FHudModel> Model, TSharedRef<SWidget> Old);
+	/** The car panel; it reads Model->Car, and follows the playback bar (Model->ControlsOpacity). */
+	TSharedRef<SWidget> Make(TSharedRef<FHudModel> Model);
 }

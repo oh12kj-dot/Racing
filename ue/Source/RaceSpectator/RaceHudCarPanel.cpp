@@ -1,5 +1,6 @@
-// The car panel: two proposals on the same data. Text is at least 14 pt at 1080p; the column is as wide as the tower
-// (338 px compact), so nothing here may ask for more than that.
+// The car panel under the timing tower. It follows the playback bar: everything while the viewer is using the app, and
+// only the name, speed and tyres once the bar has faded. Text is at least 14 pt at 1080p; the column is as wide as the
+// tower (338 px compact), so nothing here may ask for more than that.
 #include "RaceHudCarPanel.h"
 #include "RaceHud.h"
 
@@ -175,7 +176,7 @@ namespace
 		/** A tyre: its temperature band as the colour, the numbers on it. */
 		TSharedRef<SWidget> Tyre(int32 Wheel, TSharedRef<SWidget> Content) const
 		{
-			return SNew(SBorder).BorderImage(Plain()).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(4.f, 0.f))
+			return SNew(SBorder).BorderImage(Plain()).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(3.f, 0.f))
 				.BorderBackgroundColor_Lambda([Keep = Model, P = &D->Tyres[Wheel]]()
 				{
 					switch (P->Band)
@@ -200,114 +201,70 @@ namespace
 		}
 	};
 
-	/** Proposal A: about today's size, in clear rows. */
-	TSharedRef<SWidget> MakeA(const FBuilder& B)
+	/** A tyre with its place on the car. Two lines when tall; one line when the panel has to be short. */
+	TSharedRef<SWidget> Wheel(const FBuilder& B, int32 Index)
 	{
-		FCarPanelData* D = B.D;
-		auto Cell = [&B, D](int32 Wheel)
-		{
-			return SNew(SBox).HeightOverride(26.f)
+		static const TCHAR* const Places[4] = {TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR")};
+		const FCarPanelTyre& T = B.D->Tyres[Index];
+		auto Tall = [M = B.Model]() { return M->ControlsOpacity > 0.f && !M->bTowerExpanded; };
+		auto Place = [Index]() { return SNew(STextBlock).Font(Font(14)).ColorAndOpacity(White).Text(FText::FromString(Places[Index])); };
+		return SNew(SBox).WidthOverride(120.f)
+			.HeightOverride_Lambda([Tall]() { return FOptionalSize(Tall() ? 50.f : 26.f); })
 			[
-				B.Tyre(Wheel, B.Text(D->Tyres[Wheel].Both, 14, true))
-			];
-		};
-		auto Axle = [&Cell](int32 Left, int32 Right)
-		{
-			return SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 2.f, 0.f)[Cell(Left)]
-				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(2.f, 0.f, 0.f, 0.f)[Cell(Right)];
-		};
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[B.Header(15, 18)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f)[B.Pair(TEXT("GAP"), D->Gap, 15)]
-				+ SHorizontalBox::Slot().FillWidth(1.f)[B.Pair(TEXT("INT"), D->Interval, 15)]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[B.Laps()]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 10.f, 0.f)
-				[
-					SNew(SBox).WidthOverride(40.f).HeightOverride(42.f)
-					[
-						SNew(SBorder).BorderImage(Plain()).BorderBackgroundColor(Srgb(58, 62, 68))
-						.HAlign(HAlign_Center).VAlign(VAlign_Center)[B.Text(D->Gear, 26, true, Yellow)]
-					]
-				]
-				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
-						[SNew(SBox).WidthOverride(58.f).HAlign(HAlign_Right)[B.Text(D->Speed, 22, true)]]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(5.f, 0.f, 0.f, 3.f)[B.Label(TEXT("km/h"))]
-						+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 5.f, 2.f)
-						[B.Text(D->Rpm, 16)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 3.f)[B.Label(TEXT("rpm"))]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[B.Gauge(&D->RpmFraction, 8.f, White, true)]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[B.Pedals(7.f)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 10.f, 0.f)
-				[SNew(SBox).WidthOverride(100.f)[B.Text(D->Compound, 14, false, Dim)]]
-				+ SHorizontalBox::Slot().FillWidth(1.f)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Axle(0, 1)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Axle(2, 3)]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight()[B.SectorsAndFuel()];
-	}
-
-	/** Proposal B: as on a broadcast, large numbers and a large tyre picture. */
-	TSharedRef<SWidget> MakeB(const FBuilder& B)
-	{
-		FCarPanelData* D = B.D;
-		// Compact: temperature above, percent below. All cars shown: one line, so the panel stays on the screen.
-		auto Tile = [&B, D](int32 Wheel)
-		{
-			return SNew(SBox).WidthOverride(100.f)
-			.HeightOverride_Lambda([M = B.Model]() { return FOptionalSize(M->bTowerExpanded ? 28.f : 50.f); })
-			[
-				B.Tyre(Wheel,
+				B.Tyre(Index,
 					SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda([M = B.Model]() { return M->bTowerExpanded ? 1 : 0; })
+					.WidgetIndex_Lambda([Tall]() { return Tall() ? 0 : 1; })
 					+ SWidgetSwitcher::Slot()
 					[
 						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[B.Text(D->Tyres[Wheel].Temp, 18, true)]
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[B.Text(D->Tyres[Wheel].Remain, 14)]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)[Place()]
+							+ SHorizontalBox::Slot().AutoWidth()[B.Text(T.Temp, 18, true)]
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[B.Text(T.Remain, 14)]
 					]
-					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[B.Text(D->Tyres[Wheel].Both, 14, true)])
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 5.f, 0.f)[Place()]
+						+ SHorizontalBox::Slot().AutoWidth()[B.Text(T.Both, 14, true)]
+					])
 			];
-		};
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[B.Header(16, 20)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+	}
+
+	/** A part that is there only while the playback bar is, and fades with it. */
+	TSharedRef<SWidget> WithBar(const FBuilder& B, TSharedRef<SWidget> Content)
+	{
+		return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("NoBorder")).Padding(0.f)
+			.Visibility_Lambda([M = B.Model]() { return M->ControlsOpacity > 0.f ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			.ColorAndOpacity_Lambda([M = B.Model]() { return FLinearColor(1.f, 1.f, 1.f, M->ControlsOpacity); })
+			[Content];
+	}
+
+	/** Gear and speed large, with the two gaps beside them. */
+	TSharedRef<SWidget> SpeedRow(const FBuilder& B)
+	{
+		FCarPanelData* D = B.D;
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[SNew(SBox).WidthOverride(48.f).HAlign(HAlign_Center)[B.Text(D->Gear, 40, true, Yellow)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[SNew(SBox).WidthOverride(100.f).HAlign(HAlign_Right)[B.Text(D->Speed, 38, true)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(5.f, 0.f, 0.f, 9.f)[B.Label(TEXT("km/h"))]
+			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[SNew(SBox).WidthOverride(48.f).HAlign(HAlign_Center)[B.Text(D->Gear, 40, true, Yellow)]]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[SNew(SBox).WidthOverride(100.f).HAlign(HAlign_Right)[B.Text(D->Speed, 38, true)]]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(5.f, 0.f, 0.f, 9.f)[B.Label(TEXT("km/h"))]
-				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).VAlign(VAlign_Center)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[B.Pair(TEXT("GAP"), D->Gap, 15)]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[B.Pair(TEXT("INT"), D->Interval, 15)]
-				]
-			]
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[B.Pair(TEXT("GAP"), D->Gap, 15)]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[B.Pair(TEXT("INT"), D->Interval, 15)]
+			];
+	}
+
+	TSharedRef<SWidget> RpmAndPedals(const FBuilder& B)
+	{
+		FCarPanelData* D = B.D;
+		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
@@ -316,42 +273,41 @@ namespace
 				[SNew(SBox).WidthOverride(64.f).HAlign(HAlign_Right)[B.Text(D->Rpm, 16, true)]]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 0.f, 0.f)[B.Label(TEXT("rpm"))]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[B.Pedals(6.f)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Tile(0)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Tile(2)]
-				]
-				+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				[B.Text(D->Compound, 14, false, Dim)]
-				+ SHorizontalBox::Slot().AutoWidth()
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Tile(1)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Tile(3)]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)[B.Laps()]
-			+ SVerticalBox::Slot().AutoHeight()[B.SectorsAndFuel()];
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[B.Pedals(6.f)];
+	}
+
+	/** The four tyres where they are on the car, with the compound between them. */
+	TSharedRef<SWidget> Tyres(const FBuilder& B)
+	{
+		auto Side = [&B](int32 Front, int32 Rear)
+		{
+			return SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Wheel(B, Front)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Wheel(B, Rear)];
+		};
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Side(0, 2)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[B.Text(B.D->Compound, 14, false, Dim)]
+			+ SHorizontalBox::Slot().AutoWidth()[Side(1, 3)];
+	}
+
+	TSharedRef<SWidget> Rows(const FBuilder& B)
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[B.Header(16, 20)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)[SpeedRow(B)]
+			+ SVerticalBox::Slot().AutoHeight()[WithBar(B, RpmAndPedals(B))]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Tyres(B)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)[WithBar(B, B.Laps())]
+			+ SVerticalBox::Slot().AutoHeight()[WithBar(B, B.SectorsAndFuel())];
 	}
 }
 
-TSharedRef<SWidget> RaceHudCarPanel::Make(TSharedRef<FHudModel> Model, TSharedRef<SWidget> Old)
+TSharedRef<SWidget> RaceHudCarPanel::Make(TSharedRef<FHudModel> Model)
 {
 	const FBuilder Builder(Model);
 	// MaxDesiredWidth keeps the panel from widening the column; the column still stretches it to the tower's width.
-	auto Framed = [](TSharedRef<SWidget> Content) -> TSharedRef<SWidget>
-	{
-		return SNew(SBox).MaxDesiredWidth(PanelWidth)
-		[SNew(SBorder).BorderImage(Back()).Padding(FMargin(10.f, 8.f))[Content]];
-	};
-	return SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([Model]() { return static_cast<int32>(Model->CarPanelStyle); })
-		+ SWidgetSwitcher::Slot()[Old]
-		+ SWidgetSwitcher::Slot()[Framed(MakeA(Builder))]
-		+ SWidgetSwitcher::Slot()[Framed(MakeB(Builder))];
+	return SNew(SBox).MaxDesiredWidth(PanelWidth)
+		[SNew(SBorder).BorderImage(Back()).Padding(FMargin(10.f, 8.f))[Rows(Builder)]];
 }

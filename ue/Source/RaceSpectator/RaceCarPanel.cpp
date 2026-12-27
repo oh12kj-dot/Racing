@@ -44,7 +44,7 @@ namespace
 		const uint32 TyreLap = S.stops == 0 ? FMath::Max(1u, S.stint_laps) : S.stint_laps + 1;
 		const TCHAR* Name = S.compound_id == 1 ? TEXT("MEDIUM") : S.compound_id == 2 ? TEXT("RAIN") : S.compound_id == 3 ? TEXT("ROAD") : TEXT("TYRE");
 		Out.Compound.Set((static_cast<int64>(S.compound_id) << 32) | TyreLap,
-			[Name, TyreLap]() { return FString::Printf(TEXT("%s\nTYRE LAP %u"), Name, TyreLap); });
+			[Name, TyreLap]() { return FString::Printf(TEXT("%s\n%u %s"), Name, TyreLap, TyreLap == 1 ? TEXT("LAP") : TEXT("LAPS")); });
 	}
 }
 
