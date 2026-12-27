@@ -26,6 +26,10 @@
 - KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
 - 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `build/release-trunk/target/app1`（前の版は本体の `target/app1`）のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
 
+## 車パネルの作り直し（2026-12-27、ブランチ `hud-panel-20261227`、KJ の指示で master と配布版へ反映、push なし。重さは未測定）
+
+タワー下のパネルを案 B にした（車名、FL/FR/RL/RR、再生バーと同じく操作後 4 秒だけ全部を表示）。`FSimFrame` に欄、`sim-ffi` に読み出し 2 関数が増えた。[結果](docs/hud/2026-12-27/02-result.md)。
+
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。
 - 雨で車の後ろに残る影は `8c007837` でやり直し（前回の直しは効いていなかった）、助手席から見る水滴は `94155242` で作り直した。KJ の目での確認待ち。GT3 の助手席は約 +0.6 ms（上限 +0.3 を超えうる、KJ 受け入れ済み。混雑中の値）。

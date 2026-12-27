@@ -1,4 +1,5 @@
 #include "RaceGarageRoom.h"
+#include "RaceCarPanel.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -224,12 +225,9 @@ FText FRaceGarageRoom::GarageTitle() const
 {
     if (!GarageSlots.IsValidIndex(GarageIndex)) return FText::GetEmpty();
     const int32 Slot = GarageSlots[GarageIndex];
-    if (Host.Run.bRoadRace)
-    {
-        const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
-        return FText::FromString(RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport"));
-    }
-    return FText::FromString(FString::Printf(TEXT("%s  /  CAR %d"), Host.Run.bFormulaRace ? TEXT("Formula AX-26") : GT3Roster::DisplayName(Host.Field.GT3Cockpit.BodyStyle(Slot)), Slot+1));
+    const bool bGT3 = !Host.Run.bRoadRace && !Host.Run.bFormulaRace;
+    const FString Name = RaceCarPanel::ModelName(Host.Run.bRoadRace, Host.Run.bFormulaRace, Slot, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Slot) : INDEX_NONE);
+    return FText::FromString(Host.Run.bRoadRace ? Name : FString::Printf(TEXT("%s  /  CAR %d"), *Name, Slot+1));
 }
 
 FText FRaceGarageRoom::GarageDetail() const

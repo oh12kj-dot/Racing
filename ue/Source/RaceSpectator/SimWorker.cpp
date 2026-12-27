@@ -86,6 +86,7 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_engine_rpm"), Rc); return false; }
 	Rc = sim_race_gears(Race, F->Gear, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_gears"), Rc); return false; }
+	if (!RecordTyres(Race, *F)) { return false; }
 	for (uint32 C=0; C<F->CarCount; ++C)
 	{
 		const bool bRacing=F->SimTick>=F->GreenTick && F->Status[C].run_state==SIM_RUN_RUNNING;
@@ -96,6 +97,29 @@ bool FSimWorker::RecordFrame(SimRace* Race)
     RecordGrime(Race,*F);
 	Recording.Publish();
 	return ReadPasses(Race) && (!Inputs.bStopAtFieldFinish || !FieldFinish.Add(*F));
+}
+
+/** The four tyres of every car, rounded to what the screen shows; the compound windows once a race. */
+bool FSimWorker::RecordTyres(SimRace* Race, FSimFrame& F)
+{
+	uint32 Written = 0;
+	if (Recording.NumPublished() == 0)
+	{
+		const int32 Rc = sim_race_tyre_windows(Race, Recording.TyreWindow, SimMaxCars, &Written);
+		if (Rc != SIM_OK || Written != F.CarCount) { SetError(TEXT("sim_race_tyre_windows"), Rc); return false; }
+	}
+	SimTyreState Tyres[SimMaxCars * 4];
+	const int32 Rc = sim_race_tyres(Race, Tyres, SimMaxCars * 4, &Written);
+	if (Rc != SIM_OK || Written != F.CarCount * 4) { SetError(TEXT("sim_race_tyres"), Rc); return false; }
+	for (uint32 I = 0; I < Written; ++I)
+	{
+		const SimTyreState& T = Tyres[I];
+		F.TyreTempC[I / 4][I % 4] = FMath::IsFinite(T.temp_c)
+			? static_cast<int16>(FMath::Clamp(FMath::RoundToInt(T.temp_c), -100, 1000)) : SimNoTyreTemp;
+		F.TyreRemainPct[I / 4][I % 4] = FMath::IsFinite(T.wear)
+			? static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(100.0 * (1.0 - T.wear)), 0, 100)) : SimNoTyreRemain;
+	}
+	return true;
 }
 
 void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)

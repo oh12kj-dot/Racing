@@ -1525,6 +1525,125 @@ pub mod ffi {
         })
     }
 
+    /// One tyre as the simulation holds it (display only). NaN when the car has no consumables model.
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimTyreState {
+        /// Tyre temperature, degrees Celsius.
+        pub temp_c: f64,
+        /// Wear: 0 = new, 1 = end of design life.
+        pub wear: f64,
+        /// Grip factor at the end of the last step.
+        pub grip_factor: f64,
+    }
+
+    /// Temperature window of a car's compound. NaN when the car has no compound.
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimTyreWindow {
+        /// Temperature of most grip, degrees Celsius.
+        pub t_opt_c: f64,
+        /// Width of the window below the optimum.
+        pub d_t_cold_c: f64,
+        /// Width of the window above the optimum.
+        pub d_t_hot_c: f64,
+    }
+
+    /// The four tyres of each car, in vehicle-ID order and within a car FL, FR, RL, RR.
+    /// Read only. `cap` and `written` count tyres (four for each car).
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_wheel_poses`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_tyres(
+        race: *const SimRace,
+        out: *mut SimTyreState,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let vehicles = unsafe { &*race }.inner.world().vehicles();
+            let n = (vehicles.len() * 4).min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for i in 0..n {
+                let tyre = match vehicles[i / 4].vehicle.state().consumables.as_ref() {
+                    Some(c) => SimTyreState {
+                        temp_c: c.tyres[i % 4].temp_c,
+                        wear: c.tyres[i % 4].wear,
+                        grip_factor: c.tyres[i % 4].grip_factor,
+                    },
+                    None => SimTyreState {
+                        temp_c: f64::NAN,
+                        wear: f64::NAN,
+                        grip_factor: f64::NAN,
+                    },
+                };
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { ptr::write(out.add(i), tyre) };
+            }
+            if !written.is_null() {
+                // SAFETY: 呼び出し側契約により `written` は書き込み可能な `u32` 1 個分。
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
+    }
+
+    /// The temperature window of each car's compound, in vehicle-ID order. Read only.
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_tyre_windows(
+        race: *const SimRace,
+        out: *mut SimTyreWindow,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let vehicles = unsafe { &*race }.inner.world().vehicles();
+            let n = vehicles.len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for (i, entry) in vehicles.iter().take(n).enumerate() {
+                let window = match entry.vehicle.compound() {
+                    Some(c) => SimTyreWindow {
+                        t_opt_c: c.t_opt_c,
+                        d_t_cold_c: c.d_t_cold_c,
+                        d_t_hot_c: c.d_t_hot_c,
+                    },
+                    None => SimTyreWindow {
+                        t_opt_c: f64::NAN,
+                        d_t_cold_c: f64::NAN,
+                        d_t_hot_c: f64::NAN,
+                    },
+                };
+                // SAFETY: 呼び出し側契約により `out` は `cap` 個分の書き込み可能領域で、`i < n <= cap`。
+                unsafe { ptr::write(out.add(i), window) };
+            }
+            if !written.is_null() {
+                // SAFETY: 呼び出し側契約により `written` は書き込み可能な `u32` 1 個分。
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
+    }
+
     /// Analogue pedal values applied to the last simulation tick.
     #[repr(C)]
     #[derive(Debug, Clone, Copy)]
@@ -1575,6 +1694,19 @@ pub mod ffi {
     #[cfg(test)]
     pub(crate) fn pit_entry_laps_snapshot(race: *const SimRace) -> Vec<u32> {
         unsafe { &*race }.inner.pit_entry_laps()
+    }
+
+    /// Test-only: the tyre values as the simulation holds them (temperature, wear, grip).
+    #[cfg(test)]
+    pub(crate) fn tyre_snapshot(race: *const SimRace) -> Vec<[f64; 3]> {
+        unsafe { &*race }
+            .inner
+            .world()
+            .vehicles()
+            .iter()
+            .flat_map(|e| e.vehicle.state().consumables.unwrap().tyres)
+            .map(|t| [t.temp_c, t.wear, t.grip_factor])
+            .collect()
     }
 
     /// Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
@@ -2294,11 +2426,28 @@ mod race_tests {
             floats.as_mut_ptr(),
         );
         let (ints, order, pedals) = (ints.as_mut_ptr(), order.as_mut_ptr(), pedals.as_mut_ptr());
+        let mut tyres = vec![
+            SimTyreState {
+                temp_c: 0.0,
+                wear: 0.0,
+                grip_factor: 0.0
+            };
+            96
+        ];
+        let mut windows = vec![
+            SimTyreWindow {
+                t_opt_c: 0.0,
+                d_t_cold_c: 0.0,
+                d_t_hot_c: 0.0
+            };
+            24
+        ];
+        let (tyres, windows) = (tyres.as_mut_ptr(), windows.as_mut_ptr());
         let (status, passes) = (
             status.as_mut_ptr().cast::<SimCarStatus>(),
             passes.as_mut_ptr(),
         );
-        let calls: [(&str, Box<dyn Fn() -> i32>); 13] = unsafe {
+        let calls: [(&str, Box<dyn Fn() -> i32>); 15] = unsafe {
             [
                 (
                     "surfaces",
@@ -2346,6 +2495,14 @@ mod race_tests {
                     "passes",
                     Box::new(move || sim_race_passes(race, passes, 4, n)),
                 ),
+                (
+                    "tyres",
+                    Box::new(move || sim_race_tyres(race, tyres, 96, n)),
+                ),
+                (
+                    "tyre_windows",
+                    Box::new(move || sim_race_tyre_windows(race, windows, 24, n)),
+                ),
             ]
         };
         for (name, call) in &calls {
@@ -2364,6 +2521,62 @@ mod race_tests {
         assert_eq!(last_error(), "injected test panic");
         // The handle is still usable after a caught panic.
         assert_eq!(unsafe { sim_race_step(race, 2) }, SIM_OK);
+        unsafe { sim_race_destroy(race) };
+    }
+
+    /// The tyre queries copy the values the simulation holds, four tyres a car in FL, FR, RL, RR order.
+    #[test]
+    fn tyre_queries_copy_the_simulation_values() {
+        let (t, s, p) = cstrings();
+        let mut race: *mut SimRace = ptr::null_mut();
+        let st = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        assert_eq!(
+            unsafe {
+                sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut race)
+            },
+            SIM_OK
+        );
+        assert_eq!(unsafe { sim_race_step(race, 600) }, SIM_OK);
+        let empty = SimTyreState {
+            temp_c: 0.0,
+            wear: 0.0,
+            grip_factor: 0.0,
+        };
+        let mut tyres = vec![empty; 96];
+        let mut windows = vec![
+            SimTyreWindow {
+                t_opt_c: 0.0,
+                d_t_cold_c: 0.0,
+                d_t_hot_c: 0.0
+            };
+            24
+        ];
+        let mut n = 0u32;
+        assert_eq!(
+            unsafe { sim_race_tyres(race, tyres.as_mut_ptr(), 96, &mut n) },
+            SIM_OK
+        );
+        assert_eq!(n, 96);
+        let want = tyre_snapshot(race);
+        assert_eq!(want.len(), 96);
+        for (i, (got, want)) in tyres.iter().zip(&want).enumerate() {
+            let got = [got.temp_c, got.wear, got.grip_factor];
+            assert_eq!(got.map(f64::to_bits), want.map(f64::to_bits), "tyre {i}");
+        }
+        assert_eq!(
+            unsafe { sim_race_tyre_windows(race, windows.as_mut_ptr(), 24, &mut n) },
+            SIM_OK
+        );
+        assert_eq!(n, 24);
+        assert_eq!(windows[0].t_opt_c, 90.0);
+        assert_eq!(
+            unsafe { sim_race_tyres(race, ptr::null_mut(), 96, &mut n) },
+            SIM_ERR_NULL_OUTPUT
+        );
+        assert_eq!(
+            unsafe { sim_race_tyre_windows(ptr::null(), windows.as_mut_ptr(), 24, &mut n) },
+            SIM_ERR_NULL_HANDLE
+        );
         unsafe { sim_race_destroy(race) };
     }
 
