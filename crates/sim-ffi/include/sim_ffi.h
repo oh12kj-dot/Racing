@@ -448,6 +448,42 @@ typedef struct SimCarStatus {
 } SimCarStatus;
 
 /**
+ * One tyre as the simulation holds it (display only). NaN when the car has no consumables model.
+ */
+typedef struct SimTyreState {
+    /**
+     * Tyre temperature, degrees Celsius.
+     */
+    double temp_c;
+    /**
+     * Wear: 0 = new, 1 = end of design life.
+     */
+    double wear;
+    /**
+     * Grip factor at the end of the last step.
+     */
+    double grip_factor;
+} SimTyreState;
+
+/**
+ * Temperature window of a car's compound. NaN when the car has no compound.
+ */
+typedef struct SimTyreWindow {
+    /**
+     * Temperature of most grip, degrees Celsius.
+     */
+    double t_opt_c;
+    /**
+     * Width of the window below the optimum.
+     */
+    double d_t_cold_c;
+    /**
+     * Width of the window above the optimum.
+     */
+    double d_t_hot_c;
+} SimTyreWindow;
+
+/**
  * Analogue pedal values applied to the last simulation tick.
  */
 typedef struct SimPedals {
@@ -769,6 +805,31 @@ int32_t sim_race_contact_power_loss(const struct SimRace *race,
                                     double *out,
                                     uint32_t cap,
                                     uint32_t *written);
+
+/**
+ * The four tyres of each car, in vehicle-ID order and within a car FL, FR, RL, RR.
+ * Read only. `cap` and `written` count tyres (four for each car).
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_wheel_poses`.
+ */
+
+int32_t sim_race_tyres(const struct SimRace *race,
+                       struct SimTyreState *out,
+                       uint32_t cap,
+                       uint32_t *written);
+
+/**
+ * The temperature window of each car's compound, in vehicle-ID order. Read only.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_car_status`.
+ */
+
+int32_t sim_race_tyre_windows(const struct SimRace *race,
+                              struct SimTyreWindow *out,
+                              uint32_t cap,
+                              uint32_t *written);
 
 /**
  * Engine speed in rpm for each car, in vehicle-ID order.
