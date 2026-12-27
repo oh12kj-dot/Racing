@@ -829,7 +829,7 @@ GameMode は約 410 行。役割ごとに読め、別々の作業が別々のフ
 ## ADR-0018: レースの構成を 1 件のデータにし、Pb2Config と顔ぶれへの写しを Rust に置く（2026-12-27）
 
 - **Date**: 2026-12-27
-- **Status**: PROPOSED（独立した点検の前）
+- **Status**: PROPOSED（独立した点検の再確認中）
 
 ### Current State
 レースの形は、UE の `StartRace`、起動オプション、FFI の `config_from_setup`、`RaceSession` の中の 5・8 周の分かれ道に分かれて決まる。画面で選べるのはクラス、5 / 8 周、天気、ダメージ、シリーズだけで、保存されない。
