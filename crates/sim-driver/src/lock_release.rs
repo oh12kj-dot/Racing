@@ -52,6 +52,24 @@ pub(crate) fn release_rear(
     }
 }
 
+/// Racecraft v2 (contract 3.5 G): a slide from this sideslip on [rad] (some GT3 cars corner at
+/// 0.45, but without wheelspin) ...
+pub(crate) const SLIDE_RAD: f64 = 0.20;
+/// ... held on the throttle: the rear wheels spin by more than this.
+pub(crate) const SLIDE_SPIN: f64 = 0.10;
+/// Pedal scale while the driver eases off.
+pub(crate) const SLIDE_LIFT: f64 = 0.30;
+
+/// The throttle counterpart of [`release_rear`]: wheels that spin in a slide have no side force
+/// left, so the driver eases off until they grip. Never more than `throttle`.
+pub(crate) fn ease_throttle(perceived_spin: f64, sideslip: f64, throttle: f64) -> f64 {
+    if perceived_spin > SLIDE_SPIN && sideslip.abs() > SLIDE_RAD {
+        throttle.min(SLIDE_LIFT * throttle)
+    } else {
+        throttle
+    }
+}
+
 /// Delay line (ring buffer) + release rule. Deterministic, no RNG.
 pub(crate) struct LockRelease {
     /// `ring[head]` is the newest sample, `ring[(head + N - k) % N]` the one pushed `k`
@@ -154,6 +172,20 @@ mod tests {
                 assert!((out - 0.63).abs() < 1e-12, "tick {k}: {out}");
             }
         }
+    }
+
+    #[test]
+    fn the_throttle_is_eased_only_in_a_slide_with_spinning_wheels() {
+        let full = 0.5;
+        // A slide without wheelspin, and wheelspin while the car runs straight, stay as they are.
+        assert_eq!(ease_throttle(0.0, 0.45, full), full);
+        assert_eq!(ease_throttle(0.3, 0.05, full), full);
+        for side in [-0.45, 0.45] {
+            assert_eq!(ease_throttle(0.2, side, full), SLIDE_LIFT * full);
+        }
+        // The braking slip of a locked wheel is negative: never the throttle's.
+        assert_eq!(ease_throttle(-1.0, 0.45, full), full);
+        assert_eq!(ease_throttle(0.2, 0.45, 0.0), 0.0);
     }
 
     #[test]

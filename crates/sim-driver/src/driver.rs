@@ -503,6 +503,8 @@ pub struct Driver {
     /// Controller brake only; draws no random numbers.
     lock_release: LockRelease,
     rear_lock: LockRelease,
+    /// ... and of the rear wheels spinning.
+    rear_spin: LockRelease,
     /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
     rejoin: Rejoin,
     /// The pit stop machine (Phase 6B). Inert without an instruction.
@@ -664,6 +666,7 @@ impl Driver {
             controller,
             lock_release: LockRelease::new(),
             rear_lock: LockRelease::new(),
+            rear_spin: LockRelease::new(),
             rejoin: Rejoin::default(),
             pit: PitMachine::new(params),
             retire_stop: None,
@@ -2845,6 +2848,11 @@ impl Driver {
             .map(|w| -obs.state.wheels[w as usize].slip_ratio)
             .fold(0.0, f64::max);
         let felt = self.rear_lock.feel(rear_slip);
+        let spin = [WheelIndex::RearLeft, WheelIndex::RearRight]
+            .into_iter()
+            .map(|w| obs.state.wheels[w as usize].slip_ratio)
+            .fold(0.0, f64::max);
+        let spin = self.rear_spin.feel(spin);
         if self.racecraft.on(crate::racecraft::part::BRAKES)
             && view.relative_cars(obs.track).next().is_some()
         {
@@ -2854,6 +2862,8 @@ impl Driver {
                 stabilise.speed,
                 input.brake,
             );
+            input.throttle =
+                crate::lock_release::ease_throttle(spin, stabilise.sideslip, input.throttle);
         }
         pedal_source.record(P::FrontLockRelease, before, &input);
         if let Some(c) = rejoin_cmd {
