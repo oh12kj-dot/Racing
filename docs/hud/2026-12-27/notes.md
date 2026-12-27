@@ -60,3 +60,13 @@ seed はすべて `1812594824`。周回は指定しない（既定の 5 周）�
 - 起動には、基準のコミットから作られた既存の Shipping パッケージ（`build/release-trunk/target/app1/package_Shipping_9be94a38...`、`SOURCE_KEY` が作業フォルダと一致）の中身を `target/hud-panel-20261227/pkg` に写し、exe と `sim_ffi.dll` だけ差し替える（`tools/check/run_checks.py` の quick と同じやり方）。`package_app.ps1` は使わない。元のパッケージは読むだけ。
 - Development 版の画面には UE の警告文（VSM など）が出るので、撮影では `-ExecCmds=DisableAllScreenMessages` を前後とも付ける。
 - 記録: `target/hud-panel-20261227/runs/<連番>_<名前>/` と `runs/index.csv`。
+
+## 第1段の結果
+
+- ダイジェスト: 基準は製品 7 種と SIMAPP S1〜S4 が記録値と一致。変更後は製品の legacy 9000 だけを取り直して一致（`de2849f867ef4b10`）。残りは第2段の最後に取る。
+- メモリ: `frame_bytes` 11,136 → 11,424（+2.6%、上限 5%）。
+- テスト: `cargo test -p sim-ffi` は 26 件合格、2 件は以前から ignore。全体の `cargo test --release` は未実行。
+- 切り替えなしのパネル: 基準の画像と、パネルの範囲で差が 32 を超える画素は 0%。
+- 文字と背景の比: 最低 5.35:1（緑のタイヤの枠の白文字）。
+- 重さ: **未測定**。2 時間待ち、走れた 1 回はほかのセッションのビルドと重なって無効。測定の裏処理は時間の上限で止まった。
+- 独立レビュー（`sim-ffi` の公開関数の追加）: 未実施。第2段で行う。
