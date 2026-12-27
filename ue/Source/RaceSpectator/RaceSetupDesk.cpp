@@ -95,7 +95,8 @@ void FRaceSetupDesk::Remember()
 
 void FRaceSetupDesk::Save()
 {
-	if (!Path.IsEmpty() && !File.Write(Path)) { File.Notice = TEXT("The race setup could not be saved."); }
+	if (Path.IsEmpty()) { return; }
+	File.Notice = File.Write(Path) ? FString() : FString(TEXT("The race setup could not be saved."));
 }
 
 void FRaceSetupDesk::KeepAs(int32 Slot, const FString& Name)

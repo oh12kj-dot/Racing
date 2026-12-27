@@ -208,8 +208,12 @@ uint64 FRaceSeriesDesk::BeginSeriesRace()
     if (bOtherCars)
     {
         // The menu asks before it comes to this; a race from a file cannot. The points are kept beside the new ones.
-        FRaceSetupFile::KeepAside(SeriesFile());
-        FRaceSetupFile::KeepAside(GridFile());
+        if (!FRaceSetupFile::KeepAside(SeriesFile()) || (IFileManager::Get().FileExists(*GridFile()) && !FRaceSetupFile::KeepAside(GridFile())))
+        {
+            UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series has other cars and could not be kept aside: this race does not count"));
+            Series.Reset();
+            return Host.Run.Seed;
+        }
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series has other cars: kept as .bad, a new one starts"));
     }
     if (!bUnderWay || bOtherCars)
