@@ -42,7 +42,7 @@ MAIN = content_lock.main_checkout(REPO)
 CACHE = MAIN / "target/check-cache"
 VISUAL = "tools/diagnostics/visual_check"
 VFX = "tools/diagnostics/course_vfx"
-UE = "ue/Source ue/Config ue/Shaders ue/RaceSpectator.uproject ue/Build/Windows/PipelineCaches tools/ue_build/content-manifest.json"
+UE = "ue/Source ue/Config ue/Shaders ue/RaceSpectator.uproject tools/ue_build/content-manifest.json"
 SIM = "crates assets Cargo.toml Cargo.lock rust-toolchain.toml"
 APP = f"{SIM} {UE} {VISUAL} {VFX}"  # the app, and the tools that start it
 LEVELS = ("quick", "merge", "release")
@@ -388,7 +388,7 @@ def cooked_inputs():
     """What goes into a package besides the C++ and the Rust library."""
     root = REPO / "ue/Content"
     return {"ue/Content": hashlib.sha256("".join(f"{p.relative_to(root)}{p.stat().st_size}{sha(p)}" for p in sorted(root.rglob("*")) if p.is_file()).encode()).hexdigest(),
-            **{p: tree_key(p) for p in ("ue/Config", "ue/Shaders", "ue/RaceSpectator.uproject", "ue/Build/Windows/PipelineCaches", "assets")}}
+            **{p: tree_key(p) for p in ("ue/Config", "ue/Shaders", "ue/RaceSpectator.uproject", "assets")}}
 
 
 def run_one(r, row):

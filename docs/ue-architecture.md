@@ -158,17 +158,3 @@ py -X utf8 tools/check/run_checks.py --level merge --package <Shipping の Windo
 | `quick` | ビルドが通る。構造・オプション・計算の試験。短いレースのダイジェスト。固定視点の一部 | 全区間の決定性、速さ、音 |
 | `merge` | S1〜S4 の全区間のダイジェスト、カメラの記録、自己テスト、画面の一式、固定視点の全部、速さの予算、Rust を変えたなら全試験 | 長いレース、耳での確認 |
 | `release` | `merge` の全部に加えて、配布パッケージの中身、8 周のレース、録音と見比べの材料 | 耳と目での最後の判断（ユーザーがする） |
-
-## 7. シェーダーの記録（PSO）の作り直し
-
-`ue/Build/Windows/PipelineCaches/*.spc` は、12 の場面で使ったシェーダーの組み合わせの一覧。パッケージに入り、起動のときに先に用意される。
-材質、シェーダー、効果、描画の設定を変えたら作り直す。古いままでも絵は変わらず、一覧に無いものは初めて描くときに用意されるだけ。
-
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\ue_build\package_app.ps1 -Config Development -NoMirror
-py tools/ue_build/pso_cache.py keys target/pso
-py tools/ue_build/pso_cache.py record target/app1/package_Development/Windows target/pso      # 約 9 分。--only S4,S5rain で一部だけ
-py tools/ue_build/pso_cache.py build target/pso
-```
-
-このあと、もう一度パッケージを作る。`.spc` はコミットする。

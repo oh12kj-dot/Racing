@@ -30,11 +30,7 @@ __pycache__/
 # DirectoriesToAlwaysCook、VenueFacilities.cpp が読む）は生成スクリプトが tools/ に無い。
 /ue/Content/
 # BuildCookRun file-open-order logs (APP1 M5 package_app.ps1)
-/ue/Build/*
-!/ue/Build/Windows/
-/ue/Build/Windows/*
-# The recorded shader pipeline states (tools/ue_build/pso_cache.py).
-!/ue/Build/Windows/PipelineCaches/
+/ue/Build/
 # APP1 viewer package (package_app.ps1) は上の dist/ で無視済み。
 
 # 実車の写真・ロゴなど第三者の参照画像（HANDOFF、tools/gen_emblems.py が読む）。公開リポジトリに入れない。

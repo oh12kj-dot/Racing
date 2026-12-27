@@ -4,7 +4,7 @@
 - 報告は `docs/optimize/2026-12-26/REPORT.md`（数字、不合格と減らした確認、KJ に決めてほしいこと）。設計は同じフォルダの `DESIGN-CONTRACT.md`。
 - GameMode を 25 個の部品に分けた。部品の地図と置き場所の決まりは `docs/ue-architecture.md`、前の関数の行き先は `docs/optimize/2026-12-26/gamemode-map.md`。
 - 起動オプションは `SimAppOptionTable.inl` の 1 つの表。構造の検査は `tools/check_ue_structure.py`、確認の入口は `tools/check/run_checks.py`。
-- 軽くしたもの: Nanite の置き場 512 → 128 MB、使わないプラグインを外す、レースの計算を会場作りと同時に始める、シェーダーの記録（`.spc`）を入れる。材質や効果を変えたら `.spc` を作り直す（手順は `docs/ue-architecture.md`）。
+- 軽くしたもの: Nanite の置き場 512 → 128 MB、使わないプラグインを外す、レースの計算を会場作りと同時に始める。シェーダーの事前準備は効果が無く、外した。
 - 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、このブランチの `ab0b7e7c` で直した。配布版ではまだ起きる。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
