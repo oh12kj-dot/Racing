@@ -59,7 +59,6 @@ public:
 	FVector VenueBaseEye = FVector::ZeroVector;
 	double VenueCameraLift = 0.0;
 	bool bVenueBaseEye = false;
-	bool bRigSight = true;         // rig choice and tripod lift look along the shot's path (-SimAppNoRigSight = old behaviour)
 	TArray<FVector> RigLoc;        // UE cm
 	TArray<FVector> LowRigLoc;
 	FVector BroadcastEye = FVector::ZeroVector;

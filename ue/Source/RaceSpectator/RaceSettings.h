@@ -12,12 +12,16 @@ enum class ERaceSetting : uint8
 {
 #define SIMAPP_PANEL_CHOICE(Id, Group, Gap, Label, bMark, Saved) Id,
 #define SIMAPP_PANEL_TOGGLE(Id, Group, Gap, Name, Key, Hint, Saved) Id,
-#define SIMAPP_PANEL_SLIDER(Id, Group, Gap, Name, Max, bReset, Saved) Id,
+#define SIMAPP_PANEL_SLIDER(Id, Group, Gap, Name, Max, Standard, Saved) Id,
 #define SIMAPP_PANEL_SWITCH(Member, Group, Gap, Name) Option_##Member,
+#define SIMAPP_PANEL_FEATURE(Member, Group, Gap, Name) Option_##Member,
 #define SIMAPP_PANEL_NUMBER(Member, Group, Gap, Name, Min, Max, Step) Option_##Member,
 #include "SimAppOptionTable.inl"
 	Count
 };
+
+/** The passenger view's sway until the viewer changes it, and what the reset button puts back. */
+constexpr float StandardCabinMotion = .65f;
 
 /** What the screen shows and changes. The owner answers for every row except the marked start options. */
 struct FRaceSettingsActions

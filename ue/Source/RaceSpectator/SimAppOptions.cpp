@@ -43,6 +43,7 @@ namespace
 		// Rows marked for the settings screen: the saved choice counts when the command line says nothing.
 		// -SimAppName=0 turns a saved switch off for one start.
 #define SIMAPP_PANEL_SWITCH(Member, Group, Gap, Name) O.Member = O.Member || (FSimAppOptions::SavedNumber(TEXT(#Member), 0.) > 0. && !IsZero(Cmd, OptionName(TEXT(#Member))));
+#define SIMAPP_PANEL_FEATURE(Member, Group, Gap, Name) SIMAPP_PANEL_SWITCH(Member, Group, Gap, Name)
 #define SIMAPP_PANEL_NUMBER(Member, Group, Gap, Name, Min, Max, Step) \
 		if (double Saved = FSimAppOptions::SavedNumber(TEXT(#Member), DBL_MAX); !O.Member.IsSet() && Saved < DBL_MAX) \
 		{ O.Member.Emplace(static_cast<std::decay_t<decltype(O.Member.GetValue())>>(FMath::Clamp(Saved, double(Min), double(Max)))); }

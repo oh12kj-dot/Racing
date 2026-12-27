@@ -149,7 +149,7 @@ void FRaceStartup::ReadSavedSettings()
         if(GConfig) GConfig->GetBool(TEXT("RaceSpectator.Immersion"),TEXT("ControlsAutoHide"),bBarAuto,GGameUserSettingsIni);
         Host.HudDesk.bControlsAutoHide=bBarAuto;
     }
-    Host.Cabin.CabinMotionStrength=FMath::IsFinite(Host.Cabin.CabinMotionStrength)?FMath::Clamp(Host.Cabin.CabinMotionStrength,0.f,1.f):.65f;
+    Host.Cabin.CabinMotionStrength=FMath::IsFinite(Host.Cabin.CabinMotionStrength)?FMath::Clamp(Host.Cabin.CabinMotionStrength,0.f,1.f):StandardCabinMotion;
     { double Parsed=Host.View.ExposureBias; if(FSimAppOptions::Get().ExposureBias.Read(Parsed)&&FMath::IsFinite(Parsed)) Host.View.ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
     UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),Host.View.ExposureBias);
     {
@@ -367,7 +367,6 @@ bool FRaceStartup::ReadReportOptions()
 	}
 	FSimAppOptions::Get().BroadcastReport.Read(Host.Reports.BroadcastReportPath);
 	FSimAppOptions::Get().SightReport.Read(Host.Reports.SightReportPath);
-	Host.View.bRigSight = !FSimAppOptions::Get().bNoRigSight;
 	Host.Reports.bCollectFrameStats = Host.Run.bScripted || Host.Run.RunSeconds > 0.0 || !Host.Reports.TimingReportPath.IsEmpty()
 		|| bCmdRaceReport;
 	if (!Host.Reports.TimingReportPath.IsEmpty()) { Host.Reports.PlaybackTiming.Reserve(16384); }

@@ -15,7 +15,6 @@
   - VolumetricCloud の MID に `Cloud_GlobalCoverage=-.22`、`Cloud_GlobalDensity=.008`
     を設定（既定のほぼ無雲から、青空に浮かぶ適度な雲量へ）。風は既存の
     `FreezeCloudWind` が 0 にするため、一時停止・シークの再現性は維持。
-  - `-SimAppLegacyClearSky` 指定時は従来どおり適用しない。
 - `ue/Source/RaceSpectator/RaceSpectatorGameMode.cpp`（`AimCamera` のカメラ PostProcess）
   - ColorSaturation 1.05、ColorContrast 1.05、ColorGain (1.01, 1.0, .98) の
     控えめな放送グレード。

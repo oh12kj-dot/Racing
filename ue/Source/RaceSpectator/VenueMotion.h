@@ -46,9 +46,7 @@ namespace VenueMotion
                         C->SetVectorParameterValue(TEXT("Wind"),FLinearColor(float(Wind.X),float(Wind.Y),0.f,1.f));
                 }
             }
-            // The legacy sky keeps its own still look.
-            if (!FSimAppOptions::Get().bNoCloudDrift
-                && !FSimAppOptions::Get().bLegacyClearSky)
+            if (!FSimAppOptions::Get().bNoCloudDrift)
             {
                 for (TActorIterator<AVolumetricCloud> It(World); It; ++It)
                 {

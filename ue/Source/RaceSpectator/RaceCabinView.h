@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "RacePart.h"
+#include "RaceSettings.h"
 
 /** The view from the driver's seat and the mouse it captures. */
 class FRaceCabinView : public FRacePart
@@ -23,7 +24,7 @@ public:
 	bool bCabinCameraCutPending = false;
 	int32 LastCabinCameraCar=INDEX_NONE;
 	double CabinYaw=0.,CabinPitch=0.;
-	float CabinMotionStrength=.65f;
+	float CabinMotionStrength=StandardCabinMotion;
 	FVector CabinMotionNow=FVector::ZeroVector;
 	FRotator CabinMotionAngle=FRotator::ZeroRotator;
 	bool bCockpitMouseCaptured = false;

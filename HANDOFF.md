@@ -1,7 +1,7 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
-- 配布版は `cd6e958c`（`-dirty` は UAT が足す `SecurityToken` の行だけ）。直前の版は `dist/RaceSpectator-rollback-94155242-20261227-095639`。
+- `master`・GitHub・配布版は同じ版にそろえた（KJ の指示、2026-12-27）。配布版の版は `dist/RaceSpectator/SOURCE_COMMIT.txt`（`-dirty` は UAT が足す `SecurityToken` の行だけ）、直前の版は `dist/RaceSpectator-rollback-cd6e958c-*`。
 - **素材の実物は `build/shared` の 1 か所**（KJ の決定、2026-12-27）。本体と `build/release-trunk` も、そこへのジャンクション。変え方は `docs/worktrees.md`。共有の控えは `build/retention-manifests/shared-assets-20261227.zip`（同じディスクなので、ディスクの故障には効かない）。共有と違う古い素材は、KJ の指示で 2026-12-27 に消した。
 - `reflect_to_desktop.ps1` は、素材を作り直さなくなり、目録と違えば組み立ての前に止まる。取り込みとつなぎの確認までは動かした。**組み立てから先は、直したあとまだ一度も通していない。**
 - 報告は `docs/optimize/2026-12-26/REPORT.md`（数字、不合格と減らした確認、KJ に決めてほしいこと）。設計は同じフォルダの `DESIGN-CONTRACT.md`。
@@ -11,7 +11,8 @@
 - 下の節の「未解決: `world leaks` で異常終了」は、雨のレースのあとメニューへ戻ると落ちる不具合で、`ab0b7e7c` で直した。配布版にも入っている。
 - 素材の写し `build\shared\ue-Content` は、配布版 `94155242` を作った素材と同じ。目録は `tools/ue_build/content-manifest.json`。
 - 作業フォルダの作り方と消し方は `docs/worktrees.md`。
-- 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `target/app1/package_Shipping_a5601cb71ebf4adf81d5461a802f924e`。
+- KJ の決定（2026-12-27、報告の 8 節）を直した: 音声 3,500 本（`build/race-speech-generated`）、設定画面に 2 行、戻すスイッチ 4 個を削除、説明の誤り 3 つ。残り: 音の作業が入ったあとで `RaceAudio` を分ける。
+- 2026-12-27 に KJ の指示で、使わないファイルを消した（この作業のフォルダ、`cookiecutter`（コースの見た目）、控え `7e75d1ee`、古いパッケージ、`build/` の 12 月の確認用フォルダ、本体の `ue/Intermediate`・`ue/Binaries`・`target/release`）。消した物の一覧は `build/retention-manifests/cleanup-20261227.json`、測定のログは同じ場所の `optimize-20261226-logs.zip`。配布版のシンボルは `target/app1` のパッケージのうち、`Symbols/SOURCE_COMMIT.txt` が配布版と同じもの。
 
 ## コースの見た目と効果（2026-12-26、第5段まで完了、配布版・master・GitHub へ反映済み）
 - 契約は `docs/course-vfx/design-contract.md`。値・合否・速さ・戻すスイッチ・落とし穴は `docs/course-vfx/notes.md`。

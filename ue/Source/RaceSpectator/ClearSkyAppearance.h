@@ -99,7 +99,7 @@ namespace RaceClearSky
 
     inline void Apply(UWorld* World)
     {
-        if (!World || FSimAppOptions::Get().bLegacyClearSky)
+        if (!World)
         {
             return;
         }
