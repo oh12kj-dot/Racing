@@ -825,3 +825,7 @@ GameMode は約 410 行。役割ごとに読め、別々の作業が別々のフ
 ### Recommendation
 案 1。2 と 3 は、それぞれが Tick と寿命を持ち、順番と片付けの順が散らばる。4 は状態を誰でも書ける問題が残る。
 正本は [docs/ue-architecture.md](docs/ue-architecture.md)、見張りは `tools/check_ue_structure.py`。
+
+## ADR-0018: ドライバーの個性は人物（名前の pool 番号）に固定し、sim が抽選と座る順を持つ（Sonnet 案・Opus の独立点検は注意つきで承認・2026-12-28）
+
+能力値は車の番号ごとに作り、名前は UE が別に抽選していたため、「この人は攻める」と言える根拠が無かった。人物ごとに 6 つの型を表で固定し、その値を `DriverModel` としてその人が乗る車に渡す。名前の抽選（`RaceRoster::Build`）は Rust に写し、UE はレースを作る前にハンドルの要らない関数で「車ごとの人物と型」を読む。走りの判断は作らず、今ある判断と走行の刷新が読む値だけを変える。スイッチ（`Pb2Config::personas`）が off なら今と 1 ビットも違わない。採らなかった案: UE の抽選を sim に渡し返す（乗る車が予選順で決まるので、人物の値を知る側が座る順を決める必要がある）、`SimRaceSetup` に欄を足す（今の形を変えない決まり）。契約は `docs/personality/2026-12-27/DESIGN-CONTRACT.md`。
