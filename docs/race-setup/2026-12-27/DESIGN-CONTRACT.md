@@ -10,7 +10,7 @@
 - 義務より多いピット（2 回以上）はこの作業に入れず、作戦の作業 #94 の依頼文に足した（KJ 2026-12-27）。
 - クラス混走に小雨を入れる（KJ 2026-12-27）。
 - ガレージの試乗は広げない（KJ 2026-12-27）。
-- タイヤの摩耗を 8 周以上で、燃料の作戦を 10 周以上（GT3 と Road）で、レースの長さに合わせて効かせる。既定で On（KJ 2026-12-27）。このため**画面から始める 8 周は、今の製品と違う結果になる**。8 周が今と 1 ビットも違わないのは Off のときだけ。5 周（既定の構成）は今のまま。
+- タイヤの摩耗を 8 周以上で、燃料の作戦を 10 周以上（GT3 と Road）で、レースの長さに合わせて効かせる。いつも効き、切る項目は画面にも保存にも作らない（KJ 2026-12-27「off はいらない」）。このため**画面から始める 8 周は、今の製品と違う結果になる**。5 周（既定の構成）は今のまま。今の 8 周のプリセットと、それを使う自動の起動・ダイジェストは変えない。
 - ほかは依頼文の既定値どおり。
 
 ## 1. 構成 1 件
@@ -26,7 +26,6 @@ Rust `sim_session::race_setup::RaceSetup`、UE `FRaceSetup`。画面、保存、
 | `grid` | usual / shuffled | usual | Starting order（Cars） | なし | usual |
 | `laps` | 3〜30 | 5 | Laps（Race） | `SimAppLaps=` | 5 / 8 |
 | `pit` | auto / none / optional / mandatory | auto | Pit stops（Race） | なし | auto |
-| `strategy` | auto / off（auto は 8 周以上で On） | auto | Tyre and fuel strategy: On / Off（Race） | なし | off（5 周は auto でも同じ） |
 | `conditions.weather_plan` | clear / rain | clear | Weather（Conditions） | `SimAppLightRain` | clear / rain |
 | `conditions.start_time` | default / 09:00 / 13:00 / 17:00 / 19:30 | default | Time of day（Conditions） | `SimAppSunPath=` | default |
 | `contact_damage` | bool | false | Contact damage（Rules） | `SimAppContactDamage` | false |
@@ -136,9 +135,9 @@ optional の呼び方（`TeamPit`、窓の中の周の呼び出し地点で 1 �
 
 **危険**: 短いレースでは 25 秒前後の損を取り返せず、誰も呼ばない可能性が高い。第2段の合格の基準「呼ぶ車と呼ばない車が出る」は 30 周で確かめ、出ないときは値をいじらず止まって報告する。
 
-## 4b. タイヤと燃料の作戦（`strategy`）
+## 4b. タイヤと燃料の作戦
 
-倍率は `Resolved` に持ち、`Pb2Config` には入れない（12 通りの `==` は On でも保たれる）。Off のときは新しい計算を 1 つも通らない。`sim-vehicle`・`sim-driver`・`assets` は変えない。
+倍率は `Resolved` に持ち、`Pb2Config` には入れない（12 通りの `==` は保たれる）。周回数だけで決まり、利用者が切る項目は無い。この章の「Off」は、試験だけが使う `resolve_without_wear`（FFI に出さない）で作った同じ構成のレースを指す。Off と 7 周以下では、新しい計算を 1 つも通らない。`sim-vehicle`・`sim-driver`・`assets` は変えない。
 
 | 周回数 | タイヤの倍率 | 燃料の作戦 |
 |---|---|---|
@@ -193,7 +192,6 @@ Formula は停車が 3 秒で給油の余裕（約 7 kg）が小さいので、�
 | 7 | 周回数・台数が範囲の外 | Out of range |
 | 8 | 第4段の前のクラス混走 | Mixed classes are not available yet |
 | 9 | 録画が上限（4 GiB）を超える周回数（§8） | Too long to record on this PC |
-| 11 | 8 周未満の strategy | Needs 8 laps or more |
 | 10 | Formula の `shuffled` | All Formula cars are identical |
 
 番号 3 は行を暗くせず、Start を暗くする。
@@ -207,7 +205,7 @@ Formula は停車が 3 秒で給油の余裕（約 7 kg）が小さいので、�
   "version": 1,
   "last": {
     "class": "gt3", "field_size": 24, "lineup": "auto", "counts": {}, "grid": "usual",
-    "laps": 5, "pit": "auto", "strategy": "auto",
+    "laps": 5, "pit": "auto",
     "conditions": { "conditions.weather_plan": "clear", "conditions.start_time": "default" },
     "contact_damage": false, "seed": null, "series": false
   },
@@ -250,7 +248,7 @@ Formula は停車が 3 秒で給油の余裕（約 7 kg）が小さいので、�
 typedef struct { uint32_t size, weather, start_minute /* UINT32_MAX = default */, reserved; } SimRaceConditions;
 typedef struct {
   uint32_t size, klass, field_size, lineup, grid, total_laps, pit, contact_damage;
-  uint32_t arm, follow_gap_dr, follow_gap_geom, strategy;
+  uint32_t arm, follow_gap_dr, follow_gap_geom, reserved;
   uint64_t seed;
   uint8_t  gt3_counts[8], road_counts[24];
   const SimRaceConditions* conditions;
@@ -286,7 +284,6 @@ CARS        Class            [GT3] Formula AX-26  Road Sport  Mixed
             Starting order   [Usual] Shuffled
 RACE        Laps               < 12 >
             Pit stops        [Default: 1 stop] None  Optional  1 stop
-            Tyre and fuel strategy   [On] Off
 CONDITIONS  Weather          [Clear] Light rain
             Time of day      [Usual] 09:00  13:00  17:00  19:30（暗い）  Night needs the lights update
 RULES       Contact damage   off
