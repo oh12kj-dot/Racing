@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RaceCarPanel.h"
 #include "Styling/SlateBrush.h"
 #include "RaceAudio.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -102,6 +103,10 @@ struct FHudModel
 	FString PanelTeleText;
 	float PanelThrottle = 0.f;
 	float PanelBrake = 0.f;
+
+	// The car panel. Style Old draws the strings above; A and B draw Car.
+	ECarPanelStyle CarPanelStyle = ECarPanelStyle::Old;
+	FCarPanelData Car;
 
 	// Track map: normalized [0,1] centreline and per-car dots (index = car id, negative = hidden).
 	bool bMapVisible = false;

@@ -53,6 +53,7 @@ namespace
 		FString Ignored;
 		if (O.bDebugVenue) { Ignored += TEXT("SimAppDebugVenue"); Ignored += LINE_TERMINATOR; }
 		if (O.bRoadBounds) { Ignored += TEXT("SimAppRoadBounds"); Ignored += LINE_TERMINATOR; }
+		if (O.CarPanel.IsSet()) { Ignored += TEXT("SimAppCarPanel"); Ignored += LINE_TERMINATOR; }
 		if (!Ignored.IsEmpty()) { FFileHelper::SaveStringToFile(Ignored, *(FPaths::ProjectSavedDir() / TEXT("IgnoredOptions.txt"))); }
 #endif
 		return O;

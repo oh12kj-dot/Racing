@@ -1,4 +1,5 @@
 #include "RaceHud.h"
+#include "RaceHudCarPanel.h"
 #include "RaceSubtitleWidget.h"
 #include "RaceDisplayPresets.h"
 #include "RaceRoster.h"
@@ -236,7 +237,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 			[
 				SNew(SBox)
 				.Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bPanelVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
-				[MakeCarPanel()]
+				[RaceHudCarPanel::Make(Model.ToSharedRef(), MakeCarPanel())]
 			]
 		]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,55.f,24.f,0.f)

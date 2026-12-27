@@ -369,6 +369,18 @@ void FRaceSpectatorQa::ReportStartMenuTest()
 }
 
 /** The checks that need a prepared race. True: one was asked for and the app is ending. */
+void FRaceSpectatorQa::ApplyHudCheckOptions()
+{
+#if RACE_QA_TOOLS
+	FString Style;
+	if (FSimAppOptions::Get().CarPanel.Read(Style))
+	{
+		Host.Screen.HudModel->CarPanelStyle = Style.Equals(TEXT("a"), ESearchCase::IgnoreCase) ? ECarPanelStyle::A
+			: Style.Equals(TEXT("b"), ESearchCase::IgnoreCase) ? ECarPanelStyle::B : ECarPanelStyle::Old;
+	}
+#endif
+}
+
 bool FRaceSpectatorQa::RunSelfTests()
 {
 	if (FSimAppOptions::Get().bDirectorTest)

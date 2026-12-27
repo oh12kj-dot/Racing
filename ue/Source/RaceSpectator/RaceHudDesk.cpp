@@ -112,6 +112,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "RaceFiles.h"
 #include "RaceStatus.h"
+#include "RaceRoster.h"
+#include "RaceWheels.h"
 #include "RaceText.h"
 
 using namespace RaceFiles;
@@ -472,6 +474,7 @@ void FRaceHudDesk::FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) c
 	const SimCarStatus& S = F.Status[Idx];
 	M.bPanelVisible = true;
 	M.MapFocusCar = PanelCar;
+	if (M.CarPanelStyle != ECarPanelStyle::Old) { FillCarPanel(M, FrameIdx, PanelCar, Idx); return; }
 	const uint32 CurLap = RacingLaps(S.laps) + 1;
 	M.PanelTitle = Host.Run.TotalLaps > 0
 		? FString::Printf(TEXT("#%d  P%u  LAP %u/%u"), PanelCar + 1, S.position, FMath::Min(CurLap, Host.Run.TotalLaps), Host.Run.TotalLaps)
@@ -494,6 +497,48 @@ void FRaceHudDesk::FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) c
 	M.PanelThrottle = FMath::IsFinite(F.Pedals[Idx].throttle) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].throttle), 0.f, 1.f) : 0.f;
 	M.PanelBrake = FMath::IsFinite(F.Pedals[Idx].brake) ? FMath::Clamp(static_cast<float>(F.Pedals[Idx].brake), 0.f, 1.f) : 0.f;
 	M.PanelSectorText = Host.Facts.BestSectorsText(PanelCar, FrameIdx);
+}
+
+/** What the new panel shows: the shown frame, the facts up to it, and the car's name and rev limit. */
+void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 Index) const
+{
+	const int64 Stepped = FrameIdx - FrameIdx % (SimFrameHz / 10);
+	FCarPanelInput In;
+	In.Shown = &Host.Playback.Recording->Get(FrameIdx);
+	In.Stepped = &Host.Playback.Recording->Get(Stepped);
+	In.Car = Car;
+	In.Index = Index;
+	In.Lap = RacingLaps(In.Shown->Status[Index].laps) + 1;
+	In.TotalLaps = Host.Run.TotalLaps;
+	const bool bGT3 = !Host.Run.bRoadRace && !Host.Run.bFormulaRace;
+	In.Model = RaceCarPanel::ModelName(Host.Run.bRoadRace, Host.Run.bFormulaRace, Car, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Car) : INDEX_NONE);
+	In.Driver = RaceRoster::Surname(Car);
+	for (int32 I = 0; I < M.NumRows; ++I)
+	{
+		if (M.Rows[I].Car == Car) { In.Gap = M.Rows[I].Gap; In.Interval = M.Rows[I].Interval; break; }
+	}
+	In.Sectors = Host.Facts.BestSectorsText(Car, Stepped);
+	In.LastLap = Host.Facts.LastLapAt(Car, FrameIdx);
+	In.BestLap = Host.Facts.BestLapAt(Car, FrameIdx);
+	In.CurrentLap = Host.Facts.CurrentLapAt(Car, Stepped);
+	In.LimiterRpm = LimiterRpm(Car);
+	In.Color = M.CarColors.IsValidIndex(Car) ? M.CarColors[Car] : FLinearColor::Transparent;
+	In.Window = Host.Playback.Recording->TyreWindow[Index];
+	RaceCarPanel::Fill(M.Car, In);
+}
+
+/** The rev limit of a car: the model the app has already read, else the specification the race runs on. */
+float FRaceHudDesk::LimiterRpm(int32 Car) const
+{
+	if (!Host.Run.bFormulaRace && Host.Field.Wheels)
+	{
+		const RaceWheels::FWheelPlayback& W = *Host.Field.Wheels;
+		if (W.Style[W.CarStyle[Car]].Limiter > 0.0) { return static_cast<float>(W.Style[W.CarStyle[Car]].Limiter); }
+	}
+	// Formula, and a GT3 field without body models: one specification for the whole field, read once.
+	static const float Formula = RaceCarPanel::ReadLimiterRpm(TEXT("formula_x.spec.json"));
+	static const float Proto = RaceCarPanel::ReadLimiterRpm(TEXT("gt_proto_a.spec.json"));
+	return Host.Run.bFormulaRace ? Formula : Proto;
 }
 
 void FRaceHudDesk::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame& F, bool bFinal)
