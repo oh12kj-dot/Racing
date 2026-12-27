@@ -136,13 +136,14 @@
 | `-SimAppNoVenuePAEcho` |  | 2026-12-25 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を最寄りのスピーカー1か所だけにし、響きをつけない（RaceAudio が読む） |
 | `-SimAppNoVenuePALift` |  | 2026-12-24 | KJ が前の画や音と比べて、新しい方だけでよいと決めたら |  | 場内放送を大きくせず、周りの音も下げない（2026-12-24 より前の音量）（RaceAudio が読む） |
 
-## 検証・計測・撮影（91）
+## 検証・計測・撮影（92）
 
 | オプション | 既定 | 入れた日 | 画面 | 説明 |
 |---|---|---|---|---|
 | `-SimAppAudioCapture=` |  | 2026-12-12 |  | 音を WAV に書き出す先（RaceAudio が読む） |
 | `-SimAppAudioCaptureNoDownshift` |  | 2026-12-12 |  | 書き出し時、シフトダウンの音を除く（RaceAudio が読む） |
 | `-SimAppAudioCaptureSeconds=` |  | 2026-12-24 |  | 書き出す長さ（秒、1〜1800、既定 135）。指定すると一時停止の間は書き出さない（RaceAudio が読む） |
+| `-SimAppAudioCaptureStems` |  | 2026-12-25 |  | WAV 書き出し時に同じ長さの機関音・接地と風・その他の3本も保存する（RaceAudio が読む） |
 | `-SimAppAudioReferenceAcoustics` |  | 2026-12-12 |  | 書き出し時、比較用の音響にする（RaceAudio が読む） |
 | `-SimAppAudioReferenceCabinContacts` |  | 2026-12-12 |  | 車内の接触音を比較用の旧い音にする（RaceAudio が読む） |
 | `-SimAppAudioSilentDeviceCheck` |  | 2026-12-12 |  | ごく小さい音量（0.8%）で出力機器を確かめる（RaceAudio が読む） |

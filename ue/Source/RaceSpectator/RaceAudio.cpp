@@ -1,3 +1,4 @@
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 #include "RaceAudio.h"
 #include "VenueSpectatorBanks.h"
 #include "RaceSpectator.h"
@@ -13,6 +14,7 @@
 
 #include "Components/AudioComponent.h"
 #include "GameFramework/Actor.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -44,100 +46,108 @@ namespace
         int32 Pulses;
         float Weights[12], Delay[12];
         float Low, High, Damping, Level, CabinHz, Intake, Mesh, Texture, Variance, Lift;
+        float BodyGain, UpperGain;
     };
     // Fictional GT3 acoustic proxies; all five use the actual 720-degree
     // firing cycle and recorded RPM. No reference audio is shipped here.
     constexpr FProfile Engine[]={
-        // Crest: naturally aspirated cross-plane V8, strong unequal exhaust groups.
-        {8,{1.23f,.78f,1.05f,.89f,.75f,1.18f,1.01f,.92f},
-           {-.027f,.019f,.011f,-.016f,.022f,-.013f,-.018f,.027f},
-           305.f,1010.f,1.02f,1.17f,1030.f,.17f,.87f,.15f,.18f,.16f},
+        // Crest: evenly fired cross-plane V8, with unequal side-exhaust groups.
+        {8,{1.897f,.409f,.942f,.845f,1.063f,1.176f,.738f,.740f},
+           {},
+           235.f,1010.f,1.02f,1.17f,1030.f,.17f,.87f,.15f,.18f,.16f,1.350f,1.f},
         // Flare: rear boxer six; faster, brighter intake and narrower pulse paths.
-        {6,{1.11f,.91f,1.06f,.93f,1.03f,.96f},
-           {-.008f,.006f,-.003f,.009f,-.005f,.004f},
-           528.f,1620.f,1.26f,1.16f,1480.f,.36f,1.00f,.13f,.12f,.13f},
+        {6,{1.663f,.517f,1.173f,.937f,1.183f,.527f},
+           {},
+           528.f,1620.f,1.26f,1.16f,1480.f,.36f,1.00f,.13f,.12f,.13f,1.420f,1.f},
         // Ridge: turbo inline-six. The exhaust loses more upper harmonics, while
         // a separate front-biased compressor layer winds down on lift.
-        {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},
-           {-.002f,.004f,-.002f,.001f,-.003f,.003f},
-           420.f,820.f,.68f,1.15f,885.f,.12f,.73f,.11f,.10f,.095f},
+        {6,{1.690f,.532f,1.027f,1.192f,1.032f,.537f},
+           {},
+           185.f,820.f,.68f,1.15f,885.f,.12f,.73f,.11f,.10f,.095f,1.400f,1.f},
         // Mesa: front-engine naturally aspirated V8; different bank balance and higher exhaust band.
-        {8,{1.28f,.91f,.72f,1.10f,.83f,1.15f,.87f,1.06f},
-           {-.015f,.005f,.026f,-.014f,-.023f,.009f,.015f,-.003f},
-           360.f,1290.f,1.18f,1.18f,1190.f,.21f,.76f,.0f,.15f,.18f},
-        // Ion: naturally aspirated V10, ten events over the real two-revolution cycle.
-        {10,{1.06f,.91f,1.13f,.88f,1.10f,.98f,.96f,1.10f,.94f,.98f},
-            {.001f,.008f,-.006f,.004f,-.004f,.006f,-.008f,.005f,-.003f,-.003f},
-            640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
+        {8,{1.863f,.536f,.733f,1.077f,1.016f,1.053f,.888f,.754f},
+           {},
+           215.f,1290.f,1.18f,1.18f,1190.f,.21f,.76f,.0f,.15f,.18f,1.350f,1.f},
+        // Ion: the STO-derived V10 shares the common-pin 54/90-degree cadence.
+        {10,{1.549f,1.016f,.957f,.388f,1.470f,1.091f,1.113f,.834f,.901f,.721f},
+            {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
+            255.f,1180.f,.88f,1.14f,1250.f,.23f,.83f,.0f,.10f,.12f,1.250f,.870f}
     };
     // Road Sport: civil intake/exhaust, not the GT3 exhaust systems.
     // Respect the real layouts (turbo inline sixes, twin-turbo V6, NA V8 and flat six),
     // without sampling/licensing real manufacturer recordings.
     constexpr FProfile RoadEngine[]={
-        {6,{1.02f,.99f,.98f,1.04f,.97f,1.01f},{-.002f,.004f,-.002f,.001f,-.003f,.003f},
-          382.f,810.f,.63f,.91f,802.f,.14f,.55f,.054f,.08f,.073f},
-        {6,{1.13f,.91f,1.03f,.88f,1.10f,.95f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
-          438.f,1080.f,.72f,.94f,955.f,.20f,.59f,.048f,.10f,.087f},
-        {8,{1.26f,.87f,.76f,1.09f,.82f,1.15f,1.04f,.91f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
-          308.f,978.f,.82f,1.02f,830.f,.19f,.57f,.062f,.12f,.111f},
-        // M2: higher midrange than the Supra, with distinct paired turbo paths.
-        {6,{1.13f,.91f,.97f,1.09f,.94f,.96f},{-.005f,.006f,-.004f,.003f,-.006f,.006f},
-          409.f,1040.f,.79f,.97f,925.f,.23f,.60f,.040f,.085f,.102f},
-        // Cayman: naturally aspirated flat-six behind the cabin.
-        {6,{1.15f,.89f,1.07f,.94f,1.02f,.93f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
-          486.f,1490.f,1.07f,1.00f,1380.f,.29f,.64f,.035f,.095f,.121f},
-        // R8 5.2 FSI: high-revving, naturally aspirated road V10. Ten
-        // cylinders over two revolutions, with alternating 54/90 degree
-        // ignition spacing rather than a GT3 straight-pipe preset.
-        {10,{1.10f,.93f,1.08f,.90f,1.12f,.96f,.94f,1.08f,.94f,.95f},
+        // Supra B58: keep the even firing cadence and favor its lower exhaust orders.
+        {6,{2.180f,.442f,1.042f,.862f,1.042f,.442f},{},
+          170.f,590.f,.46f,.91f,715.f,.14f,.55f,.043f,.08f,.073f,1.500f,.860f},
+        // Nissan Z: retain the turbo paths and soften the in-cabin response
+        // against the loaded third-gear recording.
+        {6,{1.476f,.716f,.867f,1.186f,.987f,.768f},{-.008f,.007f,-.004f,.006f,-.004f,.003f},
+          438.f,1080.f,.72f,.94f,710.f,.20f,.59f,.048f,.10f,.087f,1.360f,.980f},
+        // Mustang GT: stronger low orders from the loaded cabin reference.
+        // These are effective exhaust-path weights over the 720-degree cycle.
+        {8,{2.134f,.479f,.329f,.859f,1.092f,1.708f,.839f,.550f},{-.014f,.005f,.019f,-.012f,-.016f,.010f,.016f,-.008f},
+          270.f,850.f,.71f,1.02f,610.f,.16f,.57f,.046f,.12f,.084f,1.310f,.950f},
+        // M2: the two turbo paths alternate on the even-firing S58. The
+        // loaded cabin reference has a strong 1.5 order below the firing tone.
+        {6,{1.820f,.370f,1.360f,.780f,1.330f,.340f},{0.f,0.f,0.f,0.f,0.f,0.f},
+          150.f,765.f,.54f,.97f,715.f,.19f,.60f,.033f,.085f,.102f,1.260f,.900f},
+        // Cayman: exhaust-path balance adds the lower 1.5 order under cabin acceleration.
+        {6,{1.813f,.443f,1.063f,1.076f,1.170f,.435f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
+          164.f,980.f,.65f,1.00f,1050.f,.17f,.44f,.023f,.095f,.121f,1.400f,.570f},
+        // R8 5.2 FSI: retain the alternating 54/90 degree cadence and vary
+        // effective exhaust strength across the cycle to reproduce the low roll.
+        {10,{2.065f,1.202f,.938f,.339f,1.083f,.771f,.970f,.737f,1.027f,.868f},
             {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
-            594.f,1720.f,1.19f,1.04f,1510.f,.36f,.57f,.036f,.086f,.114f},
-        // GT-R VR38: two turbocharger paths, lower exhaust band and a
-        // modest rear transaxle component, not the Nissan Z resonance.
+            103.f,330.f,.36f,1.04f,700.f,.12f,.57f,.036f,.086f,.114f,1.280f,.420f},
+        // GT-R VR38: temper the upper exhaust multiples measured
+        // in the NISMO pass-bys.
         {6,{1.18f,.89f,1.07f,.85f,1.09f,.92f},{-.007f,.006f,-.005f,.007f,-.003f,.002f},
-            356.f,940.f,.69f,.97f,887.f,.14f,.65f,.045f,.095f,.092f},
-        // Civic FL5 K20C: turbo inline-four, slightly brighter intake.
-        {4,{1.09f,.94f,1.01f,.96f},{-.002f,.004f,-.005f,.003f},
-            318.f,1210.f,.79f,.88f,1090.f,.26f,.52f,.045f,.078f,.090f},
-        // GR86 FA24: naturally aspirated front boxer-four; close to
-        // even-fired but with deliberately unequal exhaust path coloration.
-        {4,{1.17f,.88f,1.09f,.86f},{-.009f,.007f,-.004f,.006f},
-            268.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f},
-        // ZR1 LT7: eight nearly equal pulses, higher resonance and turbo damping.
-        {8,{1.04f,.97f,1.01f,.98f,1.03f,.96f,1.02f,.99f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
-            601.f,1470.f,.82f,1.07f,1260.f,.25f,.56f,.046f,.081f,.110f},
+            280.f,690.f,.46f,.97f,887.f,.14f,.65f,.023f,.095f,.068f,1.f,1.f},
+        // Civic FL5 K20C: bright intake outside, with less upper-order energy
+        // reaching the cabin in the loaded reference.
+        {4,{1.191f,.839f,1.111f,.859f},{-.002f,.004f,-.005f,.003f},
+            318.f,1210.f,.79f,.88f,680.f,.26f,.52f,.045f,.078f,.090f,1.190f,1.f},
+        // GR86 FA24: boxer-four. The loaded approach recording has a strong
+        // fourth order near 440 Hz and a similar overall brightness.
+        {4,{1.466f,.828f,.936f,.770f},{-.009f,.007f,-.004f,.006f},
+            430.f,1010.f,.94f,.86f,1180.f,.30f,.51f,.043f,.086f,.105f,1.330f,1.f},
+        // ZR1 LT7: favor the lower exhaust orders while retaining the flat-plane timing.
+        {8,{2.029f,.715f,.860f,.661f,1.460f,1.115f,.869f,.291f},{-.002f,.001f,-.001f,.002f,-.002f,.002f,-.001f,.001f},
+            224.f,630.f,.36f,1.07f,850.f,.16f,.56f,.030f,.081f,.110f,1.360f,1.f},
         // Camaro LT4: cross-plane pulses with unequal bank paths; driven blower added below.
-        {8,{1.28f,.85f,.75f,1.10f,.87f,1.16f,1.06f,.93f},{-.018f,.008f,.025f,-.009f,-.018f,.010f,.018f,-.010f},
-            289.f,930.f,.98f,1.08f,944.f,.23f,.65f,.054f,.094f,.117f},
+        {8,{1.299f,.593f,.669f,1.132f,.837f,1.078f,1.223f,1.169f},{-.018f,.008f,.025f,-.009f,-.018f,.010f,.018f,-.010f},
+            289.f,930.f,.98f,1.08f,944.f,.23f,.65f,.054f,.094f,.117f,1.320f,1.f},
         // DB11 AE31: twelve even firing events, with a softer closed-cabin exhaust edge.
-        {12,{1.04f,.97f,1.00f,1.03f,.96f,1.01f,1.02f,.98f,1.03f,.97f,1.01f,.98f},
-            {-.001f,.001f,-.001f,0.f,.001f,-.001f,.001f,0.f,-.001f,.001f,0.f,0.f},
-            471.f,1150.f,.76f,.96f,882.f,.13f,.47f,.032f,.067f,.070f},
-        // MC20 Nettuno: 90-degree twin-turbo V6, stronger unequal bank colouring.
-        {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{-.006f,.008f,-.007f,.007f,-.004f,.002f},
-            467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f},
+        {12,{2.113f,1.380f,1.049f,.181f,1.231f,.747f,1.308f,.793f,1.864f,.718f,.496f,.120f},
+            {},
+            154.f,475.f,.43f,.96f,675.f,.085f,.47f,.023f,.067f,.070f,1.330f,.810f},
+        // MC20 Nettuno: unsplit crankpins give alternating 90/150-degree
+        // firing gaps. Offset every second event by -30/720 of a cycle.
+        {6,{1.15f,.84f,1.06f,.89f,1.12f,.94f},{0.f,-1.f/24.f,0.f,-1.f/24.f,0.f,-1.f/24.f},
+            467.f,1270.f,.87f,1.02f,1160.f,.27f,.63f,.047f,.10f,.094f,1.f,1.f},
         // 296 F163: 120-degree V6 with equal firing gaps and equal-length exhausts,
-        // so the pulses are nearly even and the note sits higher than the MC20's.
+        // with a softer upper exhaust harmonic in the midrange.
         {6,{1.04f,.97f,1.02f,.97f,1.03f,.98f},{-.001f,.001f,-.001f,.002f,-.001f,0.f},
-            536.f,1590.f,1.02f,1.05f,1430.f,.31f,.60f,.038f,.088f,.104f},
-        // 765LT M840T: flat-plane twin-turbo V8. Even gaps, but the banks alternate
-        // through separate short exhausts, which gives a harder edge than the ZR1.
-        {8,{1.12f,.92f,1.07f,.90f,1.10f,.94f,1.05f,.92f},{-.003f,.003f,-.002f,.003f,-.003f,.002f,-.002f,.002f},
-            563.f,1540.f,.93f,1.07f,1370.f,.28f,.66f,.044f,.091f,.112f},
-        // Revuelto L545: naturally aspirated V12 to 9500 rpm, twelve even events, open and bright.
-        {12,{1.06f,.96f,1.03f,.97f,1.05f,.95f,1.04f,.97f,1.02f,.96f,1.05f,.96f},
-            {-.001f,.001f,-.001f,.001f,0.f,.001f,-.001f,0.f,-.001f,.001f,0.f,.001f},
-            648.f,1930.f,1.30f,1.07f,1690.f,.42f,.58f,.034f,.085f,.116f},
+            536.f,1590.f,.77f,1.05f,1430.f,.31f,.60f,.038f,.088f,.104f,1.f,1.f},
+        // 765LT M840T: flat-plane twin-turbo V8 with a stronger firing order
+        // relative to its multiples in the midrange pass-by.
+        {8,{1.705f,.617f,1.104f,.584f,1.686f,.640f,1.084f,.600f},{-.003f,.003f,-.002f,.003f,-.003f,.002f,-.002f,.002f},
+            233.f,880.f,.46f,1.07f,1060.f,.21f,.58f,.038f,.091f,.112f,1.150f,.960f},
+        // Revuelto L545: keep twelve even events with unequal exhaust paths.
+        {12,{2.384f,.741f,.859f,.474f,1.517f,.745f,1.704f,.251f,1.509f,.964f,.857f,.255f},
+            {},
+            204.f,555.f,.51f,1.07f,835.f,.12f,.46f,.025f,.085f,.116f,1.380f,.430f},
         // Charger: big-block cross-plane V8 through short pipes; the driven blower is added below.
         {8,{1.34f,.81f,.70f,1.14f,.80f,1.21f,1.08f,.92f},{-.021f,.009f,.029f,-.012f,-.022f,.012f,.021f,-.012f},
-            246.f,812.f,1.06f,1.13f,846.f,.25f,.74f,.060f,.106f,.128f}
+            246.f,812.f,1.06f,1.13f,846.f,.25f,.74f,.060f,.106f,.128f,1.f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(RoadEngine)==RoadSportRoster::FamilyCount);
     // AX-26: even-firing turbo V6. Reuse the six-cylinder compressor path,
     // not the GT3 rev limiter, filter response or primary cylinder weights.
     constexpr FProfile FormulaV6={6,{1.12f,.92f,1.04f,.88f,1.08f,.96f},
-        {-.004f,.003f,-.004f,.003f,-.004f,.003f},
-        604.f,1980.f,1.13f,1.10f,1850.f,.23f,1.18f,.0f,.09f,.11f};
+        {},
+        604.f,1980.f,1.13f,1.10f,1850.f,.23f,1.18f,.0f,.09f,.11f,1.f,1.f};
     // Five fictional power-unit/exhaust calibrations on the same six-cylinder architecture.
     // They vary the acoustic response, never the simulated RPM or vehicle performance.
     constexpr float GtBandRpm[]={2100.f,4500.f,7300.f};
@@ -163,44 +173,45 @@ namespace
     struct FFamilyAcoustics
     {
         float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
+        float CabinBoostHiss, CabinIntake, LowLoadEdge, ExteriorBoostHiss;
     };
     // Relative directivity and resonances reflect the vehicle layouts:
     // side pipes (AMG and BMW), low front-engine V8 (Ford), rear flat-six
     // (Porsche), bright mid-engine V10 (Lamborghini). Not measured impulse responses.
     constexpr FFamilyAcoustics Families[]={
-       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f},
-       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f},
-       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f},
-       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f},
-       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f}
+       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f,1.f,1.17f,0.f,1.f},
+       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f,1.f,1.17f,0.f,1.f},
+       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f,1.f,1.17f,0.f,1.f},
+       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f,1.f,1.17f,0.f,1.f},
+       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f,1.f,1.17f,0.f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(Families)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics FormulaFamilies[]={
-        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f},
-        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f},
-        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f},
-        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f},
-        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f}
+        {.54f,.93f,1.16f,1.02f,.093f,.59f,470.f,.031f,.038f,.95f,1.f,1.17f,0.f,1.f},
+        {.63f,.98f,1.13f,1.09f,.111f,.67f,522.f,.034f,.049f,1.08f,1.f,1.17f,0.f,1.f},
+        {.58f,.94f,1.20f,.95f,.103f,.64f,501.f,.038f,.041f,1.12f,1.f,1.17f,0.f,1.f},
+        {.55f,1.00f,1.17f,1.12f,.086f,.56f,556.f,.029f,.045f,.91f,1.f,1.17f,0.f,1.f},
+        {.61f,.92f,1.14f,1.03f,.117f,.65f,487.f,.037f,.046f,1.04f,1.f,1.17f,0.f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(FormulaFamilies)==UE_ARRAY_COUNT(Engine));
     constexpr FFamilyAcoustics RoadFamilies[]={
-        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f},
-        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f},
-        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f},
-        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f},
-        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f},
-        {.46f,.88f,1.24f,.99f,.102f,.62f,654.f,.035f,.047f,1.18f},
-        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f},
-        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f},
-        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f},
-        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f},
-        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f},
-        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f},
-        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f},
-        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f},
-        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f},
-        {.47f,.89f,1.27f,1.06f,.090f,.66f,704.f,.030f,.046f,1.31f},
-        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f}
+        {.56f,.83f,1.09f,.71f,.11f,.45f,412.f,.037f,.040f,.82f,1.f,1.38f,0.f,1.f},
+        {.59f,.82f,1.12f,.79f,.12f,.53f,456.f,.042f,.046f,.93f,.50f,1.17f,0.f,1.f},
+        {.61f,.87f,1.17f,.82f,.14f,.57f,355.f,.052f,.059f,.86f,1.f,1.17f,0.f,1.f},
+        {.57f,.87f,1.13f,.77f,.12f,.54f,442.f,.040f,.052f,.91f,.25f,1.17f,0.f,1.f},
+        {.48f,.86f,1.21f,.94f,.133f,.61f,582.f,.036f,.051f,1.12f,1.f,1.17f,0.f,1.f},
+        {.46f,.88f,1.24f,.72f,.102f,.62f,654.f,.035f,.047f,1.18f,1.f,1.17f,.57f,1.f},
+        {.56f,.82f,1.16f,.77f,.104f,.54f,409.f,.045f,.052f,.84f,.48f,1.17f,0.f,.36f},
+        {.69f,.88f,1.06f,.87f,.118f,.48f,510.f,.036f,.052f,1.05f,.40f,1.17f,0.f,1.f},
+        {.65f,.83f,1.03f,.81f,.130f,.54f,449.f,.045f,.056f,1.13f,1.f,1.17f,0.f,1.f},
+        {.46f,.92f,1.30f,1.09f,.091f,.66f,694.f,.029f,.046f,.99f,1.f,1.17f,0.f,1.f},
+        {.70f,.91f,1.19f,.91f,.145f,.61f,347.f,.051f,.061f,1.23f,1.f,1.17f,0.f,1.f},
+        {.59f,.82f,1.08f,.70f,.106f,.51f,486.f,.037f,.042f,.81f,1.f,1.45f,0.f,1.f},
+        {.46f,.88f,1.26f,.92f,.092f,.61f,538.f,.033f,.052f,1.18f,1.f,1.17f,0.f,1.f},
+        {.45f,.87f,1.28f,1.04f,.088f,.64f,610.f,.031f,.047f,1.21f,1.f,1.17f,0.f,1.f},
+        {.44f,.88f,1.32f,1.08f,.086f,.68f,662.f,.030f,.049f,1.13f,1.f,1.17f,0.f,1.f},
+        {.47f,.89f,1.27f,.78f,.090f,.66f,704.f,.030f,.046f,1.12f,1.f,1.17f,.64f,1.f},
+        {.78f,1.02f,1.16f,.94f,.162f,.66f,318.f,.057f,.071f,1.36f,1.f,1.17f,0.f,1.f}
     };
     static_assert(UE_ARRAY_COUNT(RoadFamilies)==RoadSportRoster::FamilyCount);
     constexpr int32 StyleCount(bool bRoad) { return bRoad ? UE_ARRAY_COUNT(RoadEngine) : UE_ARRAY_COUNT(Engine); }
@@ -217,6 +228,7 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
     return {FMath::FloorToInt32(P.X/CellCm),FMath::FloorToInt32(P.Y/CellCm)};
 }
 
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
 {
     bSingleSeater=bFormula;
@@ -225,6 +237,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     RaceOpeningWording=ForcedOpeningWording=INDEX_NONE;
     bGridPreviewPlayed=false;
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
+    bCaptureStems=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureStems")); // structure-allow: 表に行がある。RaceAudio のほかの音声オプションと同じ読み方
     // How much of the run the WAV keeps: the first 135 s, or a whole race for a listening check. The whole race leaves
     // the pauses out (the recording may still be computed for a long time before the start).
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCaptureSeconds="),CaptureSeconds))
@@ -325,6 +338,23 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     for(int32 S=0;S<StyleCount(bRoadSport);++S)
     {
         if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
+        if(bRoadSport)
+        {
+            // Use the average tread width in the existing vehicle spec as a
+            // proxy for rolling-noise strength. Missing data uses 265 mm.
+            RoadTyreWidth[S]=.265f;
+            FString Text;
+            TSharedPtr<FJsonObject> Spec;
+            const TSharedPtr<FJsonObject> *Tyre=nullptr, *Front=nullptr, *Rear=nullptr;
+            double FrontWidth=0., RearWidth=0.;
+            if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S])))
+                && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Spec) && Spec.IsValid()
+                && Spec->TryGetObjectField(TEXT("tyre"),Tyre) && (*Tyre)->TryGetObjectField(TEXT("front"),Front)
+                && (*Tyre)->TryGetObjectField(TEXT("rear"),Rear)
+                && (*Front)->TryGetNumberField(TEXT("width"),FrontWidth) && (*Rear)->TryGetNumberField(TEXT("width"),RearWidth)
+                && FrontWidth>=.10 && FrontWidth<=.60 && RearWidth>=.10 && RearWidth<=.60)
+                RoadTyreWidth[S]=float(.5*(FrontWidth+RearWidth));
+        }
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
     const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
@@ -339,6 +369,16 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
             Real[H]+=Model.Weights[J]*FMath::Cos(T)/Model.Pulses;
             Imag[H]+=Model.Weights[J]*FMath::Sin(T)/Model.Pulses;
         }
+    float ExhaustGain[UE_ARRAY_COUNT(AxBandRpm)][73];
+    for(int32 K=0;K<Bands;++K)
+        for(int32 H=1;H<=72;++H)
+        {
+            const float Hz=H*RefRpm[K]/120.f;
+            // Give the measured low-order exhaust body room without retiming the firing pulses.
+            const float Body=FMath::Lerp(Model.BodyGain,1.f,Ease(100.f,300.f,Hz));
+            const float Upper=FMath::Lerp(1.f,Model.UpperGain,Ease(470.f,1350.f,Hz));
+            ExhaustGain[K][H]=Body*Upper;
+        }
     for(int32 I=0;I<=TableSize;++I)
     {
         const float P=float(I)/TableSize;
@@ -348,7 +388,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
         {
             const float Hz=H*RefRpm[K]/120.f;
             const float R=.54f+.95f*Resonance(Hz,Model.Low,Model.Low*.46f)+.65f*Resonance(Hz,Model.High,Model.High*.28f);
-            float A=Real[H]*FMath::Cos(TAU*P*H)-Imag[H]*FMath::Sin(TAU*P*H);
+            float A=(Real[H]*FMath::Cos(TAU*P*H)-Imag[H]*FMath::Sin(TAU*P*H))*ExhaustGain[K][H];
             // Avoid high-band aliasing at maximum positive Doppler; high-RPM response
             // stays smooth even when the car crosses the microphone's position.
             if(bSingleSeater) A*=1.f-Ease(14300.f,18100.f,Hz);
@@ -660,6 +700,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
     }
 }
 
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
 void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
     const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview)
 {
@@ -735,6 +776,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     float BestDistance=2000.f;
     float Gain[MaxCars]={}, AmpSum=0., Weighted=0.;
     int32 Used=0;
+    bCaptureSoloValid=!CapturePath.IsEmpty() && Solo>=0 && Solo<int32(A.CarCount) && A.Status[Solo].run_state!=SIM_RUN_WITHDRAWN;
     for(int32 C=0;C<MaxCars;++C)
     {
         auto& V=Voice[C]; V.TAmp=0.; V.TFence=0.f;
@@ -749,6 +791,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         BestDistance=FMath::Min(BestDistance,Range);
         V.TSpeed=FMath::Lerp(float(A.Status[C].speed_mps),float(B.Status[C].speed_mps),T);
         V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,bSingleSeater ? 12200.f : 9600.f);
+        if(!CapturePath.IsEmpty())
+            CaptureRecordedRpm[C]=FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T);
         V.TLoad=Sat(FMath::Lerp(float(A.Pedals[C].throttle),float(B.Pedals[C].throttle),T));
         if(!bReferenceAcoustics && bRunning && ToGreen>0. && ToGreen<=2.1 && FMath::Abs(V.TSpeed)<1.4f && Range<210.f
             && A.Status[C].run_state==SIM_RUN_RUNNING && A.Status[C].pit_phase==SIM_PIT_RACING)
@@ -1012,7 +1056,16 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
     if(Frames)
     {
-        Generate(Frames,bRunning);
+        const int32 CaptureFrames=!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly)
+            ? FMath::Clamp(Rate*CaptureSeconds-Capture.Num()/2,0,Frames) : 0;
+        if(CaptureFrames>0)
+        {
+            const double Start=FPlatformTime::Seconds();
+            Generate<true>(Frames,bRunning,CaptureFrames);
+            CaptureTimings.Add({Capture.Num()/2,Frames,(FPlatformTime::Seconds()-Start)*1000.});
+        }
+        else
+            Generate<false>(Frames,bRunning);
         if(W)
         {
             const TArray<int16>& Out=bSurround ? Surround : Block;
@@ -1024,7 +1077,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 AC->Play(); bDidPlay=true;
             }
         }
-        if(!CapturePath.IsEmpty() && (bRunning || !bCapturePlayingOnly) && Capture.Num()<int64(Rate)*2*CaptureSeconds) Capture.Append(Block);
+        if(CaptureFrames>0) Capture.Append(Block.GetData(),2*CaptureFrames);
         ++Blocks;
         if(bRunning && !bMuted)
         {
@@ -1080,20 +1133,46 @@ void FRaceAudio::AimVenueSpeakers(const FVector& Eye,const FVector& Right)
     }
 }
 
-void FRaceAudio::Generate(int32 Frames,bool bRunning)
+void FRaceAudio::CaptureEngineTap(int32 Sample,int32 Car)
+{
+    const FVoice& V=Voice[Car];
+    CaptureTaps.Add({Sample,Car+1,V.Style,int32(V.TGear),int32(V.TCabin),V.Rev,V.TRpm,
+        CaptureRecordedRpm[Car],V.TLoad,V.TSpeed,V.TRange,V.Dop,V.TDop,V.TRear});
+}
+
+// structure-allow: 車ごとの合成音の追加で超過。挙動を変えないため今は分けず、RaceAudio の分割で解消する（docs/ue-architecture.md）
+template<bool bCapture>
+void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
 {
     Block.SetNumUninitialized(Frames*2);
     if(bSurround) Surround.SetNumUninitialized(Frames*6);
+    const int32 CaptureStart=bCapture ? Capture.Num()/2 : 0;
+    if constexpr(bCapture)
+    {
+        if(bCaptureStems)
+        {
+            CaptureEngine.AddZeroed(2*CaptureFrames);
+            CaptureRoad.AddZeroed(2*CaptureFrames);
+            CaptureOther.AddZeroed(2*CaptureFrames);
+        }
+    }
     if(!bRunning || bMuted)
     {
         if(bRunning) AdvanceSilentSpeech(Frames);
         FMemory::Memzero(Block.GetData(),Block.Num()*sizeof(int16));
         if(bSurround) FMemory::Memzero(Surround.GetData(),Surround.Num()*sizeof(int16));
+        if constexpr(bCapture)
+        {
+            constexpr int32 Interval=Rate/100;
+            if(bCaptureSoloValid)
+                for(int32 I=(Interval-CaptureStart%Interval)%Interval;I<CaptureFrames;I+=Interval)
+                    CaptureEngineTap(CaptureStart+I,Solo);
+        }
         return;
     }
     // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
     const float LfeCut=1.f-FMath::Exp(-TAU*120.f/Rate);
-    struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room; int32 Band; };
+    struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room, ExhaustEdge, Rolling, ExteriorAir; int32 Band; };
     const int32 LastIndex=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm)-1 : UE_ARRAY_COUNT(GtBandRpm)-1;
     TArray<FMixVoice,TInlineAllocator<MaxCars>> Active;
     for(int32 C=0;C<MaxCars;++C)
@@ -1101,6 +1180,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
         const auto P=ProfileFor(bSingleSeater,bRoadSport,V.Style);
+        const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
@@ -1108,10 +1188,17 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         const float Br=bSingleSeater ? FMath::Clamp((V.TRpm-AxBandRpm[0])/2250.f,0.f,float(LastIndex))
             : FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
         const int32 Band=FMath::Min(LastIndex-1,int32(Br));
+        const float ExhaustEdge=Family.LowLoadEdge>0.f ?
+            FMath::Lerp(Family.LowLoadEdge,Family.Edge,Sat(.65f*V.Load+.55f*Ease(3600.f,7200.f,V.Rev))) :
+            Family.Edge;
+        const float Rolling=bRoadSport ?
+            .020f*(RoadTyreWidth[V.Style]/.265f)*Ease(5.f,54.f,V.TSpeed)*(1.f-.70f*Sat(V.Kerb+V.Gravel)) : 0.f;
+        const float ExteriorAir=bRoadSport ?
+            .015f*Ease(21.f,73.f,V.TSpeed)*(1.f-Ease(.13f,.50f,FMath::Abs(V.TRear-.5f))) : 0.f;
         Active.Add({C,1.f-FMath::Exp(-TAU*Cut/Rate),
             FMath::Sqrt(.5f*(1.f-V.TPan)),FMath::Sqrt(.5f*(1.f+V.TPan)),Br-Band,
             1.f-FMath::Exp(-TAU*TexCut/Rate),FMath::Lerp(1.10f,.67f,Rear),
-            V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),Band});
+            V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),ExhaustEdge,Rolling,ExteriorAir,Band});
     }
     FProfile Profiles[RoadSportRoster::FamilyCount];
     for(int32 S=0;S<StyleCount(bRoadSport);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
@@ -1130,6 +1217,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     const float SpeechLowCut=1.f-FMath::Exp(-TAU*400.f/Rate), SpeechHighCut=1.f-FMath::Exp(-TAU*3500.f/Rate);
     for(int32 I=0;I<Frames;++I)
     {
+        const bool bStem=bCapture && bCaptureStems && I<CaptureFrames;
+        const bool bTap=bCapture && I<CaptureFrames && (CaptureStart+I)%(Rate/100)==0;
         float PARearL=0.f, PARearR=0.f;
         const float NL=Noise(), NR=Noise();
         Approach(WindL,NL,.030f); Approach(WindR,NR,.033f);
@@ -1148,6 +1237,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             +.20f*Sample(Sine,Wrap(5.f*CrowdPhase+.29f*WindR)))*(.20f+2.f*FMath::Abs(MidR));
         float L=Bed+Ch*(WindL+1.7f*MidR+.18f*Voices)*(.73f-.20f*CrowdPan);
         float R=Bed+Ch*(WindR+1.7f*MidL+.18f*Voices)*(.73f+.20f*CrowdPan);
+        const float BeforePackL=L, BeforePackR=R;
         if(bSingleSeater)
         {
             Approach(FormulaPackL,FormulaPackTargetL,.00023f);
@@ -1158,6 +1248,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             L+=FormulaPackL*(Texture+.78f*WindL+.35f*MidR);
             R+=FormulaPackR*(Texture+.78f*WindR+.35f*MidL);
         }
+        float StemEngineL=bStem ? Bed+(L-BeforePackL) : 0.f, StemEngineR=bStem ? Bed+(R-BeforePackR) : 0.f;
+        float StemRoadL=0.f, StemRoadR=0.f;
         // 5.1: ambience is copied to the surrounds; cars behind move there; speech moves to the centre.
         const float AmbL=L, AmbR=R;
         float MoveL=0.f, MoveR=0.f, RearL=0.f, RearR=0.f, SpeechC=0.f;
@@ -1214,6 +1306,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Drift,Nz,.00082f);
             Approach(V.Rev,V.TRpm,V.Shift>.08f?.0090f:.0035f);
             Approach(V.Dop,V.TDop,.0019f);
+            if(bTap && Solo<0) CaptureEngineTap(CaptureStart+I,M.Car);
             Approach(V.Load,V.TLoad,V.TLoad<V.Load?.0028f:.0014f);
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
@@ -1244,7 +1337,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Smooth,Drive,M.Filt);
             Approach(V.Rasp,V.Smooth,M.Filt);
             Approach(V.EdgeLow,V.Smooth,.098f);
-            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad)*Family.Edge;
+            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad)*M.ExhaustEdge;
             const float Exhaust=FMath::Lerp(Exterior,.83f*V.Rasp+.17f*V.Smooth,V.TCabinMix);
             const auto& W=EngineTexture[V.Style];
             float Text=Nz;
@@ -1259,24 +1352,27 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             const float Grit=V.Texture*P.Texture*(.26f+.74f*WorkingLoad)*Gate*FMath::Lerp(2.35f,1.25f,V.TCabinMix);
             const float Overrun=P.Lift*V.Lift*(.30f*V.Noise+.70f*V.Texture)*Gate*(.35f+.65f*Ease(2100.f,5600.f,V.Rev));
             Approach(V.Intake,(HardMix-SoftMix)*P.Intake*(.10f+.90f*SoundLoad),.39f);
-            const float Turbo=V.Spool*(.027f*(Text-V.Texture)+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
-                .055f*V.Spool*V.Lift*(Text-V.Texture);
+            const float BoostHiss=.027f*FMath::Lerp(Family.ExteriorBoostHiss,Family.CabinBoostHiss,V.TCabinMix)*(Text-V.Texture);
+            const float Turbo=V.Spool*(BoostHiss+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
+                .055f*V.Spool*V.Lift*Family.ExteriorBoostHiss*(Text-V.Texture);
             float Blower=0.f;
             if(bRoadSport && V.Style==RoadSportRoster::Camaro)
             {
-                // Track crank speed (not boost spool). Belt/rotor harmonics stay phase-locked.
-                const float Rotor=Wrap(V.Phase*30.f);
+                // LT4 R1740: four lobes at about 3.125 times crank speed.
+                // The pulse table's phase wraps after two crank revolutions.
+                const float Rotor=Wrap(V.Phase*25.f);
                 const float PitchLevel=.023f*WorkingLoad*Ease(1900.f,5700.f,V.Rev)*FMath::Lerp(FMath::Lerp(.55f,1.25f,V.Front),.86f,V.TCabinMix);
                 Blower=PitchLevel*(.79f*Sample(Sine,Rotor)+.21f*Sample(Sine,Wrap(Rotor*2.f)));
             }
             else if(bRoadSport && V.Style==RoadSportRoster::Charger)
             {
-                // Large belt-driven Roots blower above the bonnet: lower lobe pitch, open to the air ahead.
-                const float Lobe=Wrap(V.Phase*22.f);
-                const float PitchLevel=.034f*(.35f+.65f*WorkingLoad)*Ease(1200.f,4600.f,V.Rev)*FMath::Lerp(FMath::Lerp(.60f,1.30f,V.Front),1.f,V.TCabinMix);
+                // Weiand-type 6-71 proxy: two lobes at an assumed 1:1 drive.
+                // V.Phase runs through one cycle per two crank revolutions.
+                const float Lobe=Wrap(V.Phase*4.f);
+                const float PitchLevel=.026f*(.35f+.65f*WorkingLoad)*Ease(1200.f,4600.f,V.Rev)*FMath::Lerp(FMath::Lerp(.60f,1.30f,V.Front),1.f,V.TCabinMix);
                 Blower=PitchLevel*(.70f*Sample(Sine,Lobe)+.30f*Sample(Sine,Wrap(Lobe*2.f)));
             }
-            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
+            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,Family.CabinIntake,V.TCabinMix)*Family.IntakeAir+Turbo+Blower);
             Approach(V.GearAmp,V.TCabinMix*.023f*P.Mesh*Ease(5.f,21.f,V.TSpeed)*(.41f+.59f*V.Load),.0009f);
             V.KerbPhase=Wrap(V.KerbPhase+(16.f+1.45f*V.TSpeed)/Rate);
             Approach(V.KerbOut,V.Kerb,.0013f);
@@ -1304,6 +1400,15 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Cut,V.ShiftPitch>0.f ? .79f*Ease(.11f,.7f,V.Shift) : 0.f,.022f);
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
             float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
+            float RoadDry=bStem ? Kerb+Gravel+Tyre+Wind : 0.f;
+            if(bRoadSport)
+            {
+                const float Roll=M.Rolling*(.64f*V.Noise+(.44f-.20f*V.TCabinMix)*(Nz-V.Noise));
+                const float Air=M.ExteriorAir*(1.f-V.TCabinMix)*(.56f*(Nz-V.Noise)+.44f*(WindL+WindR));
+                const float Road=Roll+Air;
+                Dry+=Road;
+                if(bStem) RoadDry+=Road;
+            }
             if(bFormulaExterior)
             {
                 // Smooth, speed-linked aero/tyre noise. Side-on turbulence is brief;
@@ -1311,6 +1416,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 const float Side=1.f-Ease(.14f,.51f,FMath::Abs(V.TRear-.5f));
                 const float Flow=Ease(19.f,76.f,V.TSpeed)*(.28f+.72f*Side);
                 Dry+=Flow*(.066f*(Nz-V.Noise)+.046f*V.Noise+.039f*(WindL+WindR));
+                if(bStem) RoadDry+=Flow*(.066f*(Nz-V.Noise)+.046f*V.Noise+.039f*(WindL+WindR));
             }
             if(V.TCabinMix>.001f)
             {
@@ -1323,6 +1429,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 Approach(V.CabinEnvelope,Magnitude,Magnitude>V.CabinEnvelope ? .0026f : .00022f);
                 const float Makeup=FMath::Lerp(1.82f,1.19f,Ease(.10f,.42f,V.CabinEnvelope));
                 Dry*=FMath::Lerp(1.f,Makeup,Cabin);
+                if(bStem) RoadDry=(RoadDry+Cabin*(.21f*Wind+.14f*(Kerb+Gravel+Tyre)))*FMath::Lerp(1.f,Makeup,Cabin);
             }
             else { V.CabinEnvelope=0.f; }
             if(Wetness>0.f)
@@ -1332,9 +1439,16 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 const float Spray=V.WetRoadEnvelope*Air*FMath::Lerp(1.11f,.72f,V.TCabinMix);
                 RainRoadPeak=FMath::Max(RainRoadPeak,FMath::Abs(Spray*V.Amp*Balance));
                 Dry+=Spray;
+                if(bStem) RoadDry+=Spray;
             }
             const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
+            if(bStem)
+            {
+                const float RoadSig=RoadDry*V.Amp*Balance;
+                StemRoadL+=RoadSig*V.PanL; StemRoadR+=RoadSig*V.PanR;
+                StemEngineL+=(Sig-RoadSig)*V.PanL; StemEngineR+=(Sig-RoadSig)*V.PanR;
+            }
             if(bSurround)
             {
                 Approach(V.Front,V.TFront,bBlendView?.00039f:.0014f);
@@ -1363,10 +1477,16 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
                     L+=SideSignal*(Side==0 ? .86f:.32f);
                     R+=SideSignal*(Side==1 ? .86f:.32f);
+                    if(bStem)
+                    {
+                        StemRoadL+=SideSignal*(Side==0 ? .86f:.32f);
+                        StemRoadR+=SideSignal*(Side==1 ? .86f:.32f);
+                    }
                 }
             }
             ReturnL+=Sig*M.Room*V.PanL; ReturnR+=Sig*M.Room*V.PanR;
         }
+        if(bTap && bCaptureSoloValid) CaptureEngineTap(CaptureStart+I,Solo);
         // A quiet first return keeps the car from sounding like a dry mono
         // oscillator attached to the camera; unequal stereo taps, no infinite tail.
         // (Same sums as before, held in named values so 5.1 can reuse them; the stereo result is identical.)
@@ -1486,12 +1606,33 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         {
             const float D=S*.86f*Master;
             const float A=FMath::Abs(D);
-            const float SoftKnee=A<.72f?A:.72f+.265f*(1.f-FMath::Exp(-3.15f*(A-.72f)));
+            // Keep the existing knee start and slope. The lower ceiling leaves
+            // margin for reconstructed peaks between PCM samples.
+            constexpr float KneeStart=.72f, Headroom=.055f, KneeSlope=.265f*3.15f;
+            const float SoftKnee=A<KneeStart ? A : KneeStart+Headroom*(1.f-FMath::Exp(-KneeSlope/Headroom*(A-KneeStart)));
             const int32 V=FMath::RoundToInt(32767.f*(D<0.f?-SoftKnee:SoftKnee));
             MaxSample=FMath::Max(MaxSample,FMath::Abs(V)); return int16(V);
         };
         Block[2*I]=PCM(L);
         Block[2*I+1]=PCM(R);
+        if(bStem)
+        {
+            const float BedGain=(1.f-SpeechDuck)*PABed*SceneGain;
+            const auto WriteStem=[&](int32 Side,float Full,float EngineSignal,float RoadSignal)
+            {
+                const int32 BlockIndex=2*I+Side, StemIndex=2*CaptureStart+BlockIndex;
+                // Apply the actual mix's output gain to both stems, including the shared soft knee.
+                const float Linear=.86f*Master;
+                const float Level=FMath::Abs(Full*Linear)<.72f ? Linear : float(Block[BlockIndex])/(32767.f*Full);
+                const float Scale=32767.f*BedGain*Level;
+                const auto Quantize=[](float Value) { return int16(FMath::RoundToInt(FMath::Clamp(Value,-32768.f,32767.f))); };
+                CaptureEngine[StemIndex]=Quantize(EngineSignal*Scale);
+                CaptureRoad[StemIndex]=Quantize(RoadSignal*Scale);
+                CaptureOther[StemIndex]=Quantize(float(Block[BlockIndex])-CaptureEngine[StemIndex]-CaptureRoad[StemIndex]);
+            };
+            WriteStem(0,L,StemEngineL,StemRoadL);
+            WriteStem(1,R,StemEngineR,StemRoadR);
+        }
         if(bSurround)
         {
             // Same gains as the stereo bed above: duck, then the user's scene level.
@@ -5623,18 +5764,30 @@ void FRaceAudio::ToggleMute()
     Discontinuity();
     SaveSettings();
 }
+void FRaceAudio::SaveCaptureWave(const FString& Path,const TArray<int16>& PCM)
+{
+    TArray<uint8> Bytes;
+    FMemoryWriter W(Bytes);
+    auto Four=[&](const ANSICHAR* P) { W.Serialize(const_cast<ANSICHAR*>(P),4); };
+    uint32 Size=uint32(PCM.Num()*2), Riff=Size+36, Fmt=16, SampleRate=Rate, ByteRate=Rate*4;
+    uint16 Format=1, Channels=2, Align=4, Bits=16;
+    Four("RIFF"); W<<Riff; Four("WAVE"); Four("fmt "); W<<Fmt<<Format<<Channels<<SampleRate<<ByteRate<<Align<<Bits;
+    Four("data"); W<<Size; if(Size) W.Serialize(const_cast<int16*>(PCM.GetData()),Size);
+    FFileHelper::SaveArrayToFile(Bytes,*Path);
+}
+
 void FRaceAudio::Save() const
 {
     if(!VoiceReportPath.IsEmpty()) FFileHelper::SaveStringToFile(VoiceCastReport()+VoiceTrace,*VoiceReportPath,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
     if(CapturePath.IsEmpty() || !bEnabled) return;
-    TArray<uint8> Bytes;
-    FMemoryWriter W(Bytes);
-    auto Four=[&](const ANSICHAR* P) { W.Serialize(const_cast<ANSICHAR*>(P),4); };
-    uint32 Size=uint32(Capture.Num()*2), Riff=Size+36, Fmt=16, SampleRate=Rate, ByteRate=Rate*4;
-    uint16 Format=1, Channels=2, Align=4, Bits=16;
-    Four("RIFF"); W<<Riff; Four("WAVE"); Four("fmt "); W<<Fmt<<Format<<Channels<<SampleRate<<ByteRate<<Align<<Bits;
-    Four("data"); W<<Size; if(Size) W.Serialize(const_cast<int16*>(Capture.GetData()),Size);
-    FFileHelper::SaveArrayToFile(Bytes,*CapturePath);
+    SaveCaptureWave(CapturePath,Capture);
+    if(bCaptureStems)
+    {
+        const FString Base=FPaths::ChangeExtension(CapturePath,TEXT(""));
+        SaveCaptureWave(Base+TEXT(".engine.wav"),CaptureEngine);
+        SaveCaptureWave(Base+TEXT(".road.wav"),CaptureRoad);
+        SaveCaptureWave(Base+TEXT(".other.wav"),CaptureOther);
+    }
     const FString Out=FString::Printf(TEXT("blocks=%lld\ntrack_blocks=%d\ncabin_blocks=%d\nmax_voices=%d\n"
         "audible_samples=%lld\nsilent_samples=%lld\npause_blocks=%lld\nhigh_speed_blocks=%lld\n"
         "pa_green_samples=%d\npa_finish_samples=%d\nstart=%d\nfinish=%d\nshift=%d\nfire=%d\n"
@@ -5650,8 +5803,14 @@ void FRaceAudio::Save() const
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
-    FFileHelper::SaveStringToFile(Out+Acoustics+Styles+FString::Printf(TEXT("rain_road_blocks=%d\nrain_glass_blocks=%d\nrain_road_peak=%.6f\nrain_glass_peak=%.6f\n"),
-        RainRoadBlocks,RainGlassBlocks,RainRoadPeak,RainGlassPeak)+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
+    FString Report=Out+Acoustics+Styles+FString::Printf(TEXT("rain_road_blocks=%d\nrain_glass_blocks=%d\nrain_road_peak=%.6f\nrain_glass_peak=%.6f\n"),
+        RainRoadBlocks,RainGlassBlocks,RainRoadPeak,RainGlassPeak)+Trace+VoiceCastReport()+VoiceTrace;
+    for(const FCaptureTap& Tap:CaptureTaps)
+        Report.Appendf(TEXT("engine_tap audio_s=%.3f car=%d style=%d rpm=%.3f trpm=%.3f recorded_rpm=%.3f load=%.5f gear=%d speed=%.4f cabin=%d range=%.4f dop=%.6f target_dop=%.6f rear=%.6f\n"),
+            double(Tap.Sample)/Rate,Tap.Car,Tap.Style,Tap.Rpm,Tap.TargetRpm,Tap.RecordedRpm,Tap.Load,Tap.Gear,Tap.Speed,Tap.Cabin,Tap.Range,Tap.Dop,Tap.TargetDop,Tap.Rear);
+    for(const FCaptureTiming& Timing:CaptureTimings)
+        Report.Appendf(TEXT("audio_generate audio_s=%.6f frames=%d ms=%.6f\n"),double(Timing.Sample)/Rate,Timing.Frames,Timing.Milliseconds);
+    FFileHelper::SaveStringToFile(Report,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()
 {

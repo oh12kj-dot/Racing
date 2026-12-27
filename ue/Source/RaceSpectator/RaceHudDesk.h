@@ -20,6 +20,8 @@ public:
 	void FillMap(FHudModel& M, const FSimFrame& F) const;
 	void FillTicker(FHudModel& M) const;
 	void FillPanel(FHudModel& M, const FSimFrame& F, int64 FrameIdx) const;
+	void FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 Index) const;
+	float LimiterRpm(int32 Car) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
 	void UpdateVenueScreens(double PictureSeconds);
 	void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
