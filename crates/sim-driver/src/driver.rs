@@ -970,6 +970,18 @@ impl Driver {
             self.model.braking_skill,
             obs.own_aero_wake,
         );
+        // The two columns of the grid stay parallel until the exit of the first corner: over that
+        // stretch the line crosses the road, and a field that leaves its columns there moves
+        // diagonally all at once. The racecraft takes over where the hold ends: the lateral, the
+        // pedals and what it expects of the cars ahead (contract 3.4).
+        let in_grid_columns = self.start_lanes && self.planner.paired_hold(obs.track, perceived.s);
+        let lift = self.racecraft.on(crate::racecraft::part::LIFT) && !in_grid_columns;
+        if self.racecraft.on(crate::racecraft::part::LIFT) {
+            self.planner.set_lift(lift);
+        }
+        if self.racecraft.on(crate::racecraft::part::RUNNING) {
+            self.lead_model.set_running_not_broken(!in_grid_columns);
+        }
         // Racecraft v2: the brakes weaken as the car slows (less downforce, less drag).
         if self.racecraft.on(crate::racecraft::part::BRAKES) {
             self.lead_model.set_brakes(Some(std::array::from_fn(|n| {
@@ -1195,15 +1207,6 @@ impl Driver {
                     .trajectory
                     .heading_offset_at(obs.track.wrap_s(perceived.s)),
         );
-        // The two columns of the grid stay parallel until the exit of the first corner: over that
-        // stretch the line crosses the road, and a field that leaves its columns there moves
-        // diagonally all at once. The racecraft takes over, lateral and pedals, where the hold ends
-        // (contract 3.4).
-        let in_grid_columns = self.start_lanes && self.planner.paired_hold(obs.track, perceived.s);
-        let lift = self.racecraft.on(crate::racecraft::part::LIFT) && !in_grid_columns;
-        if self.racecraft.on(crate::racecraft::part::LIFT) {
-            self.planner.set_lift(lift);
-        }
         let gap_fix = crate::interaction::GapFix {
             delay_s: self
                 .follow_gap_fix

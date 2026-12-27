@@ -818,6 +818,8 @@ pub(crate) struct Racecraft {
     beside_now: bool,
     /// The widths asked for last.
     asked: Widths,
+    /// Out of the columns of the grid, not everybody beside has taken its share yet.
+    leaving: bool,
     own_accel: f64,
     /// Where the ego was off its path at the tick, for [`Racecraft::see_off`].
     off: Off,
@@ -843,6 +845,7 @@ impl Default for Racecraft {
             latched: Vec::new(),
             beside_now: false,
             asked: (0.0, 0.0),
+            leaving: false,
             own_accel: 0.0,
             off: Off::default(),
             off_tick: None,
@@ -1387,19 +1390,23 @@ impl Racecraft {
             asked.0.min(most(1.0, left).max(0.0)),
             asked.1.min(most(-1.0, right).max(0.0)),
         );
-        // A car beside that has not taken its share yet (the line crosses the road, it still moves
-        // over) keeps its room where it is.
-        let q = t - i.trajectory.t_at(g.s);
-        let least = |side: f64, other: f64| {
-            let cars = near.iter().zip(&room.beside).filter(|(n, _)| n.0 == side);
-            cars.map(|(n, c)| c.least(&g, side, other, n.4, q))
-                .fold(0.0, f64::max)
-        };
+        // Out of the columns of the grid nobody has taken a share yet: the cars beside keep their
+        // room where they are, until everybody is on the share that was asked for (contract 3.4).
         let duty = (asked.0.max(right), asked.1.max(left));
-        let duty = (
-            duty.0.max(least(-1.0, duty.1)),
-            duty.1.max(least(1.0, duty.0)),
-        );
+        self.leaving |= matches!(i.lateral, Some(LateralPath::Lane(_)));
+        let duty = if self.leaving {
+            let q = t - i.trajectory.t_at(g.s);
+            let least = |side: f64, other: f64| {
+                let cars = near.iter().zip(&room.beside).filter(|(n, _)| n.0 == side);
+                cars.map(|(n, c)| c.least(&g, side, other, n.4, q))
+                    .fold(0.0, f64::max)
+            };
+            let least = (least(-1.0, duty.1), least(1.0, duty.0));
+            self.leaving = least.0 > duty.0 || least.1 > duty.1;
+            (duty.0.max(least.0), duty.1.max(least.1))
+        } else {
+            duty
+        };
         let to = (
             hold(-1.0, duty.0, self.asked.0),
             hold(1.0, duty.1, self.asked.1),
