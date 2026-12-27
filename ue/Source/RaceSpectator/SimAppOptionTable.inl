@@ -310,7 +310,7 @@ SIMAPP_PANEL_TOGGLE(BattlePip, Extras, 0, "バトル小窓", "", "", "RaceSpecta
 SIMAPP_PANEL_TOGGLE(Surround, Extras, -1, "5.1ch サラウンド", "", "", "RaceSpectator.Audio/Surround51")
 SIMAPP_PANEL_TOGGLE(ControlsAutoHide, Extras, 6, "操作バー自動非表示", "", "約 4 秒操作しないと隠れます", "RaceSpectator.Immersion/ControlsAutoHide")
 SIMAPP_PANEL_FEATURE(bNoRoster, Extras, 6, "選手名の表示")
-SIMAPP_PANEL_FEATURE(bNoInstantReplay, Extras, -1, "即時リプレイ")
+SIMAPP_PANEL_FEATURE(bNoInstantReplay, Extras, 6, "即時リプレイ")
 
 #undef SIMAPP_SWITCH
 #undef SIMAPP_VALUE

@@ -150,7 +150,7 @@
 ## 8. KJ が決めたこと（2026-12-27）
 
 1. `master` と配布版に入れる。シェーダーの事前準備は外す。
-2. 音声は 3,500 本に戻す（`build/race-speech-generated` を `bank-3500-mx` と同じにした）。
+2. 音声は 3,500 本に戻す（`build/race-speech-generated` を `bank-3500-mx` と同じにした）。パッケージは 956 → 1,061 MB。容量の上限も 1,072 MB に上げた。
 3. 素材の実物は `build\shared` の 1 か所。別の場所への控えは作らない。
 4. Esc の説明、設定の「初期値に戻す」（5 本目の揺れは 65 % に戻る）、プロジェクトの説明を直す。
 5. 戻すスイッチのうち `-SimAppNoFastRail`、`-SimAppNoVenueSight`、`-SimAppLegacyClearSky`、`-SimAppNoRigSight` を消す。残り 24 個は残す。
