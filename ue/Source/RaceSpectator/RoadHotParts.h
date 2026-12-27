@@ -45,6 +45,20 @@ namespace HotParts
         return Cars[Family];
     }
 
+    // The caliper mesh stands still in the carrier's axes (X forward, Z up), so its own points say what it covers.
+    inline void Cover(UProceduralMeshComponent* Caliper,FRaceImpactFx::FWheelDisc& Disc)
+    {
+        const FProcMeshSection* S=Caliper ? Caliper->GetProcMeshSection(0) : nullptr;
+        if(!S || S->ProcVertexBuffer.IsEmpty()) return;
+        FVector2D Sum=FVector2D::ZeroVector;
+        for(const FProcMeshVertex& V:S->ProcVertexBuffer) Sum+=FVector2D(V.Position.X,V.Position.Z).GetSafeNormal();
+        const FVector2D Mid=Sum.GetSafeNormal();
+        double Least=1.;
+        for(const FProcMeshVertex& V:S->ProcVertexBuffer) Least=FMath::Min(Least,FVector2D(V.Position.X,V.Position.Z).GetSafeNormal()|Mid);
+        Disc.Caliper=FMath::Atan2(Mid.Y,Mid.X);
+        Disc.Half=FMath::Clamp(FMath::Acos(FMath::Clamp(Least,-1.,1.)),.15,.8);
+    }
+
     inline void Road(const FRoadCarGrid& Grid,TArray<FRaceImpactFx::FWheelDisc>& Discs,TArray<FGT3Effects::FPipe>& Pipes)
     {
         for(int32 C=0;C<Grid.Num();++C)
@@ -55,7 +69,7 @@ namespace HotParts
             for(int32 K=0;K<4;++K)
             {
                 const FAxle& A=K<2 ? Car.Front : Car.Rear;
-                Discs.Add({Grid.Wheel(C,K),C,K<2,(K&1) ? A.Face : -A.Face,A.Inner,A.Outer});
+                Cover(Grid.Caliper(C,K),Discs.Add_GetRef({Grid.Wheel(C,K),C,K<2,(K&1) ? A.Face : -A.Face,A.Inner,A.Outer}));
             }
             for(const FVector& P:Car.Pipe)
             {
@@ -74,7 +88,7 @@ namespace HotParts
             for(int32 K=0;K<4;++K)
             {
                 const double Face=(K<2 ? 14. : 18.75)-4.6;
-                Discs.Add({Grid.Wheel(C,K),C,K<2,(K&1) ? Face : -Face,12.4,16.7});
+                Discs.Add({Grid.Wheel(C,K),C,K<2,(K&1) ? Face : -Face,12.4,16.7,K<2 ? UE_DOUBLE_PI : 0.,.45}); // calipers towards the middle of the car
             }
             Pipes.Add({Grid.Tub(C),C,FVector(-230.,0.,42.),INDEX_NONE});
         }

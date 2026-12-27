@@ -1,4 +1,5 @@
 """Author the dynamic analogue-to-digital GT3 telemetry screen."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 mel=u.MaterialEditingLibrary
 folder='/Game/Spike/Instruments'

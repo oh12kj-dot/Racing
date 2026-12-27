@@ -1,0 +1,18 @@
+[package]
+name = "product_digest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "UNLICENSED"
+
+[dependencies]
+sim-session = { path = "../../../crates/sim-session" }
+sim-track = { path = "../../../crates/sim-track" }
+
+[workspace]
+
+# The same as the root Cargo.toml: another setting is another binary, and may give another digest.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

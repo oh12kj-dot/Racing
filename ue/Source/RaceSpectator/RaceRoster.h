@@ -11,8 +11,7 @@
 // The liveries live here too, so the tower stripe, the helmets and the car paint share one table.
 
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
+#include "SimAppOptions.h"
 
 namespace RaceRoster
 {
@@ -278,7 +277,7 @@ namespace RaceRoster
 	// -SimAppNoRoster turns the names off; the broadcast then reads car numbers only, as before.
 	inline bool Enabled()
 	{
-		static const bool bOff = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoRoster"));
+		static const bool bOff = FSimAppOptions::Get().bNoRoster;
 		return !bOff;
 	}
 

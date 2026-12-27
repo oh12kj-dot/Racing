@@ -1,4 +1,5 @@
 """Author two dedicated Race Spectator FX materials (editor only)."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 folder='/Game/Spike/CarEffects'
 mel=u.MaterialEditingLibrary

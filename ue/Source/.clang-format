@@ -1,0 +1,30 @@
+# The UE code has two hands: tabs with spaces around operators, and four spaces with dense lines.
+# These settings change the fewest existing lines (about half would still change), so nothing is
+# reformatted as a whole. tools/check_ue_format.py looks at the lines a change touches and only says
+# so; it takes the indent (tabs or spaces) from the file. ColumnLimit 0: line breaks stay the author's.
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+AccessModifierOffset: -4
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: All
+AllowShortBlocksOnASingleLine: Always
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortLambdasOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+PointerAlignment: Left
+DerivePointerAlignment: false
+NamespaceIndentation: All
+FixNamespaceComments: false
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+AlignTrailingComments: true
+ContinuationIndentWidth: 4
+SpacesBeforeTrailingComments: 1
+ReflowComments: false
+SortIncludes: Never
+MaxEmptyLinesToKeep: 2

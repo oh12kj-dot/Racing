@@ -1,3 +1,4 @@
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from pathlib import Path
 from collections import Counter,defaultdict
 import json, os, sys, traceback, unreal as u

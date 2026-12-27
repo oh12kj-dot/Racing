@@ -11,12 +11,43 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace RaceRain
 {
     inline constexpr uint32 SlickTyreId = 1;
     inline constexpr uint32 WetTyreId = 2;
+
+    /** In the rain nearly all light is indirect, and Lumen drew every car again and again on the road behind it. Its
+     *  screen history lags the light by some frames, while road a car has just uncovered starts from the present one:
+     *  each frame left another car-shaped step in brightness, whatever the test for accepting history. So the pixels
+     *  keep no history at all; the probes behind them do the smoothing (their own short history, more filter passes and
+     *  a limit on single bright rays), which has no outline to leave behind.
+     *  The short-range occlusion took anything up to 30 % of the distance nearer as touching: a dark grain round a car
+     *  seen through a long lens.
+     *  Console variables outlive a race, so a dry one puts them back. */
+    inline void SetTrailFix(bool bRain)
+    {
+        static const TPair<const TCHAR*,float> Tight[]={{TEXT("r.Lumen.ScreenProbeGather.Temporal"),0.f},
+            {TEXT("r.Lumen.ScreenProbeGather.TemporalFilterProbes"),1.f},
+            {TEXT("r.Lumen.ScreenProbeGather.TemporalFilterProbes.HistoryWeight"),.8f},
+            {TEXT("r.Lumen.ScreenProbeGather.SpatialFilterNumPasses"),8.f},
+            {TEXT("r.Lumen.ScreenProbeGather.MaxRayIntensity"),4.f},
+            {TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.ForegroundSampleRejectDistanceFraction"),.015f}};
+        static float Dry[UE_ARRAY_COUNT(Tight)];
+        static bool bNow=false;
+        const bool bOn=bRain && CourseLook::RainTrailFix();
+        if(bNow==bOn) return;
+        bNow=bOn;
+        for(int32 I=0;I<UE_ARRAY_COUNT(Tight);++I)
+            if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(Tight[I].Key))
+            {
+                if(bOn) Dry[I]=C->GetFloat();
+                C->Set(bOn ? Tight[I].Value : Dry[I],ECVF_SetByCode);
+                UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx rain_trail %s=%g"),Tight[I].Key,C->GetFloat());
+            }
+    }
 
     inline ULineBatchComponent* Configure(AActor* Owner)
     {

@@ -4,7 +4,7 @@
 void AddBackdropWoods(AActor* Actor,UProceduralMeshComponent* Parent,UMaterialInterface* Master,
     const FVenueScene& Scene,const FTrackGeometry& Track,const TArray<FVector>& Reference)
 {
-    if (FParse::Param(FCommandLine::Get(),TEXT("SimAppNoBackdropWoods"))) { return; }
+    if (FSimAppOptions::Get().bNoBackdropWoods) { return; }
     int32 Trees=0, Triangles=0, Components=0;
     for (int32 I=0; I<UE_ARRAY_COUNT(VenueBackdrop::Woods); ++I)
     {

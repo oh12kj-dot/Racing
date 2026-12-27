@@ -1,6 +1,7 @@
 """Author M_CourseSmoke (sunlit smoke and dust puff) and M_CourseStreak (spark, stone) (editor only).
 Unlit translucent: the light is worked out here from the sun and sky the app passes in, on a puff taken as part of
 a ball. UV1 of a puff = (its own number 0..1, age 0..1); UV1.x of a streak = brightness. Presentation only."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 mel=u.MaterialEditingLibrary; lib=u.EditorAssetLibrary; X=u
 folder='/Game/Spike/Materials'

@@ -104,6 +104,9 @@ def validate_glb(m, folder):
 
 def generate(m, target, skip):
     if not skip:
+        sys.path.insert(0, str(ROOT / "tools/worktree"))
+        import content_lock
+        content_lock.require(target)  # build/distribution is one for all work folders (docs/worktrees.md)
         target.mkdir(parents=True, exist_ok=True)
         for name in m["models"]:
             stem = target / f"gt_grid_{name}"

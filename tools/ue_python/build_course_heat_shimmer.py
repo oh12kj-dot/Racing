@@ -1,5 +1,6 @@
 """Author M_CourseHeatShimmer: refraction-only hot air above the long straights (editor only).
 UV is in metres (along, across). Nothing within 150 m of the camera is bent. Presentation only."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 folder='/Game/Spike/Materials'; name='M_CourseHeatShimmer'
 mel=u.MaterialEditingLibrary; lib=u.EditorAssetLibrary

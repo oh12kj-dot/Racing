@@ -1,12 +1,11 @@
 #include "RaceDust.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "SimCoords.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
-#include "Misc/Parse.h"
-#include "Misc/CommandLine.h"
 
 namespace
 {
@@ -171,7 +170,7 @@ void FRaceDust::Bind(UWorld* World, bool bVenueSurfaces)
 	DustSurfaces.Source = nullptr;
 	DustSurfaces.bVenueSurfaces = bVenueSurfaces;
 	Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_DustPuff.M_DustPuff"));
-	if (!World || !Material || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoDust"))) { return; }
+	if (!World || !Material || FSimAppOptions::Get().bNoDust) { return; }
 	AActor* Owner = World->SpawnActor<AActor>();
 	if (!Owner) { return; }
 	auto* Root = NewObject<USceneComponent>(Owner, TEXT("DustRoot"));
@@ -242,8 +241,8 @@ void FRaceDust::Build(const FSimRecording& Recording, int64 Frame, TFunctionRef<
 		Out.Triangles.Append({B, B + 2, B + 1, B + 1, B + 2, B + 3});
 	};
 	bool bNewDustST = FirstDust < 0, bNewSmokeST = FirstSmoke < 0;
-	static const double SlipSmokeDeg = []{ double D=10.0; FParse::Value(FCommandLine::Get(), TEXT("SimAppSmokeDeg="), D); return D; }();
-	static const double TyreSlip = []{ double S=MinSmokeSlip; FParse::Value(FCommandLine::Get(), TEXT("SimAppSmokeSlip="), S); return S; }();
+	static const double SlipSmokeDeg = []{ double D=10.0; FSimAppOptions::Get().SmokeDeg.Read(D); return D; }();
+	static const double TyreSlip = []{ double S=MinSmokeSlip; FSimAppOptions::Get().SmokeSlip.Read(S); return S; }();
 	const FSimFrame& Initial = Recording.Get(0);
 	const FSimFrame& Now = Recording.Get(Frame);
 	for (int32 Car = 0; Car < static_cast<int32>(Now.CarCount) && Car < SimMaxCars; ++Car)

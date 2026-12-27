@@ -1,5 +1,6 @@
 """UE commandlet: build all required cooked content and audit the expanded grid."""
 from __future__ import annotations
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import json
 from collections import Counter, defaultdict
 import os

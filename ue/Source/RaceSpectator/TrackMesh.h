@@ -80,6 +80,8 @@ struct FTrackGeometry
 	FVector ToUe(double S, double T, double Up = 0.0) const;
 	/** Signed shortest arc distance from A to B in (-L/2, L/2]. */
 	double Delta(double A, double B) const;
+	/** The app's own course (4139.087 m, line at 0): only it has the hand-placed buildings, banks and grid show. */
+	bool IsAoyamaRing() const { return FMath::Abs(Length - 4139.087) < 1. && FMath::Abs(StartFinishS) < .1; }
 };
 
 /**

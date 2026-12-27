@@ -1,4 +1,5 @@
 #include "RaceYellowFlags.h"
+#include "SimAppOptions.h"
 
 #include "RaceRoster.h"
 #include "SimRecording.h"
@@ -8,10 +9,8 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -53,7 +52,7 @@ namespace
 
 void FRaceYellowFlags::Bind(UWorld* World, const FTrackGeometry& Track)
 {
-	bDisabled = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoYellowFlags"));
+	bDisabled = FSimAppOptions::Get().bNoYellowFlags;
 	Geometry = &Track;
 	Posts.Reset();
 	int32 Number = 0;

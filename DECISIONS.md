@@ -786,3 +786,42 @@ R1 の終盤基準はタイヤ交換がないと判定できないため 6B の�
 **決定**: 各車の戦略は `sim-race/src/strategy.rs` に置き、`World` も `Vehicle` も知らない。入力は公開タイミング（周回、通過 tick、ピット滞在、停止済み、リタイア）と自車の `stint_laps` だけで、型の上で真値が入らない。出力は `StrategyCall { box_this_lap, pace_mode }` で、ボックスは `PitControl` の既存のコール経路へ、pace_mode は `Driver::set_pace_bias` で既存の `pace` へのバイアスとして渡す。乱数は開始時に原因（計画ラップ、積極性）へ 1 回だけ。契約: `docs/phase-6c-strategy.md`。
 
 **理由**: 探索でアンダーカットは物理から既に出ると分かった（3 周差で約 3 s、後半に一部戻る）ので、モデルの変更は不要。不変条件 1、4、8 を構造で守れて、戦略なしの経路はビット同一に保てる。
+
+## ADR-0017: UE アプリを、GameMode が値で持つ部品に分け、部品の向きと大きさを CI で見張る（Opus・2026-12-26）
+
+- **Date**: 2026-12-26
+- **Status**: ACCEPTED（設計の点検: 別の Opus、APPROVED WITH NOTES。ユーザーが分割を依頼）
+
+### Current State
+`RaceSpectatorGameMode.cpp` は 7,221 行。再生、カメラ、ディレクター、HUD、ガレージ、音のつなぎ、試験、報告が 1 つのクラスにあり、どの関数からも全部の状態を書けた。起動オプションは 70 か所以上で別々に読み、同じ条件（コースの判定など）が最大 13 か所に写されていた。
+
+### Problem
+どこを変えるとどこが動くかが読めず、機能を足すたびに 1 つのファイルが伸びた。複数の作業が同じファイルを変え、衝突した。
+
+### Requirements
+見た目・音・レースの結果・操作・保存するファイルを変えない。毎フレームの順番を変えない。1 つの役割は 1 つの場所。戻りを機械で見つける。検査が普段の作業を止めない。
+
+### Alternatives
+1. GameMode が値で持つ普通の C++ クラス（採用）
+2. `UActorComponent`
+3. `UWorldSubsystem`
+4. ファイルだけを分け、クラスは 1 つのまま（2026-12-23 の計画 A-1 の前半）
+
+### Pros
+作る時と消える時が今と同じ。自分の Tick を持てないので、順番が 1 か所に残る。`UPROPERTY` が増えず、ガベージコレクションの形が変わらない。段の番号だけで、向きを検査できる。
+
+### Cons
+部品どうしは GameMode を通して触れるので、向きはコンパイラではなく検査が守る。強い参照が要る物は GameMode に残る。
+
+### Migration Cost
+26 の部品へ、1 つずつ「移すだけ」のコミット。書き換えはスクリプトで行い、1 つごとに S1〜S4 のダイジェスト、カメラの記録、自己テスト、画面を確かめた。
+
+### Migration Risk
+1 コマの順番の違い。`tools/diagnostics/visual_check/app_checks.py flow` が、カットの列とカメラの位置を 1 文字も違わないことで見る。
+
+### Expected Benefit
+GameMode は約 410 行。役割ごとに読め、別々の作業が別々のファイルを触れる。計算だけの部分は UE なしで試験できる。
+
+### Recommendation
+案 1。2 と 3 は、それぞれが Tick と寿命を持ち、順番と片付けの順が散らばる。4 は状態を誰でも書ける問題が残る。
+正本は [docs/ue-architecture.md](docs/ue-architecture.md)、見張りは `tools/check_ue_structure.py`。

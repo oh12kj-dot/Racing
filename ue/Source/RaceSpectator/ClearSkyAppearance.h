@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RaceSpectator.h"
+#include "SimAppOptions.h"
 #include "CourseLook.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -12,8 +13,6 @@
 #include "Engine/SkyLight.h"
 #include "Engine/DirectionalLight.h"
 #include "EngineUtils.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 namespace RaceClearSky
 {
@@ -100,14 +99,14 @@ namespace RaceClearSky
 
     inline void Apply(UWorld* World)
     {
-        if (!World || FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyClearSky")))
+        if (!World || FSimAppOptions::Get().bLegacyClearSky)
         {
             return;
         }
 
         // Process time-of-day sun preset from command line
         FString SunPath;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppSunPath="), SunPath) && !SunPath.IsEmpty())
+        if (FSimAppOptions::Get().SunPath.Read(SunPath) && !SunPath.IsEmpty())
         {
             ApplySunPreset(World, SunPath);
         }
@@ -131,7 +130,7 @@ namespace RaceClearSky
         // (~1.6 ms each, small windows included). Nothing on the map is farther than the 25 km ridge
         // silhouettes, so cover less ground at the same metres per texel: same picture, fewer texels.
         float ShadowKm = 37.5f;
-        FParse::Value(FCommandLine::Get(), TEXT("SimAppCloudShadowKm="), ShadowKm);
+        FSimAppOptions::Get().CloudShadowKm.Read(ShadowKm);
         ShadowKm = FMath::Clamp(ShadowKm, 37.5f, 150.0f);
         for (TActorIterator<ADirectionalLight> It(World); It; ++It)
             if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())

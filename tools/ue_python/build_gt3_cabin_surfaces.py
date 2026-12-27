@@ -1,4 +1,5 @@
 """Cook the cabin's carbon, painted metal, fabric and matte polymer finish."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import unreal as u
 m=u.MaterialEditingLibrary
 folder='/Game/Spike/Materials'

@@ -7,6 +7,8 @@
 # 1. merge <Branch> into master (temporary worktree; conflict => abort, nothing changes;
 #    resolve by merging master into your branch, then run again)
 # 2. update the release worktree (build/release-trunk) to master
+#    The assets are the shared ones (build/shared, docs/worktrees.md), linked in, never made again here:
+#    when they are not the ones in content-manifest.json, it stops before the build.
 # 3. Shipping build, smoke start, roll back copy of the current dist, mirror to dist, smoke start
 # -NoBuild stops after step 1 (merge into master only).
 param(
@@ -59,7 +61,12 @@ try {
                 Write-Error "merge conflict: merge master into $Branch, resolve, commit, then re-run. master unchanged."
                 exit 3
             }
-            git -C $Tmp push . HEAD:master 2>&1 | Out-Host
+            # git refuses a push into a branch that is checked out, so the main checkout moves itself when it is on master.
+            $MainTree = Split-Path $Common -Parent
+            if ((git -C $MainTree rev-parse --abbrev-ref HEAD) -eq "master") {
+                if (git -C $MainTree status --porcelain --untracked-files=no) { Write-Error "$MainTree is on master and has uncommitted changes; master unchanged."; exit 3 }
+                git -C $MainTree merge --ff-only (git -C $Tmp rev-parse HEAD) 2>&1 | Out-Host
+            } else { git -C $Tmp push . HEAD:master 2>&1 | Out-Host }
             if ($LASTEXITCODE -ne 0) { Write-Error "master moved while merging; re-run"; exit 3 }
         } finally { git worktree remove --force $Tmp }
     }
@@ -68,29 +75,48 @@ try {
     if ($NoBuild) { Write-Output "NoBuild: done"; exit 0 }
 
     # ---- 2. release worktree ----
+    $Main = Split-Path $Common -Parent
     if (-not (Test-Path $Trunk)) {
         git worktree add -q $Trunk -B release/trunk master
-        # Ignored inputs are not in git: seed them once from the main checkout.
-        $Main = Split-Path $Common -Parent
-        foreach ($Rel in "ue\Content", "build\distribution", "build\race-speech-generated") {
-            $Src = Join-Path $Main $Rel; $Dst = Join-Path $Trunk $Rel
-            if ((Test-Path $Src) -and -not (Test-Path $Dst)) {
-                New-Item -ItemType Directory -Force (Split-Path $Dst -Parent) | Out-Null
-                robocopy $Src $Dst /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
-            }
-        }
+        if ($LASTEXITCODE -ne 0) { Write-Error "cannot create $Trunk"; exit 4 }
         $Keep = Join-Path $Main "build\.keep-workspaces.json"
         if (-not (Test-Path $Keep)) { '{"keep_substrings":["release-trunk"]}' | Set-Content $Keep -Encoding ASCII }
     } else {
+        # UAT writes a SecurityToken line into DefaultEngine.ini at every package: take that line out again, nothing else.
+        $Ini = Join-Path $Trunk "ue\Config\DefaultEngine.ini"
+        $Text = [IO.File]::ReadAllText($Ini)
+        $Clean = [regex]::Replace($Text, "(?m)^SecurityToken=.*\r?\n?", "")
+        if ($Clean -ne $Text) { [IO.File]::WriteAllText($Ini, $Clean, (New-Object Text.UTF8Encoding $false)) }
         git -C $Trunk merge --ff-only master 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Error "release worktree has local changes/commits; fix $Trunk"; exit 4 }
+    }
+    # What git does not hold: links to the one place, as in tools/worktree/new_worktree.ps1. A folder of its own is never used.
+    $Links = [ordered]@{ "ue\Content" = "build\shared\ue-Content"; "build\distribution" = "build\shared\distribution"
+        "build\venue-pa" = "build\shared\venue-pa"; "build\race-speech-generated" = "build\race-speech-generated" }
+    foreach ($Rel in $Links.Keys) {
+        $At = Join-Path $Trunk $Rel; $To = Join-Path $Main $Links[$Rel]
+        if (-not (Test-Path $To)) { Write-Error "missing shared folder $To (docs/worktrees.md)"; exit 4 }
+        if (-not (Test-Path $At)) {
+            New-Item -ItemType Directory -Force (Split-Path $At -Parent) | Out-Null
+            New-Item -ItemType Junction -Path $At -Target $To | Out-Null
+        }
+        if ("$((Get-Item $At -Force).Target)" -ne $To) { Write-Error "$At is not a link to $To; put the link in its place (docs/worktrees.md)"; exit 4 }
     }
 
     # ---- 3. build, verify, deploy ----
     Push-Location $Trunk
     try {
-        powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -SkipBlender -NoMirror
-        if ($LASTEXITCODE -ne 0) { Write-Error "build_dist failed"; exit 5 }
+        $Python = "python"
+        if (Get-Command py -ErrorAction SilentlyContinue) { $Python = "py" }
+        & $Python -I tools/ue_build/check_content.py --list 5 | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Error "the shared assets are not the ones master lists: this build would not look right. Nothing was built."; exit 5 }
+        # Not build_dist.ps1: that one makes the assets again.
+        cargo build --release -p sim-ffi 2>&1 | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Error "cargo build failed"; exit 5 }
+        powershell -ExecutionPolicy Bypass -File tools/ue_build/build_app.ps1 -ExtraArgs "-CompilerVersion=14.44.35227" | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Error "build_app failed"; exit 5 }
+        powershell -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1 -Config Shipping -NoMirror | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Error "package_app failed"; exit 5 }
         $Pkg = Get-ChildItem target/app1 -Directory -Filter "package_Shipping_*" | Where-Object { $_.Name -notmatch "stage" } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         $Win = Join-Path $Pkg.FullName "Windows"

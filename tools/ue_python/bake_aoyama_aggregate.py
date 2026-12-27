@@ -5,6 +5,7 @@ linear data sampled with hardware mip/anisotropic filtering. The same small
 resource is reused at two world-space scales.
 """
 import argparse
+import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
@@ -136,6 +137,9 @@ if __name__=="__main__":
     if a.size<512 or a.size&(a.size-1):
         ap.error("size must be a power of 2 and at least 512")
     b=bake(a.size)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "worktree"))
+    import content_lock
+    content_lock.require(a.output.parent)  # build/distribution is one for all work folders (docs/worktrees.md)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     Image.fromarray(b).save(a.output)
     Image.fromarray(bake(a.size, seed=120261215)).save(a.output.with_name("T_AoyamaServiceAggregate.png"))

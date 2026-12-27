@@ -1,4 +1,5 @@
 """Update only the installed GT3 paint and exterior material instances."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 import json
 import os
 from pathlib import Path

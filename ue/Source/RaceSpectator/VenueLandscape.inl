@@ -254,8 +254,8 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     int32 BackgroundTrees,int32 GroveTrees,int32 BackgroundTriangles,bool bTurf)
 {
     FString ReportPath;
-    const bool bReport=FParse::Value(FCommandLine::Get(),TEXT("SimAppLandscapeReport="),ReportPath) && !ReportPath.IsEmpty();
-    const bool bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoWoodland"));
+    const bool bReport=FSimAppOptions::Get().LandscapeReport.Read(ReportPath) && !ReportPath.IsEmpty();
+    const bool bEnabled=!FSimAppOptions::Get().bNoWoodland;
     FString Output=FString::Printf(TEXT(
         "enabled=%d\nbackground_trees=%d\nwooded_hill_trees=%d\nbackground_triangles=%d\nvertex_gradient_turf=%d\ncanopy_material=%d\n"),
         bEnabled ? 1 : 0,BackgroundTrees,GroveTrees,BackgroundTriangles,bTurf?1:0,
@@ -267,7 +267,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     }
     FMesh M[PlantMaterialCount];
     // Shrubs and rocks keep off the grass spectator banks (VenueSpectatorBanks.h), crown included.
-    const bool bBanks=VenueSpectatorBanks::Enabled() && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1;
+    const bool bBanks=VenueSpectatorBanks::Enabled() && Track.IsAoyamaRing();
     const auto OnBank=[&](double S,double T) { return bBanks && VenueSpectatorBanks::OnBank(S,T,3.0); };
     TArray<FVector2D> TallCenters;
     TallCenters.Reserve(240);
@@ -280,7 +280,7 @@ bool AddPlantedLandscape(AActor* Actor,UProceduralMeshComponent* Parent,UMateria
     const auto GetBase=[&](FVector& P,double Clear,double& Min) {
         // Keep the two authored service approaches clear of shrubs and rocks,
         // including the width of their foliage rather than only their roots.
-        if (FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        if (Track.IsAoyamaRing())
         {
             for (const auto& Site : {TPair<double,double>(1105.0,-35.0),TPair<double,double>(2565.0,-38.0)})
             {

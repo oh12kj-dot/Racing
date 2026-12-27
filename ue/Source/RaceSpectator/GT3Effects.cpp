@@ -1,4 +1,5 @@
 #include "GT3Effects.h"
+#include "SimAppOptions.h"
 #include "GT3Afterfire.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -7,9 +8,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
 #include "Algo/BinarySearch.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -58,13 +57,13 @@ bool FGT3Effects::IsBrake(const FSimRecording& Recording,int64 Frame,int32 Car)
 
 void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track)
 {
-    if (!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Effects"))) { return; }
+    if (!World || FSimAppOptions::Get().bNoGT3Effects) { return; }
     SurfaceWear.Bind(World,Actors,Track);
     UMaterialInterface* Lamp=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"));
-    UMaterialInterface* Heat=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Heat")) ? nullptr :
+    UMaterialInterface* Heat=FSimAppOptions::Get().bNoGT3Heat ? nullptr :
         LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3ExhaustHaze.M_GT3ExhaustHaze"));
-    UMaterialInterface* Flame=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Afterfire")) ? nullptr :
+    UMaterialInterface* Flame=FSimAppOptions::Get().bNoGT3Afterfire ? nullptr :
         LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Afterfire/M_GT3Afterfire.M_GT3Afterfire"));
     Bindings.SetNum(Actors.Num());
     for(int32 C=0; C<Actors.Num(); ++C)

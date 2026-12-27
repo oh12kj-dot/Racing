@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CourseLook.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
@@ -16,7 +17,7 @@ public:
     {
         const bool bOn=CourseLook::HeatShimmer() && !bWet && CourseLook::DayLight();
         auto* Air=bOn ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_CourseHeatShimmer.M_CourseHeatShimmer")) : nullptr;
-        FParse::Value(FCommandLine::Get(),TEXT("SimAppHeatShimmerGain="),Strength);
+        FSimAppOptions::Get().HeatShimmerGain.Read(Strength);
         Strength=FMath::Clamp(Strength,0.f,20.f);
         int32 Straights=0; double Metres=0.;
         if(World && Air && Track.Length>100.)

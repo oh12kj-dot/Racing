@@ -1,0 +1,166 @@
+{
+ "files": {
+  "RaceAudio.cpp": 5660
+ },
+ "functions": {
+  "DirectorSelfTest.cpp:RunDirectorSelfTest": 379,
+  "GT3CabinControls.inl:SteeringWheel": 217,
+  "GT3CabinControls.inl:SwitchConsole": 353,
+  "GT3Cockpit.cpp:FGT3Cockpit::Bind": 773,
+  "PitCrewFormula.cpp:FPitCrewPlayback::FormulaService": 630,
+  "PitCrewMesh.cpp:CoreShape": 151,
+  "PitCrewPlayback.cpp:FPitCrewPlayback::Apply": 928,
+  "RaceAudio.cpp:FRaceAudio::DispatchScored": 532,
+  "RaceAudio.cpp:FRaceAudio::DispatchSpeech": 610,
+  "RaceAudio.cpp:FRaceAudio::Generate": 428,
+  "RaceAudio.cpp:FRaceAudio::Init": 152,
+  "RaceAudio.cpp:FRaceAudio::LoadExtraSpeech": 156,
+  "RaceAudio.cpp:FRaceAudio::PlaySpeech": 340,
+  "RaceAudio.cpp:FRaceAudio::Update": 379,
+  "RaceDirectorV1.cpp:FRaceDirectorV1::BuildCandidates": 302,
+  "RaceDirectorV1.cpp:FRaceDirectorV1::UpdateWith": 209,
+  "RaceHud.cpp:SRaceHud::Construct": 203,
+  "RaceHud.cpp:SRaceHud::MakeTower": 198,
+  "RaceWetVisuals.cpp:FRaceWetVisuals::Draw": 153,
+  "RoadCarGrid.cpp:FRoadCarGrid::Bind": 400,
+  "RoadCivicGr86Art.h:Cabin": 333,
+  "RoadCoach.h:Cabin": 324,
+  "RoadCoach.h:Shell": 398,
+  "RoadCoachFace.h:FCoach::Face": 486,
+  "RoadEmblems.h:Add": 156,
+  "RoadGmArt.h:Cabin": 172,
+  "RoadHeroCoachEnds.h:Cut": 404,
+  "RoadHeroCoachSurface.h:Surface": 182,
+  "RoadNewCoupeArt.h:Shell": 155,
+  "RoadNewCoupeCabin.h:FNewCoach::Cabin": 239,
+  "RoadNewCoupeRear.h:FNewCoach::RearFascia": 312,
+  "TrackMesh.cpp:FTrackGeometry::Load": 204,
+  "TrackMesh.cpp:SpawnTrackMesh": 611,
+  "VenueBarrierDress.inl:DressBarrier": 156,
+  "VenueFacilities.cpp:FVenueFacilities::Build": 711,
+  "VenueRoadDetail.cpp:SpawnVenueRoadDetail": 299,
+  "VenueRoadEdge.inl:AddRunoff": 175,
+  "VenueScene.cpp:FVenueScene::Build": 219
+ },
+ "command_line": {
+  "RaceAudio.cpp": 62
+ },
+ "check_options": {
+  "PitCrewSetup.cpp": [
+   "bFixedPitProbe"
+  ],
+  "RaceDisplayModes.cpp": [
+   "bResolutionTestDesktop"
+  ],
+  "RaceField.cpp": [
+   "BrakeSmokeReport",
+   "GT3CockpitReport",
+   "ModelReport",
+   "WetVisualReport"
+  ],
+  "RaceFiles.h": [
+   "Out"
+  ],
+  "RaceGarageRoom.cpp": [
+   "GarageDistance",
+   "GarageFocal",
+   "GarageFocus",
+   "GaragePitch",
+   "GarageSeatPitch",
+   "GarageYaw"
+  ],
+  "RaceGarageStudio.cpp": [
+   "StudioCd"
+  ],
+  "RaceGridShow.cpp": [
+   "bEnableGridShow"
+  ],
+  "RaceHudDesk.cpp": [
+   "BarLog",
+   "VenueScreenTrace"
+  ],
+  "RaceMenuFlow.cpp": [
+   "BroadcastIntroCapture",
+   "BroadcastIntroReport",
+   "bEnableBroadcastIntro"
+  ],
+  "RaceRunSummary.cpp": [
+   "ImmersionReport",
+   "PitCrewReport"
+  ],
+  "RaceStartup.cpp": [
+   "BroadcastReport",
+   "DriveInput",
+   "FinishReviewReport",
+   "GT3Report",
+   "GaragePhoto",
+   "InstantReplayReport",
+   "LiveCameraReport",
+   "PitCompareReport",
+   "RaceReport",
+   "ResolutionReport",
+   "Script",
+   "Seconds",
+   "SightReport",
+   "TimingReport",
+   "bDirectorTest",
+   "bDriveLog",
+   "bEnableInstantReplay",
+   "bFacilityTest",
+   "bFieldFinishTest",
+   "bGarageMenuTest",
+   "bInstantReplayTest",
+   "bLiveCameraTest",
+   "bRaceReport",
+   "bRoadDetailTest",
+   "bRoadPhotoIsolate",
+   "bStopAtFinish",
+   "bVenueSightTest"
+  ],
+  "RaceVenuePA.cpp": [
+   "bVenuePATest"
+  ],
+  "RaceVenueStage.cpp": [
+   "VenueProbe"
+  ],
+  "RoadBodyFinish.h": [
+   "RoadMeshDump"
+  ],
+  "RoadCarGrid.cpp": [
+   "GaragePhoto",
+   "GaragePhotoThrottle",
+   "RoadMeshDump",
+   "bGaragePhotoBrake",
+   "bRoadBounds"
+  ],
+  "RoadEmblems.h": [
+   "bEmblemProfile"
+  ],
+  "RoadR35Measured.h": [
+   "R35CorrScale"
+  ],
+  "TrackMesh.cpp": [
+   "RoadEdgeReport",
+   "WallArtReport",
+   "bDebugVenue"
+  ],
+  "VenueCrowdAnimation.cpp": [
+   "bFreezeCrowd"
+  ],
+  "VenueFacilities.cpp": [
+   "bExportFacilityObj"
+  ],
+  "VenueFlagPosts.inl": [
+   "FlagPostReport"
+  ],
+  "VenueLandscape.inl": [
+   "LandscapeReport"
+  ],
+  "VenuePaddockActivity.cpp": [
+   "bFreezeCrowd"
+  ],
+  "VenueScreens.cpp": [
+   "VenueScreenTrace"
+  ]
+ }
+}

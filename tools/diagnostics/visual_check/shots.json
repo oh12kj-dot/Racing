@@ -1,0 +1,22 @@
+{
+ "about": "Screens of the app. {out} is the folder of the run. set: quick = in every set, part = in part and all, none = only in all. moving: live coverage stopped by the clock, looked at but not measured. bar: pictures with the playback bar, whose knob moves with the clock; they are measured as a group of their own.",
+ "hold": "waitframes:2700;pause;seek:40;wait:3;",
+ "views": {"quick": ["road", "hairpin", "stands", "woodridge", "rig8", "gate"], "race_second": 60},
+ "bar": ["race/m3_hud", "race/m3_cockpit_hud", "race/m3_settings_panel", "race/m3_key_camera", "race/m3_key_free", "menu/menu_race", "settings_panel/m3_settings_panel", "settings_panel/m3_settings_closed", "hud/m3_hud", "hud/m3_hud_back", "cockpit/m3_cockpit_hud", "keys/m3_key_camera", "keys/m3_key_free", "wet_hud/m3_wet_hud"],
+ "screens": [
+  {"name": "race", "set": "quick", "options": ["-SimAppStopAtFinish", "-SimAppBroadcastHudReport={out}/keys.txt", "-SimAppBoardReport={out}/board.txt"], "script": "{hold}venueview:road;wait:3;shot:hud;key:F8;wait:2;shot:settings_panel;key:F8;wait:1;key:Tab;wait:1;shot:road;venueview:hairpin;wait:3;shot:hairpin;venueview:stands;wait:3;shot:stands;venueview:woodridge;wait:3;shot:woodridge;venueview:rig8;wait:3;shot:rig8;venueview:gate;wait:3;shot:gate;venueview:;select:5;key:I;wait:3;shot:cockpit;key:Tab;wait:1;shot:cockpit_hud;key:I;wait:1;select:3;broadcaststate:select;key:P;wait:1;broadcaststate:P;key:P;key:C;wait:1;shot:key_camera;broadcaststate:C;key:X;wait:1;shot:key_free;key:X;key:A;broadcaststate:A;boardstate:board;key:SpaceBar;broadcaststate:space;key:SpaceBar;key:Right;broadcaststate:right;key:Left;broadcaststate:left;key:M;broadcaststate:M"},
+  {"name": "menu", "options": ["-SimAppRaceMenuTest=5-key", "-SimAppRaceMenuCapture={out}/menu.png", "-SimAppRaceHudCapture={out}/menu_race.png", "-SimAppRaceMenuReport={out}/menu.txt"], "script": "", "set": "quick"},
+  {"name": "settings", "options": ["-SimAppSettingsTest=write", "-SimAppSettingsCapture={out}/settings.png", "-SimAppSettingsReport={out}/settings.txt"], "script": "", "set": "part"},
+  {"name": "settings_panel", "options": ["-SimAppStopAtFinish"], "script": "{hold}venueview:road;wait:2;key:F8;wait:2;shot:settings_panel;key:F8;wait:1;shot:settings_closed"},
+  {"name": "garage_gt3", "options": ["-SimAppGarage=gt3"], "script": "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_gt3", "set": "part"},
+  {"name": "garage_formula", "options": ["-SimAppGarage=formula"], "script": "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_formula", "set": "part"},
+  {"name": "garage_road", "options": ["-SimAppGarage=road"], "script": "wait:4;garagepose:35,12,620,50;wait:3;shot:garage_road", "set": "quick"},
+  {"name": "drive", "options": ["-SimAppGarage=road", "-SimAppTestDrive"], "script": "wait:6;shot:drive", "set": "part"},
+  {"name": "hud", "options": ["-SimAppStopAtFinish"], "script": "{hold}venueview:road;wait:3;shot:hud;key:Tab;wait:1;shot:hud_clean;key:Tab;wait:1;shot:hud_back"},
+  {"name": "cockpit", "options": ["-SimAppStopAtFinish"], "script": "{hold}select:5;key:I;wait:3;shot:cockpit;key:Tab;wait:1;shot:cockpit_hud"},
+  {"name": "keys", "options": ["-SimAppStopAtFinish", "-SimAppBroadcastHudReport={out}/keys.txt", "-SimAppBoardReport={out}/board.txt"], "script": "{hold}select:3;broadcaststate:select;key:P;wait:1;broadcaststate:P;key:P;key:C;wait:1;shot:key_camera;broadcaststate:C;key:X;wait:1;shot:key_free;key:X;key:A;broadcaststate:A;boardstate:board;key:SpaceBar;broadcaststate:space;key:SpaceBar;key:Right;broadcaststate:right;key:Left;broadcaststate:left;key:M;broadcaststate:M"},
+  {"name": "finish", "moving": true, "options": ["-SimAppLaps=1", "-SimAppStopAtFinish"], "script": "waitframes:99999999;seekfinish:6;pause;venueview:gate;wait:3;shot:finish"},
+  {"name": "series", "options": ["-SimAppLaps=1", "-SimAppStopAtFinish", "-SimAppSeries={out}/series.txt"], "script": "waitframes:99999999;seekfinish:14;wait:3;pause;venueview:gate;wait:3;shot:series", "set": "part"},
+  {"name": "wet_hud", "options": ["-SimAppLightRain", "-SimAppStopAtFinish"], "script": "{hold}venueview:road;wait:3;shot:wet_hud", "set": "part"}
+ ]
+}

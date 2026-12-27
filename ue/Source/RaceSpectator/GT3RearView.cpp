@@ -1,4 +1,6 @@
 #include "GT3RearView.h"
+#include "SimAppOptions.h"
+#include "SmallView.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/GameViewportClient.h"
@@ -9,8 +11,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
 
 struct FGT3MirrorPanel
 {
@@ -26,32 +26,16 @@ bool FGT3RearView::Create(UWorld* World)
     if(!bCmdChecked)
     {
         bCmdChecked=true;
-        bCmdDisabled=FParse::Param(FCommandLine::Get(),TEXT("nullrhi")) || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRearView"));
+        bCmdDisabled=FSimAppOptions::Get().bNullRhi || FSimAppOptions::Get().bNoRearView;
     }
     if(!Viewport || IsRunningDedicatedServer() || bCmdDisabled) return false;
     auto* Rig=World->SpawnActor<ASceneCapture2D>();
     auto* Camera=Rig?Rig->GetCaptureComponent2D():nullptr;
     if(!Camera) return false;
-    Camera->bCaptureEveryFrame=false;
-    Camera->bCaptureOnMovement=false;
-    Camera->bAlwaysPersistRenderingState=false;
+    MakeSmallView(*Camera);
     Camera->PrimitiveRenderMode=ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
     Camera->MaxViewDistanceOverride=6500.f;
-    Camera->LODDistanceFactor=2.f;
     Camera->FOVAngle=82.f;
-    Camera->CaptureSource=SCS_FinalColorLDR;
-    Camera->ShowFlags.SetDynamicShadows(false);
-    Camera->ShowFlags.SetMotionBlur(false);
-    Camera->ShowFlags.SetEyeAdaptation(false);
-    Camera->ShowFlags.SetBloom(false);
-    Camera->ShowFlags.SetScreenSpaceReflections(false);
-    Camera->ShowFlags.SetAmbientOcclusion(false);
-    Camera->ShowFlags.SetVolumetricFog(false);
-    Camera->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod=true;
-    Camera->PostProcessSettings.DynamicGlobalIlluminationMethod=EDynamicGlobalIlluminationMethod::None;
-    Camera->PostProcessSettings.bOverride_ReflectionMethod=true;
-    Camera->PostProcessSettings.ReflectionMethod=EReflectionMethod::None;
-    Camera->PostProcessBlendWeight=1.f;
     auto* RT=NewObject<UTextureRenderTarget2D>(Rig,TEXT("GT3RearVideo"));
     RT->ClearColor=FLinearColor(.031f,.046f,.056f,1.f);
     RT->InitCustomFormat(384,96,PF_B8G8R8A8,false);

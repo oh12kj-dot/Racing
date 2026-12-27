@@ -1,4 +1,5 @@
 #include "RaceImpactFx.h"
+#include "SimAppOptions.h"
 
 #include "CourseLook.h"
 #include "RaceSpectator.h"
@@ -16,9 +17,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -227,7 +226,7 @@ float FRaceImpactFx::DiscGlow(const FSimRecording& Rec, int64 Frame, int32 Car, 
 }
 
 UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVector& Centre, int32 Axle, TConstArrayView<double> Faces,
-	double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc)
+	double Inner, double Outer, UMaterialInterface* Look, FDisc& Disc, double Caliper, double Half)
 {
 	const int32 U = (Axle + 1) % 3, V = (Axle + 2) % 3;
 	constexpr int32 Segments = 40;
@@ -272,6 +271,8 @@ UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVe
 	auto* Material = UMaterialInstanceDynamic::Create(Look, Ring);
 	Material->SetScalarParameterValue(TEXT("Hot"), BrakesOf(Class).Hot);
 	Material->SetScalarParameterValue(TEXT("Gain"), BrakesOf(Class).Gain);
+	Material->SetScalarParameterValue(TEXT("Caliper"), Caliper);
+	Material->SetScalarParameterValue(TEXT("Half"), Half);
 	Ring->SetMaterial(0, Material);
 	Disc.Ring = Ring;
 	Disc.Material = Material;
@@ -280,9 +281,9 @@ UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVe
 
 void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActor>>>& CarActors, TConstArrayView<FWheelDisc> WheelDiscs)
 {
-	if (!Owner || FParse::Param(FCommandLine::Get(), TEXT("SimAppNoImpactFx"))) { return; }
-	bGlow = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoBrakeGlow"));
-	bSparks = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoSparks"));
+	if (!Owner || FSimAppOptions::Get().bNoImpactFx) { return; }
+	bGlow = !FSimAppOptions::Get().bNoBrakeGlow;
+	bSparks = !FSimAppOptions::Get().bNoSparks;
 
 	UMaterialInterface* Lamp = bGlow ? LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"), nullptr, LOAD_NoWarn) : nullptr;
@@ -296,7 +297,7 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 		Disc.Car = D.Car;
 		Disc.bFront = D.bFront;
 		const double Faces[] = {D.Face};
-		MakeRing(D.Wheel, FVector::ZeroVector, 1, Faces, D.Inner, D.Outer, Radial, Disc);
+		MakeRing(D.Wheel, FVector::ZeroVector, 1, Faces, D.Inner, D.Outer, Radial, Disc, D.Caliper, D.Half);
 	}
 	// UpdateGlow keeps one heat per car in a SimMaxCars array indexed by Disc.Car.
 	for (int32 C = 0; Lamp && C < CarActors.Num() && C < SimMaxCars; ++C)
@@ -328,7 +329,7 @@ void FRaceImpactFx::Bind(AActor* Owner, const TArray<TArray<TWeakObjectPtr<AActo
 				Disc.Car = C;
 				Disc.bFront = Corner < 2;
 				const double Faces[] = {-(Ext[Axle] + 0.25), Ext[Axle] + 0.25};
-				MakeRing(Comp, Centre, Axle, Faces, 0.58 * Radius, 0.97 * Radius, Radial, Disc);
+				MakeRing(Comp, Centre, Axle, Faces, 0.58 * Radius, 0.97 * Radius, Radial, Disc, UE_DOUBLE_HALF_PI, 0.47); // build_vehicle.py: 12 o'clock
 				continue;
 			}
 			TArray<FVector> P, N;

@@ -1,4 +1,5 @@
 #include "VenueScene.h"
+#include "SimAppOptions.h"
 #include "TrackMesh.h"
 #include "RaceSpectator.h"
 #include "VenueSpectatorBanks.h"
@@ -12,9 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Parse.h"
 
 namespace
 {
@@ -364,7 +363,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     if(TurfMaterial)
     {
         UMaterialInstanceDynamic* TurfInstance=UMaterialInstanceDynamic::Create(TurfMaterial,Mesh);
-        if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+        if (bPolish && Track.IsAoyamaRing())
         {
             const double Stations[]={1105.,2565.,3337.};
             const double Laterals[]={-49.,-52.,-48.};
@@ -377,7 +376,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
             }
             TurfInstance->SetVectorParameterValue(TEXT("SeasonTone"),CourseLook::GroundTone() ? FLinearColor(1.40f,.99f,1.03f) : FLinearColor::White);
             TurfInstance->SetScalarParameterValue(TEXT("MownEnabled"),
-                FParse::Param(FCommandLine::Get(),TEXT("SimAppNoMown")) ? 0.f : 1.f);
+                FSimAppOptions::Get().bNoMown ? 0.f : 1.f);
         }
         TurfInstance->SetScalarParameterValue(TEXT("Wet"),CourseLook::bWetGround ? 1.f : 0.f);
         Mesh->SetMaterial(0,TurfInstance);
@@ -392,7 +391,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
     int32 BackgroundTriangles=0;
     AddPlantMeshes(Mesh,Master,Woods,1,BackgroundTriangles);
     if(bPolish && !AddPlantedLandscape(Actor,Mesh,Master,*this,Track,Reference,Trees,GroveTrees,BackgroundTriangles,TurfMaterial!=nullptr)) return false;
-    if(bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
+    if(bPolish && Track.IsAoyamaRing()) AddBackdropWoods(Actor,Mesh,Master,*this,Track,Reference);
     UE_LOG(LogRaceSpectator, Display,TEXT("SIMAPP scenery grid=%dx%d trees=%d trees_triangles=%d wall_cells=%d turf=%d canopy_sway=%d"),
         NX,NY,Trees,BackgroundTriangles,WallCells.Num(),TurfMaterial?1:0,SwayCanopy()?1:0);
     return true;

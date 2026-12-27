@@ -40,3 +40,6 @@ __pycache__/
 !/gf/sum_rrow.py
 # Claude Code のローカル設定（.claude/launch.json は追跡する）。
 .claude/settings.local.json
+
+# 作業フォルダごとの環境変数（tools/worktree/new_worktree.ps1 が書く）。
+/.session-env.ps1

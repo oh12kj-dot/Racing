@@ -4,6 +4,7 @@ Run inside the Unreal Editor commandlet. Shares the existing Aoyama aggregate
 map: R is bias-free albedo/roughness noise, G/B are signed height slopes.
 The C++ caller supplies each authored base colour, roughness and mode.
 """
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from pathlib import Path
 import json, os, traceback
 import unreal as u

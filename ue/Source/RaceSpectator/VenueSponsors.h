@@ -1,8 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
+#include "SimAppOptions.h"
 
 // Fictional trackside sponsors for the Aoyama Ring (presentation only). The names are invented for this
 // app; none is a real company or a look-alike of one. Wordmarks are drawn from a 5x7 pixel font as flat
@@ -45,7 +44,7 @@ namespace VenueSponsors
 
     inline bool Enabled()
     {
-        static const bool bOn = !FParse::Param(FCommandLine::Get(), TEXT("SimAppNoSponsorArt"));
+        static const bool bOn = !FSimAppOptions::Get().bNoSponsorArt;
         return bOn;
     }
 

@@ -23,6 +23,7 @@ a single token overriding the GLB path or ``--grid [directory]`` to import
 the three spectator variants.
 """
 from __future__ import annotations
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 import json
 import os

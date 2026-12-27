@@ -1,6 +1,7 @@
 """Author the bright metal of the road cars: chrome plating, polished and machined aluminium.
 
 A real metal (metallic 1), so it shows the surroundings instead of a flat grey. Roughness and Tint are set per part."""
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
