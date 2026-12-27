@@ -26,8 +26,6 @@ namespace
 			const FString RemainText = Remain == SimNoTyreRemain ? FString(TEXT("--%")) : FString::Printf(TEXT("%u%%"), Remain);
 			FCarPanelTyre& T = Out.Tyres[W];
 			const int64 Key = (static_cast<int64>(Temp) << 8) | Remain;
-			T.Temp.Set(Key, [&TempText]() { return TempText; });
-			T.Remain.Set(Key, [&RemainText]() { return RemainText; });
 			T.Both.Set(Key, [&]() { return TempText + TEXT("  ") + RemainText; });
 			T.Band = BandOf(Temp, In.Window);
 		}
@@ -63,6 +61,12 @@ float RaceCarPanel::ReadLimiterRpm(const TCHAR* SpecFile)
 		(*Engine)->TryGetNumberField(TEXT("limiter_rpm"), Limiter);
 	}
 	return static_cast<float>(Limiter);
+}
+
+namespace
+{
+	// The tank of every car: FuelParams::default in sim-vehicle (no specification under assets/vehicles has its own "fuel").
+	constexpr double TankKg = 90.0;
 }
 
 void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
@@ -102,7 +106,7 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 	const int64 FuelKey = (static_cast<int64>(FMath::IsFinite(Fuel) ? FMath::RoundToInt(Fuel * 10.0) : -1) << 16) | Step.stops;
 	Out.Fuel.Set(FuelKey, [Fuel, &Step]()
 	{
-		return FMath::IsFinite(Fuel) ? FString::Printf(TEXT("FUEL %.1f KG   STOPS %u"), Fuel, Step.stops)
+		return FMath::IsFinite(Fuel) ? FString::Printf(TEXT("FUEL %d%%  %.1f/%.0f KG   STOPS %u"), FMath::RoundToInt(Fuel / TankKg * 100.0), Fuel, TankKg, Step.stops)
 			: FString::Printf(TEXT("FUEL --   STOPS %u"), Step.stops);
 	});
 	FillTyres(Out, In);

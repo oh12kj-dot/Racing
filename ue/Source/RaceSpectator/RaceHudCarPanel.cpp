@@ -101,12 +101,6 @@ namespace
 		{
 			return SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Dim).Text(FText::FromString(Value));
 		}
-		TAttribute<EVisibility> FullOnly() const
-		{
-			return TAttribute<EVisibility>::CreateLambda([M = Model]()
-				{ return M->bTowerExpanded ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
-		}
-
 		/** Colour mark; the car's name over the full width; below it position, driver, number and lap. */
 		TSharedRef<SWidget> Header(int32 NameSize, int32 PositionSize) const
 		{
@@ -192,44 +186,25 @@ namespace
 
 		TSharedRef<SWidget> SectorsAndFuel() const
 		{
-			return SNew(SBox).Visibility(FullOnly())
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(D->Sectors, 14)]
-				+ SVerticalBox::Slot().AutoHeight()[Text(D->Fuel, 14)]
-			];
+			return SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(D->Sectors, 13)]
+				+ SVerticalBox::Slot().AutoHeight()[Text(D->Fuel, 14)];
 		}
 	};
 
-	/** A tyre with its place on the car. Two lines when tall; one line when the panel has to be short. */
+	/** A tyre with its place on the car, on one line. The same whatever the timing tower shows. */
 	TSharedRef<SWidget> Wheel(const FBuilder& B, int32 Index)
 	{
 		static const TCHAR* const Places[4] = {TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR")};
-		const FCarPanelTyre& T = B.D->Tyres[Index];
-		auto Tall = [M = B.Model]() { return M->bShowControls && !M->bTowerExpanded; };
-		auto Place = [Index]() { return SNew(STextBlock).Font(Font(14)).ColorAndOpacity(White).Text(FText::FromString(Places[Index])); };
-		return SNew(SBox).WidthOverride(120.f)
-			.HeightOverride_Lambda([Tall]() { return FOptionalSize(Tall() ? 50.f : 26.f); })
+		return SNew(SBox).WidthOverride(120.f).HeightOverride(26.f)
 			[
 				B.Tyre(Index,
-					SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda([Tall]() { return Tall() ? 0 : 1; })
-					+ SWidgetSwitcher::Slot()
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)[Place()]
-							+ SHorizontalBox::Slot().AutoWidth()[B.Text(T.Temp, 18, true)]
-						]
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[B.Text(T.Remain, 14)]
-					]
-					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+					SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 					[
 						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 5.f, 0.f)[Place()]
-						+ SHorizontalBox::Slot().AutoWidth()[B.Text(T.Both, 14, true)]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 5.f, 0.f)
+						[SNew(STextBlock).Font(Font(14)).ColorAndOpacity(White).Text(FText::FromString(Places[Index]))]
+						+ SHorizontalBox::Slot().AutoWidth()[B.Text(B.D->Tyres[Index].Both, 14, true)]
 					])
 			];
 	}
