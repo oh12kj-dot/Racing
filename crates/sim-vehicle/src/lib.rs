@@ -65,6 +65,8 @@ pub use params::{
 };
 pub use state::{ConsumableState, TyreThermalState, VehicleState, WheelIndex, WheelState};
 pub use vehicle::Vehicle;
+#[cfg(feature = "snapshot-tools")]
+pub use vehicle::VehicleSnapshot;
 
 /// 固定物理タイムステップ [s]。**可変 dt は受け取らない。**
 pub const PHYSICS_DT: f64 = 1.0 / 240.0;

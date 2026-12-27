@@ -15,6 +15,11 @@
 //! 一切走らない（`Option` で分岐するだけ。`1.0` を掛けず、既存の演算順序も変えない）。
 
 use sim_math::DetMath;
+#[cfg(feature = "snapshot-tools")]
+mod snapshot;
+#[cfg(feature = "snapshot-tools")]
+pub use snapshot::VehicleSnapshot;
+
 use crate::aero::{aero_loads, AeroWake};
 use crate::consumable::{tyre_design_loads, tyre_size_factors, TyreCompoundParams, VehicleInit};
 use crate::contact::{ChassisConstraint, ChassisMotion, ContactWrench};

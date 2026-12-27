@@ -450,6 +450,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-math",
+ "sim-snapshot",
 ]
 
 [[package]]
