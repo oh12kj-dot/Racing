@@ -4,7 +4,7 @@
 
 本体は `C:/AI/App_Dev/Racing` の `master`。着手時は clean で、fetch 後の `master...origin/master` は 0 / 0、両方とも `89225d28`。再開元の featherduster は `oh12kj-dot/continue-prior-work` の `e2f3a051` で clean。専用作業ツリー `build/wt-snapshot-20261228` を作り、依頼文だけ取り込んだ `f51099b0` を計測基準とした。Rust・UE・素材のツリーは `89225d28` と同じ。
 
-走行ロジックの `driving-v2-20261226` は `origin/master` と同じ先端にあり、`db9d8ced` の製品プリセットへの変更も含まれる。音と最適化は本体 HANDOFF の統合記録と Git を照合した。調査時点で未統合のドライバー個性とレース構成は Rust に触れるため、第1段以降の開始時に同じ型への並行変更を再確認する。第0段は文書だけを変更した。他の worktree の状態、未統合ブランチと crate 差分の一覧は `target/snapshot-20261228/` の `worktrees.txt`、`worktree-status.txt`、`unmerged.txt`、`unmerged-crates.txt`。
+走行ロジックの `driving-v2-20261226` は `origin/master` と同じ先端にあり、`db9d8ced` の製品プリセットへの変更も含まれる。音と最適化は本体 HANDOFF の統合記録と Git を照合した。調査時点で未統合のレース構成は Rust に触れ、ドライバー個性は設計作業中だったため、第1段以降の開始時に同じ型への並行変更を再確認する。第0段は文書だけを変更した。他の worktree の状態、未統合ブランチと crate 差分の一覧は `target/snapshot-20261228/` の `worktrees.txt`、`worktree-status.txt`、`unmerged.txt`、`unmerged-crates.txt`。
 
 ## 何を保持するか
 
@@ -18,10 +18,10 @@
 | Driver | RNG、遅延観測と入力、青旗の受信と譲り、エンゲージメント、発進・復帰、Racecraft の候補・相手の推定・並走ラッチ | 一部のパラメータと制御器のゲイン、トレース・カウンタ |
 | RaceControl、PitControl、LapTimer、StrategyAi | 残り周回と旗の遷移、周回・区間・順位の履歴、レーンとボックスの予約、予定・再計算・ピット進入と退出の状態 | ルールと構築設定 |
 
-A の候補は、`RaceSession::new_with_config` と `Pb2Config::apply` 周辺の入力・ライン取付と、`step_one` から呼ぶ旗、ピット指示、ペースの変更を区別した。会場と接触設定には tick 0 のガードがある。診断用 `set_racecraft_parts` には同じガードがないため、現在値を B に列挙した。試乗 `player` は現在地調査に含めた。第1段の設計では指示どおり試乗ありの保存を断る。
+A の候補は、`RaceSession::new_with_config` と `Pb2Config::apply_world_settings` 周辺の入力・ライン取付と、`step_one` から呼ぶ旗、ピット指示、ペースの変更を区別した。会場と接触設定には tick 0 のガードがある。診断用 `set_racecraft_parts` には同じガードがないため、現在値を B に列挙した。試乗 `player` は現在地調査に含めた。第1段の設計では指示どおり試乗ありの保存を断る。
 
 - **C の境界**。 `neighbour_scratch` と `laps_scratch` は `step_sim_tick_overrides_observed` が全リストを再構築する。 `override_scratch` は手動入力から再構築する。接触作業配列は物理ステップ内で初期化するが、有効かどうかは保持する。 `input_buf` は次のステップで再構築できても `last_tick_inputs()` で直ちに読めるので D。 `last_aero_wakes` は次の Driver フェーズに使うので B。
-- **E の境界**。 `World` の MAPS は諸元文字列をキーに処理結果を再利用する。 `LateralGains` の CACHE と行ごとの OnceLock はゲイン計算の再利用。 `prof` の ACC は計測用。 `StepPool` の atomic・ジョブ・スレッドは処理順の調停で、既存 `step_pool_equivalence` が結果比較の先例。冷えた別プロセスでの一致は第3段で確かめる。
+- **E の境界**。 `World` の MAPS はVehicleParams の Debug 表現をキーに HandlingMap::measure の結果を再利用する。 `LateralGains` の CACHE と行ごとの OnceLock はゲイン計算の再利用。 `prof` の ACC は計測用。 `StepPool` の atomic・ジョブ・スレッドは処理順の調停で、既存 `step_pool_equivalence` が結果比較の先例。冷えた別プロセスでの一致は第3段で確かめる。
 - **F の境界**。 `decision_prev` の文字列は D の観測値でもある。識別子から同じ文字列に戻す必要がある。 `Arc<LateralGains>` のような再構築可能な参照と、 `safe_hs` のような実データへの共有参照を同じ扱いにしない。
 
 ### 数え方と保存サイズ
@@ -70,9 +70,9 @@ A の候補は、`RaceSession::new_with_config` と `Pb2Config::apply` 周辺の
 
 概算には各周 80 / 90 / 110 sim 秒を仮定した。5 周の値はその周回時間と先頭 60 秒の測定率の積。7 周目は六周した直後にピット入口を通る仮想場面で、入口の10秒前から30秒走る場合の比較をした。早送りに要る最初の六周分を省く効果の目安で、チェックポイントの生成・読み出し時間は実装後の測定に含める。
 
-## ????????????????
+## 製品ダイジェストと作業範囲の照合
 
-| ??? | tick | ??????????? | ???????? | ???????? |
+| ケース | tick | 基準・段末で一致した値 | 基準実時間（秒） | 段末実時間（秒） |
 |---|---:|---|---:|---:|
 | app5 | 30000 | `5f5cc0c2b0dd4b36` | 224.67 | 182.92 |
 | gt3_5 | 30000 | `4a4eba39f26b7bcc` | 177.28 | 182.99 |
@@ -82,8 +82,8 @@ A の候補は、`RaceSession::new_with_config` と `Pb2Config::apply` 周辺の
 | road | 30000 | `83f69e2f3cd1e5c3` | 166.28 | 210.38 |
 | road_rain | 30000 | `38708450a70f5cc7` | 151.16 | 197.78 |
 
-????3??? 70.27 ???????? tick ??7??? ? 2?????? 1247.23 ?????????? 244.44 ??????0????7????????????????????????????0??
+短い計測は3回、計70.27秒。製品の固定 tick 検証は7ケースずつ2組。基準側は合計1,247.23秒、段末側は併走で244.44秒。打ち切りは0回。7件の照合は記録済みログで行った。チェッカー後までの復元証明は0回。
 
-?????????????????????????????????tick 0 ?300 tick??????? 697 ???????????????????????????????????????7??????????????????????????????????????????????????????????????????? `target/snapshot-20261228/runs/index.csv` ????????????????
+基準側は指定の原版で累積値を出力した。段末側はこれに加え、tick 0 と300 tick刻みで外部指紋697件を記録した。この段で照合したのは7件の製品ダイジェストと追い抜き件数。内部指紋と復元後の比較は実装段の検証項目。引数、素材のハッシュ、ログと実時間は `target/snapshot-20261228/runs/index.csv` と各回のディレクトリに保存した。
 
-??????? `master` ? `origin/master` ????? `89225d28` ??????? clean???????????? HEAD ? `0dc8f521` ?? `adbcdb67` ?????????? worktree ????????????????? worktree ?????? HEAD ??????????Rust?UE??????????push??????????????
+終了時の本体は clean で、`master` と `origin/master` は着手時の `89225d28`。並行するレース構成の HEAD は `0dc8f521` から `adbcdb67` に進み、同作業の基準 worktree が一覧から消えた。他の既存 worktree のブランチと HEAD は記録時と一致した。Rust、UE、素材に差分はなく、push・統合・配布は行っていない。
