@@ -106,24 +106,30 @@ namespace
 				{ return M->bTowerExpanded ? EVisibility::HitTestInvisible : EVisibility::Collapsed; });
 		}
 
-		/** Colour mark, position, car name; below it driver, number and lap. */
+		/** Colour mark; the car's name over the full width; below it position, driver, number and lap. */
 		TSharedRef<SWidget> Header(int32 NameSize, int32 PositionSize) const
 		{
+			// The longest names ("Lamborghini Huracan GT3 EVO2") only fit the column at the smallest size.
+			TSharedRef<STextBlock> Name = Text(D->Model, NameSize, true);
+			Name->SetFont(TAttribute<FSlateFontInfo>::CreateLambda([Keep = Model, P = &D->Model, NameSize]()
+				{ return Font(P->Text.ToString().Len() > 24 ? 14 : NameSize, true); }));
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 2.f, 8.f, 2.f)
 				[
 					SNew(SBox).WidthOverride(6.f)
 					[SNew(SImage).Image(Plain()).ColorAndOpacity_Lambda([Keep = Model, P = D]() { return FSlateColor(P->Color); })]
 				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[
-					SNew(SBox).MinDesiredWidth(50.f)[Text(D->Position, PositionSize, true, Yellow)]
-				]
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Text(D->Model, NameSize, true)]
-					+ SVerticalBox::Slot().AutoHeight()[Text(D->Driver, 14, false, Dim)]
+					+ SVerticalBox::Slot().AutoHeight()[Name]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 10.f, 0.f)
+						[Text(D->Position, PositionSize, true, Yellow)]
+						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Text(D->Driver, 14, false, Dim)]
+					]
 				];
 		}
 
@@ -212,7 +218,7 @@ namespace
 				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(2.f, 0.f, 0.f, 0.f)[Cell(Right)];
 		};
 		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[B.Header(15, 20)]
+			+ SVerticalBox::Slot().AutoHeight()[B.Header(15, 18)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
@@ -270,8 +276,8 @@ namespace
 		// Compact: temperature above, percent below. All cars shown: one line, so the panel stays on the screen.
 		auto Tile = [&B, D](int32 Wheel)
 		{
-			return SNew(SBox).WidthOverride(92.f)
-			.HeightOverride_Lambda([M = B.Model]() { return FOptionalSize(M->bTowerExpanded ? 28.f : 46.f); })
+			return SNew(SBox).WidthOverride(100.f)
+			.HeightOverride_Lambda([M = B.Model]() { return FOptionalSize(M->bTowerExpanded ? 28.f : 50.f); })
 			[
 				B.Tyre(Wheel,
 					SNew(SWidgetSwitcher)
@@ -286,7 +292,7 @@ namespace
 			];
 		};
 		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[B.Header(16, 24)]
+			+ SVerticalBox::Slot().AutoHeight()[B.Header(16, 20)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
@@ -307,11 +313,11 @@ namespace
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[B.Gauge(&D->RpmFraction, 18.f, White, true)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)
-				[SNew(SBox).WidthOverride(54.f).HAlign(HAlign_Right)[B.Text(D->Rpm, 16, true)]]
+				[SNew(SBox).WidthOverride(64.f).HAlign(HAlign_Right)[B.Text(D->Rpm, 16, true)]]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 0.f, 0.f)[B.Label(TEXT("rpm"))]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[B.Pedals(6.f)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()
@@ -329,7 +335,7 @@ namespace
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[Tile(3)]
 				]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 5.f, 0.f, 0.f)[B.Laps()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)[B.Laps()]
 			+ SVerticalBox::Slot().AutoHeight()[B.SectorsAndFuel()];
 	}
 }

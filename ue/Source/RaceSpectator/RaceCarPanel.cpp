@@ -16,6 +16,14 @@ namespace
 		return TempC > W.t_opt_c + 0.5 * W.d_t_hot_c ? ECarTyreBand::Hot : ECarTyreBand::Good;
 	}
 
+	/** As RaceText::LapClock, with the seconds always two digits ("1:08.867"). */
+	FString Clock(double Seconds)
+	{
+		if (!FMath::IsFinite(Seconds) || Seconds < 60.0) { return RaceText::LapClock(Seconds); }
+		const int32 Min = static_cast<int32>(Seconds / 60.0);
+		return FString::Printf(TEXT("%d:%06.3f"), Min, Seconds - Min * 60.0);
+	}
+
 	void FillTyres(FCarPanelData& Out, const FCarPanelInput& In)
 	{
 		for (int32 W = 0; W < 4; ++W)
@@ -81,9 +89,9 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 	});
 	Out.Gap.Set(In.Gap.IsEmpty() ? FString(TEXT("-")) : In.Gap);
 	Out.Interval.Set(In.Interval.IsEmpty() ? FString(TEXT("-")) : In.Interval);
-	Out.Last.Set(RaceText::LapClock(In.LastLap));
-	Out.Best.Set(RaceText::LapClock(In.BestLap));
-	Out.Current.Set(RaceText::LapClock(In.CurrentLap));
+	Out.Last.Set(Clock(In.LastLap));
+	Out.Best.Set(Clock(In.BestLap));
+	Out.Current.Set(Clock(In.CurrentLap));
 	Out.Sectors.Set(In.Sectors);
 
 	const int32 Kmh = FMath::IsFinite(Step.speed_mps) ? FMath::RoundToInt(3.6 * FMath::Max(0.0, Step.speed_mps)) : 0;
