@@ -229,7 +229,7 @@ double FRaceFacts::CurrentLapAt(int32 PanelCar, int64 FrameIdx) const
 FString FRaceFacts::BestSectorsText(int32 PanelCar, int64 FrameIdx) const
 {
 	if (Sectors.Num() <= 0) return TEXT("SECTORS --");
-	FString Sec;
+	FString Sec = TEXT("BEST ");
 	for (int32 I = 0; I < Sectors.Num(); ++I)
 	{
 		Sec += FString::Printf(TEXT("%sS%d %s"), I > 0 ? TEXT("  ") : TEXT(""), I + 1,

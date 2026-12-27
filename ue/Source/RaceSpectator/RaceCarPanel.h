@@ -23,7 +23,7 @@ enum class ECarTyreBand : uint8 { None, Cold, Good, Hot };
 
 struct FCarPanelTyre
 {
-	FCarPanelText Temp, Remain, Both;
+	FCarPanelText Both;
 	ECarTyreBand Band = ECarTyreBand::None;
 };
 
