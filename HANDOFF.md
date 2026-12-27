@@ -2,6 +2,10 @@
 
 作業ブランチは `oh12kj-dot/接触とペナルティ`、基準は `89225d28`。seed 42 の短時間3本と5周3本を観測した。詳細は [第0段報告](docs/penalty/2026-12-28/00-inventory.md)、生ログは `target/penalty-20261228/`。接触相手は推測であり真値は未確認。7プリセットのダイジェストは基準と段階末で一致。全 release test は `t_drv_05_performance` が45.943 µs/回で上限25 µsを超えて不合格。単独再測定は7.265 µs/回で合格したが、全体試験の不合格は残る。第1段は設計と独立点検。master・配布先は変更しない。
 
+### 第1段の中断位置
+
+[Design Contract](docs/penalty/2026-12-28/DESIGN-CONTRACT.md) は初稿の独立点検で REJECTED。[点検結果](docs/penalty/2026-12-28/01-review.md)に指摘と修正状況を記録した。1周目の責任判定の優先順、および10秒の固定期限と長く続く接触の最大値について、ユーザー判断待ち。FIA F1 の実例は確認済みだが、元の指定を変更すること自体の承認は未取得。回答後に契約を修正し、独立再点検を受け、必要な段階末検証を行う。第1段は未完了で実装に進まない。
+
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
 ## 走行の刷新（2026-12-27、KJ の指示で `master`・GitHub・配布版へ反映）
