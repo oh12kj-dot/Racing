@@ -27,8 +27,8 @@ namespace RaceText
 		{
 			return TEXT("-");
 		}
-		const int32 Min = static_cast<int32>(Seconds / 60.0);
-		const double Rest = Seconds - Min * 60.0;
-		return Min > 0 ? FString::Printf(TEXT("%d:%05.3f"), Min, Rest) : FString::Printf(TEXT("%.3f"), Rest);
+		// Rounded to milliseconds first, so 119.9996 is "2:00.000" and never "1:60.000".
+		const int64 Ms = FMath::RoundToInt64(Seconds * 1000.0);
+		return Ms >= 60000 ? FString::Printf(TEXT("%lld:%06.3f"), Ms / 60000, (Ms % 60000) / 1000.0) : FString::Printf(TEXT("%.3f"), Ms / 1000.0);
 	}
 }
