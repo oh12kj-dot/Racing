@@ -1,5 +1,12 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
+## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
+- KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
+- 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
+- 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
+- `RaceAudio` の行数超過は理由付きの `structure-allow` で外した。次に音を触る前に分割する。
+- 数値基準の未達と未確認は [全車の試聴・検証結果](docs/sound/final-results.md)。
+
 ## 観戦アプリの軽量化と整理（2026-12-27、`master`・配布版・GitHub へ反映済み）
 - `master`・GitHub・配布版は同じ版にそろえた（KJ の指示、2026-12-27）。配布版の版は `dist/RaceSpectator/SOURCE_COMMIT.txt`（`-dirty` は UAT が足す `SecurityToken` の行だけ）、直前の版は `dist/RaceSpectator-rollback-cd6e958c-*`。
 - **素材の実物は `build/shared` の 1 か所**（KJ の決定、2026-12-27）。本体と `build/release-trunk` も、そこへのジャンクション。変え方は `docs/worktrees.md`。共有の控えは `build/retention-manifests/shared-assets-20261227.zip`（同じディスクなので、ディスクの故障には効かない）。共有と違う古い素材は、KJ の指示で 2026-12-27 に消した。
@@ -25,7 +32,7 @@
 - `ue/Intermediate` と `ue/Saved` を消したので、次のビルドは最初からになる。
 - 2026-12-26 に KJ の指示で作業フォルダ7個（eelpout・isopod・megamouth・noddy・periwinkle・staghorn・tripletail）を消した。ブランチは残る。手本の写真とスクリプトの控えは `C:\AI\App_Dev\Racing\build\retention-manifests\wt-backup-20261226`。この文書のほかの節にある `target/…` のうち、消したフォルダのものは控えだけが残る。
 - 余裕が少ない場面: S2 の GPU 平均 13.85 ms、S4 小雨 13.46 ms（上限 14.0）。描画を足すときは先に軽くする。
-- 音の作業 `sound-real-20261225` は master に未マージ。UE で変えているのは `RaceAudio.*` だけなので、このブランチとは重ならない。
+- 音の作業 `sound-real-20261225` は 2026-12-27 に master へ統合した。
 
 ## 市販車4台の追加（2026-12-25、ブランチ `road-add4-20261225`、master と配布版へ反映済み、push なし）
 - 4台とも完了: Ferrari 296 GTB（車種番号13）、McLaren 765LT（14）、Lamborghini Revuelto（15）、1970 Dodge Charger R/T（16）。Road Sport は17車種。**push は KJ の指示待ち**。
@@ -105,7 +112,7 @@
 
 ## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
 
-- KJがR8の最終車内比較を承認したため、全27種の試聴候補を `4f7cdd6c` で確定した。今回の開始時点の作業ツリーはクリーン。数値基準の合否と試聴承認は別に記録する。承認版の音声処理時間（描画なし、前後各1回）はGenerate p95が0.910→0.752 msで基準内。描画込みの性能判定は保留。master へのマージ、push、配布はしていない。 [全車の試聴・検証結果](docs/sound/final-results.md)
+- KJがR8の最終車内比較を承認したため、全27種の試聴候補を `4f7cdd6c` で確定した。今回の開始時点の作業ツリーはクリーン。数値基準の合否と試聴承認は別に記録する。承認版の音声処理時間（描画なし、前後各1回）はGenerate p95が0.910→0.752 msで基準内。描画込みの性能判定は保留。 [全車の試聴・検証結果](docs/sound/final-results.md)
 - クリーンな `3f1e7f6b` からR8の排気の強弱を調整。車内で低音が繰り返す強さは0.129→0.376（実車0.423）、55〜115 Hzのレベル差は前回比+0.08 dB。DevelopmentとShippingの差分ビルドと音響解析の自己テスト23件が通り、車内の交互試聴を `target/sound/final/body/listen/road_r8-cycle-real-sim.mp3` に追加。 [R8の調整記録](docs/sound/cars/road_r8.md)
 
 - R8の低いゴロゴロ音を再調整。開始時はクリーンな `6b762f7e`。低い排気共鳴を約103 Hzに移し、同じ車内試聴区間の55〜115 Hzを実車比−4.8→+0.7 dBに近づけた。最終Development・Shipping、音の解析テスト23件、交互試聴の順序・音量を確認。更新版は `target/sound/final/body/listen/road_r8-low-real-sim.mp3`。車外と全回転域、KJの再試聴は保留。[R8の測定結果](docs/sound/cars/road_r8.md)
