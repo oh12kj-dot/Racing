@@ -10,6 +10,7 @@
 - 義務より多いピット（2 回以上）はこの作業に入れず、作戦の作業 #94 の依頼文に足した（KJ 2026-12-27）。
 - クラス混走に小雨を入れる（KJ 2026-12-27）。
 - ガレージの試乗は広げない（KJ 2026-12-27）。
+- タイヤの摩耗を 8 周以上で、燃料の作戦を 10 周以上（GT3 と Road）で、レースの長さに合わせて効かせる。既定で On（KJ 2026-12-27）。このため**画面から始める 8 周は、今の製品と違う結果になる**。8 周が今と 1 ビットも違わないのは Off のときだけ。5 周（既定の構成）は今のまま。
 - ほかは依頼文の既定値どおり。
 
 ## 1. 構成 1 件
@@ -25,6 +26,7 @@ Rust `sim_session::race_setup::RaceSetup`、UE `FRaceSetup`。画面、保存、
 | `grid` | usual / shuffled | usual | Starting order（Cars） | なし | usual |
 | `laps` | 3〜30 | 5 | Laps（Race） | `SimAppLaps=` | 5 / 8 |
 | `pit` | auto / none / optional / mandatory | auto | Pit stops（Race） | なし | auto |
+| `strategy` | auto / off（auto は 8 周以上で On） | auto | Tyre and fuel strategy: On / Off（Race） | なし | off（5 周は auto でも同じ） |
 | `conditions.weather_plan` | clear / rain | clear | Weather（Conditions） | `SimAppLightRain` | clear / rain |
 | `conditions.start_time` | default / 09:00 / 13:00 / 17:00 / 19:30 | default | Time of day（Conditions） | `SimAppSunPath=` | default |
 | `contact_damage` | bool | false | Contact damage（Rules） | `SimAppContactDamage` | false |
@@ -43,7 +45,7 @@ Rust `sim_session::race_setup::RaceSetup`、UE `FRaceSetup`。画面、保存、
 
 ```
 resolve(&RaceSetup) -> Result<Resolved, Reason>
-Resolved { config: Pb2Config, field: Vec<Slot { class, model }>, arm, pit_windows, start_fuel_kg }
+Resolved { config: Pb2Config, field: Vec<Slot { class, model }>, arm, pit_windows, start_fuel_kg: Vec<f64>, wear: Option<StrategyWear> }
 RaceSession::new_from_resolved(track, spec, pit, seed, &Resolved)
 ```
 
@@ -134,6 +136,48 @@ optional の呼び方（`TeamPit`、窓の中の周の呼び出し地点で 1 �
 
 **危険**: 短いレースでは 25 秒前後の損を取り返せず、誰も呼ばない可能性が高い。第2段の合格の基準「呼ぶ車と呼ばない車が出る」は 30 周で確かめ、出ないときは値をいじらず止まって報告する。
 
+## 4b. タイヤと燃料の作戦（`strategy`）
+
+倍率は `Resolved` に持ち、`Pb2Config` には入れない（12 通りの `==` は On でも保たれる）。Off のときは新しい計算を 1 つも通らない。`sim-vehicle`・`sim-driver`・`assets` は変えない。
+
+| 周回数 | タイヤの倍率 | 燃料の作戦 |
+|---|---|---|
+| 3〜7 | なし | なし |
+| 8〜9 | あり | なし |
+| 10〜30 | あり | GT3 と Road で、ピットが mandatory のとき |
+
+Formula は停車が 3 秒で給油の余裕（約 7 kg）が小さいので、タイヤだけ。optional と none は、開始時に全部積む（§3 の燃料）。
+
+**タイヤ**
+- `life` = 倍率 1 で、最も減る車輪の摩耗が 1.0 になる周回数。GT の試験車では 38 周で 0.956 なので約 40 周（`docs/phase-6a-calibration.md`）。第2段の最初に、クラスとタイヤごとに 1 台で測る。
+- `m = clamp(q × life / N, 1, 6)`。`q` は mandatory と optional で 1.0、none で 0.7（崖 `w_cliff` 0.8 の前で走り切れる）。life 40 なら 8 周で 5.0、10 周で 4.0、30 周で 1.3。窓の最後に入る車の摩耗は約 0.65。
+- 掛ける所は、レースを作るときのタイヤの値の写しの `k_wear_per_j` と、ドライバーに渡す `CompoundBrief::deg_per_lap_nominal`（`world.rs:1545` で渡す値。今の固定の見込み 0.00133 のままだと、減りに気づくのが遅れる）。
+- `TeamPit` の `decide` に渡す摩耗は `wear / m` にする。今の式は `(wear × 42).min(3.0)` で頭打ちになり、そのままだと全車が窓の最初の周に集まる。§4 の optional の式は実際の摩耗を使う。
+
+**燃料**
+- 停車を延ばさない給油だけを使う。`R = 23.5 kg`（9.5 秒 × 2.5 kg/秒の内側。タイヤ交換と給油は同時に進む、`vehicle.rs:826-856`）。
+- `p0` は倍率 1 の 1 周の消費（車種ごとに第2段で測る）。クラスで 1 つの倍率 `mf = max(1, 2R / ((N+1) × クラスの p0 の中央値))`。写した諸元の `thermal_efficiency` を `mf` で割り、`idle_flow_kg_s` に `mf` を掛ける。`p = p0 × mf`。GT3 を 1.4 kg/周とすると 10 周で約 3 倍、30 周で約 1.1 倍。
+- 開始の燃料は 3 通り: 重い `p(N+1)`、中間 `− R/2`、軽い `− R`。チームごとに、新しい乱数の列 `derive("fuel_plan")` とグリッドの位置から選ぶ（後ろほど軽いほうを選びやすい）。ほかの乱数の列は変えない。
+- 入れる量は停車した時に `clamp(p × (残りの周 + 1) − 今の燃料, 0, R)`。`PitWiring::refuel_kg` は車ごとにする。
+- 車ごとの窓の最後 = `min(last, 今の燃料で 1 周ぶんの余裕を残して届く周)`。`first` より前になる組み合わせは `resolve` が開始の燃料を足して直す。`TeamPit` の `Deadline` はこの車ごとの値を使う。
+- 開始の燃料を車ごとに渡す口を `World` に足す（混走でも使う）。
+- 軽い車が得をする条件は「重さ 1 kg あたりの 1 周の差 × R × 停車までの周」。文書の目安 0.01〜0.035 秒/kg では 10 周で 1〜4 秒。
+
+**合格の基準**（第2段。先に 1 台で測り、値を登録してから走らせる）
+
+| 項目 | 基準 |
+|---|---|
+| Off の 12 通り | 今と 1 ビットも違わない |
+| 燃料切れの車 | 0 台（全部の周回数の計算の試験と、10 周 3 種・30 周 1 回） |
+| 停車時間の中央値 | 同じ型の Off より +0.5 秒以内 |
+| 入る周の散らばり（8・10・15 周、固定の種 3 つ） | 1 つの周に 60% を超えて集まらない |
+| タイヤの効き | 窓の最後の周に、新品より 1 周 1.0〜3.0 秒遅い |
+| 軽いスタートの得（1 台、10 周の停車まで） | 1.0 秒以上。届かなければ燃料は弱いと報告して止まる |
+| 3 通りの燃料 | 同じ車・同じ力での完走時間の差が 3 秒以内（どれか 1 つが常に正解にならない） |
+| 接触・コースの外・スピン（1 台・1 周あたり） | 同じ種の Off の 1.2 倍以内 |
+
+「入る周」や倍率の値を結果に合わせて直すのは 2 回まで。範囲（タイヤ 1〜6 倍）を出たくなったら止まる。画面の順位表の下のパネルは燃料とタイヤをすでに出すので、新しい表示は作らない。
+
 ## 5. 選べない組み合わせ（画面と Rust の検査の正本）
 
 正本は Rust の `race_setup` の表。UE は `sim_race_setup_check` を選択肢ごとに呼び、返った理由の番号と文を出す。UE 側に条件を書かない。
@@ -149,6 +193,7 @@ optional の呼び方（`TeamPit`、窓の中の周の呼び出し地点で 1 �
 | 7 | 周回数・台数が範囲の外 | Out of range |
 | 8 | 第4段の前のクラス混走 | Mixed classes are not available yet |
 | 9 | 録画が上限（4 GiB）を超える周回数（§8） | Too long to record on this PC |
+| 11 | 8 周未満の strategy | Needs 8 laps or more |
 | 10 | Formula の `shuffled` | All Formula cars are identical |
 
 番号 3 は行を暗くせず、Start を暗くする。
@@ -162,7 +207,7 @@ optional の呼び方（`TeamPit`、窓の中の周の呼び出し地点で 1 �
   "version": 1,
   "last": {
     "class": "gt3", "field_size": 24, "lineup": "auto", "counts": {}, "grid": "usual",
-    "laps": 5, "pit": "auto",
+    "laps": 5, "pit": "auto", "strategy": "auto",
     "conditions": { "conditions.weather_plan": "clear", "conditions.start_time": "default" },
     "contact_damage": false, "seed": null, "series": false
   },
@@ -205,7 +250,7 @@ optional の呼び方（`TeamPit`、窓の中の周の呼び出し地点で 1 �
 typedef struct { uint32_t size, weather, start_minute /* UINT32_MAX = default */, reserved; } SimRaceConditions;
 typedef struct {
   uint32_t size, klass, field_size, lineup, grid, total_laps, pit, contact_damage;
-  uint32_t arm, follow_gap_dr, follow_gap_geom, reserved;
+  uint32_t arm, follow_gap_dr, follow_gap_geom, strategy;
   uint64_t seed;
   uint8_t  gt3_counts[8], road_counts[24];
   const SimRaceConditions* conditions;
@@ -241,6 +286,7 @@ CARS        Class            [GT3] Formula AX-26  Road Sport  Mixed
             Starting order   [Usual] Shuffled
 RACE        Laps               < 12 >
             Pit stops        [Default: 1 stop] None  Optional  1 stop
+            Tyre and fuel strategy   [On] Off
 CONDITIONS  Weather          [Clear] Light rain
             Time of day      [Usual] 09:00  13:00  17:00  19:30（暗い）  Night needs the lights update
 RULES       Contact damage   off
@@ -302,6 +348,7 @@ SAVED       1 Evening 12   Load  Save  Rename  Delete      … 5 枠
 | 段 | 確かめること | 長さ |
 |---|---|---|
 | 2 | 第0段の 12 通りが `==`、顔ぶれ（台数 12〜24、counts、shuffled）の表の試験 | 走らせない |
+| 2 | §4b の表（摩耗と燃料） | 1 台の測定、8・10・15 周は窓の終わりまで、完走は 10 周 3 種と 30 周 1 回 |
 | 2 | ダイジェスト 7 種と `drive_review` の 8 つの型が同じ | 段の最後に 1 回 |
 | 2 | 新旧の FFI が既定の構成で一致 | 2400 tick |
 | 2 | 燃料の消費 | クラスごとに 1 周 |
