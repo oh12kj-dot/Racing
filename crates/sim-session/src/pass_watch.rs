@@ -13,6 +13,9 @@ const OPENING_S: f64 = 60.0;
 const LEAST_MPS: f64 = 10.0 / 3.6;
 /// The sim ticks between two looks.
 const EVERY: u64 = 6;
+/// No car drives this far between two looks [m]: its lap count and its place disagree, because it
+/// has gone back over the line (the count never goes down) or over it again.
+const JUMP_M: f64 = 100.0;
 
 /// One car as the watch sees it.
 #[derive(Clone, Copy)]
@@ -40,6 +43,8 @@ struct Pair {
 #[derive(Default)]
 pub(crate) struct PassWatch {
     pairs: Vec<Pair>,
+    /// Race distance of every car at the last look [m].
+    last: Vec<f64>,
 }
 
 impl PassWatch {
@@ -57,12 +62,16 @@ impl PassWatch {
         }
         let n = cars.len();
         self.pairs.resize(n * n, Pair::default());
+        self.last.resize(n, f64::NAN);
+        let jumped: Vec<bool> = (cars.iter().zip(&mut self.last))
+            .map(|(c, last)| (c.distance - std::mem::replace(last, c.distance)).abs() > JUMP_M)
+            .collect();
         for i in 0..n {
             for j in i + 1..n {
                 let (a, b) = (cars[i], cars[j]);
                 let pair = &mut self.pairs[i * n + j];
                 let ahead = a.distance - b.distance;
-                if !a.racing || !b.racing || !ahead.is_finite() {
+                if !a.racing || !b.racing || jumped[i] || jumped[j] || !ahead.is_finite() {
                     *pair = Pair::default();
                     continue;
                 }
@@ -130,5 +139,22 @@ mod tests {
             3600
         )
         .is_empty());
+    }
+
+    /// The lap count never goes down, so a car that rolls back over the line jumps almost a lap
+    /// ahead of the field by its race distance, and back when it crosses again.
+    #[test]
+    fn rolling_back_over_the_line_passes_nobody() {
+        let back = |t: u64| {
+            (
+                if (300..700).contains(&t) {
+                    4130.0
+                } else {
+                    -8.0
+                },
+                true,
+            )
+        };
+        assert!(run(back, 3600).is_empty(), "{:?}", run(back, 3600));
     }
 }

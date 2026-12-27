@@ -6,8 +6,9 @@
 //!
 //! `t = lo + R + (w - R - L) u`, with `u = (line - lo) / w` and `w = hi - lo`,
 //!
-//! which as an offset from the line is `q = R (1 - u) - L u`. Inside the road at every station by
-//! construction; and two cars that each leave the other `d` are exactly `d` apart everywhere.
+//! which as an offset from the line is `q = R (1 - u) - L u`. Inside the road at every station (up to
+//! the smoothing of `u` below, a few centimetres); and two cars that each leave the other `d` are
+//! exactly `d` apart everywhere.
 //!
 //! The place `u` is taken smoothed over some 15 m each way. Squeezing the line itself would give back
 //! a part of what it straightens out of the road: at a short kink a car beside another one would
@@ -363,6 +364,51 @@ mod tests {
             worst = worst.max((q[0] - q[1] - d).abs());
         }
         assert!(worst < 0.05, "the room between the two changes by {worst}");
+    }
+
+    /// The curvature the speed is planned with is the one of the curve on the ground: over every
+    /// 40 m the path turns by its integral. Within 10 %: in the hairpin the line's own curvature is
+    /// off by 0.05 rad, and a path beside it bends up to 7 % more than planned.
+    #[test]
+    fn the_curvature_is_that_of_the_path_on_the_ground() {
+        let (track, co, tr) = road();
+        for to in [(2.6, 0.0), (0.0, 2.6), (4.0, 3.0)] {
+            let mut p = held(&track, &tr, &co, 0.0, to);
+            let n = (track.length() / 2.0) as usize - 40;
+            let at: Vec<_> = (0..n)
+                .map(|i| {
+                    let s = 2.0 * i as f64;
+                    p.follow(&track, &tr, &co, s);
+                    let f = track.frame_at(s);
+                    let t = tr.t_at(s) + p.eval(&track, s).0;
+                    (f.position + f.lateral * t, p.kappa(&track, &tr, s))
+                })
+                .collect();
+            let legs: Vec<_> = at.windows(2).map(|w| w[1].0 - w[0].0).collect();
+            let turn = |i: usize| {
+                let (a, b) = (legs[i - 1], legs[i]);
+                // Left (towards +t) is positive.
+                (a.z * b.x - a.x * b.z).atan2(a.x * b.x + a.z * b.z)
+            };
+            let mut worst = (0.0_f64, 0);
+            for i in 1..n - 21 {
+                let (mut ground, mut planned) = (0.0, 0.0);
+                for k in i..i + 20 {
+                    ground += turn(k);
+                    planned += at[k].1 * 0.5 * (legs[k - 1].length() + legs[k].length());
+                }
+                let miss = (ground - planned).abs() - 0.1 * ground.abs();
+                if miss > worst.0 {
+                    worst = (miss, 2 * i);
+                }
+            }
+            assert!(
+                worst.0 < 0.03,
+                "{to:?}: off by {} rad at {}",
+                worst.0,
+                worst.1
+            );
+        }
     }
 
     #[test]

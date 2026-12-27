@@ -2529,4 +2529,21 @@ mod tests {
             assert!((right - left) * side > 0.0, "apex {apex}: {right} {left}");
         }
     }
+
+    /// A car that is already closer than the wanted distance keeps what it has; it neither brakes
+    /// to open the gap nor plans to close it further, and never below [`FOLLOW_LEAST_M`].
+    #[test]
+    fn the_comparison_holds_a_gap_that_is_already_short() {
+        let lead = 50.0;
+        let wanted = FOLLOW_GAP_M + FOLLOW_TIME_S * lead;
+        // At 4 m now: as fast as the car ahead at 4 m, faster while further off, slower when closer.
+        assert!((follow_speed(4.0, lead, 4.0) - lead).abs() < 1e-9);
+        assert!(follow_speed(6.0, lead, 4.0) > lead);
+        assert!(follow_speed(3.0, lead, 4.0) < lead);
+        // With more room than wanted it is the wanted distance that counts.
+        assert!((follow_speed(wanted, lead, 60.0) - lead).abs() < 1e-9);
+        assert!(follow_speed(wanted - 1.0, lead, 60.0) < lead);
+        // Nearly touching: it still wants the least gap.
+        assert!(follow_speed(0.2, lead, 0.2) < lead);
+    }
 }

@@ -1,7 +1,7 @@
 //! Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md` 3.5 F): a car boxed in behind a car that does not
 //! move backs up a little, so that it has the room to steer round it.
 //!
-//! Reached only near a flagged car and with the switch on. It acts through the pedals and the gear.
+//! Reached only while a car is flagged and with the switch on. It acts through the pedals and the gear.
 
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::traffic_gate::projected_half_extents;

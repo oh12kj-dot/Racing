@@ -991,7 +991,7 @@ impl Driver {
             obs.own_aero_wake,
         );
         let tau = reaction_lag(self.model.reaction_time);
-        // Racecraft v2 (contract 3.5 F): near a flagged car, a car that has stood for long is an
+        // Racecraft v2 (contract 3.5 F): while any car is flagged, one that has stood for long is an
         // obstacle to go round as well, not the tail of a queue to wait behind for good.
         let stood_too: Vec<bool>;
         let hazards = if obs.track_hazards.iter().any(|&h| h)
