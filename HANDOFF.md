@@ -4,6 +4,8 @@
 - **製品のプリセット（`app`・`app_gt3`・`app_road`・`app_road_laps`）でスイッチ `Pb2Config::racecraft_v2` は入**。戻すスイッチとして残し、`default()` は切。消してよい条件は `sim-session/src/lib.rs` のそのフィールドの説明。digest はこの版で取り直した。
 - 合格の表は [docs/driving/results.md](docs/driving/results.md)。不合格の行は KJ が受け入れた（判定は残してある）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`。
 - 配布の前に、スタート直後の接触の退行（GT3 60 レース中 4 → 47）を見つけて直した: グリッドの 2 列は 1 コーナーの出口（s = 280 m）まで保ち、その間の走りは前のまま（契約 3.4）。代わりに順番待ちは増えた。
+- 配布版は `db9d8ced`（2026-12-28 に反映、起動と GT3 のスタートを録画で確認）。直前の版は `dist/RaceSpectator-rollback-86746b57-20261228-003633`。**速度は未測定**（Windows の検索インデックスの負荷で 2 回とも計測にならず）。画面・カメラ・音の比較は基準の記録が無く未実行。
+- 走りが変わったので、この版より前の digest とは一致しない（新しい値は `tools/check/digests.json`）。
 - 走りのコードの最後は `9dc7630a`。独立点検は注意つきで承認、必須の指摘 2 件は対応済み。
 - **残り（KJ が次を決める）**: 2 周目以降の抜き（Formula が先の案）、順番待ち（M2）、2・3 コーナーの 1 周目の接触。
 - 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
