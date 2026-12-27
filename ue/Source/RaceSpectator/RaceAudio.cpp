@@ -94,9 +94,9 @@ namespace
         // Cayman: exhaust-path balance adds the lower 1.5 order under cabin acceleration.
         {6,{1.813f,.443f,1.063f,1.076f,1.170f,.435f},{-.011f,.006f,-.006f,.008f,-.005f,.008f},
           164.f,980.f,.65f,1.00f,1050.f,.17f,.44f,.023f,.095f,.121f,1.400f,.570f},
-        // R8 5.2 FSI: retain the alternating 54/90 degree firing cadence
-        // and favor the lower exhaust orders over the intake and upper harmonics.
-        {10,{1.628f,1.002f,.937f,.388f,1.475f,1.065f,1.160f,.770f,.881f,.694f},
+        // R8 5.2 FSI: retain the alternating 54/90 degree cadence and vary
+        // effective exhaust strength across the cycle to reproduce the low roll.
+        {10,{2.065f,1.202f,.938f,.339f,1.083f,.771f,.970f,.737f,1.027f,.868f},
             {0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f,0.f,-.025f},
             103.f,330.f,.36f,1.04f,700.f,.12f,.57f,.036f,.086f,.114f,1.280f,.420f},
         // GT-R VR38: temper the upper exhaust multiples measured

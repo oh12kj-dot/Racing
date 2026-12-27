@@ -78,6 +78,8 @@
 
 ## Mustang GT 合成音の調整（2026-12-25、sound-real-20261225）
 
+- KJの再試聴を受け、クリーンな `3f1e7f6b` からR8の排気の強弱を調整。車内で低音が繰り返す強さは0.129→0.376（実車0.423）、55〜115 Hzのレベル差は前回比+0.08 dB。DevelopmentとShippingの差分ビルドと音響解析の自己テスト23件が通り、車内の交互試聴を `target/sound/final/body/listen/road_r8-cycle-real-sim.mp3` に追加。車外、全回転域、KJの再試聴は未確認。 [R8の調整記録](docs/sound/cars/road_r8.md)
+
 - R8の低いゴロゴロ音を再調整。開始時はクリーンな `6b762f7e`。低い排気共鳴を約103 Hzに移し、同じ車内試聴区間の55〜115 Hzを実車比−4.8→+0.7 dBに近づけた。最終Development・Shipping、音の解析テスト23件、交互試聴の順序・音量を確認。更新版は `target/sound/final/body/listen/road_r8-low-real-sim.mp3`。車外と全回転域、KJの再試聴は保留。[R8の測定結果](docs/sound/cars/road_r8.md)
 - KJは全27種の交互試聴でR8以外を了承。開始時はクリーンな `546bad97`。R8だけ上側の共鳴、減衰、車内の高域、吸気を再調整し、同じ車内区間で実車に対する680〜1,300 Hzが+5.7→+0.4 dB。410〜680 Hzは+8.8→+6.8 dBで差が残る。Development、Shipping、音解析23件を確認。新しい試聴は `target/sound/final/body/listen/road_r8-midrange-real-sim.mp3`。R8の車外再録と耳での確認は保留。[R8の結果](docs/sound/cars/road_r8.md)
 - KJ の低音の指摘を受けて全27種を再分析し、実車の回転同期による低い響きが不足していたRoad Sport 13種・GT3 5種を調整した。開始時はクリーンな `afc89c9d`。重みの総和と点火時刻を保ち、ゲインをInitの波形表に適用。再録の55〜230 Hzの実車との差の中央値は5.52→2.15 dB。R8、Cayman、Revueltoの高域差は改善したが残る。品質判断に使う `target/sound/final/body/` の測定と交互試聴を更新済み。まだ同条件で比較できない9種の設定は維持。Development・Shippingと音解析23件を確認。全レース・全回転域とKJの耳による確認は保留。[確認結果](docs/sound/final-results.md)
