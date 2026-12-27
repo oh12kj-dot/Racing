@@ -829,7 +829,7 @@ GameMode は約 410 行。役割ごとに読め、別々の作業が別々のフ
 ## ADR-0020: レースを保存した tick から新規セッションとして復元する
 
 - **Date** 2026-12-28
-- **Status** ACCEPTED（独立レビュー APPROVED。legacy の長い検証条件は KJ の判断待ち）
+- **Status** ACCEPTED（独立レビュー APPROVED。legacy の長い検証は 9,000 tick まで）
 
 ### Current State
 
