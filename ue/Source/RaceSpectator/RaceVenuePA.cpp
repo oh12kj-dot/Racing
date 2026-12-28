@@ -309,7 +309,7 @@ void FRaceVenuePA::DispatchGrid(int64 Frame, int64 ShowFrames, const FSimFrame& 
     }
 }
 
-void FRaceVenuePA::Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B, int64 Finish, bool bLive, bool bCommentary)
+void FRaceVenuePA::Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B, int64 Finish, bool bLive, bool bCommentary, bool bStewards)
 {
     if (!bLoaded || B.SimTick < B.GreenTick) { return; }
     const int32 Cars = FMath::Min3(int32(A.CarCount), int32(B.CarCount), SimMaxCars);
@@ -383,6 +383,8 @@ void FRaceVenuePA::Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B,
         return;
     }
 
+    // The provisional raw podium is not an official result in steward races. The broadcast announces the sealed winner.
+    if(bStewards){ ClearPending(); return; }
     // The finish: the leader at the flag wins; second and third are named as they cross the line.
     if (FinishFrame < 0)
     {

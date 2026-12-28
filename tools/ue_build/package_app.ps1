@@ -135,7 +135,7 @@ try {
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
     # 3428 = 3238 plus cues 161-177 and 180-189 and three wordings of cue 159 (docs/commentary/design-contract-2.md).
     # 3500 = 3428 plus the series lines, cues 190-201 (docs/commentary/design-contract-2.md 8).
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428 or 3500 FRaceAudio clips'}
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500,3530)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428, 3500 or 3530 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){

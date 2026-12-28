@@ -68,6 +68,8 @@ namespace
         // 190-201: the series.
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},
         {2,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        // 202-206: recorded stewards, neutral flag (no speculative winner).
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
     };
 }
 
@@ -204,8 +206,10 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
+    PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};
     ResetBroadcastHistory();
     VoiceTrace.Reset();
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(FSimAppOptions::Get().bPenalties),int32(FSimAppOptions::Get().bNoPenalties));
     LoadHeardMemory();
     uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
     uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;
@@ -408,6 +412,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
     case ECall::CastGridBio:
     case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
+    case ECall::CastStewardReview: case ECall::CastStewardWarning: case ECall::CastStewardFive: case ECall::CastStewardTen:
         return true;
     default:
         return false;

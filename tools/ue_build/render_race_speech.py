@@ -21,6 +21,7 @@ import content_lock  # noqa: E402
 import phase456_texts as p456  # noqa: E402
 import commentary_variety_texts as cv  # noqa: E402
 import commentary_variety2_texts as cv2  # noqa: E402
+import steward_texts  # noqa: E402
 
 RATE = 48000
 CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
@@ -419,8 +420,14 @@ VARIETY2_CAST += [
 LIVELY += VARIETY2_CAST
 CUE_NAMES += [name for name, _ in VARIETY2_CAST]
 CUES += [takes[0] for _, takes in VARIETY2_CAST]
+STEWARD_FIRST = 202
+assert len(CUES) == len(CUE_NAMES) == STEWARD_FIRST
+STEWARD_CUES = [(name, [_cast(en, ja) for en, ja in takes]) for name, takes in steward_texts.CUES]
+LIVELY += STEWARD_CUES
+CUE_NAMES += [name for name, _ in STEWARD_CUES]
+CUES += [takes[0] for _, takes in STEWARD_CUES]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 202
+assert CALL_COUNT == len(CUE_NAMES) == 207
 # Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
 # leaves a cue without a clip out of the draw.
 UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
@@ -428,7 +435,9 @@ BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
 BANNED_ALLOWED = {"CastYellow": ("yellow", "flag"), "CastWhyBrake": ("brake",), "CastReplayBrake": ("brake",),
-                  "CastBrakeLater": ("brake",)}
+                  "CastBrakeLater": ("brake",),
+                  "CastStewardReview": ("contact",), "CastStewardFive": ("penalty",),
+                  "CastStewardTen": ("penalty",)}
 # Cue 160 is team radio whose engineer line leads into a number piece, like cue 56, but the driver asks first.
 RADIO_ASK = {CUE_NAMES.index("RadioAskGapAhead")}
 
@@ -978,6 +987,7 @@ def main():
     p.add_argument("--reuse", type=Path, help="Reuse matching local neural speech takes, never copy reference recordings")
     p.add_argument("--opening-overlay",action="store_true",
                    help="Render only the 64 new opening WAVs and a merged manifest against --reuse")
+    p.add_argument("--steward-only",action="store_true",help="Render only cues 202-206 and their standalone manifest; no old bank copied")
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
@@ -987,6 +997,8 @@ def main():
         return
     if a.model_dir is None or a.out is None:
         p.error("--model-dir and --out are required")
+    if a.steward_only and (a.opening_overlay or a.reuse):
+        p.error("--steward-only cannot be combined with opening overlay or reuse")
     content_lock.require(a.out)
     import onnxruntime as ort
     from kokoro_onnx import Kokoro
@@ -1127,6 +1139,15 @@ def main():
             line["say"]=say
         manifest.append(dict(entry,file=file,radio=True,frames=len(y),rate=RATE,lines=[line]))
         print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
+
+    if a.steward_only:
+        for i in range(STEWARD_FIRST, CALL_COUNT):
+            render(i, CUES[i])
+            for variant, (take, scale) in enumerate(wordings(i), start=1):
+                render(i, take, variant, scale)
+        assert len(manifest)==30
+        (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        return
 
     if a.opening_overlay:
         for i, lines in enumerate(CUES[OPENING_FIRST:OPENING_FIRST+len(OPENING_DECK)],start=OPENING_FIRST):

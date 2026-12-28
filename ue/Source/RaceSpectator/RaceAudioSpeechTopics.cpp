@@ -1,5 +1,6 @@
 // What is said when nothing happens: scored topics, corners, the series, predictions and the drivers.
 #include "RaceAudio.h"
+#include "SimAppOptions.h"
 #include "RaceAudioCues.h"
 #include "RaceRoster.h"
 #include "DriverBios.h"
@@ -313,6 +314,64 @@ void FRaceAudio::JudgePrediction(int64 Frame,const FSimFrame& B)
     Prediction.Reset();
 }
 
+RaceStewardSpeech::Candidate FRaceAudio::StewardCandidate(int64 Frame,const FSimFrame& B) const
+{
+    if (FSimAppOptions::Get().bNoPenalties || !Recording || ReplayVoice.bActive || Speech!=ESpeech::Broadcast
+        || Frame-LastIncidentAt<12*SimFrameHz) return {};
+    const auto* Timeline=Recording->PenaltyTimeline();
+    const auto* Cursor=Recording->GetPenaltyCursor(Frame);
+    if (!Timeline || !Cursor) return {};
+    uint32 Visible=0, Available=0;
+    for(int32 Car=0;Car<int32(B.CarCount)&&Car<MaxCars;++Car)
+        if(OnAir.Shows(Car)&&Settled(Frame,Car)) Visible|=1u<<Car;
+    static constexpr ECall Cues[]={ECall::Count,ECall::CastStewardReview,ECall::CastStewardWarning,ECall::CastStewardFive,ECall::CastStewardTen};
+    for(uint32 K=1;K<UE_ARRAY_COUNT(Cues);++K) if(HasCue(Cues[K],BroadcastMask)) Available|=1u<<K;
+    if(!Visible||!Available) return {};
+    return PenaltyTalk.Pick(*Timeline,*Cursor,B.SimTick,Visible,Available);
+}
+
+bool FRaceAudio::SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B)
+{
+    if(!C.Id||FSimAppOptions::Get().bNoPenalties||ReplayVoice.bActive||!OnAir.Shows(C.Car))return false;
+    static constexpr ECall Cues[]={ECall::Count,ECall::CastStewardReview,ECall::CastStewardWarning,ECall::CastStewardFive,ECall::CastStewardTen};
+    if(C.Cue==0||C.Cue>=UE_ARRAY_COUNT(Cues))return false;
+    FParts Parts;Parts.bForceCallout=true;Parts.bYield=true;
+    if(!PlayComposed(Cues[C.Cue],1,Frame,int32(C.Car),Parts))return false;
+    // Candidate was selected from the immutable exact-frame cursor; same game thread.
+    const bool Accepted=PenaltyTalk.Accept(C,B.SimTick);
+    check(Accepted);
+    if(!Accepted)return false;
+    LastIncidentAt=LastFillAt=Frame;
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty())
+        VoiceTrace+=FString::Printf(TEXT("voice_steward tick=%lld sim_tick=%llu id=%llu kind=%u car=%u opp=%u fact=%llu known=%llu rule=%u air=%d cue=%d\n"),
+            Frame,B.SimTick,C.Id,C.Cue,C.Car+1,C.Other+1,C.Fact,C.Known,C.Rule,int32(OnAir.Shows(C.Car)),int32(Cues[C.Cue]));
+    return true;
+}
+
+void FRaceAudio::TraceStewardFacts(const FSimRecording& Rec,int64 Frame,const FSimFrame& B)
+{
+    if(VoiceReportPath.IsEmpty()&&CapturePath.IsEmpty())return;
+    const auto* Timeline=Rec.PenaltyTimeline();const auto* Current=Rec.GetPenaltyCursor(Frame);
+    const auto* Prev=Rec.GetPenaltyCursor(Frame-1);
+    if(!Timeline||!Current)return;
+    const auto* Result=Timeline->Read(*Current,B.SimTick);
+    if(RacePenalty::CanSealOfficial(Result,Rec.IsOfficialSealed(),Frame,Rec.NumPublished()) && Result->CarCount
+       && Result->OfficialRows[0].checker_tick!=RacePenalty::Missing)
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_seal tick=%lld sim_tick=%llu car=%u\n"),Frame,B.SimTick,Result->OfficialRows[0].car+1);
+    for(uint64 i=Prev?Prev->Views:0;i<Current->Views;++i){
+        const auto* V=Timeline->ReadView(*Current,size_t(i),B.SimTick);
+        if(!V||V->Value.event.kind!=RacePenalty::Contact)continue;
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_fact tick=%lld sim_tick=%llu id=%llu phase=%u kind=0 car=%d opp=%d fact=%llu known=%llu rule=0\n"),
+            Frame,B.SimTick,V->Value.event.incident_id,V->Value.phase,V->Value.event.car+1,V->Value.event.opponent+1,V->Value.observed_tick,V->AvailableFrameTick);
+    }
+    for(uint64 i=Prev?Prev->Penalties:0;i<Current->Penalties;++i){
+        const auto* P=Timeline->ReadPenalty(*Current,size_t(i),B.SimTick);if(!P)continue;
+        const auto& V=P->Value;const uint32 Kind=V.seconds==10?4:V.seconds==5?3:2;
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_fact tick=%lld sim_tick=%llu id=%llu phase=0 kind=%u car=%u opp=%u fact=%llu known=%llu rule=%u\n"),
+            Frame,B.SimTick,V.incident_id,Kind,V.car+1,V.opponent+1,V.decision_tick,P->AvailableFrameTick,V.rule);
+    }
+}
+
 bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 Second,uint32 LapNow,uint32 RaceLaps,bool bWet,bool bNoNameOnly)
 {
     // Stage 1 A: every topic that may be said now is a candidate with a score (how much the story matters, how new the
@@ -575,18 +634,12 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
         Frame-LastKind[int32(ECall::CastContact)]>=60*SimFrameHz && Frame-LastKind[int32(ECall::CastYellow)]>=60*SimFrameHz)
         Offer(CandAside,.3,1.,150);
 
+    const auto Steward=bNoNameOnly?RaceStewardSpeech::Candidate{}:StewardCandidate(Frame,B);
+    if(Steward.Id)Offer(CandSteward,Steward.Cue==RaceStewardSpeech::Review?1.15:1.7,1.,12);
+
     // Draw. A refused call (no clip in an older bank, a car off screen) takes that candidate out and draws again.
     const auto Topic=[&](ECall Cue,int32 T,int32 Car,FParts Parts,int32 Corner,double Value)->bool
-    {
-        Parts.bYield=true; Parts.Topic=T;
-        if(!HasCue(Cue,BroadcastMask) || !PlayComposed(Cue,1,Frame,Car,Parts)) return false;
-        TopicAt[T]=Frame; ++TopicUses[T];
-        if(Cue==ECall::CastGapDown || Cue==ECall::CastGapUp || Cue==ECall::CastGapDownHot) TraceFact(Frame,Cue,Car,Parts.Slot,Value);
-        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-            VoiceTrace+=FString::Printf(TEXT("voice_topic tick=%lld topic=%d corner=%d air_car=%d air_s=%.1f value=%.2f\n"),
-                Frame,T,Corner,OnAir.Car+1,OnAir.Car>=0 && OnAir.Car<Cars ? B.Status[OnAir.Car].s : -1.,Value);
-        return true;
-    };
+    { return SpeakScoredTopic(Cue,T,Car,Parts,Corner,Value,Frame,B,Cars); };
     const auto Say=[&](ECall Cue,int32 Car,int32 Slot,double Value,int32 Car2=INDEX_NONE,ECall Follow=ECall::Count)
     {
         FParts Parts; Parts.Slot=Slot; Parts.bForceCallout=true; Parts.Car2=Car2; Parts.Follow=Follow;
@@ -608,6 +661,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     {
         switch(Id)
         {
+        case CandSteward: return SpeakSteward(Steward,Frame,B);
         case CandAskBattle:
             if(!Say(ECall::CastAskBattle,Back,INDEX_NONE,G,Front)) return false;
             ++AskBattleCount; LastAskBattleAt=Frame; NotePair(G); return true;
@@ -929,4 +983,16 @@ bool FRaceAudio::DispatchBio(int64 Frame,const FSimFrame& B,uint32 RaceLaps)
     }
     if(LastDropReason==1) BioSaid|=1u<<Car;   // a part is missing: do not try this driver again
     return false;
+}
+
+bool FRaceAudio::SpeakScoredTopic(ECall Cue,int32 T,int32 Car,FParts Parts,int32 Corner,double Value,int64 Frame,const FSimFrame& B,int32 Cars)
+{
+        Parts.bYield=true; Parts.Topic=T;
+        if(!HasCue(Cue,BroadcastMask) || !PlayComposed(Cue,1,Frame,Car,Parts)) return false;
+        TopicAt[T]=Frame; ++TopicUses[T];
+        if(Cue==ECall::CastGapDown || Cue==ECall::CastGapUp || Cue==ECall::CastGapDownHot) TraceFact(Frame,Cue,Car,Parts.Slot,Value);
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+            VoiceTrace+=FString::Printf(TEXT("voice_topic tick=%lld topic=%d corner=%d air_car=%d air_s=%.1f value=%.2f\n"),
+                Frame,T,Corner,OnAir.Car+1,OnAir.Car>=0 && OnAir.Car<Cars ? B.Status[OnAir.Car].s : -1.,Value);
+        return true;
 }

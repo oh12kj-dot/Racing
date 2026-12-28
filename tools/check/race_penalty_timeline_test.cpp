@@ -1,5 +1,6 @@
 // No engine, no race or assets. Tests the actual header-only recording adapter.
 #include "RacePenaltyAbi.h"
+#include "RaceStewardSpeech.h"
 #include <cassert>
 #include <cstdio>
 #include <thread>
@@ -68,6 +69,36 @@ static void TimelineTest(){
     assert(timeline.Read(frames[2601],2601)->OfficialStatus==Final);
     assert(timeline.Read(frames[2601],2600)==nullptr);
     assert(timeline.Read(frames[3001],3001)->OfficialStatus==Pending);
+}
+static void StewardSpeechPolicy(){
+    using RaceStewardSpeech::Ledger;using RaceStewardSpeech::Candidate;
+    RaceStewardSpeech::FinalOffer final;
+    assert(!final.Ready(false,true,true,true,10.)); // no future official result
+    assert(!final.Ready(true,true,true,false,10.)); // still playing
+    for(int i=0;i<7;++i)assert(!final.Ready(true,true,false,true,.2)); // camera off
+    assert(final.Ready(true,true,true,true,.2)); // same final tick, visible now
+    final.Said=true;assert(!final.Ready(true,true,true,true,.2)); // not repeated
+    Ledger speech;
+    Candidate review{1,1,0,0,1,RaceStewardSpeech::Review,0};
+    assert(speech.Accept(review,1));
+    assert(!speech.Accept(review,1000)); // same phase never repeated
+    assert(!speech.ContactAllowed(1,0,1800));assert(speech.ContactAllowed(1,0,1801));
+    Candidate warning{1,601,600,0,1,RaceStewardSpeech::Warn,3};
+    assert(!speech.Accept(warning,601));assert(speech.Accept(warning,721)); // incident rest
+    speech.NoteContact(2,3,1000);
+    Candidate five{2,1100,1099,2,3,RaceStewardSpeech::Five,4};
+    assert(!speech.Accept(five,2799));assert(speech.Accept(five,2800));
+    speech.SkipThrough(3000);
+    Candidate ten{3,2900,2899,1,2,RaceStewardSpeech::Ten,1};
+    assert(!speech.Accept(ten,3100)); // skipped/rewind never backfilled
+    ten.Known=3101;ten.Fact=3100;assert(speech.Accept(ten,3520));
+    Candidate another{4,4000,3999,1,2,RaceStewardSpeech::Warn,4};
+    assert(speech.Accept(another,4240));
+    Candidate over{5,5000,4999,1,2,RaceStewardSpeech::Warn,4};
+    assert(!speech.Accept(over,5000)); // 4 decision limit
+    Candidate rev2{6,5100,5099,4,5,RaceStewardSpeech::Review,0};
+    assert(speech.Accept(rev2,5100));Candidate rev3{7,5800,5799,4,5,RaceStewardSpeech::Review,0};
+    assert(!speech.Accept(rev3,5820)); // 2 review cap
 }
 static void SealOfficialAfterNormalEnd(){
     FrameState final{},pending{};final.OfficialStatus=Final;pending.OfficialStatus=Pending;
@@ -183,8 +214,20 @@ static void ActualEvidence(const char* viewsPath,const char* penaltiesPath){
         while(pi<ps.size()&&ps[pi].decision_tick<frame)++pi;
         Cursor c{};assert(timeline.Record(frame,vi==from?nullptr:views.data()+from,vi-from,pi==fromP?nullptr:ps.data()+fromP,pi-fromP,Status(Pending,pi,complete,investigations,pending),nullptr,0,c));timeline.Publish();frames.push_back(c);
     }
+    for(const auto& p:ps){
+        RaceStewardSpeech::Ledger l;
+        const uint64_t shown=p.decision_tick+1;
+        const uint32_t visible=1u<<p.car, bank=1u<<RaceStewardSpeech::Warn;
+        const auto previous=l.Pick(timeline,frames[shown-1],shown-1,visible,bank);
+        assert(previous.Id!=p.incident_id);
+        const auto actual=l.Pick(timeline,frames[shown],shown,visible,bank);
+        assert(actual.Id==p.incident_id&&actual.Cue==RaceStewardSpeech::Warn&&actual.Car==p.car&&actual.Fact==p.decision_tick);
+        assert(!l.Pick(timeline,frames[shown],shown,0,bank).Id);
+        assert(!l.Pick(timeline,frames[shown],shown,visible,0).Id);
+        l.SkipThrough(shown);assert(!l.Pick(timeline,frames[shown],shown,visible,bank).Id);
+    }
     assert(views.size()==80&&ps.size()==3&&vi==views.size()&&pi==ps.size()&&pending==0&&complete==8&&investigations==0);
     for(const auto& penalty:ps){const auto t=penalty.decision_tick;assert(!MarksAt(*timeline.Read(frames[t],t),penalty.car,t).WarningVisible);assert(MarksAt(*timeline.Read(frames[t+1],t+1),penalty.car,t+1).WarningVisible);assert(!MarksAt(*timeline.Read(frames[t+180],t+180),penalty.car,t+180).WarningVisible);}
     std::puts("PASS 80 actual GT3 views / 3 actual warnings / 8 completions; no future at pre-decision frame");
 }
-int main(int argc,char** argv){TimelineTest();SealOfficialAfterNormalEnd();DelayedThresholdReplay();CapacityAndReaders();InvalidEvidence();AbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8/9 suffix readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}
+int main(int argc,char** argv){TimelineTest();StewardSpeechPolicy();SealOfficialAfterNormalEnd();DelayedThresholdReplay();CapacityAndReaders();InvalidEvidence();AbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8/9 suffix readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}

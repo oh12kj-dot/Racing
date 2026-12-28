@@ -353,6 +353,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         const auto& A=Rec.Get(I-1);
         const auto& B=Rec.Get(I);
         OnAir=ShotAt(I);
+        if(Rec.PenaltyTimeline()){PenaltyTalk.Observe(B.SimTick);TraceStewardFacts(Rec,I,B);}
         ON_SCOPE_EXIT { if(Speech==ESpeech::Broadcast) ResolveRequest(I); };
         FLapNews News;
         if(I>HistoryTo) { News=TrackFrame(A,B,I); HistoryTo=I; }
@@ -389,23 +390,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(bGreen && !PlayRaceOpening(RaceOpeningCue(SpokenLaps),I))
                 PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
-            if(I==Finish)
-            {
-                // Idea 3: a close finish when the second car is within a second of the line.
-                const double Margin=Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0.
-                    ? Behind(B.Status[Lead],B.Status[Second]) : TNumericLimits<double>::Max();
-                const ECall Plain=Margin<1. ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish;
-                if(PlaySpeech(HotOr(ECall::RaceFinishHot,Plain,Margin<.3,I),5,I,INDEX_NONE,0,Lead))
-                { bFinishHeard=true; WrapWinner=Lead; FinishTick=B.SimTick; }
-            }
-            if(Finish>=0 && I>=Finish)
-            {
-                DropPendingPass(I,TEXT("finish"));
-                PendingIncident.bValid=false; PitCar=INDEX_NONE; PendingFastest=INDEX_NONE;
-                PendingContact.bValid=PendingYellow.bValid=PendingStop.bValid=false; PendingRadio={};
-                if(I>Finish) DispatchWrapUp(I,A,B);
-                continue;
-            }
+            const double FinishMargin=I==Finish && Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0. ? Behind(B.Status[Lead],B.Status[Second]) : TNumericLimits<double>::Max();
+            if(HandleBroadcastFinish(Rec,I,Finish,A,B,Lead,FinishMargin)) continue;
             for(int32 C=0;C<Cars;++C)
             {
                 const auto& S=B.Status[C];
@@ -928,4 +914,82 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     Front,Rear,Window);
         }
     }
+}
+
+void FRaceAudio::SpeakStewardFlag(int64 I)
+{
+    // The recorded flag is not the winner; an old bank without the neutral line stays quiet.
+    if(HasCue(ECall::CastFinishPending,BroadcastMask)) PlaySpeech(ECall::CastFinishPending,5,I,INDEX_NONE);
+}
+
+void FRaceAudio::DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B)
+{
+    if(!Busy(I) && I-ClipEndedAt>=SimFrameHz*6/5){
+        const auto C=StewardCandidate(I,B);
+        if(C.Id) SpeakSteward(C,I,B);
+        else SpeakOfficialWinner(Rec,I,B,false);
+    }
+}
+
+void FRaceAudio::ClearFinishPending(int64 I)
+{
+    DropPendingPass(I,TEXT("finish"));
+    PendingIncident.bValid=false; PitCar=INDEX_NONE; PendingFastest=INDEX_NONE;
+    PendingContact.bValid=PendingYellow.bValid=PendingStop.bValid=false; PendingRadio={};
+}
+
+bool FRaceAudio::HandleBroadcastFinish(const FSimRecording& Rec,int64 I,int64 Finish,const FSimFrame& A,const FSimFrame& B,int32 Lead,double Margin)
+{
+    const bool bStewardRace=Rec.PenaltyTimeline()!=nullptr;
+    if(I==Finish && bStewardRace) SpeakStewardFlag(I);
+    else if(I==Finish)
+    {
+        // Idea 3: a close finish when the second car is within a second of the line.
+        const ECall Plain=Margin<1. ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish;
+        if(PlaySpeech(HotOr(ECall::RaceFinishHot,Plain,Margin<.3,I),5,I,INDEX_NONE,0,Lead))
+        { bFinishHeard=true; WrapWinner=Lead; FinishTick=B.SimTick; }
+    }
+    if(Finish>=0 && I>=Finish)
+    {
+        ClearFinishPending(I);
+        if(I>Finish && !bStewardRace) DispatchWrapUp(I,A,B);
+        else if(bStewardRace) DispatchStewardFinish(Rec,I,B);
+        return true;
+    }
+    return false;
+}
+
+bool FRaceAudio::SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal)
+{
+    if(OfficialWinner.Said || ReplayVoice.bActive) return false;
+    const auto* Timeline=Rec.PenaltyTimeline();const auto* Cursor=Rec.GetPenaltyCursor(I);
+    const auto* State=Timeline&&Cursor?Timeline->Read(*Cursor,B.SimTick):nullptr;
+    if(!RacePenalty::CanSealOfficial(State,Rec.IsOfficialSealed(),I,Rec.NumPublished()) || !State->CarCount ||
+       State->OfficialRows[0].checker_tick==RacePenalty::Missing) return false;
+    const int32 Winner=int32(State->OfficialRows[0].car);
+    FParts Parts;Parts.bForceCallout=true;
+    if(!OnAir.Shows(Winner)||!PlayComposed(ECall::CastWinner,3,I,Winner,Parts))return false;
+    OfficialWinner.Said=true;
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()){
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_seal tick=%lld sim_tick=%llu car=%d\n"),I,B.SimTick,Winner+1);
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_result tick=%lld sim_tick=%llu car=%d sealed=1 terminal=%d wait_ms=%d\n"),
+            I,B.SimTick,Winner+1,int32(bTerminal),bTerminal?1200:0);
+    }
+    return true;
+}
+
+void FRaceAudio::RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive)
+{
+    const auto* Timeline=Rec.PenaltyTimeline();
+    if(!Timeline || OfficialWinner.Said) return;
+    const auto& B=Rec.Get(I);const auto* Cursor=Rec.GetPenaltyCursor(I);
+    const auto* State=Cursor?Timeline->Read(*Cursor,B.SimTick):nullptr;
+    const bool bSealed=RacePenalty::CanSealOfficial(State,Rec.IsOfficialSealed(),I,Rec.NumPublished()) &&
+        State->CarCount && State->OfficialRows[0].checker_tick!=RacePenalty::Missing;
+    const bool bVisible=bSealed && OnAir.Shows(int32(State->OfficialRows[0].car));
+    if(!OfficialWinner.Ready(bSealed,bLive,bVisible,Clip<0 && !QueuedVoice,Dt))return;
+    // The sim clock is stopped. Only a completed physical mixer and elapsed quiet time
+    // release its stale recording-clock end; never advance the displayed evidence tick.
+    ClipEndFrame=FMath::Min(ClipEndFrame,I);
+    SpeakOfficialWinner(Rec,I,B,true);
 }

@@ -1,3 +1,7 @@
+## 接触とペナルティ 第5段 裁定実況（KJ 22:27承認）
+
+第4段 a7eb61af master/push、CI修正79a66479を専用枝に取り込み。実録画cursor・専用発話ledger/素材/checker・最終sealまでStage5ソース実装、実GT3 CSV利用のstandalone、UE構文、音声checkerの重点検証。独立監査APPROVED WITH NOTES。Kokoro新30素材生成済。Chatterbox重み無し・未生成、完全bank組立・実機実況/全周/負荷未確認。詳細 [05-commentary](docs/penalty/2026-12-28/05-commentary.md)。段末承認前にmaster/push/配布・第6段は行わない。
+
 ## 接触とペナルティ 第4段 全ソース配線（2026-12-28 22:16 KJ承認）
 
 専用枝に限り残るF1重複4箇所のStartup/HUD/option/docsを接続。既定OFFの -SimAppPenalties（ABI9構成観戦のみ）、NoPenalties表示のみ、個性同時ON、時系列HUD/Replayと正常終了seal公式順位/シリーズ点、容量不足・結果未確定。UE5.8既存PCH読み取りだけの /Zs 実9翻訳単位PASS、映像時刻統一2対象・文言修正1対象PASS、standalone launch境界・実CSV80/3/8と生成option表221/0 PASS。独立監査APPROVED WITH NOTES。F1 5cd26421 / DefaultEngine.ini dirty不変、master/origin cfa4851c不変、push/配布なし。第4段ソース完成、実機のUEリンク/起動・EN/JP画像/seek/HUD負荷と後段公式全7digestsは未確認。Stage5実況未着手。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。

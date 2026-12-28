@@ -1,4 +1,5 @@
 #pragma once
+#include "RaceStewardSpeech.h"
 #include "CoreMinimal.h"
 #include "CornerTable.h"
 #include "RoadSportRoster.h"
@@ -225,6 +226,7 @@ private:
         // 190-201 (docs/commentary/design-contract-2.md 8): the series, before, during and after a race.
         CastSeriesOpen, CastSeriesFinale, CastSeriesPole, CastSeriesGrid, CastSeriesTight, CastSeriesRivals,
         CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
+        CastStewardReview, CastStewardWarning, CastStewardFive, CastStewardTen, CastFinishPending,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -532,7 +534,7 @@ private:
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
         CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle,
-        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandCount };
+        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandSteward, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
@@ -547,6 +549,7 @@ private:
     struct FVarietyMemory
     {
         RaceCommentary::FFactMemory Facts;
+        RaceStewardSpeech::Ledger Steward;
         RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
         RaceCommentary::FStoryLedger StoryLedger;
         RaceCommentary::FPrediction Prediction;
@@ -557,6 +560,19 @@ private:
     TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
     // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
     RaceCommentary::FFactMemory& Facts=Variety->Facts;
+    RaceStewardSpeech::Ledger& PenaltyTalk=Variety->Steward;
+    RaceStewardSpeech::FinalOffer OfficialWinner;
+    bool SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal);
+    void RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive);
+    RaceStewardSpeech::Candidate StewardCandidate(int64 Frame,const FSimFrame& B) const;
+    bool SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B);
+    void TraceStewardFacts(const FSimRecording& Rec,int64 Frame,const FSimFrame& B);
+    void DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B);
+    void SpeakStewardFlag(int64 I);
+    bool HandleBroadcastFinish(const FSimRecording& Rec,int64 I,int64 Finish,const FSimFrame& A,const FSimFrame& B,int32 Lead,double Margin);
+    void ClearFinishPending(int64 I);
+    void UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bReplayNow);
+    bool SpeakScoredTopic(ECall Cue,int32 T,int32 Car,FParts Parts,int32 Corner,double Value,int64 Frame,const FSimFrame& B,int32 Cars);
     // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
     RaceCommentary::FHeardMemory& HeardBefore=Variety->HeardBefore;
     RaceCommentary::FHeardMemory& HeardThisRace=Variety->HeardThisRace;

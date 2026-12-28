@@ -144,7 +144,7 @@ bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
     const bool bFieldDone=Inputs.bStopAtFieldFinish && FieldFinish.Add(*F);
     const bool bPassesOk=ReadPasses(Race);
     if (bPassesOk && bFieldDone && Penalty && Batch.Status.status==RacePenalty::Final)
-        bOfficialComplete.store(true,std::memory_order_release);
+        Recording.SealOfficial();
     return bPassesOk && (!bFieldDone || (Penalty && Batch.Status.status!=RacePenalty::Final));
 }
 

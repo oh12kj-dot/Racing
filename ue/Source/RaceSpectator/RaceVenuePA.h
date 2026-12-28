@@ -42,7 +42,7 @@ public:
 
     // One recorded frame (A = previous, B = this). bLive: this frame is within a second of the newest, so the
     // PA may start speaking. bCommentary: a commentary line covers this frame on the recording's clock.
-    void Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B, int64 Finish, bool bLive, bool bCommentary);
+    void Dispatch(int64 Frame, const FSimFrame& A, const FSimFrame& B, int64 Finish, bool bLive, bool bCommentary, bool bStewards=false);
 
     // The grid show before the race: Frame runs from -ShowFrames to 0, Grid is the recording's first frame.
     void DispatchGrid(int64 Frame, int64 ShowFrames, const FSimFrame& Grid);

@@ -109,6 +109,9 @@ public:
     bool RecordPenaltyFrame(FSimFrame& Frame,const SimIncidentView* Views,size_t NumViews,const SimPenaltyEvent* Penalties,size_t NumPenalties,const SimPenaltyStatus& Status,const SimOfficialRow* Official,size_t NumOfficial);
     /** Read only through an already acquired frame cursor; no query to the live simulation. */
     const RacePenalty::Timeline* PenaltyTimeline() const {return bPenaltyEnabled.load(std::memory_order_acquire)?PenaltyState:nullptr;}
+    // Final frame release-published and normal field-end completed; no further writes.
+    void SealOfficial() { bOfficialSealed.store(true,std::memory_order_release); }
+    bool IsOfficialSealed() const { return bOfficialSealed.load(std::memory_order_acquire); }
     bool PenaltyRecordingFailed() const {return bPenaltyFailed.load(std::memory_order_acquire);}
     /** Cursor of that exact frame, available only after the matching frame release-store. */
     const RacePenalty::Cursor* GetPenaltyCursor(int64 Index) const;
@@ -129,7 +132,7 @@ private:
     RacePenalty::ChunkStore<FSimFrame,FramesPerChunk>* ExtendedFrames=nullptr;
     RacePenalty::ChunkStore<RacePenalty::Cursor,FramesPerChunk>* PenaltyCursors=nullptr;
     RacePenalty::Timeline* PenaltyState=nullptr;
-    std::atomic<bool> bPenaltyEnabled{false}, bPenaltyFailed{false};
+    std::atomic<bool> bPenaltyEnabled{false}, bPenaltyFailed{false}, bOfficialSealed{false};
     std::atomic<int64> ExtendedCapacity{0};
     bool bPenaltyReserved=false;
     FSimFrame* PendingPenaltyFrame=nullptr;

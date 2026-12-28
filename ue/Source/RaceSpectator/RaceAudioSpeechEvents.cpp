@@ -369,13 +369,21 @@ void FRaceAudio::DispatchIncidents(int64 Frame,const FSimFrame& B)
         const int32 Key=FMath::Min(C.Car,C.Car2)*MaxCars+FMath::Max(C.Car,C.Car2);
         const int64* Said=ContactSaid.Find(Key);
         const bool bCovered=PendingIncident.bValid && (PendingIncident.Car==C.Car || PendingIncident.Car==C.Car2);
-        if(Frame-C.Frame>4*SimFrameHz || bCovered || (Said && Frame-*Said<90*SimFrameHz)) C.bValid=false;
+        if(Frame-C.Frame>4*SimFrameHz || bCovered || (Said && Frame-*Said<90*SimFrameHz)
+            || (Recording && Recording->PenaltyTimeline() && !PenaltyTalk.ContactAllowed(C.Car,C.Car2,B.SimTick))) C.bValid=false;
         else if(Frame-C.Frame>=SimFrameHz && OnAir.Shows(C.Car) && OnAir.Shows(C.Car2) && !Busy(Frame) &&
             Frame-LastIncidentAt>=12*SimFrameHz && Frame-IncidentSpokenAt[C.Car]>=45*SimFrameHz &&
             Frame-IncidentSpokenAt[C.Car2]>=45*SimFrameHz)
         {
             FParts Parts; Parts.bForceCallout=true; Parts.Car2=C.Car2;
-            if(PlayComposed(ECall::CastContact,2,Frame,C.Car,Parts)) { ContactSaid.Add(Key,Frame); C.bValid=false; }
+            if(PlayComposed(ECall::CastContact,2,Frame,C.Car,Parts))
+            {
+                ContactSaid.Add(Key,Frame);C.bValid=false;
+                if(Recording && Recording->PenaltyTimeline()){
+                    PenaltyTalk.NoteContact(C.Car,C.Car2,B.SimTick);
+                    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_contact tick=%lld sim_tick=%llu car=%d opp=%d replay=0\n"),Frame,B.SimTick,C.Car+1,C.Car2+1);
+                }
+            }
             else if(LastDropReason==1) C.bValid=false;
         }
     }
@@ -480,6 +488,10 @@ void FRaceAudio::DispatchReplay(const FSimRecording& Rec,int64 I,double PictureS
     auto& R=ReplayVoice;
     Recording=&Rec;
     ++R.Frames; R.LastPicture=PictureSeconds;
+    const bool bRecordedContact=Rec.PenaltyTimeline() && R.Kind==FReplayIncident::Contact && R.Car>=0 && R.Opp>=0;
+    const int64 LiveFrame=BroadcastPictureFrame(R.Live+FMath::Max(0.,PictureSeconds-R.Start),SimFrameHz,Rec.NumPublished());
+    const uint64 ActualLiveTick=LiveFrame>=0?Rec.Get(LiveFrame).SimTick:0;
+    if(bRecordedContact && !PenaltyTalk.ContactAllowed(R.Car,R.Opp,ActualLiveTick)) {R.bDecided=true;R.Outcome=1;return;}
     if(!R.bDecided)
     {
         R.bDecided=true;
@@ -555,7 +567,12 @@ void FRaceAudio::DispatchReplay(const FSimRecording& Rec,int64 I,double PictureS
     FParts Parts; Parts.bNoCallout=true;
     const bool bSpoke=PlayComposed(ECall(R.Cue),3,I,INDEX_NONE,Parts);
     ForcedOpeningWording=INDEX_NONE;
-    if(bSpoke) { R.bPlayed=true; Used(R.Cue,R.Wording); const int32 Index=R.Cue-int32(ECall::CastReplayBrake); if(Index>=0 && Index<6 && R.Wording>=0) ReplayUsed[Index]|=uint8(1u<<R.Wording); } else { R.LastDrop=LastDropReason; if(LastDropReason!=2) R.Outcome=1; }
+    if(bSpoke) { R.bPlayed=true;
+        if(bRecordedContact){
+            PenaltyTalk.NoteContact(R.Car,R.Opp,ActualLiveTick);
+            if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_contact tick=%lld sim_tick=%llu car=%d opp=%d replay=1\n"),LiveFrame,ActualLiveTick,R.Car+1,R.Opp+1);
+        }
+        Used(R.Cue,R.Wording); const int32 Index=R.Cue-int32(ECall::CastReplayBrake); if(Index>=0 && Index<6 && R.Wording>=0) ReplayUsed[Index]|=uint8(1u<<R.Wording); } else { R.LastDrop=LastDropReason; if(LastDropReason!=2) R.Outcome=1; }
 }
 
 void FRaceAudio::DispatchWrapUp(int64 Frame,const FSimFrame& A,const FSimFrame& B)

@@ -94,7 +94,7 @@ public:
 	void StopAndJoin();
 
 	bool HasFailed() const { return bFailed.load(std::memory_order_acquire); }
-	bool IsOfficialComplete() const { return bOfficialComplete.load(std::memory_order_acquire); }
+	bool IsOfficialComplete() const { return Recording.IsOfficialSealed(); }
     bool IsPenaltyCapacityPending() const { return bPenaltyCapacityPending.load(std::memory_order_acquire); }
     bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
 	/** Valid once HasFailed() or IsFinished() is true. */
@@ -143,7 +143,6 @@ private:
 	std::atomic<bool> bFailed{false};
 	std::atomic<bool> bFinished{false};
     std::atomic<bool> bPenaltyCapacityPending{false};
-    std::atomic<bool> bOfficialComplete{false};
 	FString Error; // written by the worker before bFailed/bFinished is released
 	double ComputeSeconds = 0.0;
 	uint32 Abi = 0;

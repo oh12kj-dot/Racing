@@ -103,3 +103,7 @@ Older banks still play. Contract: `docs/commentary/design-contract.md`; steps on
 Render with `--reuse` from the 3000 bank, copy the Chatterbox `_takes` of `bank-3000-cb` into the new output, run
 `render_broadcast_intonation.py` (only the new broadcast lines are generated) and `master_broadcast.py`. Count repeats in a
 trace with `voice_repeat_report.py`.
+
+## Recorded steward overlay (Stage 5)
+
+Cues 202–206 add 30 clips (3 variants, 2 presenter voices), making the full bank 3530. The new lines use existing surname inserts and Japanese subtitle composition. Older 3500 banks remain supported, but steward calls without assets are silent. Use render_race_speech.py --steward-only with local model and voices to generate only the new material; the overlay manifest is intentionally partial and cannot ship alone. Assemble it with the original 3500 bank at approved packaging time, preserving existing clips, and validate the complete manifest. No model download is done by the overlay step. Chatterbox revoicing and transcript checks for these new lines remain a separate validation when local weights are available.
