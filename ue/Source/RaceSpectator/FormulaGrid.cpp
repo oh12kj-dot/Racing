@@ -7,9 +7,34 @@
 #include "ProceduralMeshComponent.h"
 #include "SimCoords.h"
 #include "DriverPlayback.h"
+#include "FormulaRoster.h"
 #include "FormulaAx26Body.h"
 #include "FormulaTeamBody.h"
 #include "FormulaW17.h"
+
+namespace
+{
+    /** The measured body of the slot's team; null: the AX-26. */
+    const FormulaTeam::FTeamBody* TeamBody(int32 Slot)
+    {
+        const auto* Team=FormulaRoster::Find(Slot);
+        if(!Team) return nullptr;
+        return Slot/2==FormulaRoster::Mercedes ? &FormulaTeam::W17() : nullptr;
+    }
+
+    /** The driver, the steering wheel and the eye move as one piece; the AX-26 is the reference. */
+    FVector Seat(int32 Slot)
+    {
+        const auto* Body=TeamBody(Slot);
+        return Body ? Body->Cockpit : FVector::ZeroVector;
+    }
+
+    FColor TrimOf(int32 Slot)
+    {
+        if(const auto* Body=TeamBody(Slot)) return Body->Finish[FormulaTeam::Accent];
+        return Slot%3==0 ? FormulaArt::Flash : Slot%3==1 ? FormulaArt::White : FColor(76,231,208,88);
+    }
+}
 
 bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 {
@@ -25,10 +50,11 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         if (!Owner) return false;
         FColor Livery=Paint.IsValidIndex(J) ? Paint[J].ToFColor(true) : White;
         Livery.A=74;
-        const FColor Trim=J%3==0 ? Flash : J%3==1 ? White : FColor(76,231,208,88);
+        const FColor Trim=TrimOf(J);
+        const auto* Team=TeamBody(J);
         auto& Car=Cars.AddDefaulted_GetRef();
         Car.OriginalPaint=Livery;
-        Car.Tub=Chassis(Livery,Trim,J+1).Install(Owner,Material);
+        Car.Tub=(Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1)).Install(Owner,Material);
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
         Car.Controls=Controls(Trim).Install(Owner,Material);
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
@@ -54,8 +80,9 @@ void FFormulaGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
     if (!Cars.IsValidIndex(Index) || !Cars[Index].Tub.IsValid()) return;
     FColor Paint = Color ? Color->ToFColor(true) : Cars[Index].OriginalPaint;
     Paint.A=74;
-    const FColor Trim=Index%3==0 ? FormulaArt::Flash : Index%3==1 ? FormulaArt::White : FColor(76,231,208,88);
-    const auto Mesh=FormulaArt::Chassis(Paint,Trim,Index+1);
+    // A team car keeps its shape and its other colours; only the main colour is replaced.
+    const auto* Team=TeamBody(Index);
+    const auto Mesh=Team ? FormulaTeam::Chassis(*Team,Color ? &Paint : nullptr,Index+1) : FormulaArt::Chassis(Paint,TrimOf(Index),Index+1);
     Cars[Index].Tub->UpdateMeshSection_LinearColor(0,Mesh.P,Mesh.N,Mesh.UV,Mesh.C,{},false);
 }
 
@@ -114,25 +141,33 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         Car.Panel->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
         Car.LastPanel=State;
     }
+    const FVector Place=Seat(Index);
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
     if(auto* Helm=Car.Helm.Get())
-        Helm->SetRelativeLocationAndRotation(FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);
-    const FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),FVector(34.,0.,56.8));
+        Helm->SetRelativeLocationAndRotation(Place+FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);
+    const FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),Place+FVector(34.,0.,56.8));
     if(auto* Steering=Car.Controls.Get()) Steering->SetRelativeTransform(Grip);
     const auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Index);
     for(int K=0;K<2;++K)
     {
         const double S=K?1.:-1.;
-        const FVector Shoulder=FVector(-10.,13.1*S,49.6)+Cue.Shift*.26;
+        const FVector Shoulder=Place+FVector(-10.,13.1*S,49.6)+Cue.Shift*.26;
         Car.Arms[K].Pose(Grip,{0.,14.*S,-.65},Shoulder,{-.22,.17*S,-1.},S,
             26.,22.65,K==Shift.Side?Shift.Pull:0.,K==Shift.Side?Shift.Curl:0.);
     }
 }
 
-bool FFormulaGrid::View(FVector& Eye,FVector& Target)
+bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
 {
     // Slightly off axis as with an eye camera, clear of the helmet and brow.
-    Eye=FVector(4.,4.1,69.5);
-    Target=FVector(320.,4.1,39.);
+    const FVector Place=Seat(Index);
+    Eye=Place+FVector(4.,4.1,69.5);
+    Target=Place+FVector(320.,4.1,39.);
     return true;
+}
+
+FVector FFormulaGrid::Exhaust(int32 Index)
+{
+    const auto* Body=TeamBody(Index);
+    return Body ? Body->Exhaust : FVector(-230.,0.,42.);
 }

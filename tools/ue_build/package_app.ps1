@@ -135,7 +135,8 @@ try {
     # 1676 = 1328 plus radio variety: more number openers, gap trend openers, lap and tyre facts and more driver replies.
     # 3428 = 3238 plus cues 161-177 and 180-189 and three wordings of cue 159 (docs/commentary/design-contract-2.md).
     # 3500 = 3428 plus the series lines, cues 190-201 (docs/commentary/design-contract-2.md 8).
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428 or 3500 FRaceAudio clips'}
+    # 3522 = 3500 plus the 11 real Formula teams, two voices each.
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500,3522)){throw 'Voice bank must contain 78, 166, 1136, 1200, 1306, 1328, 1676, 1928, 1936, 2292, 2780, 3000, 3238, 3428, 3500 or 3522 FRaceAudio clips'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){
@@ -149,7 +150,7 @@ try {
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
-        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mstc]\d+|n[a-z]{3}|k\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        if($Name -notmatch '^(?:voice-\d+(?:-v[1-9])?(?:-c[12])?(?:-m[1-3])?|callout-\d+(?:-f)?|calloutnum-\d+(?:-f)?|calloutsur-\d+(?:-f)?|castnum-(?:[ptsl]\d+|t[io]\d+|s(?:in|out|st)|l[mstc]\d+|n[a-z]{3}|kf?\d+)(?:-f)?|reply-\d+-[1-3](?:-c[12])?(?:-f)?|num-[pgs]\d+(?:-c[12])?(?:-f)?|bio-\d+-[0-2](?:-f)?|bioa-[0-2]-[0-7]-[12](?:-f)?)\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
         if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop

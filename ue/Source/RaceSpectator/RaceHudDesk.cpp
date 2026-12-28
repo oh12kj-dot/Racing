@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -246,7 +247,8 @@ void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)
 		Line.Name = RaceRoster::Surname(R.Car);
 		Line.Gap = R.Gap;
 		Line.State = R.State;
-		Line.Colour = FLinearColor(RaceRoster::LiveryOf(R.Car).Body);
+		const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(R.Car) : nullptr;
+		Line.Colour = FLinearColor(Team ? Team->Colour : RaceRoster::LiveryOf(R.Car).Body);
 	}
 	Host.Venue.VenueScreens.Draw(Second, Picture);
 	static const FString TracePath = []

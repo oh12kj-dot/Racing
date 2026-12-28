@@ -306,6 +306,7 @@ def slot_said(slot):
     if slot < 160: return slot - 100        # lap seconds
     if slot < 170: return (slot - 160) / 10  # lap tenths
     if slot < 186: return slot - 169        # nation, 1-based in the NATIONS order
+    if slot >= 239: return 2 * (slot - 239) + 1.5  # real Formula team, between its two 1-based cars
     return slot - 185                       # team, 1-based car
 WRAP = ("CastWinner", "CastMargin", "CastSecond", "CastThird")
 WRAP_CLOSE = ("CastWrapLedAll", "CastWrapStarted", "CastWrapClose", "CastWrapClean")
@@ -385,7 +386,7 @@ def validate_broadcast(data, indices):
                 spacing = FILL_SPACING.get(e.get("phase"), 40)
                 assert last_fill is None or tick - last_fill >= spacing * 60, ("quiet fills too close", e)
             last_fill = tick
-        if 0 <= e.get("slot", -1) < 210 and tick >= 0:   # 210+ are place labels (validate_where); the grid pair is in validate_grid
+        if (0 <= e.get("slot", -1) < 210 or e.get("slot", -1) >= 239) and tick >= 0:   # 210-238 are place labels (validate_where); the grid pair is in validate_grid
             facts = [f for f in data["voice_compose"] if f["tick"] == tick]
             assert len(facts) == 1 and facts[0]["slot"] == e["slot"], ("composed number without its fact", e)
             slot, value = e["slot"], facts[0]["value"]

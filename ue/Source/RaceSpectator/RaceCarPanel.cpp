@@ -1,4 +1,5 @@
 #include "RaceCarPanel.h"
+#include "FormulaRoster.h"
 #include "GT3Roster.h"
 #include "RaceFiles.h"
 #include "RaceText.h"
@@ -45,7 +46,7 @@ FString RaceCarPanel::ModelName(bool bRoad, bool bFormula, int32 Slot, int32 GT3
 		const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
 		return RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport");
 	}
-	return bFormula ? TEXT("Formula AX-26") : GT3Roster::DisplayName(GT3Style);
+	return bFormula ? FormulaRoster::CarName(Slot) : GT3Roster::DisplayName(GT3Style);
 }
 
 float RaceCarPanel::ReadLimiterRpm(const TCHAR* SpecFile)

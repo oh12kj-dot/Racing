@@ -126,7 +126,7 @@ void Formula(const FScene& S, FPose& P)
         if (S.Name==TEXT("formulaside")) { From=FVector(25.,754.,110.); P.Focal=25.f; }
         if (S.Name==TEXT("formularear")) { From=FVector(-660.,-570.,160.); P.Focal=32.f; }
         if (S.Name==TEXT("formulapod")) { From=FVector(299.,355.,155.); At=FVector(-10.,0.,49.); P.Focal=38.f; }
-        if (S.Name==TEXT("formulaeye")) { FFormulaGrid::View(From,At); P.Focal=15.4f; }
+        if (S.Name==TEXT("formulaeye")) { FFormulaGrid::View(0,From,At); P.Focal=15.4f; }
         P.Loc=Body.TransformPosition(From);
         P.Rot=(Body.TransformPosition(At)-P.Loc).Rotation();
     }

@@ -90,7 +90,7 @@ namespace HotParts
                 const double Face=(K<2 ? 14. : 18.75)-4.6;
                 Discs.Add({Grid.Wheel(C,K),C,K<2,(K&1) ? Face : -Face,12.4,16.7,K<2 ? UE_DOUBLE_PI : 0.,.45}); // calipers towards the middle of the car
             }
-            Pipes.Add({Grid.Tub(C),C,FVector(-230.,0.,42.),INDEX_NONE});
+            Pipes.Add({Grid.Tub(C),C,FFormulaGrid::Exhaust(C),INDEX_NONE});
         }
     }
 }

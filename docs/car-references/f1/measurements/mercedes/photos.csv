@@ -1,0 +1,8 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+f1_side,ax26_side.jpg,1,68266.667,300 mm / 36 mm x 8192 px,8,10
+f1_x11,extra/f1_x11.jpg,1,35744.681,140 mm / 23.5 mm x 6000 px,2,8
+f1_x01,extra/f1_x01.jpg,1,33191.489,130 mm / 23.5 mm x 6000 px,-11,8
+f1_x12,extra/f1_x12.jpg,1,33191.489,130 mm / 23.5 mm x 6000 px,-38,7
+f1_x05,extra/f1_x05.jpg,1,76231.111,335 mm / 36 mm x 8192 px,28,12
+f1_x06,extra/f1_x06.jpg,1,91022.222,400 mm / 36 mm x 8192 px,58,8
+f1_x07,extra/f1_x07.jpg,1,91022.222,400 mm / 36 mm x 8192 px,80,8

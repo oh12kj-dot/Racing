@@ -51,6 +51,7 @@ namespace FormulaTeam
         TArray<FTube> Tubes, MirroredTubes;
         TArray<FSlab> MirroredSlabs;
         FVector MirrorLow, MirrorHigh;
+        double MirrorTilt=0.;            // rise per cm outwards
         TArray<FArea> Areas;
         TArray<FGap> Gaps;
         double NumberX; FColor NumberInk;
@@ -422,8 +423,8 @@ namespace FormulaTeam
         };
         // Rolled lip: outside, edge in the accent colour, then the throat.
         M.Skin(5,44,[&](int32 J,double A){ const double T=J/4.; return Rim(.9*(1.-FMath::Sin(.5*PI*T)),17.*T*T+.2,A); },B.Finish[Dark],false);
-        M.Patch(3,44,[&](int32 J,int32 K){ return Rim(.9+.75*J,-.35*(J==1)+.2,-2.*PI*K/44.); },B.Finish[Accent],true);
-        M.Patch(4,44,[&](int32 J,int32 K){ return Rim(2.4+.8*J,.2+7.*J,-2.*PI*K/44.); },Carbon,true);
+        M.Patch(3,44,[&](int32 J,int32 K){ return Rim(.9+.4*J,-.3*(J==1)+.2,-2.*PI*K/44.); },B.Finish[Accent],true);
+        M.Patch(4,44,[&](int32 J,int32 K){ return Rim(1.7+.8*J,.2+7.*J,-2.*PI*K/44.); },B.Finish[Black],true);
         const FKey& T=B.AirThroat;
         M.Loft({{T.X-1.,T.HalfWidth,T.Base,T.Top},{T.X,T.HalfWidth,T.Base,T.Top}},Inlet,.72);
         for(double S:{-1.,1.}) M.Rod({R.X-7.-B.AirRake,5.4*S,R.Base+1.5},{R.X-5.,1.6*S,R.Top-1.5},.5,Carbon,10,.6);
@@ -514,6 +515,7 @@ namespace FormulaTeam
     {
         const FVector L=B.MirrorLow, H=B.MirrorHigh;
         const double Mid=.5*(L.Y+H.Y), Half=.5*(H.Y-L.Y);
+        const int32 First=M.P.Num();
         for(double S:{-1.,1.})
         {
             M.Loft({{L.X,Half-.5,L.Z+.4,H.Z-.4,S*Mid},{L.X+1.,Half,L.Z,H.Z,S*Mid},{H.X-4.,Half,L.Z,H.Z,S*Mid},
@@ -521,6 +523,7 @@ namespace FormulaTeam
             M.Loft({{L.X-.12,Half-1.2,L.Z+1.1,H.Z-1.1,S*Mid},{L.X+.2,Half-1.2,L.Z+1.1,H.Z-1.1,S*Mid}},FormulaArt::Glass,.42);
             M.Loft({{L.X+1.4,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-4.2,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-1.6,Half-2.,H.Z-1.5,H.Z-.55,S*Mid}},B.Finish[Accent],.4);
         }
+        for(int32 J=First;J<M.P.Num();++J) M.P[J].Z+=B.MirrorTilt*(FMath::Abs(M.P[J].Y)-Mid);
     }
 
     inline void BuildFrontWing(FMesh& M,const FTeamBody& B,const TFunctionRef<void(EPart,int32)>& Finish)

@@ -5,6 +5,7 @@ Run with --count to print how many clips the bank holds; that needs only NumPy.
 """
 from __future__ import annotations
 import argparse
+import shutil
 import json
 import os
 from pathlib import Path
@@ -466,8 +467,11 @@ def cast_pieces():
         out.append((f"k{car}", f"{team}.", f"{team}.", f"{team}。"))
     out += p456.slots()  # 210-232
     out += cv.catch_slots(words)  # 233-238 (docs/commentary/design-contract.md)
+    # 239-249: the real Formula teams, in the order of FormulaRoster::ETeam.
+    for n, team in enumerate(FORMULA_TEAMS, start=1):
+        out.append((f"kf{n}", f"{team}.", f"{team}.", f"{team}。"))
     return out
-CAST_SLOTS = 239
+CAST_SLOTS = 250
 CAST_FIRST_SECONDS, CAST_FIRST_LAPTIME, CAST_FIRST_NATION, CAST_FIRST_TEAM = 66, 97, 170, 186
 # The 16 nations of the name pool (RaceRoster.h), in the order RaceAudio.cpp looks them up.
 NATIONS = [
@@ -485,6 +489,11 @@ TEAMS = [
     "Sunvane Motorsport", "Graphite Teal GT", "Rose Static Racing", "Deep Harbor Racing", "Forest Pennant Racing",
     "Silver Current GT", "Copper Dawn Racing", "Lagoon Spark Racing", "Oxblood Works", "Neon Fern Racing",
     "Ivory Wave GT", "Midnight Flare Racing", "Gilded Hornet Racing", "Magenta Drift Racing",
+]
+# FormulaRoster.h, same order.
+FORMULA_TEAMS = [
+    "McLaren", "Mercedes", "Red Bull Racing", "Ferrari", "Williams", "Racing Bulls", "Aston Martin", "Haas", "Audi",
+    "Alpine", "Cadillac",
 ]
 TENS = {20: "twenty", 30: "thirty", 40: "forty", 50: "fifty"}
 TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
@@ -899,6 +908,8 @@ def check_roster() -> None:
     assert pool == POOL_NATION, pool
     teams = re.search(r"Teams\[\]\s*=\s*\{(.*?)\};", text, re.S)[1]
     assert re.findall(r'TEXT\("([^"]+)"\)', teams) == TEAMS
+    formula = (header.parent / "FormulaRoster.h").read_text(encoding="utf-8")
+    assert re.findall(r'\{TEXT\("([^"]+)"\),TEXT\("', formula) == FORMULA_TEAMS
 
 
 def bio_parts():
@@ -978,6 +989,8 @@ def main():
     p.add_argument("--reuse", type=Path, help="Reuse matching local neural speech takes, never copy reference recordings")
     p.add_argument("--opening-overlay",action="store_true",
                    help="Render only the 64 new opening WAVs and a merged manifest against --reuse")
+    p.add_argument("--cast-overlay",action="store_true",
+                   help="Copy the --reuse bank and render only the cast slots it lacks")
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
@@ -1128,6 +1141,27 @@ def main():
         manifest.append(dict(entry,file=file,radio=True,frames=len(y),rate=RATE,lines=[line]))
         print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
 
+    def cast(pieces, first=0):
+        for slot,(name,say,text,ja) in enumerate(pieces, start=first):
+            for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
+                x=synth(CAST,say,voice,lang,CAST_SPEED)
+                file=f"castnum-{name}-f.wav" if female else f"castnum-{name}.wav"
+                write_wav(a.out/file,x)
+                manifest.append(dict(cast_slot=slot,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
+                    lines=[dict(role=CAST,text=text,say=say,ja=ja,voice=voice,female=bool(female),speed=CAST_SPEED,start=0,end=len(x))]))
+                print(f"{file} {len(x)/RATE:.2f}s {voice}",flush=True)
+
+    if a.cast_overlay:
+        # The bank as it is, byte for byte, plus the cast slots added after it was rendered.
+        first=1+max(row.get("cast_slot",-1) for row in prior_bank)
+        assert a.out.resolve()!=a.reuse.resolve()
+        for row in prior_bank:
+            shutil.copy2(a.reuse/row["file"], a.out/row["file"])
+        cast(cast_pieces()[first:], first)
+        assert len(prior_bank)+len(manifest)==expected, (len(prior_bank),len(manifest),expected)
+        (a.out/"speech-manifest.json").write_text(json.dumps(prior_bank+manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        return
+
     if a.opening_overlay:
         for i, lines in enumerate(CUES[OPENING_FIRST:OPENING_FIRST+len(OPENING_DECK)],start=OPENING_FIRST):
             render(i,lines)
@@ -1184,14 +1218,7 @@ def main():
                 file=f"num-{name}{suffix(crew)}{'-f' if female else ''}.wav"
                 piece(file,ENG,say,text,ja,voice,lang,NUMBER_SPEED,977003+slot,False,
                       dict(number=name,slot=slot,crew=crew,female=bool(female)))
-    for slot,(name,say,text,ja) in enumerate(cast_pieces()):
-        for female,(voice,lang) in enumerate(((VOICE[CAST][0],VOICE[CAST][1]),FEMALE_VOICE[CAST])):
-            x=synth(CAST,say,voice,lang,CAST_SPEED)
-            file=f"castnum-{name}-f.wav" if female else f"castnum-{name}.wav"
-            write_wav(a.out/file,x)
-            manifest.append(dict(cast_slot=slot,female=bool(female),file=file,radio=False,frames=len(x),rate=RATE,
-                lines=[dict(role=CAST,text=text,say=say,ja=ja,voice=voice,female=bool(female),speed=CAST_SPEED,start=0,end=len(x))]))
-            print(f"{file} {len(x)/RATE:.2f}s {voice}",flush=True)
+    cast(cast_pieces())
     for file,role,en,ja,fields,longest,female in bio_parts():
         voice,lang=((VOICE[role][0],VOICE[role][1]) if not female else FEMALE_VOICE[role])
         speed=CAST_SPEED if role==CAST else VOICE[role][2]

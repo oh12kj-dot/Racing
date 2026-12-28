@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -506,7 +507,11 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < 5; ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
+				{
+					const int32 Car = int32(GridFrame.Classification[P]);
+					const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(Car) : nullptr;
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
+				}
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

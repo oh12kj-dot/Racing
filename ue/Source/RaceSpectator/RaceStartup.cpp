@@ -324,10 +324,12 @@ bool FRaceStartup::ReadScript()
     Host.Run.GaragePhotoCamera = FGaragePhotoCamera{};
     if (const auto& PhotoArgs = FSimAppOptions::Get().GaragePhoto)
     {
-        if (!Host.Run.bGarage || !Host.Run.bRoadRace || Host.Run.bTestDrive || !RoadSportRoster::IsFamily(Host.Run.GarageStartIndex) || !Host.Run.bScripted
+        const int32 Index = Host.Run.GarageStartIndex;
+        const bool bKnownCar = Host.Run.bRoadRace ? RoadSportRoster::IsFamily(Index) : Host.Run.bFormulaRace && Index >= 0 && Index < SimMaxCars;
+        if (!Host.Run.bGarage || !bKnownCar || Host.Run.bTestDrive || !Host.Run.bScripted
             || !Host.Run.GaragePhotoCamera.Parse(*PhotoArgs))
         {
-            Host.Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport garage capture"), 3);
+            Host.Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport or Formula garage capture"), 3);
             return false;
         }
         Host.Run.bNoHud = true;

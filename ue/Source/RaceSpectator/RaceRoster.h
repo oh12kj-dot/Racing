@@ -303,12 +303,13 @@ namespace RaceRoster
 	}
 
 	// "#1  H. TAKAHASHI  JPN  /  Azure Kite Racing" for the grid introduction.
-	inline FString Introduce(int32 Car)
+	// Team: the name to say instead of the roster's own (a real Formula team).
+	inline FString Introduce(int32 Car, const TCHAR* Team = nullptr)
 	{
 		const FEntry* E = Find(Car);
 		if (!E) return FString::Printf(TEXT("#%d"), Car + 1);
 		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s"), Car + 1, E->First[0],
-			*FString(E->Last).ToUpper(), E->Nation->Code, E->Team);
+			*FString(E->Last).ToUpper(), E->Nation->Code, Team ? Team : E->Team);
 	}
 
 	// Subtitle tags: "#14 Nakamura" in English, "14号車 ナカムラ" in Japanese.

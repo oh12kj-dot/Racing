@@ -4,6 +4,7 @@
 #include "RaceAudioCues.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
+#include "FormulaRoster.h"
 #include "DriverBios.h"
 
 #include "Misc/ConfigCacheIni.h"
@@ -140,6 +141,12 @@ bool FRaceAudio::CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int
     return Tenths/600>=1 && Tenths/600<=3;
 }
 
+int32 FRaceAudio::CastTeamSlot(int32 Car) const
+{
+    if(Car<0 || Car>=24) return INDEX_NONE;
+    return bSingleSeater && FormulaRoster::Find(Car) ? CastFirstRealTeam+Car/2 : CastFirstTeam+Car;
+}
+
 FString FRaceAudio::CastSlotName(int32 Slot)
 {
     // File names mirror cast_pieces() in render_race_speech.py.
@@ -155,6 +162,7 @@ FString FRaceAudio::CastSlotName(int32 Slot)
     if(Slot<CastFirstTurnIn) return FString::Printf(TEXT("k%d"),Slot-CastFirstTeam+1);
     if(Slot<CastFirstTurnOut) return FString::Printf(TEXT("ti%d"),Slot-CastFirstTurnIn+1);
     if(Slot<CastSideInside) return FString::Printf(TEXT("to%d"),Slot-CastFirstTurnOut+1);
+    if(Slot>=CastFirstRealTeam) return FString::Printf(TEXT("kf%d"),Slot-CastFirstRealTeam+1);
     if(Slot>=CastFirstCatchLaps) return FString::Printf(TEXT("lc%d"),Slot-CastFirstCatchLaps+2);
     return Slot==CastSideInside ? FString(TEXT("sin")) : Slot==CastSideOutside ? FString(TEXT("sout")) : FString(TEXT("sst"));
 }

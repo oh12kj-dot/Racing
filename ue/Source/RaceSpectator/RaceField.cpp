@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -405,7 +406,8 @@ void FRaceField::ApplyLiveries()
 		const FLivery& L = Liveries[Car % UE_ARRAY_COUNT(Liveries)];
 		const FLinearColor Body = FLinearColor::FromSRGBColor(L.Body);
 		const FLinearColor Accent = FLinearColor::FromSRGBColor(L.Accent);
-		Host.Screen.HudModel->CarColors[Car] = Body;
+		const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(Car) : nullptr;
+		Host.Screen.HudModel->CarColors[Car] = Team ? FLinearColor(Team->Colour) : Body;
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[Car])
 		{
 			const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
