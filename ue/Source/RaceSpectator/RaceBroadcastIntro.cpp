@@ -53,7 +53,7 @@ void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain, 
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("AOYAMA RING"),65,White,true)]
-							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(bRoad ? TEXT("ROAD SPORT") : bFormula ? TEXT("FORMULA   /   AX-26") : TEXT("GT3 SPRINT"),32,Accent,true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(bRoad ? TEXT("ROAD SPORT") : bFormula ? TEXT("F1") : TEXT("GT3 SPRINT"),32,Accent,true)]
 							+ SVerticalBox::Slot().AutoHeight()[Text(Format,24,White,true)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,5.f,0.f,0.f)[Text(Rules,15,Muted)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,4.f,0.f,0.f)[Text(Conditions,15,Muted)]

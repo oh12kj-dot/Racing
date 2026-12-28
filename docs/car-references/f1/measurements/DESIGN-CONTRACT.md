@@ -84,7 +84,8 @@ MEASURE-F1.md 9節の値をそのまま使う。測り方だけ、次のよう�
 - 音声は作業フォルダの中に作る。共有の `build/race-speech-generated` へは master に入れるときに移す。
 
 「F1」への統一:
-- 変えるのは画面の文字。`RaceStartMenu.cpp`・`RaceBroadcastIntro.cpp` は、レース構成の作業が master に入ってから直す。
+- 変えるのは画面に出る文字すべて。メニュー、スタート前の紹介、エラー文、起動オプションの説明、全車のタイヤの文字を「F1」に直した（2026-12-28、KJ の指摘でレース構成の作業を待たずに実施）。
+- レース構成のブランチ（`race-setup-20261227`）には `RaceSetup.cpp`・`RaceSetupTable.inl`・`RaceStartMenu.cpp`・`RaceBroadcastIntro.cpp`・`RaceStartup.cpp` に「AX-26」が残っている。合流のときに直す。
 - ログの `formula=AX-26` と spec の `name` は、検査と計算の側が使う内部の名前なので残す。
 
 2 の諸元の扱い:

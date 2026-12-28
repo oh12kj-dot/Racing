@@ -12,7 +12,7 @@ struct FRaceStartActions
 	TFunction<void(uint32)> Start;
 	TFunction<void(uint32)> Formula;
 	TFunction<void(uint32)> Road;
-	TFunction<void(int32)> Garage; // 0 GT3, 1 Formula AX-26, 2 Road Sport: free 360-degree car viewer
+	TFunction<void(int32)> Garage; // 0 GT3, 1 F1, 2 Road Sport: free 360-degree car viewer
 	TFunction<void(bool)> Weather;
 	TFunction<void(bool)> ContactDamage;
 	TFunction<void()> Exit;

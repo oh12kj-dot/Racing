@@ -298,7 +298,7 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
     Plan.bWetOrDamage = Plan.Preset == SIM_PRESET_APP && (Host.Run.bFormulaRace || Host.Run.bRoadRace || Plan.Mixed == 2 || Plan.Mixed == 3);
     if (Host.Run.bRaceRain && !Plan.bWetOrDamage)
     {
-        Host.Fail(TEXT("Light rain requires a GT3, Formula AX-26 or Road Sport race"), 3);
+        Host.Fail(TEXT("Light rain requires a GT3, F1 or Road Sport race"), 3);
         return false;
     }
     RaceRain::SetTrailFix(Host.Run.bRaceRain);
@@ -438,7 +438,7 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     {
         if (!Plan.bWetOrDamage)
         {
-            Host.Fail(TEXT("Optional contact damage requires a GT3, Formula AX-26 or Road Sport race"), 3);
+            Host.Fail(TEXT("Optional contact damage requires a GT3, F1 or Road Sport race"), 3);
             return false;
         }
         Inputs.EnableContactDamage = reinterpret_cast<decltype(Inputs.EnableContactDamage)>(

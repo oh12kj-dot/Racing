@@ -202,7 +202,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
     ReadSeries();
     GT3Choice = Option(TEXT("GT3"),Red,[this](){ return SelectedClass==ERaceClass::GT3; },
         [this](){ return SetClass(ERaceClass::GT3); });
-    FormulaChoice = Option(TEXT("Formula AX-26"),Ice,[this](){ return SelectedClass==ERaceClass::Formula; },
+    FormulaChoice = Option(TEXT("F1"),Ice,[this](){ return SelectedClass==ERaceClass::Formula; },
         [this](){ return SetClass(ERaceClass::Formula); });
     RoadChoice = Option(TEXT("Road Sport"),Gold,[this](){ return SelectedClass==ERaceClass::Road; },
         [this](){ return SetClass(ERaceClass::Road); });
@@ -319,7 +319,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                         [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15)).ColorAndOpacity(Paper)
                             .Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s  /  %u LAPS  /  %s"),
                                 SelectedClass==ERaceClass::Road ? TEXT("ROAD SPORT") :
-                                    SelectedClass==ERaceClass::Formula ? TEXT("FORMULA AX-26") : TEXT("GT3"),
+                                    SelectedClass==ERaceClass::Formula ? TEXT("F1") : TEXT("GT3"),
                                 SelectedLaps,bRainSelected ? TEXT("LIGHT RAIN") : TEXT("CLEAR"))); })]
                         + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)[GarageChoice.ToSharedRef()]
                         + SHorizontalBox::Slot().AutoWidth()[StartChoice.ToSharedRef()], FMargin(16,10))]
@@ -331,7 +331,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",12)).ColorAndOpacity(Muted)
                                 .Text_Lambda([this](){ return Actions.DisplayStatus(); })]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,5,0,0)
-                            [Text(TEXT("Quick start: 5/8 GT3  /  F/G Formula  /  T/Y Road Sport"),12,Muted)]]
+                            [Text(TEXT("Quick start: 5/8 GT3  /  F/G F1  /  T/Y Road Sport"),12,Muted)]]
                         + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,14,0)
                         [Text(TEXT("F9  Resolution     F10  Window mode     Esc  Exit"),12,Muted)]
                         + SHorizontalBox::Slot().AutoWidth()[Control(TEXT("Settings  [F8]"),[this](){ Actions.Settings(); })]]

@@ -67,7 +67,7 @@ namespace FormulaArt
         M.Ring(Hub+1.1*Axis,4.43,.66,Copper,12);
         M.Ring(Hub+1.6*Axis,3.0,.53,Graphite,16);
         M.Ring(Hub+1.96*Axis,2.17,.4,Inlet,16);
-        // Original AX26 mould and compound chevrons, tangent to the
+        // The class name and compound chevrons, tangent to the
         // sidewall. These rotate with the mesh, not a camera-facing decal.
         for(double Base:{0.,double(PI)})
         {
@@ -79,12 +79,9 @@ namespace FormulaArt
             const auto Stroke=[&](double U,double V,double U1,double V1) {
                 M.Line(Point(U+.74*V,V),Point(U1+.74*V1,V1),Axis,.84,Compound);
             };
-            Stroke(.2,0.,2.,1.); Stroke(2.,1.,3.8,0.); Stroke(1.,.36,3.,.36);
-            Stroke(5.,1.,8.6,0.); Stroke(5.,0.,8.6,1.);
-            Stroke(11.,1.,14.7,1.); Stroke(14.7,1.,14.7,.58); Stroke(14.7,.58,11.,.29);
-            Stroke(11.,.29,11.,0.); Stroke(11.,0.,14.7,0.);
-            Stroke(16.5,1.,20.,1.); Stroke(16.5,1.,16.5,0.); Stroke(16.5,0.,20.,0.);
-            Stroke(20.,0.,20.,.48); Stroke(20.,.48,16.5,.48);
+            // F1
+            Stroke(6.3,0.,6.3,1.); Stroke(6.3,1.,10.,1.); Stroke(6.3,.52,9.2,.52);
+            Stroke(13.4,0.,13.4,1.); Stroke(13.4,1.,12.1,.74);
         }
         return M;
     }
