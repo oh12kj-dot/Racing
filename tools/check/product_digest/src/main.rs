@@ -12,6 +12,8 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let case = a.get(1).map(String::as_str).unwrap_or("app5");
     let ticks: u64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(9000);
+    let stewards = a.get(3).is_some_and(|v| v == "--stewards");
+    assert!(a.len() < 4 || stewards, "unknown digest option");
     let seed = 0x6C0A_0051u64;
     let mut cfg = match case {
         "legacy" => Pb2Config::default(),
@@ -26,6 +28,10 @@ fn main() {
     if case.ends_with("rain") {
         cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
+    if stewards {
+        cfg.incident_log = true;
+        cfg.stewards = true;
+    }
     let mut race =
         RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &cfg).expect("race");
     let mut h = DefaultHasher::new();
@@ -33,8 +39,28 @@ fn main() {
     while done < ticks {
         race.step(300);
         done += 300;
+        if stewards {
+            race.contact_observation_status().expect("incident capture");
+            assert_eq!(
+                race.sim_tick(),
+                done,
+                "incident capture stopped tick advancement"
+            );
+        }
         format!("{:?}", race.car_status()).hash(&mut h);
     }
     format!("{:?}", race.passes()).hash(&mut h);
-    println!("case {case} ticks {ticks} digest {:016x} passes {}", h.finish(), race.passes().len());
+    println!(
+        "case {case} ticks {ticks} digest {:016x} passes {}",
+        h.finish(),
+        race.passes().len()
+    );
+    if stewards {
+        println!(
+            "stewards incidents={} views={} rulings={} penalties={} pending_contact={} pending_vehicle={} pending_ordered={}",
+            race.incidents().len(), race.incident_views().len(), race.rulings().len(),
+            race.penalties().len(), race.pending_contact_count(),
+            race.pending_vehicle_incident_count(), race.pending_ordered_incident_count(),
+        );
+    }
 }

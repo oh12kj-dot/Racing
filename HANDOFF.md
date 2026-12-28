@@ -1,3 +1,7 @@
+## 接触とペナルティ 第6段 重点最終確認（2026-12-28 23:12 KJ承認）
+
+専用枝で公式 product digest ON7/7完全一致（429.86秒、全tick到達・未決定0）、全件ログ保持。過去OFF7/3クラスshort ON/OFFと既存CSV/fixturesを再利用。最新OFF全7、原契約全seed・性能中央値/HUD p95・UE実機、Chatterbox新声・完全bank配布は未確認。snapshot ON復元は別担当、現行fail-closed。成果 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。製品既定OFF、desktop未反映。最終承認まで有効化・配布しない。
+
 ## 接触とペナルティ 第5段 裁定実況（KJ 22:27承認）
 
 第4段 a7eb61af master/push、CI修正79a66479を専用枝に取り込み。実録画cursor・専用発話ledger/素材/checker・最終sealまでStage5ソース実装、実GT3 CSV利用のstandalone、UE構文、音声checkerの重点検証。独立監査APPROVED WITH NOTES。Kokoro新30素材生成済。Chatterbox重み無し・未生成、完全bank組立・実機実況/全周/負荷未確認。詳細 [05-commentary](docs/penalty/2026-12-28/05-commentary.md)。段末承認前にmaster/push/配布・第6段は行わない。
@@ -321,7 +325,7 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
 - 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。〔監査 2026-12-21 注記: `c12fe7d2` は現在 GitHub の master に含まれる〕
 - 未達・未確認: 最長の沈黙は8レースで15.3〜22.8秒（目安約15秒、従来は20.2〜69.5秒）。8レースで一度も出なかった台詞は「勝負は決まったか」と無線の PUSH/SAVE 後の解説。新しい声と台詞の耳での確認は未実施。
-- 接触は車ごとに最も強い接触だけを物理が残すため、後からの弱い接触は検出しない。ペナルティと SC はシミュレーター側の対応が先。
+- 接触は旧DLL/既定OFFでは従来推測。ABI9 + opt-in -SimAppPenalties では実4substep共通記録・裁定・正式順位・実況ソースが対応、公式ON7 digest一致。製品UE実機・音声bank配布・性能・ON snapshotは未確認または別担当実装中。SCはこの作業の範囲外。
 
 ## 画面と実況の一致（2026-12-17、master 統合・配布版反映）
 
