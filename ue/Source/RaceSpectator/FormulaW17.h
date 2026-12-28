@@ -152,8 +152,8 @@ namespace FormulaTeam
         static const FTeamBody Table=[]
         {
             FTeamBody B;
-            B.Finish[Main]=FColor(150,154,164,74); B.Finish[Accent]=FColor(0,176,180,74); B.Finish[Dark]=FColor(17,20,28,62);
-            B.Finish[Weave]=FColor(30,32,36,190); B.Finish[Black]=FColor(8,10,14,235); B.Finish[Pattern]=FColor(110,122,140,90);
+            B.Finish[Main]=FColor(116,122,133,116); B.Finish[Accent]=FColor(0,176,180,74); B.Finish[Dark]=FColor(17,20,28,62);
+            B.Finish[Weave]=FColor(30,32,36,190); B.Finish[Black]=FColor(8,10,14,235); B.Finish[Pattern]=FColor(124,131,145,116);
             B.Cockpit=FVector(22,0,8);
             B.PipeRoot=FVector(-150,0,55.5); B.Exhaust=FVector(-209.4,0,48.7);
             W17Hulls(B); W17Wings(B); W17Parts(B); W17Paint(B);
