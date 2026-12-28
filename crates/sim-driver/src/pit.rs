@@ -130,6 +130,14 @@ pub struct PitInstruction {
     pub released: bool,
 }
 
+/// A called car that is still on the track, on its way to the pit entry.
+pub(crate) fn before_the_entry(call: &PitInstruction, track: &Track, s: f64) -> bool {
+    !call.released
+        && track
+            .pit_lane()
+            .is_some_and(|p| track.signed_delta_s(track.wrap_s(s), p.entry_start_s) > 0.0)
+}
+
 /// Phase of a pit stop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PitPhase {

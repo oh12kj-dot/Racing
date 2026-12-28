@@ -1549,6 +1549,14 @@ impl World {
         }
     }
 
+    /// `Driver::set_pit_call_keeps_room` for every car on the grid, after they have spawned.
+    /// Without the call nothing changes (bitwise).
+    pub fn use_road_share_until_pit_entry_for_field(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_pit_call_keeps_room(true);
+        }
+    }
+
     /// Select brisk tyre-only bay pace after the entire race grid has spawned.
     pub fn use_brisk_pit_service_for_field(&mut self) {
         for d in self.drivers.iter_mut().flatten() {

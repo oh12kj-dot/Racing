@@ -406,6 +406,7 @@ impl RaceSession {
                 }
             });
         }
+        world.use_road_share_until_pit_entry_for_field();
         if race.parts.iter().any(|p| p.class == RaceClass::Gt3) {
             world.enable_divider_recovery();
         }

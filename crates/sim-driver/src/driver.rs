@@ -466,6 +466,8 @@ pub struct Driver {
     /// Contract HW1: the hot entry runs wide and the ownership prediction reads a hot lead
     /// (default false, bitwise).
     hot_wide: bool,
+    /// A called car keeps its share of the road up to the pit entry (default false, bitwise).
+    pit_call_keeps_room: bool,
     /// HW1: this tick's outward target offset of a hot entry [m] (0 without one).
     hot_wide_offset: f64,
     /// HW1: the wide line of the present hot entry, kept for its corner (not the mistake's time).
@@ -646,6 +648,7 @@ impl Driver {
             brake_scale_for_tests: None,
             late_brake_mode: 0,
             hot_wide: false,
+            pit_call_keeps_room: false,
             hot_wide_offset: 0.0,
             hot_wide_cur: None,
             pl_by_grip: false,
@@ -1948,13 +1951,17 @@ impl Driver {
             };
             // Among other cars the racecraft keeps the room itself, as a share of the road; at any
             // speed, and also while a flag or a stopped car keeps it from comparing.
+            let called_on_track = self.pit_call_keeps_room
+                && obs.pit.as_ref().is_some_and(|call| {
+                    crate::pit::before_the_entry(call, obs.track, perceived.s)
+                });
             let own_room = racecraft_input.as_ref().filter(|_| {
                 !self.race_over
                     && !in_grid_columns
                     && target_owner == PathOwner::Scenario
                     && scenario_offset == 0.0
                     && !self.yielding.is_active()
-                    && pit_cmd.is_none()
+                    && (pit_cmd.is_none() || called_on_track)
                     && retire.is_none()
                     && rejoin_cmd.is_none()
             });
@@ -4054,6 +4061,15 @@ impl Driver {
     /// (default, bitwise), 1 the hot entry.
     pub fn set_late_brake_mode(&mut self, mode: u8) {
         self.late_brake_mode = mode;
+    }
+
+    /// 2026-12-28 (`docs/race-setup/2026-12-27/06-stage4-measurements.md`): a car called to the pits
+    /// goes on leaving the cars beside it a share of the road until the pit entry begins. Off, the
+    /// call changes that to a fixed offset, which does not follow the road where it gets narrower,
+    /// and the car can run wide. Default off (bitwise); on in races of two classes. May go once
+    /// every race has it on.
+    pub fn set_pit_call_keeps_room(&mut self, on: bool) {
+        self.pit_call_keeps_room = on;
     }
 
     /// Contract HW1 (`docs/overtaking-inventory.md` L): a hot entry runs wide, and the ownership
