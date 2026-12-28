@@ -471,7 +471,7 @@ namespace FormulaTeam
         M.Patch(3,44,[&](int32 J,int32 K){ return Rim(.9+.4*J,-.3*(J==1)+.2,-2.*PI*K/44.); },B.Finish[Accent],true);
         M.Patch(4,44,[&](int32 J,int32 K){ return Rim(1.7+.8*J,.2+7.*J,-2.*PI*K/44.); },B.Finish[Black],true);
         const FKey& T=B.AirThroat;
-        M.Loft({{T.X-1.,T.HalfWidth,T.Base,T.Top},{T.X,T.HalfWidth,T.Base,T.Top}},Inlet,.72);
+        M.Loft({{T.X-2.5,T.HalfWidth,T.Base,T.Top},{T.X,T.HalfWidth,T.Base,T.Top}},Inlet,.72);
         for(double S:{-1.,1.}) M.Rod({R.X-7.-B.AirRake,5.4*S,R.Base+1.5},{R.X-5.,1.6*S,R.Top-1.5},.5,Carbon,10,.6);
         // On-board camera on its stalk.
         const double Top=R.Top;
@@ -481,7 +481,12 @@ namespace FormulaTeam
             const double Y=(J-4)*3.45, C=FMath::Cos(A);
             return FVector(R.X-13.-.045*Y*Y*.5+(C>0. ? 5.5 : 7.5)*C,Y,Top+9.4+1.5*FMath::Sin(A));
         },B.Finish[Dark]);
-        for(double Y:{-5.5,0.,5.5}) M.Loft({{R.X-18.,.35,Top+10.,Top+12.,Y},{R.X-14.,.55,Top+10.,Top+13.4,Y}},B.Finish[Dark],.7,10);
+        // Three aerials: two tall ones side by side, a lower one behind them.
+        for(int32 J=0;J<3;++J)
+        {
+            const double Y=(J-1)*4.2, X=R.X-(J==1 ? 19. : 13.5), H=J==1 ? 3.3 : 4.5;
+            M.Loft({{X-1.8,.45,Top+10.,Top+10.+H*.8,Y},{X-.4,.75,Top+10.,Top+10.+H,Y},{X+1.8,.45,Top+10.,Top+10.+H*.55,Y}},B.Finish[Dark],.8,14);
+        }
     }
 
     inline void BuildPods(FMesh& M,const FTeamBody& B,const TFunctionRef<void(EPart,int32)>& Finish)
@@ -512,7 +517,7 @@ namespace FormulaTeam
             M.Patch(5,60,[&](int32 J,int32 K){ const double A=-2.*PI*K/60.;
                 FKey At=KeyAt(B.PodKeys,Lip.X-Back(S>0. ? A : PI-A)); At.HalfWidth-=1.5; At.Top-=1.5; At.Base+=1.5;
                 return OnKey(Lerp(At,T,J/4.),A,S); },Carbon,true);
-            Hull(M,{T,{T.X-1.,T.HalfWidth,T.Base,T.Top,T.Belt,T.Above,T.Below,T.Centre}},Inlet,1.,40,S);
+            Hull(M,{T,{T.X-2.5,T.HalfWidth,T.Base,T.Top,T.Belt,T.Above,T.Below,T.Centre}},Inlet,1.,40,S);
         }
     }
 
@@ -625,8 +630,8 @@ namespace FormulaTeam
         const double Deep=E.Z+14.*(B.PipeRoot.Z-E.Z)/(B.PipeRoot.X-E.X);
         M.Mouth({E.X-.5,4.75,E.Z-4.75,E.Z+4.75},{E.X-.7,4.35,E.Z-4.35,E.Z+4.35},{E.X+14.,3.9,Deep-3.9,Deep+3.9},FormulaArt::Copper,1.);
         const FKey& T=B.TailKeys[B.TailKeys.Num()-1];
-        M.Loft({{T.X-.9,3.,T.Belt-6.,T.Belt+6.},{T.X+.2,3.3,T.Belt-6.4,T.Belt+6.4}},Inlet,.4);
-        for(int32 J=0;J<5;++J) M.Rod({T.X-1.,-2.1,T.Belt-4.4+J*2.2},{T.X-1.,2.1,T.Belt-4.4+J*2.2},.6,FColor(157,21,29,90));
+        M.Loft({{T.X-2.4,3.,T.Base+.6,T.Belt+6.},{T.X+.2,3.6,T.Base+.1,T.Belt+6.4}},Inlet,.4); // its back runs down to the lower corner
+        for(int32 J=0;J<5;++J) M.Rod({T.X-2.5,-2.1,T.Belt-4.4+J*2.2},{T.X-2.5,2.1,T.Belt-4.4+J*2.2},.6,FColor(157,21,29,90));
     }
 
     // The race number: raised strokes lying on the nose, read from the front, and flat ones on the outside of the rear wing plates.
