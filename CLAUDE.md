@@ -7,7 +7,7 @@
 - セッション開始時に `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば作業前に容量を是正する（保持規則の正本は [docs/retention.md](docs/retention.md)。素の `python` はWindowsAppsスタブを掴む場合があるため `py` を使う）。
 - QA候補は `target/app1/package_Shipping_*` アーカイブに置く。`dist/` への名前付き手動ミラーは禁止（保持は現行ショートカット先＋ロールバック＋正規の3個まで）。クリーンな作業ツリーはセッション終了時に除去する（ブランチ参照は残る）。
 
-- 検証は **Section 9 のとおり、変えた所だけ**。目安は数分。上限（10 分、仮の値）を超えそうな確認は、走らせる前に見込みの時間を書いて KJ に聞く。
+- 検証は **Section 9 のとおり、変えた所だけ**。目安は数分。上限（10 分）を超えそうな確認は、走らせる前に見込みの時間を書いて KJ に聞く。
 - Rust の全部の試験（`cargo test --release` と同じもの）は GitHub の CI が push のたびに回す。基準は「all tests must pass」のまま。KJPC では、変えた crate の試験だけを回す。
 
 既知の失敗テストは [TODO.md の「既知の失敗テスト」](TODO.md#既知の失敗テスト) に登録する（CI 用の一覧は `tools/known-failing-tests.txt`）。登録されていても合格扱いにはしない。結果を報告するときは、失敗したテスト名と、それが登録済みの既知の失敗かどうかを明記する。
@@ -162,7 +162,7 @@ milestone、test成功、commit、Opus audit完了、HANDOFF更新、TODO完了�
 
 ### 時間の上限（長い確認は、先に KJ に聞く）
 
-7. **上限: 1 回の確認で 10 分（仮の値。KJ が決め直すまで）。** 上限を超えそうな確認（フルレース、`--level merge` の全部、`visual-all`、速さの測定 `speed`、`accept-run.sh`、長い証明の組など）は、走らせる前に止まり、何を・なぜ・見込みの時間（何分）を書いて、KJ の「はい」を待つ。見込みが分からないときも聞く。
+7. **上限: 1 回の確認で 10 分（KJ が 2026-12-28 に決めた）。** 上限を超えそうな確認（フルレース、`--level merge` の全部、`visual-all`、速さの測定 `speed`、`accept-run.sh`、長い証明の組など）は、走らせる前に止まり、何を・なぜ・見込みの時間（何分）を書いて、KJ の「はい」を待つ。見込みが分からないときも聞く。
 8. **段の終わりも、その段で変えた所だけ:** 「段の最後に cargo test --release の全部・ダイジェスト 7 種・長い組・WASM との一致・clippy・fmt を全部」は回さない。その段の差分が触れたものだけを回す。
 9. **Rust の全部の試験は CI に任せる:** GitHub の CI が push のたびに `tools/test-fast.py` で全部の試験、fmt、clippy を回す。KJPC では回さず、push して CI の結果を見る。基準（全部の試験が通る、既知の失敗は `tools/known-failing-tests.txt`）は変えない。
 10. **master の前:** 変えた入力に関わる検査だけ（`run_checks.py --level merge --changed`）と、CI の合格。`--level merge` の全部（約 55〜95 分）とフルレースの一括の確認は、上限を超えるので KJ の「はい」のあと。
