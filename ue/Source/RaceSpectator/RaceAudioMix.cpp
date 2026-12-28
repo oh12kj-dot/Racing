@@ -58,35 +58,35 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
     // 5.1 sends (unused in stereo). Lfe low-pass: two one-pole stages at 120 Hz.
     const float LfeCut=1.f-FMath::Exp(-TAU*120.f/Rate);
     struct FMixVoice { int32 Car; float Filt, X, Y, Blend, TextureCut, Direct, Room, ExhaustEdge, Rolling, ExteriorAir; int32 Band; };
-    const int32 LastIndex=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm)-1 : UE_ARRAY_COUNT(GtBandRpm)-1;
     TArray<FMixVoice,TInlineAllocator<MaxCars>> Active;
     for(int32 C=0;C<MaxCars;++C)
     {
         auto& V=Voice[C];
         if(V.Amp<.00009f && V.TAmp<.00009f) continue;
-        const auto P=ProfileFor(bSingleSeater,bRoadSport,V.Style);
-        const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
+        const int32 LastIndex=V.bFormula ? UE_ARRAY_COUNT(AxBandRpm)-1 : UE_ARRAY_COUNT(GtBandRpm)-1;
+        const auto P=ProfileFor(V.bFormula,V.bRoad,V.Model);
+        const auto& Family=FamilyFor(V.bFormula,V.bRoad,V.Model);
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
         const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
         const float TexCut=V.TCabin>.5f ? P.CabinHz*1.12f : FMath::Lerp(980.f,6700.f,Near);
-        const float Br=bSingleSeater ? FMath::Clamp((V.TRpm-AxBandRpm[0])/2250.f,0.f,float(LastIndex))
+        const float Br=V.bFormula ? FMath::Clamp((V.TRpm-AxBandRpm[0])/2250.f,0.f,float(LastIndex))
             : FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
         const int32 Band=FMath::Min(LastIndex-1,int32(Br));
         const float ExhaustEdge=Family.LowLoadEdge>0.f ?
             FMath::Lerp(Family.LowLoadEdge,Family.Edge,Sat(.65f*V.Load+.55f*Ease(3600.f,7200.f,V.Rev))) :
             Family.Edge;
-        const float Rolling=bRoadSport ?
+        const float Rolling=V.bRoad ?
             .020f*(RoadTyreWidth[V.Style]/.265f)*Ease(5.f,54.f,V.TSpeed)*(1.f-.70f*Sat(V.Kerb+V.Gravel)) : 0.f;
-        const float ExteriorAir=bRoadSport ?
+        const float ExteriorAir=V.bRoad ?
             .015f*Ease(21.f,73.f,V.TSpeed)*(1.f-Ease(.13f,.50f,FMath::Abs(V.TRear-.5f))) : 0.f;
         Active.Add({C,1.f-FMath::Exp(-TAU*Cut/Rate),
             FMath::Sqrt(.5f*(1.f-V.TPan)),FMath::Sqrt(.5f*(1.f+V.TPan)),Br-Band,
             1.f-FMath::Exp(-TAU*TexCut/Rate),FMath::Lerp(1.10f,.67f,Rear),
             V.TCabin>.5f ? .075f : FMath::Lerp(.18f,.35f,Sat(1.f-V.TAmp)),ExhaustEdge,Rolling,ExteriorAir,Band});
     }
-    FProfile Profiles[RoadSportRoster::FamilyCount];
-    for(int32 S=0;S<StyleCount(bRoadSport);++S) Profiles[S]=ProfileFor(bSingleSeater,bRoadSport,S);
+    FProfile Profiles[SoundCapacity];
+    for(int32 S=0;S<Sounds.Num();++S) Profiles[S]=ProfileFor(Sounds[S].Class==ERaceClass::Formula,Sounds[S].Class==ERaceClass::Road,Sounds[S].Model);
     const float Balance=1.f/(1.f+.125f*FMath::Max(0,Active.Num()-2));
     const float Px=FMath::Sqrt(.5f*(1.f-FMath::Clamp(PAPan,-1.f,1.f)));
     const float Py=FMath::Sqrt(.5f*(1.f+FMath::Clamp(PAPan,-1.f,1.f)));
@@ -196,7 +196,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             Approach(V.PreviousLoad,V.Load,.00019f);
             Approach(V.Lift,Sat((V.PreviousLoad-V.Load)*2.55f),.0019f);
             Approach(V.TCabinMix,V.TCabin,.0011f);
-            Approach(V.Spool,(bSingleSeater || (bRoadSport ? RoadSportRoster::IsTurbo(V.Style) : V.Style==2)) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
+            Approach(V.Spool,(V.bFormula || (V.bRoad ? RoadSportRoster::IsTurbo(V.Model) : V.Model==2)) ? V.Load*Ease(2100.f,5600.f,V.Rev) : 0.f,
                 V.Load>V.Spool?.00021f:.00010f);
             const float Old=V.Phase;
             V.Phase=Wrap(V.Phase+V.Rev*V.Dop*(1.f+.115f*V.Drift)/(120.f*Rate));
@@ -210,11 +210,11 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             const float Gate=.39f+.61f*FMath::Square(FMath::Max(0.f,Sample(Sine,Wrap(Cycle+.16f))));
             // Blip the engine layers, not a sample or a backfire. Pitch still follows
             // the recorded post-shift RPM, while the synthesized load comes and goes.
-            const auto& Family=FamilyFor(bSingleSeater,bRoadSport,V.Style);
+            const auto& Family=FamilyFor(V.bFormula,V.bRoad,V.Model);
             const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,Family.BlipTime,V.DownAge))*V.DownStrength;
             // 900 hp on narrow tyres is driven at small throttle openings, yet a big blown V8
             // on short pipes is loud there too: open its sound earlier than the pedal.
-            const float PedalLoad=bRoadSport && V.Style==RoadSportRoster::Charger ?
+            const float PedalLoad=V.bRoad && V.Model==RoadSportRoster::Charger ?
                 (.20f+.80f*FMath::Sqrt(Sat(V.Load)))*Ease(500.f,1700.f,V.Rev) : V.Load;
             const float SoundLoad=PedalLoad+(1.f-PedalLoad)*Family.BlipLoad*Blip;
             const float WorkingLoad=FMath::Max(SoundLoad,.31f*Ease(1600.f,7500.f,V.Rev));
@@ -241,7 +241,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             const float Turbo=V.Spool*(BoostHiss+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
                 .055f*V.Spool*V.Lift*Family.ExteriorBoostHiss*(Text-V.Texture);
             float Blower=0.f;
-            if(bRoadSport && V.Style==RoadSportRoster::Camaro)
+            if(V.bRoad && V.Model==RoadSportRoster::Camaro)
             {
                 // LT4 R1740: four lobes at about 3.125 times crank speed.
                 // The pulse table's phase wraps after two crank revolutions.
@@ -249,7 +249,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
                 const float PitchLevel=.023f*WorkingLoad*Ease(1900.f,5700.f,V.Rev)*FMath::Lerp(FMath::Lerp(.55f,1.25f,V.Front),.86f,V.TCabinMix);
                 Blower=PitchLevel*(.79f*Sample(Sine,Rotor)+.21f*Sample(Sine,Wrap(Rotor*2.f)));
             }
-            else if(bRoadSport && V.Style==RoadSportRoster::Charger)
+            else if(V.bRoad && V.Model==RoadSportRoster::Charger)
             {
                 // Weiand-type 6-71 proxy: two lobes at an assumed 1:1 drive.
                 // V.Phase runs through one cycle per two crank revolutions.
@@ -286,7 +286,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
             float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
             float RoadDry=bStem ? Kerb+Gravel+Tyre+Wind : 0.f;
-            if(bRoadSport)
+            if(V.bRoad)
             {
                 const float Roll=M.Rolling*(.64f*V.Noise+(.44f-.20f*V.TCabinMix)*(Nz-V.Noise));
                 const float Air=M.ExteriorAir*(1.f-V.TCabinMix)*(.56f*(Nz-V.Noise)+.44f*(WindL+WindR));
@@ -294,7 +294,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
                 Dry+=Road;
                 if(bStem) RoadDry+=Road;
             }
-            if(bFormulaExterior)
+            if(bFormulaExterior && V.bFormula)
             {
                 // Smooth, speed-linked aero/tyre noise. Side-on turbulence is brief;
                 // the rear instead carries exhaust and stays audible after the pass.
@@ -359,7 +359,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning,int32 CaptureFrames)
                     const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
                     static constexpr float Texture[]={.96f,1.10f,.88f,1.03f,1.02f,1.03f,.95f,.99f,1.05f,1.08f,1.07f,.92f,1.04f,1.05f,1.06f,1.05f,.90f};
                     static_assert(UE_ARRAY_COUNT(Texture)==RoadSportRoster::FamilyCount);
-                    const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
+                    const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Model];
                     L+=SideSignal*(Side==0 ? .86f:.32f);
                     R+=SideSignal*(Side==1 ? .86f:.32f);
                     if(bStem)

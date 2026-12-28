@@ -286,7 +286,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             .Text_Lambda([this](){ return FText::FromString(
                                 IsClass(FRaceSetup::Road)
                                 ? FString::Printf(TEXT("%d street models  /  fastest cars start at the back"),RoadSportRoster::FamilyCount)
-                                : FString(IsClass(FRaceSetup::Formula) ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars")));
+                                : FString(IsClass(FRaceSetup::Mixed) ? TEXT("Two classes in one race, chosen in the race setup") : IsClass(FRaceSetup::Formula) ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars")));
                             })], FMargin(16.f))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [
@@ -311,7 +311,9 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 + SHorizontalBox::Slot().AutoWidth()[DamageChoice.ToSharedRef()]]
                             + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
                             [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                                .Text_Lambda([this](){ return FText::FromString(IsClass(FRaceSetup::Road)
+                                .Text_Lambda([this](){ return FText::FromString(IsClass(FRaceSetup::Mixed)
+                                    ? (Setup().Weather ? TEXT("Wet surface  /  the tyres of each class") : TEXT("Dry surface  /  the tyres of each class"))
+                                    : IsClass(FRaceSetup::Road)
                                     ? (Setup().Weather ? TEXT("Wet surface  /  treaded road tyres") : TEXT("Dry surface  /  treaded road tyres"))
                                     : (Setup().Weather ? TEXT("Wet surface  /  rain tyres") : TEXT("Dry surface  /  slick tyres"))); })], FMargin(16.f))]
                     ]
@@ -415,9 +417,9 @@ FReply SRaceStartMenu::OpenSetup()
 
 FReply SRaceStartMenu::SetClass(uint32 Class)
 {
+    const FRaceSetup Before = Setup();
     Setup().Class = Class;
-    Setup().FitToClass();
-    if (Setup().LineUp==FRaceSetup::ByModel) RaceSetupRules::FillCounts(Setup());
+    RaceSetupRules::Fit(Setup(), Before);
     return FReply::Handled();
 }
 

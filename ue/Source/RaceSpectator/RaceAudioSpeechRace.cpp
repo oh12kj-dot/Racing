@@ -65,7 +65,7 @@ void FRaceAudio::RememberPass(TMap<int32,FBattleStory>& Stories,int64 Frame,int3
 
 bool FRaceAudio::CuePitComparison(const FPitComparison::FView& V,int64 Frame)
 {
-    if(Speech!=ESpeech::Broadcast || Frame<0 || Busy(Frame)) { return false; }
+    if(Speech!=ESpeech::Broadcast || Frame<0 || Busy(Frame) || !SameClass(V.A,V.B)) { return false; }
     const bool bResult=V.Stage==FPitComparison::EStage::Result;
     // Strategy: what the two stops did to the order. The order when the second car came back out must be the one timed
     // at the line, so a pass on the road in between is never credited to the stops.
@@ -372,7 +372,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 || !OnTrack(B.Status[Car]) || !OnTrack(B.Status[Opp])
                 || B.Status[Car].position>=B.Status[Opp].position
                 || B.Status[Car].laps!=B.Status[Opp].laps) continue;
-            if(Speech==ESpeech::Radio && Car!=Cabin && Opp!=Cabin) continue;
+            if((Speech==ESpeech::Radio && Car!=Cabin && Opp!=Cabin) || !SameClass(Car,Opp)) continue;
             if(PassN<4) { PassCars[PassN]=Car; PassedCars[PassN]=Opp; ++PassN; }
             // Broadcast speaks for the highest-placed pass of the frame; radio keeps the last one.
             if(Speech!=ESpeech::Broadcast || PassCar==INDEX_NONE || B.Status[Car].position<B.Status[PassCar].position)
@@ -521,7 +521,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             DispatchRadioInsert(I,B);
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
             if(!bMentionedFormat && !bRaceOpeningCommitted && SinceGreen<=26*SimFrameHz && SpokenLaps)
-                bMentionedFormat=PlaySpeech(SpokenLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
+                bMentionedFormat=(RaceLineup::IsMixed() && SpokenLaps!=5 /* its pit window is one class's */) || PlaySpeech(SpokenLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
             if(bRaceOpeningCommitted && !bLaunchNews && SinceGreen>=9*SimFrameHz &&
                 SinceGreen<=32*SimFrameHz && HasCue(ECall::CastLaunchGain,BroadcastMask))
             {
@@ -554,7 +554,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(!bMentionedFinal && RaceLaps>1 && LapNow==RaceLaps && Length>0. && First.s<Length*.35)
             {
-                bool bClose=Second!=INDEX_NONE && OnTrack(B.Status[Second]) && Behind(First,B.Status[Second])<1.2;
+                bool bClose=Second!=INDEX_NONE && SameClass(Lead,Second) && OnTrack(B.Status[Second]) && Behind(First,B.Status[Second])<1.2;
                 const bool bNose=bClose && Behind(First,B.Status[Second])<(RacePhase==EPhase::Closing ? .8 : .5);
                 // The close and hot lines speak of second place too; without it in the picture, the plain line.
                 const int32 Other=bClose && Settled(I,Second) ? Second : INDEX_NONE;
@@ -569,7 +569,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(!bMentionedPitWindow && SpokenLaps==8 && LapNow==3 && Length>0. && First.s<Length*.36)
                 bMentionedPitWindow=PlaySpeech(ECall::CastPitWindow,2,I,Lead);
-            if(Second!=INDEX_NONE && Length>0. && OnTrack(First) && OnTrack(B.Status[Second]) &&
+            if(Second!=INDEX_NONE && SameClass(Lead,Second) && Length>0. && OnTrack(First) && OnTrack(B.Status[Second]) &&
                 First.laps==B.Status[Second].laps && First.speed_mps>14. && B.Status[Second].speed_mps>14.)
             {
                 const auto& Follower=B.Status[Second];
@@ -600,7 +600,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 for(int32 Pos=2;Pos<=15;++Pos)
                 {
                     int32 C=Pos>2 ? ByPosition[Pos] : OnAir.Car, J=Pos>2 ? ByPosition[Pos+1] : OnAir.Car2;
-                    if(C<0 || J<0 || C>=Cars || J>=Cars || C==J) continue;
+                    if(C<0 || J<0 || C>=Cars || J>=Cars || C==J || !SameClass(C,J)) continue;
                     if(B.Status[C].position>B.Status[J].position) Swap(C,J);
                     if(B.Status[C].position<3 || B.Status[C].position>15) continue;
                     const auto& X=B.Status[C]; const auto& Y=B.Status[J];
@@ -629,7 +629,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 // Stage 1 B: the same two cars are not talked about again within 60 s, whichever line it would be.
                 const uint32 TalkKey=RaceCommentary::FactKey(RaceCommentary::EFact::PairTalk,Front,Back);
                 const bool bPairRested=!bFactMemory || !bTopicScore || Facts.LastAt(TalkKey)<0 || I-Facts.LastAt(TalkKey)>=60*SimFrameHz;
-                if(Y.position==X.position+1 && X.laps==Y.laps && OnTrack(X) && OnTrack(Y) && Seconds<=1.5 &&
+                if(Y.position==X.position+1 && SameClass(Front,Back) && X.laps==Y.laps && OnTrack(X) && OnTrack(Y) && Seconds<=1.5 &&
                     (!Said || I-*Said>=40*SimFrameHz) && bPairRested)
                 {
                     FParts Parts; Parts.bForceCallout=true; Parts.Car2=Front;
@@ -726,7 +726,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 for(int32 J=0;J<Cars && PendingLapFact.Cue==INDEX_NONE;++J)
                 {
                     const auto& Other=B.Status[J];
-                    if(J==Cabin || Other.position+1!=Car.position || !OnTrack(Other) || Other.laps!=Car.laps ||
+                    if(J==Cabin || !SameClass(J,Cabin) || Other.position+1!=Car.position || !OnTrack(Other) || Other.laps!=Car.laps ||
                         !FMath::IsFinite(Other.last_lap_s) || Other.last_lap_s<10.) continue;
                     if(Car.last_lap_s<=Other.last_lap_s-.20)
                         PendingLapFact={int32(ECall::RadioQuickerThanAhead),1,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
@@ -746,7 +746,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 for(int32 J=0;J<Cars;++J)
                 {
                     const auto& Other=B.Status[J];
-                    if(J==Cabin || Other.position!=Car.position+1 || !OnTrack(Other) || Other.laps!=Car.laps ||
+                    if(J==Cabin || !SameClass(J,Cabin) || Other.position!=Car.position+1 || !OnTrack(Other) || Other.laps!=Car.laps ||
                         Other.laps<=A.Status[J].laps || !FMath::IsFinite(Other.last_lap_s) || Other.last_lap_s<10.) continue;
                     if(Other.last_lap_s<=Car.last_lap_s-.20)
                         PendingLapFact={int32(ECall::RadioBehindQuicker),2,I+20*SimFrameHz,Car.last_lap_s,Other.last_lap_s};
@@ -859,7 +859,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             for(int32 J=0;J<Cars;++J)
             {
                 const auto& Other=B.Status[J];
-                if(J==Cabin || int32(Other.position)!=Position || !OnTrack(Other) || Other.speed_mps<15.) continue;
+                if(J==Cabin || !SameClass(J,Cabin) || int32(Other.position)!=Position || !OnTrack(Other) || Other.speed_mps<15.) continue;
                 const double RaceGap=Other.s-Car.s+double(int64(Other.laps)-int64(Car.laps))*Length;
                 const double TrackGap=Gap(Car,Other);
                 if(FMath::Abs(RaceGap-TrackGap)>.02 || (Dir<0 ? TrackGap : -TrackGap)<7.) break;

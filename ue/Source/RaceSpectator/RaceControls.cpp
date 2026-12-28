@@ -202,6 +202,7 @@ void FRaceControls::CreateHud()
 	Host.HudDesk.HudActions->ToggleHelp = [this]() { Host.HudDesk.ToggleHelp(); };
 	Host.HudDesk.HudActions->ToggleBoard = [this]() { Host.HudDesk.ToggleBoard(); };
 	Host.HudDesk.HudActions->ToggleTower = [this]() { Host.HudDesk.ToggleTower(); };
+	Host.HudDesk.HudActions->NextClass = [this]() { Host.HudDesk.NextClass(); };
     Host.HudDesk.HudActions->ToggleSettings = [this]() { Host.Menu.ToggleSettings(); };
     Host.HudDesk.HudActions->OpenStartMenu = [this]() { Host.Menu.OpenStartMenuPrompt(); };
 	Host.HudDesk.HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { Host.Display.SetDisplayResolution(Size,bUpscaled); };
@@ -309,6 +310,7 @@ void FRaceControls::BindKeys()
 	Press(EKeys::H, [this]() { Host.HudDesk.ToggleHelp(); });
 	Press(EKeys::B, [this]() { Host.HudDesk.ToggleBoard(); });
 	Press(EKeys::T, [this]() { Host.HudDesk.ToggleTower(); });
+	Press(EKeys::G, [this]() { Host.HudDesk.NextClass(); });
 	Press(EKeys::Zero, [this]() { Host.Desk.KeyDigit(0); });
 	Press(EKeys::One, [this]() { Host.Desk.KeyDigit(1); });
 	Press(EKeys::Two, [this]() { Host.Desk.KeyDigit(2); });

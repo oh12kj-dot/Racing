@@ -54,7 +54,8 @@ namespace GT3Lineup
         return Made;
     }
 
-    /** Groups: the parts of each slot's car, changed in place. Wanted: a model per car in the race; slots after it stay empty. */
+    /** Groups: the parts of each slot's car, changed in place. Wanted: a model per car in the race, INDEX_NONE for a
+     *  car of another class; its slot and those after the last car stay empty. */
     inline bool Arrange(UWorld& World,TArray<FParts>& Groups,const TArray<int32>& Wanted,int32& Copies)
     {
         Copies=0;
@@ -63,7 +64,7 @@ namespace GT3Lineup
         for (const auto& Parts : Level) Styles.Add(StyleOf(Parts));
         TArray<bool> Used;
         Used.Init(false,Level.Num());
-        for (int32 C=0;C<Level.Num();++C) Used[C]=Wanted.IsValidIndex(C) && Styles[C]==Wanted[C];
+        for (int32 C=0;C<Level.Num();++C) Used[C]=Wanted.IsValidIndex(C) && Styles[C]!=INDEX_NONE && Styles[C]==Wanted[C];
         for (int32 C=0;C<Level.Num();++C)
         {
             if (Used[C]) continue;
@@ -72,6 +73,7 @@ namespace GT3Lineup
         for (int32 C=0;C<Wanted.Num();++C)
         {
             if (!Groups.IsValidIndex(C)) return false;
+            if (Wanted[C]==INDEX_NONE) continue;
             if (!Groups[C].IsEmpty()) continue;
             int32 From=INDEX_NONE;
             for (int32 I=0;I<Level.Num() && From==INDEX_NONE;++I) if (!Used[I] && Styles[I]==Wanted[C]) From=I;

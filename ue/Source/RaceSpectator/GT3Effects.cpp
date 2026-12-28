@@ -55,10 +55,10 @@ bool FGT3Effects::IsBrake(const FSimRecording& Recording,int64 Frame,int32 Car)
         && K.Status[Car].run_state!=SIM_RUN_WITHDRAWN && PedalLights(K.Pedals[Car].brake);
 }
 
-void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track)
+void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track,const FTyreMarkStyle& Marks)
 {
     if (!World || FSimAppOptions::Get().bNoGT3Effects) { return; }
-    SurfaceWear.Bind(World,Actors,Track);
+    SurfaceWear.Bind(World,Actors,Track,Marks);
     UMaterialInterface* Lamp=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"));
     UMaterialInterface* Heat=FSimAppOptions::Get().bNoGT3Heat ? nullptr :
@@ -140,7 +140,8 @@ void FGT3Effects::BindPipes(TConstArrayView<FPipe> Pipes)
     for(const FPipe& Pipe:Pipes)
     {
         if(!Pipe.On || Pipe.Car<0 || Pipe.Car>=SimMaxCars) { continue; }
-        if(Bindings.Num()<=Pipe.Car) { Bindings.SetNum(Pipe.Car+1); Pops.SetNum(Pipe.Car+1); }
+        if(Bindings.Num()<=Pipe.Car) { Bindings.SetNum(Pipe.Car+1); }
+        if(Pops.Num()<=Pipe.Car) { Pops.SetNum(Pipe.Car+1); }
         FCar& Car=Bindings[Pipe.Car];
         UMaterialInstanceDynamic *HazeLook=nullptr,*FlameLook=nullptr;
         auto* Card=Heat ? MakeFxCard(Pipe.On,Heat,HazeLook) : nullptr;
@@ -212,7 +213,7 @@ void FGT3Effects::UpdateHeat(const FSimRecording& Recording,int64 Frame,double S
         if(Car.Outlets.IsEmpty()) { continue; }
         uint8 PopAge=K.AfterfireAge[C];
         float PopPower=K.AfterfirePower[C];
-        if(Pops.IsValidIndex(C))
+        if(Pops.IsValidIndex(C) && Pops[C].Slot>=0)
         {
             PopAge=0; PopPower=0.f;
             const int32 At=Algo::UpperBound(Pops[C].Start,Frame)-1;

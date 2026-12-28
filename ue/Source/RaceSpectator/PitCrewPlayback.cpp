@@ -134,7 +134,7 @@ void FPitCrewPlayback::RememberProbe(int32 Car,int32 Role,const FPose& P)
 void FPitCrewPlayback::SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVector Left,double Deploy,double Lift)
 {
     auto& Fixture=RoadLifts[Bay];
-    const auto& Road=RoadDimensions[Bay];
+    const auto& Road=RoadDimensions[RaceLineup::CarOfBox(Bay)];
     // Rails stay at least 12cm inside the narrowest inner tyre edge.
     // Only the raised deck extends towards the sill after parking.
     const double Inside=FMath::Min(Road.Track[0]*.5-Road.HalfWidth[0],Road.Track[1]*.5-Road.HalfWidth[1])-12.;
@@ -157,8 +157,8 @@ void FPitCrewPlayback::SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVec
 
 void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
-    auto* Actor=Owner.Get();
-    if(!Actor) return;
+    if(Partner) Partner->Apply(Recording,Frame,Next,Alpha);
+    auto* Actor=Owner.Get(); if(!Actor) return;
     Scan(Recording,Frame+FMath::CeilToInt64(CrewLead*SimFrameHz));
     const FSimFrame& A=Recording.Get(Frame);
     const FSimFrame& B=Recording.Get(Next);
@@ -180,7 +180,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
     {
         const auto& T=A.Status[Car];
-        if(T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
+        if(!Serves(Car) || T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
         const int32 Actual=ParkedBay(A,Car);
         StageByCar[Car]=1.;
         const auto& Timeline=Stops[Car];
@@ -398,7 +398,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         const auto Lat=[&](const FVector& V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
         // Occupancy blocks manual wheel work below; it must not collapse an
         // already raised lift under the parked car when adjacent traffic moves.
-        const auto Support=RoadPitTimeline::Evaluate(Age,!bReady,Bay==Car);
+        const auto Support=RoadPitTimeline::Evaluate(Age,!bReady,RaceLineup::CarOfBox(Bay)==Car);
         const double Rise=bRoadSport ? Support.Lift : !bOccupied && !bReady
             ? MixStep(LiftBegin,LiftTop,Age)*(1.-MixStep(DropBegin,DropDone,Age)) : 0.;
         BodyLift[Car]=BodyTravelCm*Rise;
@@ -448,7 +448,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const auto& V=Sample.Status[Other];
                 if(V.run_state!=SIM_RUN_WITHDRAWN)
                     Adjacent.Add(ChassisHull(Sample,Sample,Other,0.,Geometry->ToUe(V.s,V.t),Left,0.,false,
-                        bRoadSport ? &RoadDimensions[Other] : nullptr));
+                        bRoadSport && Serves(Other) ? &RoadDimensions[Other] : nullptr));
             };
             AddShell(A);
             AddShell(B);
@@ -1068,9 +1068,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             {
                 const double S=BoxFirst+Bay*BoxSpacing;
                 const FVector Center=Geometry->ToUe(S,BoxT);
-                const FVector Forward=Flat(Geometry->ToUe(S+1.,BoxT)-Geometry->ToUe(S-1.,BoxT));
-                const FVector Left=Flat(Geometry->ToUe(S,BoxT+1.)-Center);
-                SetRoadLift(Bay,Center-Forward*((RoadDimensions[Bay].FrontFraction-.5)*RoadDimensions[Bay].Wheelbase),Forward,Left,0.,0.);
+                const FVector Forward=Flat(Geometry->ToUe(S+1.,BoxT)-Geometry->ToUe(S-1.,BoxT)), Left=Flat(Geometry->ToUe(S,BoxT+1.)-Center);
+                const auto& Road=RoadDimensions[RaceLineup::CarOfBox(Bay)];
+                SetRoadLift(Bay,Center-Forward*((Road.FrontFraction-.5)*Road.Wheelbase),Forward,Left,0.,0.);
             }
     for(int32 I=0;I<Pool;++I)
     {

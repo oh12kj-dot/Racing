@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "sim_ffi.h"
 #include "GT3Roster.h"
+#include "RaceLineup.h"
 #include "RoadSportRoster.h"
 
 class FJsonObject;
@@ -11,12 +12,14 @@ class FJsonObject;
 struct FRaceSetup
 {
 	enum EClass : uint32 { GT3, Formula, Road, Mixed };
+	enum EMix : uint32 { GT3Road, FormulaGT3, FormulaRoad }; // the faster class first
 	enum ELineUp : uint32 { Auto, AutoThree, ByModel };
 	enum EPit : uint32 { ByLaps, NoStops, OptionalStops, MandatoryStop };
 	static constexpr int32 GT3Models = UE_ARRAY_COUNT(GT3Roster::DisplayNames), RoadModels = RoadSportRoster::FamilyCount;
 	static constexpr uint32 MostCars = 24, FewestLaps = 3, MostLaps = 30;
 
 	uint32 Class = GT3;
+	uint32 Mix = GT3Road;   // the two classes of Mixed
 	uint32 Cars = MostCars;
 	uint32 LineUp = Auto;
 	uint32 Order = 0;       // 1: shuffled by the seed
@@ -40,11 +43,19 @@ struct FRaceSetup
 	};
 	static TConstArrayView<FTime> Times();
 
-	/** The counts of the class, or null where the cars have no models to count. */
-	uint8* Counts();
-	const uint8* Counts() const { return const_cast<FRaceSetup*>(this)->Counts(); }
-	int32 NumModels() const { return Class == GT3 ? GT3Models : Class == Road ? RoadModels : 0; }
+	bool Has(ERaceClass Of) const;
+	/** The faster class of two, or the only one. */
+	ERaceClass FirstClass() const;
+	/** The models that can be counted, the GT3 cars before the road cars. Formula cars are all the same. */
+	int32 NumModels() const { return GT3Rows() + (Has(ERaceClass::Road) ? RoadModels : 0); }
+	uint8& Count(int32 Model) { return Model < GT3Rows() ? GT3Counts[Model] : RoadCounts[Model - GT3Rows()]; }
+	uint8 Count(int32 Model) const { return const_cast<FRaceSetup*>(this)->Count(Model); }
+	const TCHAR* ModelName(int32 Model) const;
+	/** Where Count finds a car of the grid; INDEX_NONE for a Formula car. */
+	int32 ModelIndex(ERaceClass Of, int32 Model) const { return Of == ERaceClass::Formula ? INDEX_NONE : Of == ERaceClass::GT3 ? Model : GT3Rows() + Model; }
 	int32 CountedCars() const;
+	/** The Formula cars beside counted ones: the rest of the grid. */
+	int32 RestCars() const { return Class == Mixed && Has(ERaceClass::Formula) ? FMath::Max(0, int32(Cars) - CountedCars()) : 0; }
 	/** After the class has changed: the choices the new class does not have go back to the usual ones. */
 	void FitToClass();
 	/** Same cars on the same places: a series goes on only with those. */
@@ -56,6 +67,9 @@ struct FRaceSetup
 	static bool FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out);
 	/** Digits only, without leading zeros. */
 	static bool SeedFromText(const FString& Text, uint64& Out);
+
+private:
+	int32 GT3Rows() const { return Has(ERaceClass::GT3) ? GT3Models : 0; }
 };
 
 /** The simulation's answers about a setup. SimLibrary::Load() must have succeeded. */
@@ -68,10 +82,14 @@ namespace RaceSetupRules
 	FString Words(uint32 Reason);
 	/** The usual cars as counts, for a class whose counts are still empty: the viewer changes them from there. */
 	void FillCounts(FRaceSetup& Setup);
+	/** After Setup was changed from Before: what the new class does not have goes back to the usual, and counts that
+	 *  belong to the classes before are filled anew. */
+	void Fit(FRaceSetup& Setup, const FRaceSetup& Before);
 	/** False when the race cannot be started. */
 	bool Facts(const FRaceSetup& Setup, SimRaceSetupFacts& Out);
-	/** The models of the grid, pole first. Empty when the race cannot be started. */
-	TArray<int32> Grid(const FRaceSetup& Setup, uint64 Seed);
+	struct FCar { ERaceClass Class; int32 Model; bool operator==(const FCar&) const = default; };
+	/** The cars of the grid, pole first. Empty when the race cannot be started. */
+	TArray<FCar> Grid(const FRaceSetup& Setup, uint64 Seed);
 
 	constexpr uint32 CountsDoNotAddUp = 3; // the one reason that is still being worked on, not a wrong choice
 

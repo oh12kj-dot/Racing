@@ -465,6 +465,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     Cars.Reserve(RaceLineup::Num());
     for (int32 J=0;J<RaceLineup::Num();++J)
     {
+        if (RaceLineup::ClassOf(J,ERaceClass::Formula)!=ERaceClass::Formula) { Cars.AddDefaulted(); continue; }
         auto* Owner=World->SpawnActor<AActor>();
         if (!Owner) return false;
         FColor Livery=Paint.IsValidIndex(J) ? Paint[J].ToFColor(true) : White;

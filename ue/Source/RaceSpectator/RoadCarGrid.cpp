@@ -770,7 +770,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
 
     // Both paths provide their own shell, glazing, lamps and suspension-aligned
     // rolling meshes. They only share the playback mounting and registration.
-    for(int Id=0;Id<RoadSportRoster::FamilyCount;++Id) if(RaceLineup::Has(Id))
+    for(int Id=0;Id<RoadSportRoster::FamilyCount;++Id) if(RoadSportRoster::InField(Id))
     {
         const FColor BasePaint(255,255,255,74);
         if(Id<3)
@@ -821,7 +821,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     }
     if(const auto& DumpDir=FSimAppOptions::Get().RoadMeshDump)
         FFileHelper::SaveStringToFile(FString::Printf(TEXT("finish_s=%.3f\n"),FinishSeconds),*(*DumpDir/TEXT("time.txt")));
-    for(const auto& Car:Cars) if(!Car.Shell.IsValid()) return false;
+    for(int32 I=0;I<Cars.Num();++I) if(!Cars[I].Shell.IsValid() && RoadSportRoster::IsFamily(RoadSportRoster::FamilyBySlot(I))) return false;
     return true;
 }
 
