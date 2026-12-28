@@ -13,7 +13,7 @@ use std::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args().collect();
     if !(6..=8).contains(&a.len()) {
-        return Err("penalty_review TAG MODE SEED TICKS off|on [raw] [green120]".into());
+        return Err("penalty_review TAG MODE SEED TICKS off|on [raw] [green120|full]".into());
     }
     let tag = &a[1];
     if tag.is_empty()
@@ -32,7 +32,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let raw = a[6..].iter().any(|x| x == "raw");
     let green120 = a[6..].iter().any(|x| x == "green120");
-    if a[6..].iter().any(|x| x != "raw" && x != "green120") {
+    let full = a[6..].iter().any(|x| x == "full");
+    if green120 && full {
+        return Err("green120 and full are exclusive".into());
+    }
+    if a[6..]
+        .iter()
+        .any(|x| x != "raw" && x != "green120" && x != "full")
+    {
         return Err("unknown option".into());
     }
     let (mode, damage) = a[2]
@@ -54,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "road" | "road_rain" => Pb2Config::app_road(),
                 _ => return Err("unknown product case".into()),
             };
-            if seed != 0x6C0A_0051 || ticks % 300 != 0 || wet || damage || green120 {
+            if seed != 0x6C0A_0051 || ticks % 300 != 0 || wet || damage || green120 || full {
                 return Err(
                     "product case requires original seed, no modifiers and exact 300-tick boundary"
                         .into(),
@@ -109,6 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // I/O are excluded from elapsed tickrate.
     let mut done = 0u32;
     let mut end = ticks;
+    let mut terminal_at = None::<u32>;
     while done < end {
         // Inspect the start boundary exactly; then use fixed batches until
         // the earlier of the user-provided hard tick cap or green+120 seconds.
@@ -134,7 +142,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if done % 300 != 0 && done != end {
             continue;
         }
-        let car_status = format!("{:?}", r.car_status());
+        let statuses = r.car_status();
+        if full {
+            let results = statuses
+                .iter()
+                .filter(|v| {
+                    r.checker_crossing(v.car as usize).is_some()
+                        || v.dnf_reason != sim_session::DNF_NONE
+                })
+                .count();
+            if results == r.cars() {
+                terminal_at.get_or_insert(done);
+            }
+            if terminal_at.is_some_and(|t| done >= t.saturating_add(600))
+                && (!log || r.pending_contact_count() == 0)
+            {
+                end = done;
+            }
+        }
+        let car_status = format!("{:?}", statuses);
         car_status.hash(&mut h);
         car_status.hash(&mut product_hash);
         for e in r.world().vehicles() {
@@ -156,6 +182,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.green_tick(),
         r.world().sim_tick()
     );
+    let n = r.cars();
+    let checked = (0..n).filter(|&i| r.checker_crossing(i).is_some()).count();
+    let dnf = r
+        .car_status()
+        .iter()
+        .filter(|v| {
+            r.checker_crossing(v.car as usize).is_none() && v.dnf_reason != sim_session::DNF_NONE
+        })
+        .count();
+    println!("checked {checked} dnf {dnf} field {n} all_results_by {terminal_at:?}");
     if log {
         let out = Path::new("target/penalty-20261228").join(tag);
         fs::create_dir_all(&out)?;
@@ -166,6 +202,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             r.write_contact_observations(writer("contacts.csv")?)?;
             r.write_vehicle_observations(writer("vehicles.csv")?)?;
         }
+    }
+    if full
+        && (checked + dnf != n
+            || terminal_at.is_none_or(|t| done < t.saturating_add(600))
+            || (log && r.pending_contact_count() != 0))
+    {
+        return Err("full race or pending contact outcome window incomplete at tick cap".into());
     }
     Ok(())
 }
