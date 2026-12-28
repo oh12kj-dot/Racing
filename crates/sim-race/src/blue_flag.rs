@@ -75,22 +75,53 @@ mod tests {
     fn a_faster_class_is_announced_whatever_the_laps() {
         let run = |fast: u8, slow: u8, p_laps, y_laps, step| {
             let at = |tick: f64| [car(p_laps, 150.0 + step * tick), car(y_laps, 200.0 + tick)];
-            let mut a = authority(2);
-            a.set_class_pace(vec![fast, slow]);
-            a.update(0, &at(0.0)).unwrap();
-            a.update(1, &at(1.0)).unwrap();
-            a.flags()[1].map(|f| f.passer)
+            let flag = |between| {
+                let mut a = authority(2);
+                a.set_class_pace(vec![fast, slow], between);
+                a.update(0, &at(0.0)).unwrap();
+                a.update(1, &at(1.0)).unwrap();
+                a.flags()[1].map(|f| f.passer)
+            };
+            (flag(false), flag(true))
         };
-        assert_eq!(run(1, 0, 0, 0, 2.0), Some(0), "same lap");
-        assert_eq!(run(1, 0, 0, 1, 2.0), Some(0), "a lap down after a stop");
-        assert_eq!(run(1, 0, 0, 0, 1.0), None, "not closing");
-        assert_eq!(run(0, 0, 0, 0, 2.0), None, "one class");
-        assert_eq!(run(0, 1, 1, 0, 2.0), None, "a slower class a lap ahead");
-        assert_eq!(run(1, 1, 1, 0, 2.0), Some(0), "lapped by its own class");
+        assert_eq!(run(1, 0, 0, 0, 2.0), (None, Some(0)), "same lap");
+        assert_eq!(
+            run(1, 0, 0, 1, 2.0),
+            (None, Some(0)),
+            "a lap down after a stop"
+        );
+        assert_eq!(run(1, 0, 0, 0, 1.0), (None, None), "not closing");
+        assert_eq!(run(0, 0, 0, 0, 2.0), (None, None), "one class");
+        assert_eq!(
+            run(0, 1, 1, 0, 2.0),
+            (None, None),
+            "a slower class a lap ahead"
+        );
+        assert_eq!(
+            run(1, 1, 1, 0, 2.0),
+            (Some(0), None),
+            "lapped by its own class"
+        );
+
+        // A car of the faster class right behind does not hide the one of its own class that laps it.
+        let cars = |t: f64| {
+            [
+                car(1, 160.0 + 2.0 * t),
+                car(1, 140.0 + 2.0 * t),
+                car(0, 200.0 + t),
+            ]
+        };
+        for (between, passer) in [(false, 1), (true, 0)] {
+            let mut a = authority(3);
+            a.set_class_pace(vec![1, 0, 0], between);
+            a.update(0, &cars(0.0)).unwrap();
+            a.update(1, &cars(1.0)).unwrap();
+            assert_eq!(a.flags()[2].unwrap().passer, passer);
+        }
 
         // Past and caught again: announced again.
         let mut a = authority(2);
-        a.set_class_pace(vec![1, 0]);
+        a.set_class_pace(vec![1, 0], true);
         let two = [
             (150.0, 200.0),
             (160.0, 201.0),
@@ -437,6 +468,7 @@ pub struct BlueFlagAuthority {
     completed: Vec<Option<i64>>,
     episode: u64,
     class_pace: Vec<u8>,
+    between_classes: bool,
 }
 
 impl BlueFlagAuthority {
@@ -501,15 +533,18 @@ impl BlueFlagAuthority {
             completed,
             episode: 0,
             class_pace: vec![0; n],
+            between_classes: false,
         })
     }
 
-    /// The pace of every car's class, higher is faster; equal for a race of one class. A car of a
-    /// faster class that is closing in is announced on the same lap too, and one of a slower class
-    /// never is.
-    pub fn set_class_pace(&mut self, pace: Vec<u8>) {
+    /// The pace of every car's class, higher is faster; equal for a race of one class. This
+    /// authority then announces cars of the same class only or, with `between_classes`, those of a
+    /// faster class only, whenever they are closing in, on any lap. A car has one flag from each,
+    /// so neither hides the other.
+    pub fn set_class_pace(&mut self, pace: Vec<u8>, between_classes: bool) {
         assert_eq!(pace.len(), self.class_pace.len(), "one entry per car");
         self.class_pace = pace;
+        self.between_classes = between_classes;
     }
 
     /// Current externally visible car-indexed flags.
@@ -672,9 +707,12 @@ impl BlueFlagAuthority {
                     + i64::from(rp > ry);
                 match self.class_pace[p].cmp(&self.class_pace[y]) {
                     // The classes meet lap after lap: every approach counts, whoever is ahead.
-                    std::cmp::Ordering::Greater if deltas[p] > deltas[y] => {}
+                    std::cmp::Ordering::Greater
+                        if self.between_classes && deltas[p] > deltas[y] => {}
                     std::cmp::Ordering::Equal
-                        if k >= 1 && completed[p * n + y].is_none_or(|old| k > old) => {}
+                        if !self.between_classes
+                            && k >= 1
+                            && completed[p * n + y].is_none_or(|old| k > old) => {}
                     _ => continue,
                 }
                 if best.is_none_or(|(_, old_gap, _)| gap < old_gap) {

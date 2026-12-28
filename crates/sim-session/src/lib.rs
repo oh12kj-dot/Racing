@@ -403,7 +403,27 @@ impl StrategyArm {
 struct StageCWiring {
     timing: RaceTiming,
     authority: BlueFlagAuthority,
+    /// A race of two classes: the flags for cars of the faster class.
+    between_classes: Option<BlueFlagAuthority>,
     errors: Vec<(u64, BlueFlagError)>,
+}
+
+fn flag_signals(authority: &BlueFlagAuthority, tick: u64) -> Vec<Option<BlueFlagSignal>> {
+    authority
+        .flags()
+        .iter()
+        .map(|flag| match flag {
+            None => None,
+            // A passer index that does not fit u32 cannot occur for a real
+            // grid; drop that signal (keep the slot) instead of panicking.
+            Some(f) => u32::try_from(f.passer).ok().map(|passer| BlueFlagSignal {
+                passer,
+                episode: f.episode,
+                issue_tick: f.issue_tick,
+                valid_tick: tick,
+            }),
+        })
+        .collect()
 }
 
 impl StageCWiring {
@@ -412,6 +432,7 @@ impl StageCWiring {
         Ok(StageCWiring {
             timing: RaceTiming::new(world.track(), n),
             authority: BlueFlagAuthority::new(world.track(), n, BLUE_FLAG_CONFIG)?,
+            between_classes: None,
             errors: Vec::new(),
         })
     }
@@ -420,7 +441,13 @@ impl StageCWiring {
         self.timing.timer(car).laps_completed()
     }
 
-    fn signals(&mut self, world: &World, rc: &RaceControl) -> Vec<Option<BlueFlagSignal>> {
+    /// The flags of the tick, and those between two classes (empty for a race of one class).
+    #[allow(clippy::type_complexity)]
+    fn signals(
+        &mut self,
+        world: &World,
+        rc: &RaceControl,
+    ) -> (Vec<Option<BlueFlagSignal>>, Vec<Option<BlueFlagSignal>>) {
         let tick = world.sim_tick();
         for (i, entry) in world.vehicles().iter().enumerate() {
             self.timing
@@ -439,30 +466,23 @@ impl StageCWiring {
                 eligible: green && !rc.is_held(i),
             })
             .collect();
-        let result = if tick == 1 {
-            // Reconcile the initial physical projection explicitly, as the v7 wiring does.
-            self.authority.reanchor(tick, &cars)
-        } else {
-            self.authority.update(tick, &cars).map(|_| ())
+        let mut run = |authority: &mut BlueFlagAuthority| {
+            let result = if tick == 1 {
+                // Reconcile the initial physical projection explicitly, as the v7 wiring does.
+                authority.reanchor(tick, &cars)
+            } else {
+                authority.update(tick, &cars).map(|_| ())
+            };
+            if let Err(e) = result {
+                self.errors.push((tick, e));
+            }
+            flag_signals(authority, tick)
         };
-        if let Err(e) = result {
-            self.errors.push((tick, e));
-        }
-        self.authority
-            .flags()
-            .iter()
-            .map(|flag| match flag {
-                None => None,
-                // A passer index that does not fit u32 cannot occur for a real
-                // grid; drop that signal (keep the slot) instead of panicking.
-                Some(f) => u32::try_from(f.passer).ok().map(|passer| BlueFlagSignal {
-                    passer,
-                    episode: f.episode,
-                    issue_tick: f.issue_tick,
-                    valid_tick: tick,
-                }),
-            })
-            .collect()
+        let own = run(&mut self.authority);
+        (
+            own,
+            self.between_classes.as_mut().map(run).unwrap_or_default(),
+        )
     }
 }
 
@@ -1777,12 +1797,7 @@ impl RaceSession {
         pit.call_policy = config.pit_call_policy;
         pit.refuel = race
             .and_then(|r| r.wear.as_ref())
-            .and_then(|w| w.refuel_per_lap_kg.clone())
-            .map(|per_lap| {
-                (per_lap.into_iter())
-                    .map(|kg| (config.total_laps, kg))
-                    .collect()
-            });
+            .and_then(|w| w.refuel_plan());
         if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
             pit.refuel_s_per_kg.clone_from(&w.refuel_s_per_kg);
         }
@@ -1994,16 +2009,18 @@ impl RaceSession {
         );
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
 
-        let mut batch = self.wiring.signals(&self.world, &self.rc);
+        let (mut batch, mut between) = self.wiring.signals(&self.world, &self.rc);
         // Phase 6B: no blue flag for or about a car on its pit stop (the wiring's job).
-        for (i, slot) in batch.iter_mut().enumerate() {
+        let cars = self.world.vehicles().len();
+        for (k, slot) in batch.iter_mut().chain(&mut between).enumerate() {
+            let i = k % cars;
             if self.pit.holds_call(i)
                 || slot.is_some_and(|f| self.pit.holds_call(f.passer as usize))
             {
                 *slot = None;
             }
         }
-        self.sort_class_signals(&mut batch);
+        self.sort_class_signals(&mut batch, between);
         // `set_blue_flags` clears every stored signal on an invalid batch, so
         // an error here means "no blue flags this tick", not a fatal state.
         // Mirror that in `last_blue` instead of panicking.

@@ -75,6 +75,36 @@ pub fn slower_class_laps(pair: MixPair, laps: u32, rain: bool) -> u32 {
     (f64::from(laps) * field_lap_s(fast, rain) / field_lap_s(slow, rain)).ceil() as u32
 }
 
+/// Seconds a lap of every model alone on the road, dry and wet: the median from lap 3 on of the runs
+/// A1 (`03-stage2-measurements.md`). In [`field_lap_s`] the slow models hold the others up.
+fn lone_lap_s(class: RaceClass, rain: bool) -> &'static [f64] {
+    match (class, rain) {
+        (RaceClass::Formula, false) => &[70.7],
+        (RaceClass::Formula, true) => &[81.0],
+        (RaceClass::Gt3 | RaceClass::Mixed, false) => &[86.8, 89.7, 85.7, 85.5, 87.9],
+        (RaceClass::Gt3 | RaceClass::Mixed, true) => &[96.2, 97.9, 95.4, 95.2, 96.5],
+        (RaceClass::Road, false) => &[
+            114.2, 116.2, 117.4, 115.9, 111.7, 110.0, 115.2, 114.7, 115.2, 105.3, 109.2, 116.9,
+            109.0, 108.2, 105.5, 107.1, 112.4,
+        ],
+        (RaceClass::Road, true) => &[
+            135.9, 135.8, 137.0, 134.9, 132.7, 128.2, 130.8, 136.4, 136.7, 121.7, 125.8, 135.3,
+            129.6, 128.9, 127.5, 123.4, 129.3,
+        ],
+    }
+}
+
+/// The most laps a car of the slower class can come to: the leader is slowed by the traffic and
+/// stops once (the first three races took 8 to 17 percent longer than their clean laps), a good
+/// driver is a little quicker than the measured one, and the lap that is running is finished.
+/// The car carries fuel for these; the pit window and the tyres go by [`slower_class_laps`].
+fn most_laps(pair: MixPair, laps: u32, rain: bool, model: usize) -> u32 {
+    let (fast, slow) = pair.classes();
+    let race_s = f64::from(laps) * field_lap_s(fast, rain) * 1.10 + 45.0;
+    let own = lone_lap_s(slow, rain)[model] * 0.97;
+    ((race_s / own) as u32 + 1).min(laps)
+}
+
 /// Cars of the faster and of the slower class.
 fn split(setup: &RaceSetup) -> Result<(u32, u32), Reason> {
     let n = setup.field_size;
@@ -110,7 +140,8 @@ pub(crate) fn resolve_mixed(
 ) -> Result<Resolved, Reason> {
     let (a, b) = split(setup)?;
     let (fast, slow) = setup.mix.classes();
-    let part = |class, field_size, laps, seed| {
+    let rain = setup.conditions.rain;
+    let part = |class, field_size, laps, seed, fuel_laps: &dyn Fn(usize) -> u32| {
         let own = RaceSetup {
             class,
             field_size,
@@ -129,13 +160,15 @@ pub(crate) fn resolve_mixed(
             },
             ..*setup
         };
-        resolve_class(&own, pit, setup.laps, seed, scaled)
+        resolve_class(&own, pit, setup.laps, fuel_laps, seed, scaled)
     };
-    let laps = slower_class_laps(setup.mix, setup.laps, setup.conditions.rain);
-    let mut race = part(fast, a, setup.laps, seed)?;
+    let laps = slower_class_laps(setup.mix, setup.laps, rain);
+    let mut race = part(fast, a, setup.laps, seed, &|_| setup.laps)?;
     // Its own draws: the two classes do not plan alike.
     let other = Rng::from_seed(seed).derive("slower_class").next_u64();
-    let second = part(slow, b, laps, other)?;
+    let second = part(slow, b, laps, other, &|model| {
+        most_laps(setup.mix, setup.laps, rain, model)
+    })?;
 
     race.class = RaceClass::Mixed;
     race.field.extend(second.field);
@@ -234,6 +267,10 @@ impl RaceSession {
         seed: u64,
         race: &Resolved,
     ) -> Result<RaceSession, SessionError> {
+        assert!(
+            race.skill.is_none() && race.stop_lap.is_none(),
+            "tests of one class only"
+        );
         let n = race.field.len();
         let config = &race.config;
         let rain = config.surface_condition == SurfaceCondition::LightRainWithWets;
@@ -379,9 +416,13 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let mut wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
         let faster = race.parts[0].cars.end;
-        wiring
-            .authority
-            .set_class_pace((0..n).map(|i| u8::from(i < faster)).collect());
+        let pace: Vec<u8> = (0..n).map(|i| u8::from(i < faster)).collect();
+        let mut between = StageCWiring::new(&world)
+            .map_err(SessionError::Wiring)?
+            .authority;
+        between.set_class_pace(pace.clone(), true);
+        wiring.authority.set_class_pace(pace, false);
+        wiring.between_classes = Some(between);
 
         let pit = mixed_pits(race, seed, rain, pit_def, &world);
         let rules = race_rules();
@@ -476,19 +517,26 @@ impl RaceSession {
         self.class_rules = rules;
     }
 
-    /// Takes the signals between the classes out of `batch` unless the drivers are to obey them,
-    /// and tells the drivers which cars they do not race. Nothing in a race of one class.
-    pub(crate) fn sort_class_signals(&mut self, batch: &mut [Option<BlueFlagSignal>]) {
+    /// Records the signals `between` the classes, adds them to `batch` where the drivers are to obey
+    /// them, and tells the drivers which cars they do not race. Nothing in a race of one class.
+    pub(crate) fn sort_class_signals(
+        &mut self,
+        batch: &mut [Option<BlueFlagSignal>],
+        between: Vec<Option<BlueFlagSignal>>,
+    ) {
         if self.classes.len() < 2 {
             return;
         }
-        for (i, slot) in batch.iter_mut().enumerate() {
-            let class = slot.filter(|f| self.other_class(i, f.passer as usize));
-            self.last_class_flags[i] = class;
-            if class.is_some() && !self.class_rules.flag_moves_aside {
-                *slot = None;
+        if self.class_rules.flag_moves_aside {
+            for (slot, class) in batch.iter_mut().zip(&between) {
+                // Numbers of their own: the driver tells the episodes apart by them.
+                *slot = slot.or(class.map(|f| BlueFlagSignal {
+                    episode: f.episode + (1 << 32),
+                    ..f
+                }));
             }
         }
+        self.last_class_flags = between;
         if self.class_rules.no_racing_between_classes {
             // The drivers tell a lapped car by the lap counts of the timing screen. From the second
             // racing lap on, the faster class shows as laps ahead: by then a driver no longer asks
@@ -499,6 +547,16 @@ impl RaceSession {
                 }
             }
         }
+    }
+}
+
+/// The bay of car `i` of class `p` beside Formula cars: these take the bays from the pit exit back,
+/// the others those before them.
+fn formula_pair_box(p: &ClassPart, i: usize) -> u32 {
+    if p.class == RaceClass::Formula {
+        (CARS - 1 - i) as u32
+    } else {
+        (i - p.cars.start) as u32
     }
 }
 
@@ -531,12 +589,7 @@ fn mixed_pits(
                     (extra * 0.4).clamp(0.0, 1.8)
                 };
             if formula {
-                // Formula takes the bays from the pit exit back, the others those before them.
-                plan.box_index[i] = if p.class == RaceClass::Formula {
-                    CARS - 1 - i
-                } else {
-                    i - p.cars.start
-                } as u32;
+                plan.box_index[i] = formula_pair_box(p, i);
             }
             if let PitCallPolicy::Laps { last, .. } = p.config.pit_call_policy {
                 plan.stop_lap[i] = race.wear.as_ref().map_or(last, |w| w.last_lap[i]);
@@ -545,13 +598,7 @@ fn mixed_pits(
     }
     let mut pit = PitWiring::new(world, pit_def, race_rules(), plan);
     pit.call_policy = race.config.pit_call_policy;
-    pit.refuel = (race.wear.as_ref())
-        .and_then(|w| w.refuel_per_lap_kg.as_ref())
-        .map(|kg| {
-            (race.parts.iter())
-                .flat_map(|p| p.cars.clone().map(|i| (p.laps, kg[i])))
-                .collect()
-        });
+    pit.refuel = race.wear.as_ref().and_then(|w| w.refuel_plan());
     if let Some(w) = &race.wear {
         pit.refuel_s_per_kg.clone_from(&w.refuel_s_per_kg);
     }
@@ -754,6 +801,66 @@ mod tests {
             }
             for (i, e) in session.world().vehicles().iter().enumerate() {
                 assert!(e.vehicle.state().forward_speed() > 10.0, "{mix:?} car {i}");
+            }
+        }
+    }
+
+    /// The first three races (`06-stage4-measurements.md`, 3): nobody did more laps than planned for.
+    #[test]
+    fn fuel_covers_the_laps_the_quick_models_do() {
+        assert!(most_laps(MixPair::FormulaRoad, 8, false, 0) >= 6);
+        assert!(most_laps(MixPair::Gt3Road, 8, true, 14) >= 7);
+        for mix in PAIRS {
+            for laps in 10..=30 {
+                let r = resolve(&mixed(mix, laps, 24), 5).unwrap();
+                let w = r.wear.as_ref().unwrap();
+                for i in 0..24 {
+                    let slow = i >= 12;
+                    let planned = r.parts[usize::from(slow)].laps;
+                    assert!(
+                        (planned..=laps).contains(&w.fuel_laps[i]),
+                        "{mix:?} {laps} car {i}"
+                    );
+                    let kg = w.refuel_per_lap_kg.as_ref().unwrap()[i];
+                    if kg > 0.0 {
+                        let need = kg * f64::from(w.fuel_laps[i] + 1);
+                        let most = r.start_fuel_kg[i] + race_setup::REFUEL_MAX_KG;
+                        assert!(most >= need, "{mix:?} {laps} car {i}: {most} < {need}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn uneven_fields_have_a_place_and_a_bay_for_everybody() {
+        let mut road = [0; ROAD_FAMILY_COUNT];
+        for few in [1, 23] {
+            road[3] = few;
+            let s = RaceSetup {
+                lineup: Lineup::Counts,
+                road_counts: road,
+                ..mixed(MixPair::FormulaRoad, 8, 24)
+            };
+            let race = resolve(&s, 3).unwrap();
+            let mut bays: Vec<u32> = (race.parts.iter())
+                .flat_map(|p| p.cars.clone().map(move |i| formula_pair_box(p, i)))
+                .collect();
+            bays.sort_unstable();
+            assert!(bays.into_iter().eq(0..24));
+            let session = RaceSession::new_from_resolved(
+                include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+                include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+                include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+                3,
+                &race,
+            )
+            .unwrap();
+            let s: Vec<f64> = (session.world().vehicles().iter())
+                .map(|e| e.coord.s)
+                .collect();
+            for i in 0..24 {
+                assert!((0..i).all(|j| (s[i] - s[j]).abs() > 1.0), "grid {i}");
             }
         }
     }

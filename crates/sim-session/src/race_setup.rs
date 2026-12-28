@@ -230,9 +230,24 @@ pub struct StrategyWear {
     pub refuel_per_lap_kg: Option<Vec<f64>>,
     /// Seconds the stop takes longer for every kilogram put in: one rate for the whole class.
     pub refuel_s_per_kg: Vec<f64>,
+    /// Laps the fuel has to last for: those of the race, or in the slower class of two the most the
+    /// car can come to.
+    pub fuel_laps: Vec<u32>,
 }
 
 impl StrategyWear {
+    /// Every car's laps and fuel per lap, where the stop refuels.
+    pub(crate) fn refuel_plan(&self) -> Option<Vec<(u32, f64)>> {
+        let per_lap = self.refuel_per_lap_kg.as_ref()?;
+        Some(
+            self.fuel_laps
+                .iter()
+                .copied()
+                .zip(per_lap.iter().copied())
+                .collect(),
+        )
+    }
+
     /// Adds the cars of another class behind these.
     pub(crate) fn append(&mut self, other: StrategyWear) {
         let (n, m) = (self.tyre_scale.len(), other.tyre_scale.len());
@@ -241,6 +256,7 @@ impl StrategyWear {
         self.burn_scale.extend(other.burn_scale);
         self.last_lap.extend(other.last_lap);
         self.refuel_s_per_kg.extend(other.refuel_s_per_kg);
+        self.fuel_laps.extend(other.fuel_laps);
         self.refuel_per_lap_kg = match (self.refuel_per_lap_kg.take(), other.refuel_per_lap_kg) {
             (None, None) => None,
             (a, b) => {
@@ -340,11 +356,14 @@ fn median(values: &[f64]) -> f64 {
 }
 
 /// Fills in the start fuel, and from [`WEAR_FROM_LAPS`] laps the tyre and fuel scale. `laps` are
-/// those the class does, `race_laps` those of the race, which decide what kind of race it is.
+/// those the class does, `race_laps` those of the race, which decide what kind of race it is, and
+/// `fuel_laps` those a model carries fuel for.
+#[allow(clippy::too_many_arguments)]
 fn plan_tyres_and_fuel(
     race: &mut Resolved,
     laps: u32,
     race_laps: u32,
+    fuel_laps: &dyn Fn(usize) -> u32,
     rain: bool,
     seed: u64,
     scaled: bool,
@@ -353,9 +372,11 @@ fn plan_tyres_and_fuel(
     let (life, burn) = (data.life[usize::from(rain)], data.burn[usize::from(rain)]);
     let n = f64::from(laps);
     // A full race on one load, with a margin.
-    if laps > 8 {
+    let fuel_laps: Vec<u32> = race.field.iter().map(|s| fuel_laps(s.model)).collect();
+    let furthest = fuel_laps.iter().copied().fold(laps, u32::max);
+    if furthest > 8 {
         let most = burn.iter().copied().fold(0.0, f64::max);
-        let load = most * (n + 2.0) * 1.15;
+        let load = most * (f64::from(furthest) + 2.0) * 1.15;
         if load > TANK_KG {
             return Err(Reason::NotEnoughFuel);
         }
@@ -402,6 +423,7 @@ fn plan_tyres_and_fuel(
         last_lap: vec![window.map_or(u32::MAX, |w| w.1); race.field.len()],
         refuel_per_lap_kg: None,
         refuel_s_per_kg: vec![0.0; race.field.len()],
+        fuel_laps,
     };
     if let (PitCallPolicy::Laps { .. }, true) = (
         race.config.pit_call_policy,
@@ -433,6 +455,7 @@ fn plan_tyres_and_fuel(
                 burn[race.field[i].model] * burn_scale,
                 data.s_per_kg,
                 laps,
+                wear.fuel_laps[i],
                 less,
             );
         }
@@ -446,10 +469,11 @@ fn plan_tyres_and_fuel(
 }
 
 /// The start fuel of a car that takes `less` (0 to 1) of the gap between the heavy and the light
-/// load, and the last lap it reaches: `per_lap` kilograms a lap, `s_per_kg` seconds a lap.
-fn start_load(per_lap: f64, s_per_kg: f64, laps: u32, less: f64) -> (f64, u32) {
+/// load, and the last lap it reaches: `per_lap` kilograms a lap, `s_per_kg` seconds a lap. `laps`
+/// gives the window, `fuel_laps` the distance.
+fn start_load(per_lap: f64, s_per_kg: f64, laps: u32, fuel_laps: u32, less: f64) -> (f64, u32) {
     let (first, last) = pit_window(laps);
-    let full = (per_lap * f64::from(laps + 2) * 1.05).min(TANK_KG);
+    let full = (per_lap * f64::from(fuel_laps + 2) * 1.05).min(TANK_KG);
     let gap = REFUEL_MAX_KG.min(LIGHT_START_GAIN_S / (s_per_kg * f64::from(first)));
     // It has to reach the first lap of the window with a lap to spare.
     let start = (full - less * gap)
@@ -463,11 +487,12 @@ impl Resolved {
     /// Tests only: the same start load for every car.
     #[doc(hidden)]
     pub fn set_load(&mut self, laps: u32, less: f64) {
+        assert!(self.class != RaceClass::Mixed, "tests of one class only");
         let s_per_kg = measured(self.class).s_per_kg;
         let wear = self.wear.as_mut().expect("a race of fuel");
         let per_lap = wear.refuel_per_lap_kg.as_ref().expect("a race of fuel");
         for (i, p) in per_lap.iter().enumerate() {
-            (self.start_fuel_kg[i], wear.last_lap[i]) = start_load(*p, s_per_kg, laps, less);
+            (self.start_fuel_kg[i], wear.last_lap[i]) = start_load(*p, s_per_kg, laps, laps, less);
         }
     }
 }
@@ -589,15 +614,16 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
     if setup.class == RaceClass::Mixed {
         return crate::mixed::resolve_mixed(setup, pit, seed, scaled);
     }
-    resolve_class(setup, pit, setup.laps, seed, scaled)
+    resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)
 }
 
 /// The race of one class: `setup.laps` laps of its own in a race of `race_laps`, with the pit rule
-/// `pit`. What the player may choose has been checked.
+/// `pit`, with fuel for `fuel_laps` laps of a model. What the player may choose has been checked.
 pub(crate) fn resolve_class(
     setup: &RaceSetup,
     pit: PitChoice,
     race_laps: u32,
+    fuel_laps: &dyn Fn(usize) -> u32,
     seed: u64,
     scaled: bool,
 ) -> Result<Resolved, Reason> {
@@ -653,6 +679,7 @@ pub(crate) fn resolve_class(
         &mut race,
         setup.laps,
         race_laps,
+        fuel_laps,
         setup.conditions.rain,
         seed,
         scaled,
