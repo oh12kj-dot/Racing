@@ -16,3 +16,10 @@ sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-core = { path = "../sim-core" }
 sim-race = { path = "../sim-race" }
+
+[features]
+persona-battle-diagnostics = ["sim-core/test-hooks", "sim-driver/persona-battle-diagnostics"]
+
+[[example]]
+name = "persona_battle"
+required-features = ["persona-battle-diagnostics"]

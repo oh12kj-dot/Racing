@@ -2415,6 +2415,31 @@ impl RaceSession {
         &self.world
     }
 
+    /// Real-race tactical counterfactual, available only in the diagnostic build.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn replace_battle_traits_for_tests(&mut self, id: usize, traits: [f64; 5]) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .replace_battle_traits_for_tests(traits);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn set_battle_policy_for_tests(&mut self, id: usize, on: bool) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .set_persona_battle(on);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn capture_battle_contacts_for_tests(&mut self) {
+        self.world.capture_battle_contacts_for_tests();
+    }
+
     /// Test hook: only some parts of racecraft v2 (`World::set_racecraft_parts`).
     #[doc(hidden)]
     pub fn set_racecraft_parts(&mut self, parts: u32) {

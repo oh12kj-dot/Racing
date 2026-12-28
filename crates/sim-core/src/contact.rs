@@ -159,7 +159,18 @@ pub(crate) fn compute_external_forces_observed(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
+    loss: Option<&mut [f64]>,
+) -> Vec<Vec<ContactWrench>> {
+    compute_external_forces_pairs(track, vehicles, withdrawn, loss, |_, _, _| {})
+}
+
+/// Same authoritative pair calculation, with an optional observation of emitted forces.
+pub(crate) fn compute_external_forces_pairs<F: FnMut(usize, usize, f64)>(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
     mut loss: Option<&mut [f64]>,
+    mut pair: F,
 ) -> Vec<Vec<ContactWrench>> {
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
@@ -294,6 +305,7 @@ pub(crate) fn compute_external_forces_observed(
         }
         let force_on_j = normal * force_mag;
         let force_on_i = -force_on_j;
+        pair(i, j, force_on_j.to_xz().length());
 
         out[i].push(ContactWrench {
             force: force_on_i.to_xz(),
