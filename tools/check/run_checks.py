@@ -1,8 +1,8 @@
 """One entry to every check of this repository, in three levels.
 
-  py -X utf8 tools/check/run_checks.py --level quick              after each change (minutes)
-  py -X utf8 tools/check/run_checks.py --level merge              before master
-  py -X utf8 tools/check/run_checks.py --level release            before the desktop
+  py -X utf8 tools/check/run_checks.py --level quick --changed    after each change (minutes)
+  py -X utf8 tools/check/run_checks.py --level merge --changed    before master
+  py -X utf8 tools/check/run_checks.py --level merge|release      the whole level: an hour or more, only after KJ says yes (CLAUDE.md section 9)
       [--changed]        only the checks whose inputs differ from --base (default origin/master)
       [--only a,b]       only these checks          [--list]  what would run, and why
       [--fresh]          do not reuse a stored result
