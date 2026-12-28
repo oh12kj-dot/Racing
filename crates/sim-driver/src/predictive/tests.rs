@@ -1757,7 +1757,7 @@ fn a_quick_change_of_lane_is_not_a_slide() {
         };
         crate::decision::points_forward(&c, s, &fx.hazard())
     };
-    let along = |v: f64, t_dot: f64| (t_dot / v).atan() - heading;
+    let along = |v: f64, t_dot: f64| (t_dot / v).datan() - heading;
     assert!(
         forward(70.0, 9.0, along(70.0, 9.0)),
         "the body points where the car goes"
