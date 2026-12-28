@@ -117,21 +117,22 @@ namespace
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Name]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f)[Name]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							SNew(STextBlock).Font(Font(14, true)).Text_Lambda([Keep = Model, P = D]() { return P->ClassPlace.Text; })
+							.Visibility_Lambda([Keep = Model, P = D]() { return P->Class < 0 ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+							.ColorAndOpacity_Lambda([Keep = Model, P = D]() { return FSlateColor(RaceCarPanel::ClassColor(P->Class)); })
+						]
+					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 10.f, 0.f)
 						[Text(D->Position, PositionSize, true, Yellow)]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-						[
-							SNew(SBox).Padding(FMargin(0.f, 0.f, 10.f, 0.f))
-							.Visibility_Lambda([Keep = Model, P = D]() { return P->Class < 0 ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
-							[
-								SNew(STextBlock).Font(Font(14, true)).Text_Lambda([Keep = Model, P = D]() { return P->ClassPlace.Text; })
-								.ColorAndOpacity_Lambda([Keep = Model, P = D]() { return FSlateColor(RaceCarPanel::ClassColor(P->Class)); })
-							]
-						]
 						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Text(D->Driver, 14, false, Dim)]
 					]
 				];

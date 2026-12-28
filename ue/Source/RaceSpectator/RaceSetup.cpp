@@ -281,12 +281,14 @@ void RaceSetupRules::FillCounts(FRaceSetup& Setup)
 void RaceSetupRules::Fit(FRaceSetup& Setup, const FRaceSetup& Before)
 {
 	Setup.FitToClass();
-	if (Setup.LineUp != FRaceSetup::ByModel) { return; }
-	// Between two single classes each keeps its own counts, also unfinished ones.
-	const bool bOthers = (Setup.Class == FRaceSetup::Mixed || Before.Class == FRaceSetup::Mixed)
-		&& (Setup.Class != Before.Class || Setup.Mix != Before.Mix);
-	if (bOthers && Reason(Setup) == CountsDoNotAddUp) { for (int32 I = 0; I < Setup.NumModels(); ++I) { Setup.Count(I) = 0; } }
-	FillCounts(Setup);
+	// Two classes share the grid, so the counts of one do not fit the other: they start anew. Between two single classes
+	// each keeps its own counts, also unfinished ones.
+	if ((Setup.Class == FRaceSetup::Mixed || Before.Class == FRaceSetup::Mixed) && (Setup.Class != Before.Class || Setup.Mix != Before.Mix))
+	{
+		FMemory::Memzero(Setup.GT3Counts);
+		FMemory::Memzero(Setup.RoadCounts);
+	}
+	if (Setup.LineUp == FRaceSetup::ByModel) { FillCounts(Setup); }
 }
 
 FString RaceSetupRules::CarsTitle(uint32 Cars)

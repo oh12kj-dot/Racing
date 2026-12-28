@@ -204,12 +204,15 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
         }
         return true;
     }
-    return false;
+    // The stops of the other class count on after these.
+    if(!Partner || !Partner->FindService(Recording,Ordinal,At,Car)) return false;
+    ProbeCar=INDEX_NONE;
+    return true;
 }
 
 bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) const
 {
-    if(Partner && !bProbe && !Serves(Car)) return Partner->Camera(Car,At,Look,false);
+    if(Partner && (bProbe ? ProbeCar==INDEX_NONE : !Serves(Car))) return Partner->Camera(Car,At,Look,bProbe);
     if(bProbe && ProbeCar!=INDEX_NONE)
     {
         if(!bFixedProbe && bWideCamera[ProbeCar])
