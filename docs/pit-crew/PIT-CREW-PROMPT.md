@@ -52,7 +52,7 @@
 - **F1（PR #71、KJPC で実行中）**: Formula の車とタイヤの寸法が変わり、Formula の作業員の位置はその寸法から決まる。**Formula の段（第3段の後半）は F1 が master に入ってから**。まだなら飛ばして止まり、KJ に聞く。F1 のプロンプトは `PitCrewPlayback.cpp` の Formula の値を変えないと書いているので、ファイルはぶつからない。
 - **個性（#93）、途中から再開の続き（#91）、ペナルティ（#96）**: 再開中。どれも主に crates の中か HUD・実況で、作業員のファイルには触らない。並べてよい。ペナルティでストップ＆ゴーのように「止まるが作業しない」停止が入った場合も、このプロンプトの第2段は記録の燃料とタイヤの変化で作業の有無を決めるので、作業員は手を出さない。
 - **作戦（#94）、セーフティーカー（#95）、コースの地面（#102）、時刻と天気（#97）**: 貼れる状態。作戦は停止の中身（コンパウンド、2 回の停止）と時間を変えるが、第2段は記録から段取りを決めるので合わせ直しは要らない（作戦が先に入れば、替えるタイヤの色をコンパウンドで変えるのは KJ が言えば足せる）。セーフティーカーは同時に何台も止まるが、箱ごとに動くので問題ない。地面と天気は描き方と素材を変えるので、**重さと画像の基準を取る時間が重ならないようにする**（同じ時刻に UE を動かさない）。
-- **予選（いま書いているプロンプト）**: 予選でピットに入るが作業しない停止が増えても、第2段の作り方なら作業員は記録どおり手を出さない。触るファイルは準備で調べる。
+- **予選（PR #103、貼れる状態）**: 予選の走行はレースの前に裏で計算し、ピットの作業員のファイルには触らない。予選でピットに入るが作業しない停止が増えても、第2段の作り方なら作業員は記録どおり手を出さない。触るファイルは準備で調べる。
 - まとめ: 第0段はいつでも貼れる。第1段以降は **#99 の第1段が master に入ったあと**。Formula は F1 のあと。1 回目に止まるのは見た目の確認（第1段の終わり）なので、KJ が画面を見られる時間に貼るとよい。
 
 ## このプロンプトが触るファイル
@@ -176,7 +176,7 @@ KJ が docs\pit-crew\from-kj\ に写真や録画を置いていたら、第0段�
 1. 今いるフォルダが Racing の作業ツリーか確かめる（`git rev-parse --show-toplevel`、`git remote -v` に github.com/oh12kj-dot/Racing）。CLAUDE.md の冒頭どおり `py -I tools/clean_workspaces.py check` を実行する。
 2. `git status --porcelain` が空か確かめる。空でなければ何も変えずに止まり、ファイルの一覧とブランチ名を報告する。
 3. 次を記録する（最後に変わっていないことを確かめる）: 今のブランチ名、`git rev-parse master`、`git rev-parse HEAD`、`git worktree list`、`git fetch origin` のあとの `git rev-list --left-right --count master...origin/master`（差があれば一覧にする。直さない）、`dist\RaceSpectator\SOURCE_COMMIT.txt`、デスクトップのショートカットの TargetPath と Arguments（読むだけ。Save しない）、`py -I tools/worktree/content_lock.py status`。
-4. 走っているほかの作業を調べる。`git branch -a --no-merged origin/master` と `git worktree list` で、まだ master に入っていないブランチと作業ツリーを並べ、それぞれが origin/master から変えているファイルのうち、止まる条件に挙げたファイルに入るものを一覧にする（`git diff --name-only origin/master...<ブランチ>`）。作業ツリーのコミットしていない変更も `git -C <作業ツリー> status --porcelain` で見る（読むだけ）。特に、ドライバー（driver-*、PR #99）、F1（f1-*、PR #71）、作戦（strategy-*、PR #94）、セーフティーカー（safety-car-*、PR #95）、ペナルティ（penalty-*、PR #96）、時刻と天気（weather-time-*、PR #97）、コースの地面（course-ground-*、PR #102）、予選（qualifying-*）。いま UE のビルドやゲームが動いているかも見る（読むだけ。止めない）。結果は docs/pit-crew/YYYY-MM-DD/00-inventory.md の最初の節に書く。止まる条件に当たったら、第0段まで進めて止まる。
+4. 走っているほかの作業を調べる。`git branch -a --no-merged origin/master` と `git worktree list` で、まだ master に入っていないブランチと作業ツリーを並べ、それぞれが origin/master から変えているファイルのうち、止まる条件に挙げたファイルに入るものを一覧にする（`git diff --name-only origin/master...<ブランチ>`）。作業ツリーのコミットしていない変更も `git -C <作業ツリー> status --porcelain` で見る（読むだけ）。特に、ドライバー（driver-*、PR #99）、F1（f1-*、PR #71）、作戦（strategy-*、PR #94）、セーフティーカー（safety-car-*、PR #95）、ペナルティ（penalty-*、PR #96）、時刻と天気（weather-time-*、PR #97）、コースの地面（course-ground-*、PR #102）、予選（qualifying-*、PR #103）。いま UE のビルドやゲームが動いているかも見る（読むだけ。止めない）。結果は docs/pit-crew/YYYY-MM-DD/00-inventory.md の最初の節に書く。止まる条件に当たったら、第0段まで進めて止まる。
 5. 作業フォルダとブランチを作る。本体のフォルダのブランチは切り替えない。
    - `powershell -ExecutionPolicy Bypass -File tools\worktree\new_worktree.ps1 -Name pitcrew -Branch pitcrew-YYYYMMDD`（YYYYMMDD は今日。同じ名前があれば -2 などを付ける）。docs/worktrees.md の手順どおり、作業フォルダに移って `.session-env.ps1` を読み込む。`ue\Content` などはスクリプトがジャンクションでつなぐ（実物は 1 つなので、素材を変える前に印を取る）。
    - 続けて `git fetch origin pit-crew-prompt-2026-12-28` と `git checkout origin/pit-crew-prompt-2026-12-28 -- docs/pit-crew/` で、このプロンプトを作業ブランチに取り込み、最初のコミットにする。
