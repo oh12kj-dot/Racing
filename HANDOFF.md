@@ -2,7 +2,7 @@
 
 ## レースの構成の画面（2026-12-28、ブランチ `race-setup-20261227`、第4段の計算まで、push・統合・配布なし）
 - 作業ツリーは `build/wt-race-setup-20261227`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15〜17 章）、最新の報告は [07-stage4-report.md](docs/race-setup/2026-12-27/07-stage4-report.md)。
-- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は、コースの外だけが不合格（ピットに呼ばれた車がはみ出す）。待ち時間は 2.5 倍まで、コースの外の基準は変えない（KJ）。原因は `sim-driver` の `own_room` の条件で、**変えてよいか KJ の「はい」待ち**（06 の最後）。第5段は未着手。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）。`sim-driver` を変える前に KJ の「はい」を待つ。
+- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は 4 組のうち 2 組が合格。GT3+Road 小雨はコースの外（2 対 1）、Formula+Road は待ち時間（2.67 倍、上限 2.5）が不合格だが、KJ が受け入れた（2026-12-28）。`sim-driver` には KJ の承認でスイッチ `pit_call_keeps_room` を足した（混走だけ。これ以上変えるには、また「はい」が要る）。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）、未着手。
 - パッケージを作ると UAT が `ue/Config/DefaultEngine.ini` に `SecurityToken` の行を足す。コミットせず `git checkout -- ue/Config/DefaultEngine.ini` で戻す。
 - master の前に残る確認: 速さ（`check_budget.py`、HUD の p95、Rust の 1 ステップ）、`run_checks.py` の build・digest-s1・visual-quick（土台のパッケージの記録が無く未実行）。
 - master に入ったら、ドライバーの個性の作業にコミットを知らせる。
