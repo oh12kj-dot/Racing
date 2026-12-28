@@ -179,20 +179,48 @@ pub(crate) fn compute_external_forces_observed(
     compute_external_forces_inner(track, vehicles, withdrawn, loss, None)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PairObservationError {
+    Capacity,
+}
+
+fn maximum_pairs(vehicle_count: usize) -> Result<usize, PairObservationError> {
+    vehicle_count
+        .checked_mul(vehicle_count.saturating_sub(1))
+        .map(|n| n / 2)
+        .ok_or(PairObservationError::Capacity)
+}
+
+/// Reserve before a simulation tick. A failure leaves prior observations intact.
+pub(crate) fn prepare_pair_storage(
+    pairs: &mut Vec<ContactPair>,
+    vehicle_count: usize,
+) -> Result<(), PairObservationError> {
+    let maximum = maximum_pairs(vehicle_count)?;
+    pairs
+        .try_reserve(maximum.saturating_sub(pairs.len()))
+        .map_err(|_| PairObservationError::Capacity)
+}
+
 /// Observe pairs without feeding any observation back into force calculation.
+/// The caller must reserve enough pair storage before advancing the tick.
 pub(crate) fn compute_external_forces_with_pairs(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
     loss: Option<&mut [f64]>,
-) -> (Vec<Vec<ContactWrench>>, Vec<ContactPair>) {
-    let mut pairs = Vec::new();
-    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut pairs));
+    pairs: &mut Vec<ContactPair>,
+) -> Result<Vec<Vec<ContactWrench>>, PairObservationError> {
+    if pairs.capacity() < maximum_pairs(vehicles.len())? {
+        return Err(PairObservationError::Capacity);
+    }
+    pairs.clear();
+    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut *pairs));
     // This is an observation after the solver has finished, not an input to it.
-    for pair in &mut pairs {
+    for pair in pairs {
         pair.force_n = pair.wrench_a.force.length();
     }
-    (forces, pairs)
+    Ok(forces)
 }
 
 fn compute_external_forces_inner(
@@ -369,6 +397,7 @@ fn compute_external_forces_inner(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
     use std::f64::consts::{FRAC_PI_2, PI};
     use std::path::PathBuf;
 
@@ -534,17 +563,37 @@ pub(crate) mod tests {
             entry_at(1.0, 0.0, 0.0, 101.0, 0.0),
             entry_at(2.0, 0.0, 0.0, 102.0, 0.0),
         ];
+        let mut unprepared = Vec::new();
+        let mut unchanged_loss = [0.0; 3];
+        assert!(matches!(
+            compute_external_forces_with_pairs(
+                &tr,
+                &field,
+                &[],
+                Some(&mut unchanged_loss),
+                &mut unprepared
+            ),
+            Err(PairObservationError::Capacity)
+        ));
+        assert!(unprepared.is_empty());
+        assert_eq!(unchanged_loss, [0.0; 3]);
         for withdrawn in [[false, false, false], [false, true, false]] {
             let mut original_loss = [0.0; 3];
             let mut observed_loss = [0.0; 3];
             let original =
                 compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut original_loss));
-            let (observed, pairs) = compute_external_forces_with_pairs(
+            let mut pairs = Vec::new();
+            prepare_pair_storage(&mut pairs, field.len()).unwrap();
+            let reserved_capacity = pairs.capacity();
+            let observed = compute_external_forces_with_pairs(
                 &tr,
                 &field,
                 &withdrawn,
                 Some(&mut observed_loss),
-            );
+                &mut pairs,
+            )
+            .unwrap();
+            assert_eq!(pairs.capacity(), reserved_capacity);
             assert_eq!(
                 original_loss.map(f64::to_bits),
                 observed_loss.map(f64::to_bits)
@@ -564,6 +613,21 @@ pub(crate) mod tests {
                 pairs.iter().map(|p| (p.a, p.b)).collect::<Vec<_>>(),
                 expected
             );
+            let original_pairs = pairs
+                .iter()
+                .map(|p| (p.a, p.b, p.force_n.to_bits()))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                prepare_pair_storage(&mut pairs, usize::MAX),
+                Err(PairObservationError::Capacity)
+            );
+            assert_eq!(
+                original_pairs,
+                pairs
+                    .iter()
+                    .map(|p| (p.a, p.b, p.force_n.to_bits()))
+                    .collect::<Vec<_>>()
+            );
             for p in pairs {
                 assert!(p.depth_m > 0.0 && p.normal.length() > 0.99);
                 assert_eq!(p.closing_mps, 0.0);
@@ -579,12 +643,49 @@ pub(crate) mod tests {
             }
         }
         for count in 0..=1 {
-            let (forces, pairs) =
-                compute_external_forces_with_pairs(&tr, &field[..count], &[], None);
+            let mut pairs = Vec::new();
+            prepare_pair_storage(&mut pairs, count).unwrap();
+            let forces =
+                compute_external_forces_with_pairs(&tr, &field[..count], &[], None, &mut pairs)
+                    .unwrap();
             assert_eq!(forces.len(), count);
             assert!(forces.iter().all(Vec::is_empty));
             assert!(pairs.is_empty());
         }
+    }
+
+    #[test]
+    fn pair_storage_preflight_handles_full_field_without_losing_previous_pairs() {
+        let tr = track();
+        let field: Vec<_> = (0..24)
+            .map(|_| entry_at(0.0, 0.0, 0.0, 100.0, 0.0))
+            .collect();
+        let mut pairs = Vec::new();
+        prepare_pair_storage(&mut pairs, 2).unwrap();
+        compute_external_forces_with_pairs(&tr, &field[..2], &[], None, &mut pairs).unwrap();
+        assert_eq!(pairs.len(), 1);
+        let previous = (pairs[0].a, pairs[0].b, wrench_bits(&pairs[0].wrench_a));
+        assert!(pairs.capacity() < 276);
+        let mut loss = [0.0; 24];
+        assert!(matches!(
+            compute_external_forces_with_pairs(&tr, &field, &[], Some(&mut loss), &mut pairs),
+            Err(PairObservationError::Capacity)
+        ));
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(
+            previous,
+            (pairs[0].a, pairs[0].b, wrench_bits(&pairs[0].wrench_a))
+        );
+        assert_eq!(loss, [0.0; 24]);
+
+        prepare_pair_storage(&mut pairs, field.len()).unwrap();
+        let capacity = pairs.capacity();
+        compute_external_forces_with_pairs(&tr, &field, &[], Some(&mut loss), &mut pairs).unwrap();
+        assert_eq!(pairs.len(), 276);
+        assert_eq!(pairs.capacity(), capacity);
+        assert!(pairs
+            .windows(2)
+            .all(|w| (w[0].a, w[0].b) < (w[1].a, w[1].b)));
     }
 
     /// (a) 再現: 車体幅だけのゲート（旧実装）は捨てるが、外接円ゲート
@@ -697,8 +798,16 @@ pub(crate) mod tests {
             let measured =
                 compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut loss));
             let mut pair_loss = [0.0_f64; 2];
-            let (observed, pairs) =
-                compute_external_forces_with_pairs(&tr, &field, &withdrawn, Some(&mut pair_loss));
+            let mut pairs = Vec::new();
+            prepare_pair_storage(&mut pairs, field.len()).unwrap();
+            let observed = compute_external_forces_with_pairs(
+                &tr,
+                &field,
+                &withdrawn,
+                Some(&mut pair_loss),
+                &mut pairs,
+            )
+            .unwrap();
             assert_eq!(existing, measured);
             assert_eq!(measured, observed);
             for (before, after) in measured.iter().zip(&observed) {

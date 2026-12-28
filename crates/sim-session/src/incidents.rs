@@ -2,10 +2,17 @@
 //!
 //! This module is not yet wired to the session. It only supplies the contact
 //! grouping primitive; the session integration must supply the full features,
-//! non-contact incident types, and a safe capacity policy. A long open contact
-//! can otherwise retain an unbounded number of later completed episodes.
+//! non-contact incident types, and call `prepare_tick` before advancing the
+//! simulation. A failed reservation must stop advancement without losing data.
+//! The raw positive-force samples are retained with their original ticks so
+//! later rules cannot accidentally join evidence from different instants.
+//! Per-tick vehicle evidence is retained here; duration, event transitions,
+//! and the rest of the responsibility features are still supplied later.
 
-use std::collections::BTreeMap;
+#[path = "incident_vehicle.rs"]
+mod incident_vehicle;
+
+pub(crate) use incident_vehicle::{BlueYieldObservation, VehicleEvidence, VehicleObservation};
 
 /// One positive-force sample, in existing solver pair order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,6 +21,25 @@ pub(crate) struct ContactSample {
     pub b: usize,
     pub force_n: f64,
     pub closing_mps: f64,
+    pub depth_m: f64,
+    pub point: [f64; 3],
+    pub normal: [f64; 3],
+    pub force_a: [f64; 3],
+    pub force_b: [f64; 3],
+    /// Contact point's longitudinal coordinate relative to each box centre.
+    pub local_x_a: f64,
+    pub local_x_b: f64,
+    pub length_a: f64,
+    pub length_b: f64,
+    /// Signed track distance from a to b; positive means b is ahead.
+    pub signed_delta_s: f64,
+}
+
+/// One unmodified contact sample and the tick at which it occurred.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TimedContactSample {
+    pub tick: u64,
+    pub sample: ContactSample,
 }
 
 /// One completed pair episode. `last_tick` is the final positive sample.
@@ -25,6 +51,18 @@ pub(crate) struct ContactEpisode {
     pub last_tick: u64,
     pub peak_force_n: f64,
     pub max_closing_mps: f64,
+    /// Full same-tick samples: do not combine a point from one tick with
+    /// a closing speed from a different tick when determining responsibility.
+    pub initial: ContactSample,
+    pub peak: ContactSample,
+    pub peak_tick: u64,
+    pub fastest: ContactSample,
+    pub fastest_tick: u64,
+    /// Highest closing speed among same-tick rear-contact samples for each car.
+    /// Equal values retain the first sample. No 3 m/s threshold is applied here,
+    /// so a later pure rejudge can change that threshold without a new race.
+    pub rear_by_a: Option<TimedContactSample>,
+    pub rear_by_b: Option<TimedContactSample>,
 }
 
 impl ContactEpisode {
@@ -39,37 +77,154 @@ pub(crate) enum ContactLogError {
     NonIncreasingTick,
     InvalidSample,
     PairOrder,
+    Capacity,
+    NotPrepared,
+    InvalidVehicleBatch,
+    MissingVehicleTick,
 }
 
 /// Completed episodes are published in start-tick, then pair order.
 pub(crate) struct IncidentLog {
     car_count: usize,
+    max_pairs: usize,
     tick: Option<u64>,
-    active: BTreeMap<(usize, usize), ContactEpisode>,
+    prepared_tick: Option<u64>,
+    active: Vec<Option<ContactEpisode>>,
     ready: Vec<ContactEpisode>,
     published: Vec<ContactEpisode>,
+    samples: Vec<TimedContactSample>,
+    vehicle_evidence: Vec<VehicleEvidence>,
 }
 
 impl IncidentLog {
-    pub(crate) fn new(car_count: usize) -> Self {
-        Self {
+    pub(crate) fn new(car_count: usize) -> Result<Self, ContactLogError> {
+        let slots = car_count
+            .checked_mul(car_count)
+            .ok_or(ContactLogError::Capacity)?;
+        let max_pairs = car_count
+            .checked_mul(car_count.saturating_sub(1))
+            .ok_or(ContactLogError::Capacity)?
+            / 2;
+        let mut active = Vec::new();
+        active
+            .try_reserve_exact(slots)
+            .map_err(|_| ContactLogError::Capacity)?;
+        active.resize(slots, None);
+        Ok(Self {
             car_count,
+            max_pairs,
             tick: None,
-            active: BTreeMap::new(),
+            prepared_tick: None,
+            active,
             ready: Vec::new(),
             published: Vec::new(),
+            samples: Vec::new(),
+            vehicle_evidence: Vec::new(),
+        })
+    }
+
+    /// Reserve the worst-case episode movement for one tick before the world
+    /// advances. On failure, logical episode state and the tick stay unchanged.
+    fn prepare_tick(&mut self, tick: u64) -> Result<(), ContactLogError> {
+        if self.tick.is_some_and(|last| tick <= last) {
+            return Err(ContactLogError::NonIncreasingTick);
         }
+        if self.prepared_tick == Some(tick) {
+            return Ok(());
+        }
+        let publish_extra = self
+            .ready
+            .len()
+            .checked_add(self.max_pairs)
+            .ok_or(ContactLogError::Capacity)?;
+        self.ready
+            .try_reserve(self.max_pairs)
+            .map_err(|_| ContactLogError::Capacity)?;
+        self.published
+            .try_reserve(publish_extra)
+            .map_err(|_| ContactLogError::Capacity)?;
+        self.samples
+            .try_reserve(self.max_pairs)
+            .map_err(|_| ContactLogError::Capacity)?;
+        self.vehicle_evidence
+            .try_reserve(self.car_count)
+            .map_err(|_| ContactLogError::Capacity)?;
+        self.prepared_tick = Some(tick);
+        Ok(())
+    }
+
+    /// Validate continuity and reserve all storage before advancing the world.
+    pub(crate) fn prepare_vehicle_tick(&mut self, tick: u64) -> Result<(), ContactLogError> {
+        if self.tick.is_some_and(|last| tick <= last) {
+            return Err(ContactLogError::NonIncreasingTick);
+        }
+        if self
+            .tick
+            .is_some_and(|last| last.checked_add(1) != Some(tick))
+        {
+            return Err(ContactLogError::MissingVehicleTick);
+        }
+        self.prepare_tick(tick)
+    }
+
+    /// Atomically record one sorted sample per vehicle and the contact batch.
+    /// All input is checked before a tick, an episode, or evidence is changed.
+    /// The contact batch must include every positive-force pair. Missing vehicle
+    /// contact observations remain unknown; explicit observations must agree.
+    /// History before the first tick is unknown, never implicitly contact-free.
+    pub(crate) fn observe_with_vehicles(
+        &mut self,
+        tick: u64,
+        contacts: &[ContactSample],
+        vehicles: &[VehicleObservation],
+    ) -> Result<(), ContactLogError> {
+        if self.tick.is_some_and(|last| tick <= last) {
+            return Err(ContactLogError::NonIncreasingTick);
+        }
+        if self
+            .tick
+            .is_some_and(|last| last.checked_add(1) != Some(tick))
+        {
+            return Err(ContactLogError::MissingVehicleTick);
+        }
+        if self.prepared_tick != Some(tick) {
+            return Err(ContactLogError::NotPrepared);
+        }
+        if vehicles.len() != self.car_count {
+            return Err(ContactLogError::InvalidVehicleBatch);
+        }
+        for (car, observation) in vehicles.iter().enumerate() {
+            if observation.tick != tick
+                || observation.car != car
+                || VehicleEvidence::from_observation(*observation, self.car_count).is_err()
+                || observation.contact_this_tick.is_some_and(|observed| {
+                    observed
+                        != contacts
+                            .iter()
+                            .any(|sample| sample.a == car || sample.b == car)
+                })
+            {
+                return Err(ContactLogError::InvalidVehicleBatch);
+            }
+        }
+        self.observe(tick, contacts)?;
+        for observation in vehicles {
+            self.vehicle_evidence.push(
+                VehicleEvidence::from_observation(*observation, self.car_count)
+                    .expect("vehicle batch already validated"),
+            );
+        }
+        Ok(())
     }
 
     /// Samples must have a < b, be strictly pair-sorted and have finite values.
     /// A gap of exactly 60 ticks joins; 61 ticks creates a new episode.
-    pub(crate) fn observe(
-        &mut self,
-        tick: u64,
-        samples: &[ContactSample],
-    ) -> Result<(), ContactLogError> {
+    fn observe(&mut self, tick: u64, samples: &[ContactSample]) -> Result<(), ContactLogError> {
         if self.tick.is_some_and(|last| tick <= last) {
             return Err(ContactLogError::NonIncreasingTick);
+        }
+        if self.prepared_tick != Some(tick) {
+            return Err(ContactLogError::NotPrepared);
         }
         let mut previous = None;
         for s in samples {
@@ -78,6 +233,22 @@ impl IncidentLog {
                 || !s.force_n.is_finite()
                 || s.force_n <= 0.0
                 || !s.closing_mps.is_finite()
+                || !s.depth_m.is_finite()
+                || s.depth_m <= 0.0
+                || !s.local_x_a.is_finite()
+                || !s.local_x_b.is_finite()
+                || !s.length_a.is_finite()
+                || s.length_a <= 0.0
+                || !s.length_b.is_finite()
+                || s.length_b <= 0.0
+                || !s.signed_delta_s.is_finite()
+                || !s
+                    .point
+                    .iter()
+                    .chain(&s.normal)
+                    .chain(&s.force_a)
+                    .chain(&s.force_b)
+                    .all(|v| v.is_finite())
             {
                 return Err(ContactLogError::InvalidSample);
             }
@@ -89,35 +260,71 @@ impl IncidentLog {
         }
 
         self.tick = Some(tick);
-        let expired: Vec<_> = self
-            .active
-            .iter()
-            .filter_map(|(&key, v)| (tick - v.last_tick > 60).then_some(key))
-            .collect();
-        for key in expired {
-            self.ready
-                .push(self.active.remove(&key).expect("collected active key"));
+        self.prepared_tick = None;
+        for slot in &mut self.active {
+            if slot.as_ref().is_some_and(|v| tick - v.last_tick > 60) {
+                self.ready.push(slot.take().expect("expired slot"));
+            }
         }
         for s in samples {
-            let episode = self.active.entry((s.a, s.b)).or_insert(ContactEpisode {
+            self.samples.push(TimedContactSample { tick, sample: *s });
+            let episode = self.active[s.a * self.car_count + s.b].get_or_insert(ContactEpisode {
                 a: s.a,
                 b: s.b,
                 start_tick: tick,
                 last_tick: tick,
                 peak_force_n: s.force_n,
                 max_closing_mps: s.closing_mps,
+                initial: *s,
+                peak: *s,
+                peak_tick: tick,
+                fastest: *s,
+                fastest_tick: tick,
+                rear_by_a: None,
+                rear_by_b: None,
             });
             episode.last_tick = tick;
-            episode.peak_force_n = episode.peak_force_n.max(s.force_n);
-            episode.max_closing_mps = episode.max_closing_mps.max(s.closing_mps);
+            if s.force_n > episode.peak_force_n {
+                episode.peak_force_n = s.force_n;
+                episode.peak = *s;
+                episode.peak_tick = tick;
+            }
+            if s.closing_mps > episode.max_closing_mps {
+                episode.max_closing_mps = s.closing_mps;
+                episode.fastest = *s;
+                episode.fastest_tick = tick;
+            }
+            let a_front = s.local_x_a >= s.length_a / 6.0;
+            let a_rear = s.local_x_a <= -s.length_a / 6.0;
+            let b_front = s.local_x_b >= s.length_b / 6.0;
+            let b_rear = s.local_x_b <= -s.length_b / 6.0;
+            let candidate = TimedContactSample { tick, sample: *s };
+            if s.signed_delta_s > 0.0
+                && a_front
+                && b_rear
+                && episode
+                    .rear_by_a
+                    .is_none_or(|prev| s.closing_mps > prev.sample.closing_mps)
+            {
+                episode.rear_by_a = Some(candidate);
+            }
+            if s.signed_delta_s < 0.0
+                && b_front
+                && a_rear
+                && episode
+                    .rear_by_b
+                    .is_none_or(|prev| s.closing_mps > prev.sample.closing_mps)
+            {
+                episode.rear_by_b = Some(candidate);
+            }
         }
         self.publish_ready();
         Ok(())
     }
 
     fn publish_ready(&mut self) {
-        self.ready.sort_by_key(ContactEpisode::key);
-        let first_open = self.active.values().map(ContactEpisode::key).min();
+        self.ready.sort_unstable_by_key(ContactEpisode::key);
+        let first_open = self.active.iter().flatten().map(ContactEpisode::key).min();
         let count = self
             .ready
             .iter()
@@ -130,8 +337,18 @@ impl IncidentLog {
         &self.published
     }
 
+    /// Original same-tick evidence, in tick and solver-pair order.
+    pub(crate) fn samples(&self) -> &[TimedContactSample] {
+        &self.samples
+    }
+
+    /// Per-car evidence in simulation-tick, then vehicle-ID order.
+    pub(crate) fn vehicle_evidence(&self) -> &[VehicleEvidence] {
+        &self.vehicle_evidence
+    }
+
     pub(crate) fn active(&self) -> impl Iterator<Item = &ContactEpisode> {
-        self.active.values()
+        self.active.iter().flatten()
     }
 
     /// Closed episodes held back by an earlier open episode remain observable.
@@ -144,41 +361,149 @@ impl IncidentLog {
 mod tests {
     use super::*;
 
+    fn step(
+        log: &mut IncidentLog,
+        tick: u64,
+        samples: &[ContactSample],
+    ) -> Result<(), ContactLogError> {
+        log.prepare_tick(tick)?;
+        log.observe(tick, samples)
+    }
+
     fn sample(a: usize, b: usize, force_n: f64, closing_mps: f64) -> ContactSample {
         ContactSample {
             a,
             b,
             force_n,
             closing_mps,
+            depth_m: 0.1,
+            point: [1.0, 2.0, 3.0],
+            normal: [1.0, 0.0, 0.0],
+            force_a: [-force_n, 0.0, 0.0],
+            force_b: [force_n, 0.0, 0.0],
+            local_x_a: 0.0,
+            local_x_b: 0.0,
+            length_a: 6.0,
+            length_b: 6.0,
+            signed_delta_s: 0.0,
+        }
+    }
+
+    fn vehicle(tick: u64, car: usize) -> VehicleObservation {
+        VehicleObservation {
+            tick,
+            car,
+            s: Some(100.0),
+            t: Some(0.0),
+            lap: 1,
+            speed_mps: Some(10.0),
+            forward_speed_mps: Some(10.0),
+            heading_error: Some(0.0),
+            yaw_rate: Some(0.0),
+            wheel_inside: [None; 4],
+            center_on_track: Some(true),
+            rejoin_active: Some(false),
+            blue_yield: BlueYieldObservation::Unknown,
+            rank: Some((car + 1) as u32),
+            first_corner: Some(false),
+            contact_this_tick: None,
+            retired: Some(false),
         }
     }
 
     #[test]
+    fn vehicle_and_contact_batches_are_atomic_and_preallocated() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let contacts = [sample(0, 1, 10.0, 1.0)];
+        let vehicles = [vehicle(0, 0), vehicle(0, 1)];
+        log.prepare_vehicle_tick(0).unwrap();
+        let capacity = log.vehicle_evidence.capacity();
+        let mut invalid = vehicles;
+        invalid[1].car = 0;
+        assert_eq!(
+            log.observe_with_vehicles(0, &contacts, &invalid),
+            Err(ContactLogError::InvalidVehicleBatch)
+        );
+        assert!(log.samples().is_empty() && log.vehicle_evidence().is_empty());
+        assert!(log.active().next().is_none() && log.tick.is_none());
+        invalid = vehicles;
+        invalid[0].contact_this_tick = Some(false);
+        assert_eq!(
+            log.observe_with_vehicles(0, &contacts, &invalid),
+            Err(ContactLogError::InvalidVehicleBatch)
+        );
+        invalid[0].contact_this_tick = Some(true);
+        assert_eq!(
+            log.observe_with_vehicles(0, &[], &invalid),
+            Err(ContactLogError::InvalidVehicleBatch)
+        );
+        log.observe_with_vehicles(0, &contacts, &vehicles).unwrap();
+        assert_eq!(log.vehicle_evidence.capacity(), capacity);
+        assert_eq!(log.vehicle_evidence().len(), 2);
+        assert_eq!(
+            log.vehicle_evidence()[0].all_wheels_off,
+            incident_vehicle::Evidence::Unknown
+        );
+        assert_eq!(log.samples().len(), 1);
+        log.prepare_vehicle_tick(1).unwrap();
+        let next = [vehicle(1, 0), vehicle(1, 1)];
+        assert_eq!(
+            log.observe_with_vehicles(1, &[sample(0, 1, f64::NAN, 1.0)], &next),
+            Err(ContactLogError::InvalidSample)
+        );
+        assert_eq!(
+            (log.samples().len(), log.vehicle_evidence().len(), log.tick),
+            (1, 2, Some(0))
+        );
+        log.observe_with_vehicles(1, &contacts, &next).unwrap();
+        assert_eq!(
+            log.vehicle_evidence()
+                .iter()
+                .map(|e| (e.observation.tick, e.observation.car))
+                .collect::<Vec<_>>(),
+            vec![(0, 0), (0, 1), (1, 0), (1, 1)]
+        );
+        assert_eq!(
+            log.prepare_vehicle_tick(3),
+            Err(ContactLogError::MissingVehicleTick)
+        );
+        assert_eq!(log.tick, Some(1));
+        log.prepare_vehicle_tick(2).unwrap();
+        log.observe_with_vehicles(2, &[], &[vehicle(2, 0), vehicle(2, 1)])
+            .unwrap();
+    }
+
+    #[test]
     fn sixty_tick_gap_joins_and_sixty_one_splits() {
-        let mut log = IncidentLog::new(4);
-        log.observe(0, &[sample(0, 1, 20.0, 1.0)]).unwrap();
-        log.observe(60, &[sample(0, 1, 30.0, 0.5)]).unwrap();
-        log.observe(121, &[sample(0, 1, 10.0, 2.0)]).unwrap();
+        let mut log = IncidentLog::new(4).unwrap();
+        step(&mut log, 0, &[sample(0, 1, 20.0, 1.0)]).unwrap();
+        step(&mut log, 60, &[sample(0, 1, 30.0, 0.5)]).unwrap();
+        step(&mut log, 121, &[sample(0, 1, 10.0, 2.0)]).unwrap();
         assert_eq!(log.episodes().len(), 1);
         assert_eq!(
             (log.episodes()[0].start_tick, log.episodes()[0].last_tick),
             (0, 60)
         );
         assert_eq!(log.episodes()[0].peak_force_n, 30.0);
+        assert_eq!(log.episodes()[0].initial.force_n, 20.0);
+        assert_eq!(log.episodes()[0].peak_tick, 60);
+        assert_eq!(log.episodes()[0].peak.closing_mps, 0.5);
+        assert_eq!(log.episodes()[0].fastest_tick, 0);
+        assert_eq!(log.episodes()[0].fastest.force_n, 20.0);
         assert_eq!(log.active().next().unwrap().start_tick, 121);
     }
 
     #[test]
     fn long_early_episode_delays_publishing_but_not_tracking_later_pair() {
-        let mut log = IncidentLog::new(4);
-        log.observe(0, &[sample(0, 1, 1.0, 0.0)]).unwrap();
-        log.observe(10, &[sample(2, 3, 1.0, 0.0)]).unwrap();
-        log.observe(60, &[sample(0, 1, 2.0, 1.0)]).unwrap();
-        log.observe(71, &[]).unwrap();
+        let mut log = IncidentLog::new(4).unwrap();
+        step(&mut log, 0, &[sample(0, 1, 1.0, 0.0)]).unwrap();
+        step(&mut log, 10, &[sample(2, 3, 1.0, 0.0)]).unwrap();
+        step(&mut log, 60, &[sample(0, 1, 2.0, 1.0)]).unwrap();
+        step(&mut log, 71, &[]).unwrap();
         assert!(log.episodes().is_empty());
         assert_eq!(log.pending_completed().len(), 1);
         assert_eq!(log.pending_completed()[0].start_tick, 10);
-        log.observe(121, &[]).unwrap();
+        step(&mut log, 121, &[]).unwrap();
         assert_eq!(
             log.episodes()
                 .iter()
@@ -190,25 +515,231 @@ mod tests {
 
     #[test]
     fn invalid_batches_are_transactional() {
-        let mut log = IncidentLog::new(4);
-        log.observe(10, &[sample(0, 1, 1.0, 0.0)]).unwrap();
+        let mut log = IncidentLog::new(4).unwrap();
+        step(&mut log, 10, &[sample(0, 1, 1.0, 0.0)]).unwrap();
         assert_eq!(
-            log.observe(11, &[sample(0, 1, 2.0, 0.0), sample(0, 1, 3.0, 0.0)]),
+            step(
+                &mut log,
+                11,
+                &[sample(0, 1, 2.0, 0.0), sample(0, 1, 3.0, 0.0)]
+            ),
             Err(ContactLogError::PairOrder)
         );
         assert_eq!(
-            log.observe(11, &[sample(0, 1, f64::NAN, 0.0)]),
+            step(&mut log, 11, &[sample(0, 1, f64::NAN, 0.0)]),
             Err(ContactLogError::InvalidSample)
         );
         assert_eq!(
-            log.observe(11, &[sample(0, 4, 1.0, 0.0)]),
+            step(&mut log, 11, &[sample(0, 4, 1.0, 0.0)]),
+            Err(ContactLogError::InvalidSample)
+        );
+        let mut invalid_geometry = sample(0, 1, 1.0, 0.0);
+        invalid_geometry.point[0] = f64::NAN;
+        assert_eq!(
+            step(&mut log, 11, &[invalid_geometry]),
+            Err(ContactLogError::InvalidSample)
+        );
+        for invalid in [0.0, -1.0] {
+            let mut sample = sample(0, 1, 1.0, 0.0);
+            sample.depth_m = invalid;
+            assert_eq!(
+                step(&mut log, 11, &[sample]),
+                Err(ContactLogError::InvalidSample)
+            );
+        }
+        let mut invalid_normal = sample(0, 1, 1.0, 0.0);
+        invalid_normal.normal[1] = f64::INFINITY;
+        assert_eq!(
+            step(&mut log, 11, &[invalid_normal]),
+            Err(ContactLogError::InvalidSample)
+        );
+        let mut invalid_force = sample(0, 1, 1.0, 0.0);
+        invalid_force.force_b[2] = f64::NAN;
+        assert_eq!(
+            step(&mut log, 11, &[invalid_force]),
             Err(ContactLogError::InvalidSample)
         );
         assert_eq!(
-            log.observe(10, &[]),
+            step(&mut log, 10, &[]),
             Err(ContactLogError::NonIncreasingTick)
         );
         assert_eq!(log.active().next().unwrap().peak_force_n, 1.0);
-        log.observe(11, &[]).unwrap();
+        step(&mut log, 11, &[]).unwrap();
+    }
+
+    #[test]
+    fn peak_and_fastest_keep_their_own_same_tick_geometry() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let mut first = sample(0, 1, 10.0, 1.0);
+        let mut fastest = sample(0, 1, 20.0, 3.0);
+        let mut peak = sample(0, 1, 30.0, 2.0);
+        first.point[0] = 1.0;
+        fastest.point[0] = 2.0;
+        peak.point[0] = 3.0;
+        step(&mut log, 0, &[first]).unwrap();
+        step(&mut log, 1, &[fastest]).unwrap();
+        step(&mut log, 2, &[peak]).unwrap();
+        step(&mut log, 63, &[]).unwrap();
+        let event = log.episodes()[0];
+        assert_eq!(event.peak_tick, 2);
+        assert_eq!(event.peak.point[0], 3.0);
+        assert_eq!(event.peak.closing_mps, 2.0);
+        assert_eq!(event.fastest_tick, 1);
+        assert_eq!(event.fastest.point[0], 2.0);
+        assert_eq!(event.fastest.force_n, 20.0);
+    }
+
+    #[test]
+    fn rear_evidence_uses_a_qualifying_sample_not_independent_maxima() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let peak = sample(0, 1, 30.0, 1.0);
+        let fastest = sample(0, 1, 20.0, 9.0);
+        let mut rear_a = sample(0, 1, 15.0, 4.0);
+        rear_a.local_x_a = 1.0; // Inclusive front-third boundary.
+        rear_a.local_x_b = -1.0; // Inclusive rear-third boundary.
+        rear_a.signed_delta_s = 2.0;
+        rear_a.point[0] = 2.0;
+        let mut rear_a_tie = rear_a;
+        rear_a_tie.point[0] = 3.0;
+        let mut rear_b = sample(0, 1, 30.0, 9.0);
+        rear_b.local_x_a = -1.0;
+        rear_b.local_x_b = 1.0;
+        rear_b.signed_delta_s = -2.0;
+        rear_b.point[0] = 4.0;
+        for (tick, sample) in [peak, fastest, rear_a, rear_a_tie, rear_b]
+            .iter()
+            .enumerate()
+        {
+            step(&mut log, tick as u64, &[*sample]).unwrap();
+        }
+        step(&mut log, 65, &[]).unwrap();
+        let event = log.episodes()[0];
+        assert_eq!(event.peak_tick, 0); // Equal maxima keep the first sample.
+        assert_eq!(event.fastest_tick, 1);
+        assert_eq!(log.samples().len(), 5);
+        assert_eq!(log.samples()[2].tick, 2);
+        assert_eq!(log.samples()[2].sample, rear_a);
+        let a = event.rear_by_a.unwrap();
+        assert_eq!(
+            (
+                a.tick,
+                a.sample.force_n,
+                a.sample.closing_mps,
+                a.sample.point[0]
+            ),
+            (2, 15.0, 4.0, 2.0)
+        );
+        let b = event.rear_by_b.unwrap();
+        assert_eq!(
+            (
+                b.tick,
+                b.sample.force_n,
+                b.sample.closing_mps,
+                b.sample.point[0]
+            ),
+            (4, 30.0, 9.0, 4.0)
+        );
+    }
+
+    #[test]
+    fn preflight_is_required_and_reserves_a_full_field_tick() {
+        assert!(matches!(
+            IncidentLog::new(usize::MAX),
+            Err(ContactLogError::Capacity)
+        ));
+        let mut log = IncidentLog::new(24).unwrap();
+        let samples: Vec<_> = (0..24)
+            .flat_map(|a| ((a + 1)..24).map(move |b| sample(a, b, 1.0, 0.0)))
+            .collect();
+        assert_eq!(samples.len(), 276);
+        assert_eq!(log.observe(0, &samples), Err(ContactLogError::NotPrepared));
+        assert!(log.active().next().is_none());
+        log.prepare_tick(0).unwrap();
+        let capacities = (
+            log.active.capacity(),
+            log.ready.capacity(),
+            log.published.capacity(),
+            log.samples.capacity(),
+        );
+        log.observe(0, &samples).unwrap();
+        assert_eq!(log.active().count(), 276);
+        assert_eq!(log.samples().len(), 276);
+        assert!(log
+            .samples()
+            .iter()
+            .zip(&samples)
+            .all(|(saved, source)| saved.tick == 0 && saved.sample == *source));
+        assert_eq!(
+            capacities,
+            (
+                log.active.capacity(),
+                log.ready.capacity(),
+                log.published.capacity(),
+                log.samples.capacity()
+            )
+        );
+        log.prepare_tick(61).unwrap();
+        let capacities = (
+            log.active.capacity(),
+            log.ready.capacity(),
+            log.published.capacity(),
+            log.samples.capacity(),
+        );
+        log.observe(61, &samples).unwrap();
+        assert_eq!(log.episodes().len(), 276);
+        assert_eq!(log.active().count(), 276);
+        assert_eq!(log.samples().len(), 552);
+        assert!(log.samples()[276..]
+            .iter()
+            .zip(&samples)
+            .all(|(saved, source)| saved.tick == 61 && saved.sample == *source));
+        assert_eq!(
+            capacities,
+            (
+                log.active.capacity(),
+                log.ready.capacity(),
+                log.published.capacity(),
+                log.samples.capacity()
+            )
+        );
+    }
+
+    #[test]
+    fn failed_preflight_preserves_existing_episode_and_allows_retry() {
+        let mut log = IncidentLog::new(4).unwrap();
+        step(&mut log, 0, &[sample(0, 1, 1.0, 0.0)]).unwrap();
+        step(&mut log, 61, &[]).unwrap();
+        step(&mut log, 62, &[sample(0, 1, 1.0, 0.0)]).unwrap();
+        step(&mut log, 72, &[sample(2, 3, 1.0, 0.0)]).unwrap();
+        step(&mut log, 122, &[sample(0, 1, 1.0, 0.0)]).unwrap();
+        step(&mut log, 133, &[]).unwrap();
+        assert_eq!(log.published.len(), 1);
+        assert_eq!(log.ready.len(), 1);
+        assert_eq!(log.active().count(), 1);
+        let before = (
+            log.tick,
+            log.prepared_tick,
+            log.active.clone(),
+            log.ready.clone(),
+            log.published.clone(),
+            log.samples.clone(),
+        );
+        let max_pairs = log.max_pairs;
+        log.max_pairs = usize::MAX; // Deterministic capacity overflow; no OOM experiment.
+        assert_eq!(log.prepare_tick(134), Err(ContactLogError::Capacity));
+        assert_eq!(
+            before,
+            (
+                log.tick,
+                log.prepared_tick,
+                log.active.clone(),
+                log.ready.clone(),
+                log.published.clone(),
+                log.samples.clone()
+            )
+        );
+        log.max_pairs = max_pairs;
+        step(&mut log, 134, &[sample(0, 1, 2.0, 1.0)]).unwrap();
+        assert_eq!(log.active().next().unwrap().peak_force_n, 2.0);
     }
 }
