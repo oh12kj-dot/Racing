@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "ue/Source/RaceSpectator"
-TEAMS = {"w17": "FormulaTeam::W17()", "mcl40": "FormulaTeam::MCL40()", "rb22": "FormulaTeam::RB22()", "sf26": "FormulaTeam::SF26()", "fw48": "FormulaTeam::FW48()", "vcarb03": "FormulaTeam::VCARB03()"}
+TEAMS = {"w17": "FormulaTeam::W17()", "mcl40": "FormulaTeam::MCL40()", "rb22": "FormulaTeam::RB22()", "sf26": "FormulaTeam::SF26()", "fw48": "FormulaTeam::FW48()", "vcarb03": "FormulaTeam::VCARB03()", "amr26": "FormulaTeam::AMR26()"}
 MAIN = r'''
 using SpectatorBody::FMesh;
 static void Dump(const FMesh& M,const char* Name){ char p[512]; std::snprintf(p,512,"%s/%s.txt",OUT,Name); FILE* f=std::fopen(p,"w"); std::fprintf(f,"%d %d\n",M.P.Num(),M.I.Num()/3);

@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,astonmartin/side.jpg,1,29388,side,10,9
+s2,astonmartin/s2.jpg,1,56649,s2,20,12
+f2,astonmartin/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,astonmartin/f4.jpg,1,81692,359mm/36mmx8192,80,5
+b1,astonmartin/b1.jpg,1,34468,135mm/23.5mmx6000,55,5
