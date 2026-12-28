@@ -14,7 +14,7 @@ namespace FormulaTeam
     using FormulaArt::Inlet;
 
     // What a surface is finished in. Main is the colour the garage replaces.
-    enum EFinish : int32 { Main, Accent, Dark, Weave, Black, Pattern, FinishCount };
+    enum EFinish : int32 { Main, Accent, Dark, Weave, Black, Pattern, Extra, Extra2, FinishCount };
 
     // A closed section. Belt is the height of the widest point; the powers shape the part above and below it.
     struct FKey { double X,HalfWidth,Base,Top,Belt,Above,Below,Centre; };
@@ -26,7 +26,7 @@ namespace FormulaTeam
     struct FLevel { double Z,Fore,Aft,Y; };
     struct FTube { FVector From,To; double Radius,Flat; EFinish Finish=Weave; };
     struct FSlab { FVector Corner[4]; double Thick; EFinish Finish; };
-    enum EPart : int32 { Nose, Pod, Cover, Fin, FrontPlate, FrontFlap, RearFlap, Halo, PartCount };
+    enum EPart : int32 { Nose, Pod, Cover, Fin, FrontPlate, FrontFlap, RearFlap, Halo, RearPlate, FrontMain, RearMain, Airbox, Mirror, PartCount };
     // A painted area: a polygon seen from the side (X, Z) or from above (X, Y >= 0, mirrored).
     struct FArea { EPart Part; bool bFromAbove; EFinish Finish; TArray<FVector2D> Edge; };
     // A panel gap: a line seen from the side (X, Z).
@@ -52,6 +52,9 @@ namespace FormulaTeam
         TArray<FSlab> MirroredSlabs;
         FVector MirrorLow, MirrorHigh;
         double MirrorTilt=0.;            // rise per cm outwards
+        double MirrorSweep=0.;           // forward per cm outwards
+        EFinish RimEdge=Accent, HaloLine=Accent, HaloMain=Dark, MirrorBody=Dark, MirrorTop=Accent;
+        double FinRake=3.;               // half of what the foot of the fin reaches behind its top
         TArray<FArea> Areas;
         TArray<FGap> Gaps;
         double NumberX; FColor NumberInk;
@@ -432,7 +435,7 @@ namespace FormulaTeam
         {
             const double X=From+(To-From)*J/32., Top=Along(B.FinTop,X), Foot=Along(B.FinFoot,X);
             const double S=FMesh::Round(FMath::Sin(A),.8), Z=.5*(Top+Foot)+.5*(Top-Foot)*S;
-            return FVector(X-(J==32 ? 3.*(1.-S) : 0.),.45*FMesh::Round(FMath::Cos(A),.5),Z);
+            return FVector(X-(J==32 ? B.FinRake*(1.-S) : 0.),.45*FMesh::Round(FMath::Cos(A),.5),Z);
         },B.Finish[Dark]);
     }
 
@@ -456,7 +459,7 @@ namespace FormulaTeam
         }
     }
 
-    inline void BuildAirbox(FMesh& M,const FTeamBody& B)
+    inline void BuildAirbox(FMesh& M,const FTeamBody& B,const TFunctionRef<void(EPart,int32)>& Finish)
     {
         const FKey& R=B.AirRim;
         const auto Rim=[&](double Shrink,double Back,double A)
@@ -466,9 +469,11 @@ namespace FormulaTeam
             P.X-=Back+B.AirRake*(R.Top-P.Z)/(R.Top-R.Base);
             return P;
         };
-        // Rolled lip: outside, edge in the accent colour, then the throat.
+        // Rolled lip: outside, edge, then the throat.
+        const int32 First=M.I.Num();
         M.Skin(5,44,[&](int32 J,double A){ const double T=J/4.; return Rim(.9*(1.-FMath::Sin(.5*PI*T)),17.*T*T+.2,A); },B.Finish[Dark],false);
-        M.Patch(3,44,[&](int32 J,int32 K){ return Rim(.9+.4*J,-.3*(J==1)+.2,-2.*PI*K/44.); },B.Finish[Accent],true);
+        Finish(Airbox,First);
+        M.Patch(3,44,[&](int32 J,int32 K){ return Rim(.9+.4*J,-.3*(J==1)+.2,-2.*PI*K/44.); },B.Finish[B.RimEdge],true);
         M.Patch(4,44,[&](int32 J,int32 K){ return Rim(1.7+.8*J,.2+7.*J,-2.*PI*K/44.); },B.Finish[Black],true);
         const FKey& T=B.AirThroat;
         M.Loft({{T.X-2.5,T.HalfWidth,T.Base,T.Top},{T.X,T.HalfWidth,T.Base,T.Top}},Inlet,.72);
@@ -537,9 +542,9 @@ namespace FormulaTeam
             const FVector Out=FVector::CrossProduct(T,FormulaArt::Z).GetSafeNormal(), Up=FVector::CrossProduct(Out,T);
             return Along(U)+Out*((B.HaloTube.X+Grow)*FMesh::Round(FMath::Cos(A),.85))+Up*((B.HaloTube.Y+Grow)*FMesh::Round(FMath::Sin(A),.85));
         };
-        M.Skin(61,22,[&](int32 J,double A){ return Ring((J-30)/30.,A,0.); },B.Finish[Dark]);
+        M.Skin(61,22,[&](int32 J,double A){ return Ring((J-30)/30.,A,0.); },B.Finish[B.HaloMain]);
         // Accent line on the inner top edge of the front half.
-        M.Patch(41,3,[&](int32 J,int32 K){ return Ring((J-20)*.62/20.,PI-.75-.28*K,.12); },B.Finish[Accent]);
+        M.Patch(41,3,[&](int32 J,int32 K){ return Ring((J-20)*.62/20.,PI-.75-.28*K,.12); },B.Finish[B.HaloLine]);
         // Raised fairing around the crown.
         M.Skin(33,10,[&](int32 J,double A)
         {
@@ -569,11 +574,11 @@ namespace FormulaTeam
         for(double S:{-1.,1.})
         {
             M.Loft({{L.X,Half-.5,L.Z+.4,H.Z-.4,S*Mid},{L.X+1.,Half,L.Z,H.Z,S*Mid},{H.X-4.,Half,L.Z,H.Z,S*Mid},
-                {H.X-1.,Half-.7,L.Z+.6,H.Z-.7,S*Mid},{H.X,Half-2.2,L.Z+1.7,H.Z-1.9,S*Mid}},B.Finish[Dark],.38,28);
+                {H.X-1.,Half-.7,L.Z+.6,H.Z-.7,S*Mid},{H.X,Half-2.2,L.Z+1.7,H.Z-1.9,S*Mid}},B.Finish[B.MirrorBody],.38,28);
             M.Loft({{L.X-.12,Half-1.2,L.Z+1.1,H.Z-1.1,S*Mid},{L.X+.2,Half-1.2,L.Z+1.1,H.Z-1.1,S*Mid}},FormulaArt::Glass,.42);
-            M.Loft({{L.X+1.4,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-4.2,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-1.6,Half-2.,H.Z-1.5,H.Z-.55,S*Mid}},B.Finish[Accent],.4);
+            M.Loft({{L.X+1.4,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-4.2,Half-1.2,H.Z-.7,H.Z+.12,S*Mid},{H.X-1.6,Half-2.,H.Z-1.5,H.Z-.55,S*Mid}},B.Finish[B.MirrorTop],.4);
         }
-        for(int32 J=First;J<M.P.Num();++J) M.P[J].Z+=B.MirrorTilt*(FMath::Abs(M.P[J].Y)-Mid);
+        for(int32 J=First;J<M.P.Num();++J) { const double Out=FMath::Abs(M.P[J].Y)-Mid; M.P[J].X+=B.MirrorSweep*Out; M.P[J].Z+=B.MirrorTilt*Out; }
     }
 
     inline void BuildFrontWing(FMesh& M,const FTeamBody& B,const TFunctionRef<void(EPart,int32)>& Finish)
@@ -582,7 +587,7 @@ namespace FormulaTeam
         {
             const int32 First=M.I.Num();
             Blade(M,B.FrontFoils[K],B.Finish[K ? Dark : Weave]);
-            if(K) Finish(FrontFlap,First);
+            Finish(K ? FrontFlap : FrontMain,First);
         }
         for(double S:{-1.,1.})
         {
@@ -611,9 +616,11 @@ namespace FormulaTeam
         {
             const int32 First=M.I.Num();
             Blade(M,B.RearFoils[K],B.Finish[K ? Dark : Weave]);
-            if(K) Finish(RearFlap,First);
+            Finish(K ? RearFlap : RearMain,First);
         }
+        const int32 First=M.I.Num();
         for(double S:{-1.,1.}) Plate(M,B.RearPlate,.42,B.Finish[Dark],S);
+        Finish(RearPlate,First);
     }
 
     inline void BuildFloor(FMesh& M,const FTeamBody& B)
@@ -671,9 +678,9 @@ namespace FormulaTeam
         BuildPods(M,B,Finish);
         First=M.I.Num(); BuildCover(M,B); Finish(Cover,First);
         First=M.I.Num(); BuildFin(M,B); Finish(Fin,First);
-        BuildAirbox(M,B);
+        BuildAirbox(M,B,Finish);
         First=M.I.Num(); BuildHalo(M,B); Finish(Halo,First);
-        BuildMirrors(M,B);
+        First=M.I.Num(); BuildMirrors(M,B); Finish(Mirror,First);
         BuildFrontWing(M,B,Finish);
         BuildRearWing(M,B,Finish);
         BuildFloor(M,B);

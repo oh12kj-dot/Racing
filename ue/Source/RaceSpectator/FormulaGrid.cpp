@@ -11,6 +11,7 @@
 #include "FormulaRoster.h"
 #include "FormulaAx26Body.h"
 #include "FormulaTeamBody.h"
+#include "FormulaMCL40.h"
 #include "FormulaW17.h"
 
 namespace
@@ -18,9 +19,13 @@ namespace
     /** The measured body of the slot's team; null: the AX-26. */
     const FormulaTeam::FTeamBody* TeamBody(int32 Slot)
     {
-        const auto* Team=FormulaRoster::Find(Slot);
-        if(!Team) return nullptr;
-        return Slot/2==FormulaRoster::Mercedes ? &FormulaTeam::W17() : nullptr;
+        if(!FormulaRoster::Find(Slot)) return nullptr;
+        switch(Slot/2)
+        {
+        case FormulaRoster::Mercedes: return &FormulaTeam::W17();
+        case FormulaRoster::McLaren: return &FormulaTeam::MCL40();
+        default: return nullptr;
+        }
     }
 
     /** The driver, the steering wheel and the eye move as one piece; the AX-26 is the reference. */

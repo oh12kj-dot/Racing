@@ -22,7 +22,7 @@ namespace FormulaRoster
     inline const FTeam* Find(int32 Slot)
     {
         static const FTeam Teams[]={
-            {TEXT("McLaren"),TEXT("McLaren MCL40"),FColor::White,false},
+            {TEXT("McLaren"),TEXT("McLaren MCL40"),FColor(255,128,0),true},
             {TEXT("Mercedes"),TEXT("Mercedes F1 W17"),FColor(0,210,190),true},
             {TEXT("Red Bull Racing"),TEXT("Red Bull Racing RB22"),FColor::White,false},
             {TEXT("Ferrari"),TEXT("Ferrari SF-26"),FColor::White,false},
