@@ -15,6 +15,7 @@
 #include "FormulaRB22.h"
 #include "FormulaSF26.h"
 #include "FormulaFW48.h"
+#include "FormulaVCARB03.h"
 #include "FormulaW17.h"
 
 namespace
@@ -30,6 +31,7 @@ namespace
         case FormulaRoster::RedBull: return &FormulaTeam::RB22();
         case FormulaRoster::Ferrari: return &FormulaTeam::SF26();
         case FormulaRoster::Williams: return &FormulaTeam::FW48();
+        case FormulaRoster::RacingBulls: return &FormulaTeam::VCARB03();
         default: return nullptr;
         }
     }
