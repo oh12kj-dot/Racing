@@ -19,7 +19,7 @@
 - 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
 
 ## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
-- KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。直前の版は `dist/RaceSpectator-rollback-ef32d045-20261227-222944`。
+- KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。その時の控え（`ef32d045`・`703cb9a7`）は KJ の指示で 2026-12-28 に消した。今の控えは `86746b57` の 1 つ。
 - 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
 - 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
 - `RaceAudio.cpp` は 10 ファイルに分けた（2026-12-27、KJ の指示で `master` と GitHub へ反映。配布版は次の反映のとき）。どの関数がどのファイルかは `docs/ue-architecture.md` 2 節。音声の起動オプションも `SimAppOptionTable.inl` の普通の行になり、`SIMAPP_AUDIO` の種類は無くなった。音は 4 場面 × 60 秒で前とサンプル単位で同じ。`Generate` だけは分けると丸めが変わるので、理由を書いて長いまま残した。
