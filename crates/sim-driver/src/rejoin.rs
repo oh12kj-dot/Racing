@@ -1566,8 +1566,8 @@ mod tests {
             // The perceived position is the centre of gravity of the same standing body.
             let p = self_at(
                 &f,
-                s - center_x * yaw.cos(),
-                body_t - center_x * yaw.sin(),
+                s - center_x * yaw.dcos(),
+                body_t - center_x * yaw.dsin(),
                 0.0,
                 yaw - f.trajectory.heading_offset_at(s),
             );
