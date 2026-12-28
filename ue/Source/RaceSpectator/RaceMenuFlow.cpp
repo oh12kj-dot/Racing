@@ -549,7 +549,8 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < FMath::Min<int32>(5, GridFrame.ClassCount); ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P]),
+						Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese)));
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

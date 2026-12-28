@@ -25,6 +25,9 @@ struct FSimRaceInputs
 	bool bFromSetup = false;
 	SimRaceSetupV2 Chosen{};
 	SimRaceConditions Conditions{};
+	// Driver personalities: the drawn people drive with their own abilities (-SimAppPersona).
+	bool bPersona = false;
+	uint64 RosterSeed = 0;
 	bool bWet = false;
 	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;

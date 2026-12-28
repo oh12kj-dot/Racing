@@ -541,6 +541,8 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 	const ERaceClass Class = Host.Run.ClassOf(Car);
 	In.Model = RaceCarPanel::ModelName(Class, Car, Class == ERaceClass::GT3 ? Host.Field.GT3Cockpit.BodyStyle(Car) : INDEX_NONE);
 	In.Driver = RaceRoster::Surname(Car);
+	const FString Type = RaceRoster::PersonaName(Car, Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese), true);
+	if (!Type.IsEmpty()) { In.Driver += TEXT("  / ") + Type; }
 	for (int32 I = 0; I < M.NumRows; ++I)
 	{
 		const FTowerRow& R = M.Rows[I];
