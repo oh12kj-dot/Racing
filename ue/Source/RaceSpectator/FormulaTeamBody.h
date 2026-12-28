@@ -52,6 +52,7 @@ namespace FormulaTeam
         TArray<FSlab> MirroredSlabs;
         FVector MirrorLow, MirrorHigh;
         double MirrorTilt=0.;            // rise per cm outwards
+        bool bDarkMouth=true;            // the tunnel of the sidepod mouth is black up to the lip
         bool bPlainInside=false;         // the inner faces of the wing end plates keep the bare finish
         EFinish FrontInside=Weave;       // ... or, at the front, this colour
         double MirrorSweep=0.;           // forward per cm outwards
@@ -525,7 +526,7 @@ namespace FormulaTeam
                 FVector P=OnKey(At,A,S); P.X+=1.1*FMath::Sin(PI*J/3.); return P; },B.Finish[Weave],true);
             M.Patch(5,60,[&](int32 J,int32 K){ const double A=-2.*PI*K/60.;
                 FKey At=KeyAt(B.PodKeys,Lip.X-Back(S>0. ? A : PI-A)); At.HalfWidth-=1.5; At.Top-=1.5; At.Base+=1.5;
-                return OnKey(Lerp(At,T,J/4.),A,S); },Carbon,true);
+                return OnKey(Lerp(At,T,J/4.),A,S); },B.bDarkMouth ? Inlet : Carbon,true);
             Hull(M,{T,{T.X-2.5,T.HalfWidth,T.Base,T.Top,T.Belt,T.Above,T.Below,T.Centre}},Inlet,1.,40,S);
         }
     }
