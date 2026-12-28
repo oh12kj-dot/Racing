@@ -127,7 +127,10 @@ impl Setup {
         for (i, (model, ds)) in cars.iter().enumerate() {
             let s = w.track().wrap_s(s0 + ds);
             let line = w.racing_line().ok_or("no line")?;
-            let (t, v) = (line.trajectory().t_at(s), 0.9 * line.speed_profile().v_at(s));
+            let (t, v) = (
+                line.trajectory().t_at(s),
+                0.9 * line.speed_profile().v_at(s),
+            );
             let rng = sim_core::rng::driver_rng(&race, VehicleId(i));
             w.spawn_with_driver_rolling(self.car.clone(), s, t, self.manners(*model), rng, v)
                 .map_err(|e| format!("{e:?}"))?;
@@ -201,7 +204,11 @@ fn duel(
     let s0 = lap * (place as f64 + 0.5) / PLACES as f64;
     let v = 0.9 * w.racing_line().ok_or("no line")?.speed_profile().v_at(s0);
     let gap = (gap_s * v).max(setup.car.dimensions.length + 1.0);
-    let step = if attack { -REFERENCE_STEP } else { REFERENCE_STEP };
+    let step = if attack {
+        -REFERENCE_STEP
+    } else {
+        REFERENCE_STEP
+    };
     let other = reference(person, step);
     let cars = if attack {
         [(*person, 0.0), (other, gap)]
@@ -396,8 +403,15 @@ fn main() -> Result<(), AnyError> {
         "cost" => {
             let started = std::time::Instant::now();
             let s = solo(&setup, &people[0], 1)?;
-            println!("solo_s={:.2} laps={:?}", started.elapsed().as_secs_f64(), s.laps);
-            println!("hot_s={} wear={} brakings={}", s.hot_s, s.wear_5_to_8, s.brakings);
+            println!(
+                "solo_s={:.2} laps={:?}",
+                started.elapsed().as_secs_f64(),
+                s.laps
+            );
+            println!(
+                "hot_s={} wear={} brakings={}",
+                s.hot_s, s.wear_5_to_8, s.brakings
+            );
             let started = std::time::Instant::now();
             let d = duel(&setup, &people[0], true, 0, 0.6, 40.0)?;
             println!("duel_s={:.2}", started.elapsed().as_secs_f64());
@@ -405,7 +419,11 @@ fn main() -> Result<(), AnyError> {
         }
         "pilot" => {
             let attack = arg(2)? == "A";
-            let gaps: &[f64] = if attack { &[1.0, 0.6, 0.3] } else { &[0.6, 0.3] };
+            let gaps: &[f64] = if attack {
+                &[1.0, 0.6, 0.3]
+            } else {
+                &[0.6, 0.3]
+            };
             let mut jobs = Vec::new();
             for secs in [40.0, 60.0] {
                 for &gap in gaps {

@@ -59,6 +59,7 @@ fn race(
     seed: u64,
     assets: &Path,
     v2: bool,
+    personas: bool,
 ) -> Result<RaceSession, Box<dyn std::error::Error>> {
     // A trailing C turns on the severe-contact consequence, as the app and collision_eval do.
     let (mode, consequence) = match mode.strip_suffix('C') {
@@ -89,6 +90,7 @@ fn race(
         _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8, with W added for the wet (F5W) and C for the contact consequence (G5C)".into()),
     };
     config.racecraft_v2 = v2;
+    config.personas = personas.then_some(seed);
     if wet {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
@@ -130,7 +132,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A TAG that starts with "v2" drives as the product does (racecraft v2); any other tag drives
     // the old way. "v2m5..." has only the parts of the mask 5.
     let v2 = tag.starts_with("v2");
-    let mut r = race(mode, seed, assets, v2)?;
+    // "v2p..." is the product with driver personalities, the roster drawn from the race seed.
+    let mut r = race(mode, seed, assets, v2, tag.starts_with("v2p"))?;
     if v2 {
         let digits: String = tag
             .strip_prefix("v2m")
