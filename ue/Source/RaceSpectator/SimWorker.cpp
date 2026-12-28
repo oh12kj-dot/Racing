@@ -11,7 +11,7 @@
 FSimWorker::FSimWorker(FSimRaceInputs InInputs, FSimRecording& InRecording)
 	: Inputs(MoveTemp(InInputs))
 	, Recording(InRecording)
-	, FieldFinish(Inputs.Setup.total_laps)
+	, FieldFinish(Inputs.Setup.total_laps, Inputs.bFromSetup)
 {
 }
 
@@ -165,7 +165,7 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
     {
         if (F.Status[C].run_state!=SIM_RUN_RUNNING) { continue; }
         // No dry smoke in rain; the rain renderer follows contact instead.
-        if (!Inputs.CreateWetRace && F.SimTick%SimLockCadence==0 && F.LockCount<SimLockEvents)
+        if (!Inputs.bWet && F.SimTick%SimLockCadence==0 && F.LockCount<SimLockEvents)
         {
             const float Speed=F.Status[C].speed_mps;
             const FVector Direction=SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector();
@@ -288,18 +288,29 @@ int32 FSimWorker::NumPasses() const
 	return Passes.Num();
 }
 
+int32 FSimWorker::CreateRace(SimRace*& Race)
+{
+	const char* const Track = Inputs.TrackJson.c_str();
+	const char* const Spec = Inputs.SpecJson.c_str();
+	const char* const Pit = Inputs.PitJson.c_str();
+	if (Inputs.bFromSetup)
+	{
+		Inputs.Chosen.conditions = &Inputs.Conditions; // the inputs were moved here
+		const int32 Rc = sim_race_create_from_setup(Track, Spec, Pit, &Inputs.Chosen, &Race);
+		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_from_setup"), Rc); }
+		return Rc;
+	}
+	const int32 Rc = Inputs.CreateWetRace ? Inputs.CreateWetRace(Track, Spec, Pit, &Inputs.Setup, 1, &Race)
+		: sim_race_create_with_setup(Track, Spec, Pit, &Inputs.Setup, &Race);
+	if (Rc != SIM_OK) { SetError(Inputs.CreateWetRace ? TEXT("sim_race_create_with_weather") : TEXT("sim_race_create_with_setup"), Rc); }
+	return Rc;
+}
+
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
 	SimRace* Race = nullptr;
-    const int32 Rc = Inputs.CreateWetRace
-        ? Inputs.CreateWetRace(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(), &Inputs.Setup, 1, &Race)
-        : sim_race_create_with_setup(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(), &Inputs.Setup, &Race);
-	if (Rc != SIM_OK)
-	{
-		SetError(Inputs.CreateWetRace ? TEXT("sim_race_create_with_weather") : TEXT("sim_race_create_with_setup"), Rc);
-		return 1;
-	}
+	if (CreateRace(Race) != SIM_OK) { return 1; }
     if (Inputs.EnableContactDamage)
     {
         const int32 DamageRc=Inputs.EnableContactDamage(Race,1);

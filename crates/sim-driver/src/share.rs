@@ -319,6 +319,7 @@ impl SharePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim_math::DetMath;
 
     fn road() -> (Track, Corridor, Trajectory) {
         let track = sim_track::load_track(
@@ -391,7 +392,7 @@ mod tests {
             let turn = |i: usize| {
                 let (a, b) = (legs[i - 1], legs[i]);
                 // Left (towards +t) is positive.
-                (a.z * b.x - a.x * b.z).atan2(a.x * b.x + a.z * b.z)
+                (a.z * b.x - a.x * b.z).datan2(a.x * b.x + a.z * b.z)
             };
             let mut worst = (0.0_f64, 0);
             for i in 1..n - 21 {

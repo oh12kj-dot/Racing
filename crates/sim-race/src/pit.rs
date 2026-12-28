@@ -194,6 +194,26 @@ pub enum PitCallPolicy {
         /// Latest permitted active lap, inclusive.
         last: u32,
     },
+    /// The same window, but a car enters only when its team calls it, once at most. Staying out,
+    /// or failing to stop, is no violation.
+    Optional {
+        /// Earliest permitted active lap.
+        first: u32,
+        /// Latest permitted active lap, inclusive.
+        last: u32,
+    },
+}
+
+impl PitCallPolicy {
+    /// The first and last lap of a stop, for the policies that count laps.
+    pub fn window(self) -> Option<(u32, u32)> {
+        match self {
+            PitCallPolicy::Laps { first, last } | PitCallPolicy::Optional { first, last } => {
+                Some((first, last))
+            }
+            PitCallPolicy::Legacy | PitCallPolicy::Disabled => None,
+        }
+    }
 }
 
 /// Pit race control of a field.
@@ -201,10 +221,13 @@ pub struct PitControl {
     def: PitLaneDef,
     rules: PitRules,
     plan: PitPlan,
-    policy: PitCallPolicy,
+    /// Per car: the classes of a race have their own windows.
+    policy: Vec<PitCallPolicy>,
+    /// Per car: the least time standing in the box [s].
+    min_stationary_s: Vec<f64>,
     anticipate_fast_lane: bool,
     swept_release_forecast: bool,
-    accelerating_pit_traffic: bool,
+    accelerating_pit_traffic: Vec<bool>,
     motion_sample: Option<(u64, Vec<PitCarInput>)>,
     prior_motion: Option<(u64, Vec<PitCarInput>)>,
     advanced_laps: std::collections::BTreeSet<u32>,
@@ -224,10 +247,11 @@ impl PitControl {
             def,
             rules,
             plan,
-            policy: PitCallPolicy::Legacy,
+            policy: vec![PitCallPolicy::Legacy; n],
+            min_stationary_s: vec![rules.min_stationary_s; n],
             anticipate_fast_lane: false,
             swept_release_forecast: false,
-            accelerating_pit_traffic: false,
+            accelerating_pit_traffic: vec![false; n],
             motion_sample: None,
             prior_motion: None,
             advanced_laps: std::collections::BTreeSet::new(),
@@ -265,7 +289,21 @@ impl PitControl {
 
     /// Select the automatic-call policy before the race starts.
     pub fn set_call_policy(&mut self, policy: PitCallPolicy) {
-        self.policy = policy;
+        self.policy.fill(policy);
+    }
+
+    /// The rules of the cars of one class, where the classes differ: the window, the least time
+    /// standing in the box [s], and [`PitControl::set_accelerating_pit_traffic`].
+    pub fn set_class_rules(
+        &mut self,
+        cars: std::ops::Range<usize>,
+        policy: PitCallPolicy,
+        min_stationary_s: f64,
+        accelerating_traffic: bool,
+    ) {
+        self.policy[cars.clone()].fill(policy);
+        self.min_stationary_s[cars.clone()].fill(min_stationary_s);
+        self.accelerating_pit_traffic[cars].fill(accelerating_traffic);
     }
 
     /// Wait for a sufficiently long gap to pull from the box into the fast lane.
@@ -283,7 +321,7 @@ impl PitControl {
 
     /// Use a speed-limited acceleration sweep for Formula fast-lane traffic.
     pub fn set_accelerating_pit_traffic(&mut self, enabled: bool) {
-        self.accelerating_pit_traffic = enabled;
+        self.accelerating_pit_traffic.fill(enabled);
     }
 
     /// Active racing lap when the car first reached the actual pit lane.
@@ -300,7 +338,7 @@ impl PitControl {
     /// are staggered. The last lap remains a hard deadline. This never
     /// changes an active call, requests a second stop, or overrides the gate.
     pub fn advance_for_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
-        let PitCallPolicy::Laps { first, last } = self.policy else {
+        let PitCallPolicy::Laps { first, last } = self.policy[i] else {
             return false;
         };
         if !self.at_call_gate(s)
@@ -319,7 +357,7 @@ impl PitControl {
     /// Accept an independent team's call at the legal gate. The controller still
     /// owns entry, service and release, and the deadline remains the last lap.
     pub fn call_for_team_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
-        let PitCallPolicy::Laps { first, last } = self.policy else {
+        let Some((first, last)) = self.policy.get(i).and_then(|p| p.window()) else {
             return false;
         };
         if !self.at_call_gate(s)
@@ -393,12 +431,18 @@ impl PitControl {
                 let (box_s, _) = self.box_of(i);
                 sim_math::signed_delta_periodic(c.s, box_s, self.length)
             };
+            let policy = self.policy[i];
             let state = self.cars[i].state;
             if c.retired && state != PitState::Done {
                 self.cars[i].state = PitState::Dnf;
                 continue;
             }
+            // An optional call may be passed by on the track beside the lane: no speeding there.
+            let passing_by = state == PitState::Called
+                && matches!(policy, PitCallPolicy::Optional { .. })
+                && self.cars[i].entry_lap.is_none();
             if matches!(state, PitState::Called | PitState::Released)
+                && !passing_by
                 && self.def.in_limit_zone(c.s, self.length)
             {
                 let car = &mut self.cars[i];
@@ -409,7 +453,7 @@ impl PitControl {
             }
             match state {
                 PitState::Out => {
-                    let due = match self.policy {
+                    let due = match policy {
                         PitCallPolicy::Legacy => {
                             t_s >= self.rules.window_open_s
                                 && (c.laps >= self.plan.stop_lap[i]
@@ -426,9 +470,15 @@ impl PitControl {
                                 && (first..=last).contains(&c.laps)
                                 && c.laps >= self.plan.stop_lap[i].clamp(first, last)
                         }
+                        // Only the lap its team named; a missed call is not made up for.
+                        PitCallPolicy::Optional { first, last } => {
+                            running
+                                && (first..=last).contains(&c.laps)
+                                && c.laps == self.plan.stop_lap[i]
+                        }
                     };
                     if due && d_call <= CALL_GATE_M {
-                        if self.policy == PitCallPolicy::Legacy && t_s > self.rules.window_close_s {
+                        if policy == PitCallPolicy::Legacy && t_s > self.rules.window_close_s {
                             self.violations.push((tick, i, PitViolation::MissedWindow));
                         }
                         let car = &mut self.cars[i];
@@ -455,7 +505,7 @@ impl PitControl {
                     {
                         self.cars[i].entry_lap = Some(c.laps);
                     }
-                    if matches!(self.policy, PitCallPolicy::Laps { last, .. } if c.laps > last)
+                    if matches!(policy, PitCallPolicy::Laps { last, .. } if c.laps > last)
                         && self.cars[i].entry_lap.is_none()
                         && running
                     {
@@ -464,9 +514,25 @@ impl PitControl {
                         self.cars[i].state = PitState::Dnf;
                         continue;
                     }
+                    // An optional call is withdrawn once the car, still on the track, is past its box
+                    // or its lap. Until it is in the lane, no rule of the stop applies to it.
+                    if matches!(policy, PitCallPolicy::Optional { .. })
+                        && self.cars[i].entry_lap.is_none()
+                    {
+                        let car = &mut self.cars[i];
+                        let held = paused - car.paused_at_call;
+                        let late = car.called_tick.is_some_and(|k| {
+                            tick.saturating_sub(k).saturating_sub(held) as f64
+                                >= REACH_ZONE_DEADLINE_S * per_s
+                        });
+                        if running && (late || ds > 0.0 || c.laps > self.plan.stop_lap[i]) {
+                            car.state = PitState::Done;
+                        }
+                        continue;
+                    }
                     if self.def.in_limit_zone(c.s, self.length)
                         && self.cars[i].zone_entered.is_none()
-                        && (!matches!(self.policy, PitCallPolicy::Laps { .. }) || actual_lane)
+                        && (policy.window().is_none() || actual_lane)
                     {
                         self.cars[i].zone_entered = Some(tick);
                         self.cars[i].paused_at_zone = paused;
@@ -479,6 +545,10 @@ impl PitControl {
                                 >= REACH_ZONE_DEADLINE_S * per_s
                         })
                     {
+                        if matches!(policy, PitCallPolicy::Optional { .. }) {
+                            car.state = PitState::Done;
+                            continue;
+                        }
                         car.wants_retire = true;
                     }
                     if stopped && in_box {
@@ -494,7 +564,7 @@ impl PitControl {
                     };
                     let car = &self.cars[i];
                     let service_done = c.services_done > car.services_at_call;
-                    let need_s = self.rules.min_stationary_s
+                    let need_s = self.min_stationary_s[i]
                         + if class == BoxClass::OffMark {
                             OFF_MARK_EXTRA_S
                         } else {
@@ -566,7 +636,7 @@ impl PitControl {
                         && d_call > CALL_GATE_M
                         && past_road >= DONE_AFTER_ROAD_M
                     {
-                        if matches!(self.policy, PitCallPolicy::Laps { .. }) && car.stops != 1 {
+                        if matches!(policy, PitCallPolicy::Laps { .. }) && car.stops != 1 {
                             car.wants_retire = true;
                             car.state = PitState::Dnf;
                         } else {
@@ -669,7 +739,7 @@ impl PitControl {
                 let ego_lo = (0.5 * 1.65 * (t - 0.35).max(0.0).powi(2)).min(t * 8.5);
                 let ego_hi = (0.5 * 3.1 * end * end).min(end * 12.0);
                 let other_lo = d + (speed * t - 0.50 * t * t).max(0.0);
-                let other_hi = d + if self.accelerating_pit_traffic
+                let other_hi = d + if self.accelerating_pit_traffic[j]
                     && self.cars[j].state == PitState::Released
                     && d < 0.0
                     && acceleration > 1.0
@@ -727,7 +797,7 @@ impl PitControl {
     /// Sets the lap from which a car is due: a strategist's box call (Phase 6C). The window and
     /// the last call stay as they are.
     pub fn set_stop_lap(&mut self, i: usize, lap: u32) {
-        if self.policy == PitCallPolicy::Legacy {
+        if self.policy[i] == PitCallPolicy::Legacy {
             self.plan.stop_lap[i] = lap;
         }
     }
@@ -899,6 +969,69 @@ mod tests {
         assert_eq!(last.state(0), PitState::Called);
         assert_eq!(last.state(1), PitState::Dnf);
         assert!(last.wants_retire(1));
+    }
+
+    /// An optional stop is called by the team only, missed without a penalty, and withdrawn when
+    /// the car does not make it into the lane on that lap.
+    #[test]
+    fn an_optional_stop_is_never_owed() {
+        let mut c = ctl(3, u32::MAX);
+        c.set_call_policy(PitCallPolicy::Optional { first: 3, last: 5 });
+        assert!(!c.advance_for_strategy(0, 3, 3310.0));
+        assert!(!c.call_for_team_strategy(0, 2, 3310.0));
+        assert!(!c.call_for_team_strategy(0, 6, 3310.0));
+        assert!(c.call_for_team_strategy(0, 4, 3310.0));
+        let at = |lap, s, t| car(lap, s, t, 25.0, 0);
+        // Nobody else is called, on any lap of the window.
+        c.update(
+            100,
+            Some(0),
+            &[at(4, 3310.0, 0.0), at(3, 3310.0, 0.0), at(5, 3310.0, 0.0)],
+        );
+        assert_eq!(c.state(0), PitState::Called);
+        assert_eq!((c.state(1), c.state(2)), (PitState::Out, PitState::Out));
+        // It stays on the track, past every box and the line: the call is gone, the car races on.
+        for k in 0..170u32 {
+            let s = 3310.0 + 5.0 * f64::from(k);
+            let (over, s) = (u32::from(s >= L), s % L);
+            c.update(
+                101 + u64::from(k),
+                Some(0),
+                &[
+                    at(4 + over, s, 0.0),
+                    at(3 + over, s, 0.0),
+                    at(5 + over, s, 0.0),
+                ],
+            );
+            assert_ne!(c.state(0), PitState::Released);
+        }
+        assert_eq!(c.state(0), PitState::Done);
+        assert!((0..3).all(|i| !c.wants_retire(i) && c.stops(i) == 0));
+        assert!(c.violations().is_empty());
+        assert!(!c.is_called(0));
+    }
+
+    /// Held on the entry ramp until the deadline, an optional stop is given up, not the race.
+    #[test]
+    fn an_optional_stop_held_on_the_ramp_is_given_up() {
+        for optional in [true, false] {
+            let mut c = ctl(1, u32::MAX);
+            let (first, last) = (3, 5);
+            c.set_call_policy(if optional {
+                PitCallPolicy::Optional { first, last }
+            } else {
+                PitCallPolicy::Laps { first, last }
+            });
+            assert!(c.call_for_team_strategy(0, 4, 3310.0));
+            c.update(100, Some(0), &[car(4, 3310.0, 0.0, 25.0, 0)]);
+            let ticks = (REACH_ZONE_DEADLINE_S * c.rules.ticks_per_s) as u64;
+            for k in 1..=ticks + 1 {
+                c.update(100 + k, Some(0), &[car(4, 3750.0, 12.0, 0.0, 0)]);
+            }
+            assert!(c.cars[0].entry_lap.is_some() && c.cars[0].zone_entered.is_none());
+            assert_eq!(c.state(0) == PitState::Done, optional);
+            assert_eq!(c.wants_retire(0), !optional);
+        }
     }
 
     #[test]

@@ -12,13 +12,16 @@
   "RaceSpectatorQa.h",
   "RaceSpectatorQa.cpp",
   "RaceQaViews.h",
-  "RaceQaViews.cpp"
+  "RaceQaViews.cpp",
+  "RaceSetupSelfTest.h",
+  "RaceSetupSelfTest.cpp"
  ],
  "may_include_game_mode": [],
  "parts": [
   {"name": "Run", "layer": 0, "file": "RaceRunConfig", "writers": ["Menu", "Qa", "Startup"]},
   {"name": "Reports", "layer": 0, "file": "RaceReports", "writers": ["Run", "Screen", "Playback", "Venue", "Field", "Facts", "IncidentLog", "Cabin", "FreeCam", "Pip", "Drive", "View", "Garage", "Desk", "Replay", "Grid", "Display", "SeriesDesk", "HudDesk", "Menu", "Controls", "Summary", "Qa", "Startup"]},
   {"name": "Screen", "layer": 0, "file": "RaceScreen", "writers": ["Field", "Cabin", "Pip", "Garage", "HudDesk", "Menu", "Controls", "Qa", "Startup"]},
+  {"name": "Setup", "layer": 1, "file": "RaceSetupDesk", "writers": ["Menu", "Qa", "Startup"]},
   {"name": "Playback", "layer": 1, "file": "RacePlayback", "writers": ["Qa", "Startup"]},
   {"name": "Venue", "layer": 1, "file": "RaceVenueStage", "writers": ["Qa", "Startup"]},
   {"name": "Field", "layer": 2, "file": "RaceField", "writers": ["Qa", "Startup"]},

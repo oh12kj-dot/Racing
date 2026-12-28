@@ -4,8 +4,8 @@
 // tested by tools/commentary_tests/. The game mode loads and saves it and draws the drivers from Seed for the whole
 // series (docs/commentary/design-contract-2.md 8).
 // The text format is one line per record, so it is easy to read and to check by hand:
-//   series <seed> <races>
-//   race <index> <laps> <car>:<position>:<grid>:<dnf> ... (24 cars, car ids 1-24)
+//   series <seed> <races> [<cars>]   (cars is written when it is not 24)
+//   race <index> <laps> <car>:<position>:<grid>:<dnf> ... (one per car, car ids from 1)
 //   pair <carA> <carB> <passes A on B> <passes B on A> <contacts>
 
 #include <cstdint>
@@ -33,12 +33,12 @@ namespace RaceSeries
     struct FStore
     {
         uint64_t Seed=0;
-        int32_t Races=0;
+        int32_t Races=0, Cars=MaxCars;
         FRace Race[MaxRaces];
         int32_t Passes[MaxCars][MaxCars]={};   // Passes[a][b]: a passed b, over the series
         int32_t Contacts[MaxCars][MaxCars]={}; // symmetric
 
-        void Reset(uint64_t S) { *this=FStore(); Seed=S; }
+        void Reset(uint64_t S,int32_t N=MaxCars) { *this=FStore(); Seed=S; Cars=N; }
         bool AddRace(const FRace& R) { if(Races>=MaxRaces) return false; Race[Races++]=R; return true; }
         int32_t Points(int32_t Car) const
         {
@@ -76,11 +76,13 @@ namespace RaceSeries
         {
             std::string Out;
             char Buf[64];
-            std::snprintf(Buf,sizeof(Buf),"series %llu %d\n",(unsigned long long)Seed,Races); Out+=Buf;
+            std::snprintf(Buf,sizeof(Buf),"series %llu %d",(unsigned long long)Seed,Races); Out+=Buf;
+            if(Cars!=MaxCars) { std::snprintf(Buf,sizeof(Buf)," %d",Cars); Out+=Buf; }
+            Out+="\n";
             for(int32_t I=0;I<Races;++I)
             {
                 std::snprintf(Buf,sizeof(Buf),"race %d %d",I,Race[I].Laps); Out+=Buf;
-                for(int32_t C=0;C<MaxCars;++C)
+                for(int32_t C=0;C<Cars;++C)
                 { std::snprintf(Buf,sizeof(Buf)," %d:%d:%d:%d",C+1,Race[I].Position[C],Race[I].Grid[C],Race[I].bDnf[C] ? 1 : 0); Out+=Buf; }
                 Out+="\n";
             }
@@ -96,16 +98,22 @@ namespace RaceSeries
             *this=FStore();
             if(!Text) return false;
             unsigned long long S=0; int32_t N=0, Used=0;
-            if(std::sscanf(Text,"series %llu %d\n%n",&S,&N,&Used)!=2 || N<0 || N>MaxRaces) { *this=FStore(); return false; }
+            if(std::sscanf(Text,"series %llu %d%n",&S,&N,&Used)!=2 || N<0 || N>MaxRaces) { *this=FStore(); return false; }
             Seed=S;
             const char* P=Text+Used;
+            if(*P==' ')
+            {
+                if(std::sscanf(P," %d%n",&Cars,&Used)!=1 || Cars<1 || Cars>MaxCars) { *this=FStore(); return false; }
+                P+=Used;
+            }
+            while(*P=='\n' || *P=='\r') ++P;
             for(int32_t I=0;I<N;++I)
             {
                 int32_t Index=0, Laps=0;
                 if(std::sscanf(P,"race %d %d%n",&Index,&Laps,&Used)!=2 || Index!=I) { *this=FStore(); return false; }
                 P+=Used;
                 FRace R; R.Laps=Laps;
-                for(int32_t C=0;C<MaxCars;++C)
+                for(int32_t C=0;C<Cars;++C)
                 {
                     int32_t Car=0, Pos=0, Grid=0, Dnf=0;
                     if(std::sscanf(P," %d:%d:%d:%d%n",&Car,&Pos,&Grid,&Dnf,&Used)!=4 || Car!=C+1) { *this=FStore(); return false; }
@@ -117,7 +125,7 @@ namespace RaceSeries
             int32_t A=0, B=0, PA=0, PB=0, Ct=0;
             while(std::sscanf(P,"pair %d %d %d %d %d%n",&A,&B,&PA,&PB,&Ct,&Used)==5)
             {
-                if(A<1 || B<1 || A>MaxCars || B>MaxCars || A==B) { *this=FStore(); return false; }
+                if(A<1 || B<1 || A>Cars || B>Cars || A==B) { *this=FStore(); return false; }
                 Passes[A-1][B-1]=PA; Passes[B-1][A-1]=PB; Contacts[A-1][B-1]=Contacts[B-1][A-1]=Ct;
                 P+=Used;
                 while(*P=='\n' || *P=='\r') ++P;

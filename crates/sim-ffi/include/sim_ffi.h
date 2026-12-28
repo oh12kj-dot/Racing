@@ -65,8 +65,10 @@
  * `sim_race_surfaces`・`sim_race_create_with_weather`・`sim_race_wheel_brake_slip`・
  * `sim_race_enable_contact_consequence`・`sim_race_contact_power_loss`・
  * `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
+ * レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
+ * `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
  */
-#define SIM_FFI_ABI_VERSION 4
+#define SIM_FFI_ABI_VERSION 5
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -534,6 +536,147 @@ typedef struct SimRaceSetup {
 } SimRaceSetup;
 
 /**
+ * Weather and time of day of a race ([`SimRaceSetupV2::conditions`]).
+ */
+typedef struct SimRaceConditions {
+    /**
+     * `sizeof(SimRaceConditions)`. A later version may append fields.
+     */
+    uint32_t size;
+    /**
+     * 0 dry, 1 light rain.
+     */
+    uint32_t weather;
+    /**
+     * Start time in minutes after midnight, `UINT32_MAX` for the usual light.
+     */
+    uint32_t start_minute;
+    /**
+     * 0.
+     */
+    uint32_t reserved;
+} SimRaceConditions;
+
+/**
+ * The shape of a race (`sim_session::race_setup::RaceSetup`). Zero counts and
+ * `conditions == NULL` are the usual ones.
+ */
+typedef struct SimRaceSetupV2 {
+    /**
+     * `sizeof(SimRaceSetupV2)`. A later version may append fields.
+     */
+    uint32_t size;
+    /**
+     * 0 GT3, 1 Formula, 2 Road Sport, 3 mixed classes.
+     */
+    uint32_t klass;
+    /**
+     * Cars on the grid, 1 to 24.
+     */
+    uint32_t field_size;
+    /**
+     * 0 the usual cars, 1 the older GT3 field of three models, 2 the counts below.
+     */
+    uint32_t lineup;
+    /**
+     * 0 the usual order, 1 shuffled.
+     */
+    uint32_t grid;
+    /**
+     * Racing laps.
+     */
+    uint32_t total_laps;
+    /**
+     * 0 by the race length, 1 none, 2 optional, 3 one mandatory stop.
+     */
+    uint32_t pit;
+    /**
+     * Severe contacts have consequences (`sim_race_enable_contact_consequence`).
+     */
+    uint32_t contact_damage;
+    /**
+     * The race belongs to a series.
+     */
+    uint32_t series;
+    /**
+     * `SIM_ARM_*`. Road Sport has no strategists whatever this says.
+     */
+    uint32_t arm;
+    /**
+     * As [`SimRaceSetup::follow_gap_dr`].
+     */
+    uint32_t follow_gap_dr;
+    /**
+     * As [`SimRaceSetup::follow_gap_geom`].
+     */
+    uint32_t follow_gap_geom;
+    /**
+     * The race seed.
+     */
+    uint64_t seed;
+    /**
+     * Cars of every GT3 model (five used).
+     */
+    uint8_t gt3_counts[8];
+    /**
+     * Cars of every road family (17 used).
+     */
+    uint8_t road_counts[24];
+    /**
+     * Weather and time of day, or null.
+     */
+    const struct SimRaceConditions *conditions;
+} SimRaceSetupV2;
+
+/**
+ * One place on the grid.
+ */
+typedef struct SimFieldSlot {
+    /**
+     * The class of the car: 0 GT3, 1 Formula, 2 Road Sport.
+     */
+    uint32_t klass;
+    /**
+     * GT3 body style, road family, or 0.
+     */
+    uint32_t model;
+} SimFieldSlot;
+
+/**
+ * What a race that can be started comes to ([`sim_race_setup_facts`]).
+ */
+typedef struct SimRaceSetupFacts {
+    /**
+     * 1 no stops, 2 optional, 3 one mandatory stop: `SimRaceSetupV2::pit` with 0 worked out.
+     */
+    uint32_t pit;
+    /**
+     * First lap of the pit window, 0 without stops.
+     */
+    uint32_t window_first;
+    /**
+     * Last lap of the pit window, 0 without stops.
+     */
+    uint32_t window_last;
+    /**
+     * 1 when the tyres wear to suit the race.
+     */
+    uint32_t tyre_wear;
+    /**
+     * 1 when the race has a fuel plan.
+     */
+    uint32_t fuel_plan;
+    /**
+     * 0.
+     */
+    uint32_t reserved;
+    /**
+     * Seconds a recording of the whole race must have room for.
+     */
+    double recording_seconds;
+} SimRaceSetupFacts;
+
+/**
  * 完了した追い抜き 1 件（`RaceSession::passes()` の 1 行）。
  */
 typedef struct SimPassEvent {
@@ -907,6 +1050,63 @@ int32_t sim_race_create_with_weather(const char *track_json,
                                      const struct SimRaceSetup *setup,
                                      uint32_t weather,
                                      struct SimRace **out);
+
+/**
+ * Whether the race can be started: [`SIM_OK`] with `*reason == 0`, or with the number of the
+ * reason why not ([`sim_race_setup_reason`]). `frame_bytes` is the size of one recorded frame
+ * of the caller, 0 to leave the recording out. No race is built.
+ *
+ * # Safety
+ * `setup` is a readable `SimRaceSetupV2` (its `conditions` null or readable); `reason` is writable.
+ */
+
+int32_t sim_race_setup_check(const struct SimRaceSetupV2 *setup,
+                             uint32_t frame_bytes,
+                             uint32_t *reason);
+
+/**
+ * The words for a reason of [`sim_race_setup_check`] (static, NUL-terminated, English);
+ * empty for a number that is no reason.
+ */
+ const char *sim_race_setup_reason(uint32_t reason);
+
+/**
+ * The cars of the grid, pole first, without building the race: the same ones
+ * [`sim_race_create_from_setup`] builds. `cap` / `written` as [`sim_world_body_poses`].
+ *
+ * # Safety
+ * As [`sim_race_setup_check`]; `out` has room for `cap` records, `written` is null or writable.
+ */
+
+int32_t sim_race_setup_field(const struct SimRaceSetupV2 *setup,
+                             struct SimFieldSlot *out,
+                             uint32_t cap,
+                             uint32_t *written);
+
+/**
+ * The pit rule, its window and the length of the recording of `setup`, for the screen and the
+ * recorder. An error where [`sim_race_setup_check`] has a reason.
+ *
+ * # Safety
+ * As [`sim_race_setup_check`]; `out` is writable.
+ */
+ int32_t sim_race_setup_facts(const struct SimRaceSetupV2 *setup, struct SimRaceSetupFacts *out);
+
+/**
+ * Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
+ * of [`sim_race_create_with_weather`]; from 8 laps the tyres wear to suit the race length, from
+ * 10 the fuel does too. `vehicle_spec_json` is the spec the app passes for the
+ * class today (Formula must be `formula_x`, the others must not).
+ *
+ * # Safety
+ * The strings are NUL-terminated; `setup` as [`sim_race_setup_check`]; `out` is writable.
+ */
+
+int32_t sim_race_create_from_setup(const char *track_json,
+                                   const char *vehicle_spec_json,
+                                   const char *pit_json,
+                                   const struct SimRaceSetupV2 *setup,
+                                   struct SimRace **out);
 
 /**
  * Install the optional static venue before the first race tick.

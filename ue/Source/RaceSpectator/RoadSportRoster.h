@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "RaceLineup.h"
 #include "sim_ffi.h"
 
 namespace RoadSportRoster
@@ -24,7 +25,9 @@ namespace RoadSportRoster
 
     static_assert(Zr1==9 && Camaro==10 && Db11==11 && Mc20==12 && Ferrari==13 && McLaren==14 && Lamborghini==15 && Charger==16 && FamilyCount==Charger+1 && FamilyCount==UE_ARRAY_COUNT(DisplayNames) && FamilyCount<32);
     constexpr bool IsFamily(int32 Family) { return Family>=0 && Family<FamilyCount; }
-    inline int32 FamilyBySlot(int32 Slot) { return static_cast<int32>(sim_road_family_for_slot(static_cast<uint32>(Slot))); }
+    // The chosen line-up of this race, or the product's own.
+    inline int32 FamilyBySlot(int32 Slot)
+    { return RaceLineup::IsChosen() ? RaceLineup::ModelOf(Slot) : static_cast<int32>(sim_road_family_for_slot(static_cast<uint32>(Slot))); }
     constexpr bool IsRightHandDrive(int32 Family) { return Family==Civic || Family==Gr86; }
     constexpr bool IsTurbo(int32 Family) {
         return Family==Supra || Family==Z || Family==M2 || Family==Gtr || Family==Civic || Family==Zr1 || Family==Db11 || Family==Mc20 || Family==Ferrari || Family==McLaren;

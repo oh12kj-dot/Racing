@@ -31,6 +31,7 @@ GameMode（`ARaceSpectatorGameMode`）は、部品を作り、決まった順番
 | 0 | `Run` | RaceRunConfig | このレースの条件（クラス、周回、雨、種、時間、台本で動かすか）。始めるときに決めたら、あとは読むだけ |
 | 0 | `Reports` | RaceReports | 計測と報告の材料の入れ物 |
 | 0 | `Screen` | RaceScreen | 画面に出ているウィジェットと、HUD の中身の入れ物 |
+| 1 | `Setup` | RaceSetupDesk | 次のレースの構成。起動のしかたごとにどこから読むか、起動オプションの上書き、保存と 5 つの枠。台本・ガレージ・試乗のレースは、これを使わない |
 | 1 | `Playback` | RacePlayback | 記録とワーカーの持ち主、再生の時計、速さ、一時停止、追い抜きの一覧 |
 | 1 | `Venue` | RaceVenueStage | コースの形、会場、風、場内の画面の板 |
 | 2 | `Field` | RaceField | 車体・運転席・煙・雨・ピットの人を、再生の時刻に合わせる |
@@ -57,8 +58,8 @@ GameMode（`ARaceSpectatorGameMode`）は、部品を作り、決まった順番
 
 どの段からも使ってよい GameMode の窓口は `GetWorld()`、`Camera`、`AppCam`、`RaceAudio`、`Fail()` だけ。
 
-**書いてよいのは持ち主だけ。** ほかの部品は、持ち主の関数を呼んで頼む。例外は 3 つで、`ue-structure.json` の `writers` に書いてある:
-入れ物の 3 部品（`Run`・`Reports`・`Screen`）に決まった部品が書くこと、`Startup` が始める前に入れること、`Qa` が試験のために状態を作ること。
+**書いてよいのは持ち主だけ。** ほかの部品は、持ち主の関数を呼んで頼む。例外は 4 つで、`ue-structure.json` の `writers` に書いてある:
+入れ物の 3 部品（`Run`・`Reports`・`Screen`）に決まった部品が書くこと、`Setup` の構成を開始メニューと構成の画面が変えること、`Startup` が始める前に入れること、`Qa` が試験のために状態を作ること。
 
 **UObject の参照**: 部品に `UPROPERTY` は置けない。強い参照が要る物は GameMode に置く（今は `Camera` と `AppCam`）。部品は `TWeakObjectPtr` か、レベルが持つアクターだけを持つ。
 `TStrongObjectPtr` で握るときは、外側（Outer）を GameMode やレベルにしない。握ったままレベルを開き直すと「Fatal World Leaks」で落ちる（雨の水滴で実際に起きた。一時パッケージ `GetTransientPackage()` を外側にする）。

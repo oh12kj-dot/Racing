@@ -20,14 +20,18 @@ public:
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
 	bool DecideRace(uint32 MenuLaps, FRacePlan& Plan);
+	void DecideFromSetup(FRacePlan& Plan);
+	void DecideFromOptions(uint32 MenuLaps, FRacePlan& Plan);
 	bool ReadScript();
 	bool ReadReportOptions();
 	bool LoadSimulation();
 	bool FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs);
+	bool FillFromSetup(const FRacePlan& Plan, FSimRaceInputs& Inputs);
+	bool FillFromOptions(FRacePlan& Plan, FSimRaceInputs& Inputs);
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
 	void ResetViews();
-	void DrawNames(uint32 MenuLaps);
+	void DrawNames();
 	void StartRaceAudio();
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
@@ -35,6 +39,8 @@ public:
 	void ReadCommandLine();
 	void ReadGarageTravel();
 	bool WantsStartMenu() const;
+	/** Finds out how the app was started and opens the setup that goes with it. False: Fail() has been called. */
+	bool OpenSetup();
 	// Cameras and director (M4).
 	/** Circuit, venue, pit crew, rigs, cameras and map, in this order. False: Fail() has been called. */
 	bool SetupTrackAndRigs();
