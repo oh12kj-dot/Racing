@@ -1,4 +1,5 @@
 #include "RaceHudDesk.h"
+#include "Algo/StableSort.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -226,16 +227,41 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
 			}
 		}
 	}
-	if (RaceLineup::IsMixed())
-	{
-		int32 Places[3] = {};
-		for (int32 I = 0; I < Row; ++I)
-		{
-			M.Rows[I].Class = static_cast<int32>(Host.Run.ClassOf(M.Rows[I].Car));
-			M.Rows[I].ClassPos = ++Places[M.Rows[I].Class];
-		}
-	}
+	if (RaceLineup::IsMixed()) { PlaceClasses(FrameIdx, bFinal, MakeArrayView(&M.Rows[0], Row)); }
 	return Row;
+}
+
+void FRaceHudDesk::PlaceClasses(int64 FrameIdx, bool bFinal, TArrayView<FTowerRow> Rows) const
+{
+	const auto Flagged = [this, FrameIdx](const FTowerRow& R) { return Host.Facts.FlagFrame[R.Car] >= 0 && Host.Facts.FlagFrame[R.Car] <= FrameIdx; };
+	if (bFinal)
+	{
+		// The flag falls for the fastest class. The leader of the other may have to do one more lap, while cars that it leads
+		// take the flag before it: a car still running with as many laps as a flagged one is in front of it.
+		const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
+		const auto Laps = [&](const FTowerRow& R)
+		{
+			const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
+			return Flagged(R) ? static_cast<int32>(Host.Facts.FlagLaps[R.Car]) : !S || S->run_state != SIM_RUN_RUNNING ? -1 : static_cast<int32>(S->laps);
+		};
+		Algo::StableSort(Rows, [&](const FTowerRow& A, const FTowerRow& B)
+		{
+			const int32 LapsA = Laps(A), LapsB = Laps(B);
+			return LapsA != LapsB ? LapsA > LapsB : !Flagged(A) && Flagged(B);
+		});
+	}
+	int32 Places[3] = {};
+	bool bWon[3] = {};
+	for (int32 I = 0; I < Rows.Num(); ++I)
+	{
+		FTowerRow& R = Rows[I];
+		R.Class = static_cast<int32>(Host.Run.ClassOf(R.Car));
+		R.ClassPos = ++Places[R.Class];
+		if (!bFinal) { continue; }
+		R.Pos = FString::Printf(TEXT("%d"), I + 1);
+		if (R.ClassPos == 1) { bWon[R.Class] = Flagged(R); }
+		if (!bWon[R.Class]) { R.Gap.Reset(); R.Interval.Reset(); } // not known before the class has its winner
+	}
 }
 
 void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)

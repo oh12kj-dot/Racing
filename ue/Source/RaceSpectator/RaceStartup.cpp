@@ -427,6 +427,11 @@ bool FRaceStartup::LoadSimulation()
 		Host.Fail(FString::Printf(TEXT("cannot load %s"), *SimLibrary::Path()), 3);
 		return false;
 	}
+	if (sim_ffi_abi_version() != SIM_FFI_ABI_VERSION)
+	{
+		Host.Fail(FString::Printf(TEXT("%s is of another version (%u, not %u)"), *SimLibrary::Path(), sim_ffi_abi_version(), SIM_FFI_ABI_VERSION), 3);
+		return false;
+	}
 	return true;
 }
 

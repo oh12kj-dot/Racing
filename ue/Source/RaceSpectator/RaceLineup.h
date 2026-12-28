@@ -27,11 +27,15 @@ namespace RaceLineup
 		for (int32 Slot = 0; Slot < SimMaxCars; ++Slot) { if (ClassOf(Slot, RaceClass) == Class) { Slots |= 1u << Slot; } }
 		return Slots;
 	}
-	/** The place of every car in its own class, by slot: Order is the running order. One class: the places themselves. */
-	inline void ClassPlaces(TConstArrayView<uint32> Order, int32 (&Places)[SimMaxCars])
+	/** The car that stops in a pit box: the box of its own number, except beside Formula cars, which take the boxes from
+	 *  the pit exit back while the others take the first ones (formula_pair_box in crates/sim-session/src/mixed.rs).
+	 *  INDEX_NONE for a box without a car in such a race. */
+	inline int32 CarOfBox(int32 Box)
 	{
-		int32 Count[3] = {};
-		for (int32& P : Places) { P = 0; }
-		for (const uint32 Car : Order) { if (Car < uint32(SimMaxCars)) { Places[Car] = ++Count[int32(ClassOf(Car, ERaceClass::GT3))]; } }
+		if (!IsMixed() || Classes[0] != ERaceClass::Formula) { return Box; }
+		int32 Formulas = 0;
+		for (const ERaceClass Class : Classes) { Formulas += Class == ERaceClass::Formula; }
+		if (SimMaxCars - 1 - Box < Formulas) { return SimMaxCars - 1 - Box; }
+		return Formulas + Box < Num() ? Formulas + Box : INDEX_NONE;
 	}
 }

@@ -2098,6 +2098,7 @@ pub mod ffi {
             conditions,
             series: flag("series", v.series)?,
             mix: match v.mix {
+                _ if v.klass != 3 => sim_session::mixed::MixPair::default(),
                 0 => sim_session::mixed::MixPair::Gt3Road,
                 1 => sim_session::mixed::MixPair::FormulaGt3,
                 2 => sim_session::mixed::MixPair::FormulaRoad,

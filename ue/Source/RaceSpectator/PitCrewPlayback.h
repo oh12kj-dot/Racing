@@ -42,7 +42,7 @@ private:
         bool bBuilt=false;
     };
     bool bSingleSeater=false, bFixedProbe=false, bRoadSport=false, bPeople=true;
-    uint32 Served=MAX_uint32; // cars by bit; the box of a car has its number
+    uint32 Served=MAX_uint32; // cars by bit; for the car of a box see RaceLineup::CarOfBox
     bool Serves(int32 Car) const { return Car>=0 && Car<Cars && (Served>>Car&1u)!=0; }
     struct FProbeWorker
     {

@@ -72,7 +72,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
             {
                 for(int32 Bay=0;Bay<BoxCount;++Bay)
                 {
-                    if(!Serves(Bay)) continue;
+                    if(!Serves(RaceLineup::CarOfBox(Bay))) continue;
                     auto& Signal=FormulaSignals[Bay];
                     const double S=BoxFirst+Bay*BoxSpacing+3.20;
                     const FVector Centre=Track.ToUe(S,BoxT);
@@ -95,7 +95,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
             if(bRoadSport)
                 for(int32 Bay=0;Bay<BoxCount;++Bay)
                 {
-                    if(!Serves(Bay)) continue;
+                    if(!Serves(RaceLineup::CarOfBox(Bay))) continue;
                     for(int32 Side=0;Side<2;++Side)
                     {
                         RoadLifts[Bay].Rails[Side]=BuildProp(Actor,Mat,18);
@@ -107,7 +107,8 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
                     const FVector Fwd=Flat(Track.ToUe(S+1.,BoxT)-Track.ToUe(S-1.,BoxT));
                     const FVector Center=Track.ToUe(S,BoxT);
                     const FVector Left=Flat(Track.ToUe(S,BoxT+1.)-Center);
-                    const FVector Origin=Center-Fwd*((RoadDimensions[Bay].FrontFraction-.5)*RoadDimensions[Bay].Wheelbase);
+                    const auto& Road=RoadDimensions[RaceLineup::CarOfBox(Bay)];
+                    const FVector Origin=Center-Fwd*((Road.FrontFraction-.5)*Road.Wheelbase);
                     SetRoadLift(Bay,Origin,Fwd,Left,0.,0.);
                 }
             if(!bPeople) return true;

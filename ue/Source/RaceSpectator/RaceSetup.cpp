@@ -224,8 +224,9 @@ SimRaceSetupV2 RaceSetupRules::Native(const FRaceSetup& Setup, uint64 Seed, SimR
 	Out.follow_gap_dr = Out.follow_gap_geom = 1;
 	Out.seed = Seed;
 	static_assert(FRaceSetup::GT3Models <= UE_ARRAY_COUNT(Out.gt3_counts) && FRaceSetup::RoadModels <= UE_ARRAY_COUNT(Out.road_counts));
-	FMemory::Memcpy(Out.gt3_counts, Setup.GT3Counts, FRaceSetup::GT3Models);
-	FMemory::Memcpy(Out.road_counts, Setup.RoadCounts, FRaceSetup::RoadModels);
+	// Counts of a class that does not race are kept on the screen, but are not part of this race.
+	if (Setup.Has(ERaceClass::GT3)) { FMemory::Memcpy(Out.gt3_counts, Setup.GT3Counts, FRaceSetup::GT3Models); }
+	if (Setup.Has(ERaceClass::Road)) { FMemory::Memcpy(Out.road_counts, Setup.RoadCounts, FRaceSetup::RoadModels); }
 	Out.conditions = &Conditions;
 	return Out;
 }
@@ -281,7 +282,9 @@ void RaceSetupRules::Fit(FRaceSetup& Setup, const FRaceSetup& Before)
 {
 	Setup.FitToClass();
 	if (Setup.LineUp != FRaceSetup::ByModel) { return; }
-	const bool bOthers = Setup.Class != Before.Class || (Setup.Class == FRaceSetup::Mixed && Setup.Mix != Before.Mix);
+	// Between two single classes each keeps its own counts, also unfinished ones.
+	const bool bOthers = (Setup.Class == FRaceSetup::Mixed || Before.Class == FRaceSetup::Mixed)
+		&& (Setup.Class != Before.Class || Setup.Mix != Before.Mix);
 	if (bOthers && Reason(Setup) == CountsDoNotAddUp) { for (int32 I = 0; I < Setup.NumModels(); ++I) { Setup.Count(I) = 0; } }
 	FillCounts(Setup);
 }

@@ -17,6 +17,7 @@ use sim_race::{GridSpec, PitPlan, RaceControl, RaceState, StrategyAi, StrategyCo
 use sim_track::surface::SurfaceCondition;
 use sim_track::{Track, TrackIoError};
 use sim_vehicle::VehicleParams;
+use std::cmp::Reverse;
 use std::ops::Range;
 
 /// Which two classes meet.
@@ -488,11 +489,23 @@ impl RaceSession {
     }
 
     /// Place in its own class of every car: the order of [`RaceSession::classification`] with the
-    /// other class left out. The place itself for a race of one class.
+    /// other class left out. The place itself for a race of one class. The flag falls for the faster
+    /// class: a car still running with as many laps as a flagged one of its class is in front of it.
     pub fn class_positions(&self) -> Vec<u32> {
         let mut place = vec![0; self.cars()];
         let mut count = [0; 2];
-        for car in self.classification() {
+        let mut order = self.classification();
+        if self.classes.len() > 1 {
+            order.sort_by_key(|&car| match self.checker_crossing(car) {
+                Some((laps, _)) => (false, Reverse(laps), true),
+                None => {
+                    let out = self.rc.is_retired(car);
+                    let laps = self.world.vehicles()[car].laps_completed;
+                    (out, Reverse(if out { 0 } else { laps }), false)
+                }
+            });
+        }
+        for car in order {
             let k = usize::from(self.classes.get(1).is_some_and(|p| p.cars.contains(&car)));
             count[k] += 1;
             place[car] = count[k];
