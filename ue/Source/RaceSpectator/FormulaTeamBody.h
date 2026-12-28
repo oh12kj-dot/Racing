@@ -61,6 +61,7 @@ namespace FormulaTeam
         TArray<FArea> Areas;
         TArray<FGap> Gaps;
         double NumberX; FColor NumberInk;
+        FColor PlateInk=FormulaArt::White; double PlateNumberZ=81.; // the number on the rear wing plate
     };
 
     // Monotone cubic through (X, V); X rises or falls all the way.
@@ -651,18 +652,19 @@ namespace FormulaTeam
     {
         const uint8 Digits[]={0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f};
         const FVector2D Points[]={{-3,-6},{3,-6},{3,0},{3,6},{-3,6},{-3,0}};
-        const double PlateY=B.RearPlate[B.RearPlate.Num()-1].Y+.47;
+        const auto& Plates=B.RearPlate;
+        const auto PlateY=[&](double Z){ return Curve(Plates.Num(),[&](int32 K){return Plates[K].Z;},[&](int32 K){return Plates[K].Y;},Z)+.6; }; // clear of the plate, half as thick as .42
         for(int32 D=0;D<(ID>9?2:1);++D)
         {
             const double Offset=ID<10 ? 0. : D ? 4.2 : -4.2;
             const int32 N=ID>9 && !D ? ID/10 : ID%10;
             const auto OnNose=[&](int32 J){ const double X=B.NumberX-Points[J].Y, Y=-Points[J].X-Offset; return FVector(X,Y,TopAt(B.NoseKeys,X,Y)); };
-            const auto OnPlate=[&](int32 J,double S){ const double H=-Points[J].Y, W=Points[J].X+Offset; return FVector(-222.+S*1.21*W,S*PlateY,81.+H*1.1); };
+            const auto OnPlate=[&](int32 J,double S){ const double H=-Points[J].Y, W=Points[J].X+Offset, Z=B.PlateNumberZ+H*1.1; return FVector(-222.+S*1.21*W,S*PlateY(Z),Z); };
             for(int32 J=0;J<7;++J) if(Digits[N]&(1<<J))
             {
                 const int32 L=J==6?5:J, R=J==6?2:(J+1)%6;
                 M.Rod(OnNose(L),OnNose(R),1.05,B.NumberInk,9,.35);
-                for(double S:{-1.,1.}) M.Line(OnPlate(L,S),OnPlate(R,S),S*FormulaArt::Y,2.3,FormulaArt::White);
+                for(double S:{-1.,1.}) M.Line(OnPlate(L,S),OnPlate(R,S),S*FormulaArt::Y,2.3,B.PlateInk);
             }
         }
     }

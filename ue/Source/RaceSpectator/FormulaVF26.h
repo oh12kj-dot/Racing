@@ -138,7 +138,7 @@ namespace FormulaTeam
             B.MirrorBody=Weave; B.MirrorTop=Weave;
             B.PipeRoot=FVector(-150,0,58.4); B.Exhaust=FVector(-179,0,57.6);
             VF26Hulls(B); VF26Wings(B); VF26Parts(B); VF26Paint(B);
-            B.NumberX=157; B.NumberInk=FColor(28,30,38,110);
+            B.NumberX=157; B.NumberInk=FColor(28,30,38,110); B.PlateInk=B.NumberInk;
             return B;
         }();
         return Table;

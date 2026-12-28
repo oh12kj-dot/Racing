@@ -26,8 +26,75 @@
 | 20・21 | Cadillac | MAC-26 |
 | 22・23 | AX-26（架空のまま） | — |
 
-- 写真を集めてあるのは Mercedes だけ（下の一覧）。ほかの10チームの写真は、作業する AI が MEASURE-F1.md の11.2 に従って集め、このファイルと references-f1.json に足す。
+- Mercedes の写真は下の「輪郭の基準」以降、ほかの10チームの写真は次の表。測った記録はチームごとに [measurements/](measurements/) にある。
 - チーム名・車名・チームの基本の配色・チームのロゴを付ける。スポンサーのロゴと文字、実在のドライバー名は付けない。下の「写真の扱い」の「塗装はまねない」は、置き換え前の決まり。置き換え後は MEASURE-F1.md の11.3 に従う。
+
+## Mercedes 以外の10チームの写真（2026-12-28）
+
+すべて Wikimedia Commons。写真はリポジトリに入れない（手元の `target/car-references/f1/<チーム>/`）。横の写真は真横から side で5〜16度、s2 で17〜28度ずれているので、縮尺だけで比べず、カメラを解いてから輪郭の基準に使った。`h` は形と塗りを決めた後に初めて開いた検証用。
+
+| チーム | id | 向き | 写真 | 撮影 | 焦点距離 mm | 使い方 | 翼（前／後ろ） |
+|---|---|---|---|---|---|---|---|
+| McLaren | side | 真横に近い | [FIA F1 Austria 2026 Nr. 1 Norris (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(3).jpg>) | 2026-06-26 オーストリアGP | 236 | 測定 | 分からない／開いている |
+| McLaren | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 81 Piastri (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| McLaren | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 1 Norris (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／開いている |
+| McLaren | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 1 Norris (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| McLaren | h | 検証用 | [FIA F1 Austria 2026 Nr. 81 Piastri (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| McLaren | b1 | イギリスGP の写真 | [Oscar Pastry Mclaren F1 Car (55383927484).jpg](<https://commons.wikimedia.org/wiki/File:Oscar_Pastry_Mclaren_F1_Car_(55383927484).jpg>) | 2026-07-04 イギリスGP | 210 | 測定 | 分からない／閉じている |
+| McLaren | b2 | イギリスGP の写真 | [Lando Norris Mclaren F1 (55383927449).jpg](<https://commons.wikimedia.org/wiki/File:Lando_Norris_Mclaren_F1_(55383927449).jpg>) | 2026-07-04 イギリスGP | 165 | 見ただけ | —／— |
+| McLaren | s3 |  | [FIA F1 Austria 2026 Nr. 81 Piastri (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(3).jpg>) | 2026-06-26 オーストリアGP | 248 | 見ただけ | —／— |
+| Red Bull Racing | side | 真横に近い | [FIA F1 Austria 2026 Nr. 3 Verstappen (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(3).jpg>) | 2026-06-26 オーストリアGP | 236 | 測定 | 分からない／開いている |
+| Red Bull Racing | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 6 Hadjar (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._6_Hadjar_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| Red Bull Racing | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 3 Verstappen (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／開いている |
+| Red Bull Racing | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 3 Verstappen (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Red Bull Racing | h | 検証用 | [FIA F1 Austria 2026 Nr. 6 Hadjar (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._6_Hadjar_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Red Bull Racing | b1 | イギリスGP の写真 | [Red Bull F1 Car (55383927464).jpg](<https://commons.wikimedia.org/wiki/File:Red_Bull_F1_Car_(55383927464).jpg>) | 2026-07-04 イギリスGP | 180 | 測定 | 分からない／閉じている |
+| Ferrari | side | 真横に近い | [FIA F1 Austria 2026 Nr. 44 Hamilton (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(3).jpg>) | 2026-06-26 オーストリアGP | 259 | 測定 | 分からない／開いている |
+| Ferrari | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 44 Hamilton (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| Ferrari | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 44 Hamilton (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Ferrari | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 16 Leclerc (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._16_Leclerc_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Ferrari | h | 検証用 | [FIA F1 Austria 2026 Nr. 38 Beganovic (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._38_Beganovic_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Ferrari | b1 | イギリスGP の写真 | [Charles Leclerc Ferrari (55383927244).jpg](<https://commons.wikimedia.org/wiki/File:Charles_Leclerc_Ferrari_(55383927244).jpg>) | 2026-07-03 イギリスGP | 200 | 測定 | 分からない／閉じている |
+| Williams | side | 真横に近い | [FIA F1 Austria 2026 Nr. 55 Sainz (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._55_Sainz_(3).jpg>) | 2026-06-26 オーストリアGP | 225 | 測定 | 分からない／開いている |
+| Williams | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 23 Albon (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._23_Albon_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| Williams | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 23 Albon (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._23_Albon_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Williams | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 55 Sainz (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._55_Sainz_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Williams | h | 検証用 | [FIA F1 Austria 2026 Nr. 46 Browning (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._46_Browning_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Williams | b1 | イギリスGP の写真 | [British Grand Prix 2026 Silverstone (55382810422).jpg](<https://commons.wikimedia.org/wiki/File:British_Grand_Prix_2026_Silverstone_(55382810422).jpg>) | 2026-07-03 イギリスGP | 240 | 見ただけ | 分からない／分からない |
+| Racing Bulls | side | 真横に近い | [FIA F1 Austria 2026 Nr. 30 Lawson (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._30_Lawson_(3).jpg>) | 2026-06-26 オーストリアGP | 236 | 測定 | 分からない／開いている |
+| Racing Bulls | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 41 Lindblad (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._41_Lindblad_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| Racing Bulls | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 41 Lindblad (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._41_Lindblad_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Racing Bulls | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 30 Lawson (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._30_Lawson_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／分からない |
+| Racing Bulls | h | 検証用 | [FIA F1 Austria 2026 Nr. 90 Iwasa (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._90_Iwasa_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Aston Martin | side | 真横に近い | [FIA F1 Austria 2026 Nr. 14 Alonso (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._14_Alonso_(3).jpg>) | 2026-06-26 オーストリアGP | 225 | 測定 | 分からない／開いている |
+| Aston Martin | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 34 Crawford (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._34_Crawford_(1).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 分からない／開いている |
+| Aston Martin | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 34 Crawford (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._34_Crawford_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Aston Martin | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 18 Stroll (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._18_Stroll_(4).jpg>) | 2026-06-26 オーストリアGP | 359 | 測定 | 閉じている／閉じている |
+| Aston Martin | h | 検証用 | [FIA F1 Austria 2026 Nr. 14 Alonso (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._14_Alonso_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Aston Martin | b1 | イギリスGP の写真 | [Aston Martin F1 Car (55382810627).jpg](<https://commons.wikimedia.org/wiki/File:Aston_Martin_F1_Car_(55382810627).jpg>) | 2026-07-04 イギリスGP | 135 | 測定 | 分からない／閉じている |
+| Haas | side | 真横に近い | [FIA F1 Austria 2026 Nr. 31 Ocon (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._31_Ocon_(3).jpg>) | 2026-06-26 オーストリアGP | 259 | 測定 | 分からない／開いている |
+| Haas | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 87 Bearman (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._87_Bearman_(1).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 分からない／開いている |
+| Haas | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 87 Bearman (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._87_Bearman_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Haas | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 31 Ocon (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._31_Ocon_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Haas | h | 検証用 | [FIA F1 Austria 2026 Nr. 50 Hirakawa (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._50_Hirakawa_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Haas | b1 | イギリスGP の写真 | [Ollie Bearman HAAS F1 (55382810617).jpg](<https://commons.wikimedia.org/wiki/File:Ollie_Bearman_HAAS_F1_(55382810617).jpg>) | 2026-07-04 イギリスGP | 140 | 測定 | 分からない／閉じている |
+| Audi | side | 真横に近い | [FIA F1 Austria 2026 Nr. 5 Bortoleto (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._5_Bortoleto_(3).jpg>) | 2026-06-26 オーストリアGP | 236 | 測定 | 分からない／開いている |
+| Audi | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 97 Aron (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._97_Aron_(1).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 分からない／開いている |
+| Audi | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 97 Aron (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._97_Aron_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Audi | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 27 Hülkenberg (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._27_Hülkenberg_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Audi | h | 検証用 | [FIA F1 Austria 2026 Nr. 27 Hülkenberg (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._27_Hülkenberg_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Audi | b1 | イギリスGP の写真 | [Gabriel Bortoleto British Grand Prix 2026.jpg](<https://commons.wikimedia.org/wiki/File:Gabriel_Bortoleto_British_Grand_Prix_2026.jpg>) |  ? | 0 | 見ただけ | —／— |
+| Alpine | side | 真横に近い | [FIA F1 Austria 2026 Nr. 43 Colapinto (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(3).jpg>) | 2026-06-26 オーストリアGP | 248 | 測定 | 分からない／開いている |
+| Alpine | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 10 Gasly (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(1).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 分からない／開いている |
+| Alpine | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 43 Colapinto (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Alpine | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 10 Gasly (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Alpine | h | 検証用 | [FIA F1 Austria 2026 Nr. 10 Gasly (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 検証だけ | —／— |
+| Cadillac | side | 真横に近い | [FIA F1 Austria 2026 Nr. 11 Perez (3).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(3).jpg>) | 2026-06-26 オーストリアGP | 270 | 測定 | 分からない／開いている |
+| Cadillac | s2 | 横（確かめ用） | [FIA F1 Austria 2026 Nr. 11 Perez (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 測定 | 分からない／開いている |
+| Cadillac | f2 | 斜め前 | [FIA F1 Austria 2026 Nr. 77 Bottas (2).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._77_Bottas_(2).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Cadillac | f4 | 斜め前（正面寄り） | [FIA F1 Austria 2026 Nr. 11 Perez (4).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(4).jpg>) | 2026-06-26 オーストリアGP | 400 | 測定 | 閉じている／閉じている |
+| Cadillac | h | 検証用 | [FIA F1 Austria 2026 Nr. 77 Bottas (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._77_Bottas_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 検証だけ | 分からない／開いている |
+| Cadillac | b1 | イギリスGP の写真 | [British Grand Prix 2026 Silverstone (55383877853).jpg](<https://commons.wikimedia.org/wiki/File:British_Grand_Prix_2026_Silverstone_(55383877853).jpg>) | 2026-07-03 イギリスGP | 210 | 見ただけ | —／— |
 
 ## ゲーム内の F1 の車
 
@@ -83,7 +150,7 @@
 
 | 視点 | 分類 | 写真 | 撮影 | 理由・注意 |
 |---|---|---|---|---|
-| 真横 | **輪郭の基準に使える** | [Wikimedia Commons「FIA F1 Austria 2026 Nr. 63 Russell (3).jpg」](https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(3).jpg)（撮影 Lukas Raich、CC BY-SA 4.0） | 2026-06-26 17:17（オーストリアGP の金曜）、Canon EOS R5、300 mm、7567×3784 px | 走行中を真横から超望遠で撮っていて、車全体が切れずに写っている。車は左向き（右側面）。少し高い位置からで、フロアの上面がわずかに見える。ブレはない。翼の開閉は使う前に確かめる。 |
+| 真横 | **輪郭の基準に使える** | [Wikimedia Commons「FIA F1 Austria 2026 Nr. 63 Russell (3).jpg」](https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(3).jpg)（撮影 Lukas Raich、CC BY-SA 4.0） | 2026-06-26 17:17（オーストリアGP の金曜）、Canon EOS R5、300 mm、7567×3784 px | 走行中を真横から超望遠で撮っていて、車全体が切れずに写っている。車は左向き（左側面）。少し高い位置からで、フロアの上面がわずかに見える。ブレはない。翼の開閉は使う前に確かめる。 |
 | 正面 | 見つからなかった | — | — | オーストリア・イギリスGP の W17 を正面から撮った写真は見つからなかった。いちばん近いのは斜め前の f1_x06（正面から30度ほど）。 |
 | 真後ろ | 見つからなかった | — | — | 同じく見つからなかった。 |
 

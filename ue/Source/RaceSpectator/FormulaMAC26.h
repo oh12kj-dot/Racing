@@ -146,7 +146,7 @@ namespace FormulaTeam
             B.MirrorBody=Main; B.MirrorTop=Main;
             B.PipeRoot=FVector(-150,0,58.4); B.Exhaust=FVector(-181,0,58.5);
             MAC26Hulls(B); MAC26Wings(B); MAC26Parts(B); MAC26Paint(B);
-            B.NumberX=150; B.NumberInk=FColor(24,26,34,110);
+            B.NumberX=150; B.NumberInk=FColor(24,26,34,110); B.PlateInk=B.NumberInk; B.PlateNumberZ=78.5;
             return B;
         }();
         return Table;

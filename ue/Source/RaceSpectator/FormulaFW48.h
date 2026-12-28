@@ -118,9 +118,9 @@ namespace FormulaTeam
         static const FTeamBody Table=[]
         {
             FTeamBody B;
-            B.Finish[Main]=FColor(0,108,196,74); B.Finish[Accent]=FColor(78,165,228,74); B.Finish[Dark]=FColor(20,21,24,62);
-            B.Finish[Weave]=FColor(30,32,36,190); B.Finish[Black]=FColor(8,10,14,235); B.Finish[Pattern]=FColor(196,136,14,74);
-            B.Finish[Extra]=FColor(228,230,234,74); B.Finish[Extra2]=FColor(32,38,150,74);
+            B.Finish[Main]=FColor(5,94,200,74); B.Finish[Accent]=FColor(66,147,235,74); B.Finish[Dark]=FColor(20,21,24,62);
+            B.Finish[Weave]=FColor(30,32,36,190); B.Finish[Black]=FColor(8,10,14,235); B.Finish[Pattern]=FColor(140,90,14,74);
+            B.Finish[Extra]=FColor(228,230,234,74); B.Finish[Extra2]=FColor(44,80,166,74);
             B.Cockpit=FVector(25.5,0,8);
             B.bPlainInside=true;
             B.FinRake=3.9;
@@ -130,7 +130,7 @@ namespace FormulaTeam
             B.MirrorBody=Accent; B.MirrorTop=Accent;
             B.PipeRoot=FVector(-155,0,57); B.Exhaust=FVector(-184.9,0,58.1);
             FW48Hulls(B); FW48Wings(B); FW48Parts(B); FW48Paint(B);
-            B.NumberX=165; B.NumberInk=FColor(226,228,232,110);
+            B.NumberX=165; B.NumberInk=FColor(226,228,232,110); B.PlateNumberZ=86.;
             return B;
         }();
         return Table;

@@ -1,6 +1,6 @@
 {
  "schema": "car-references/v2",
- "updated": "2026-12-21",
+ "updated": "2026-12-28",
  "classes": {
   "outline": "輪郭の基準に使える：真横・正面・真後ろからでゆがみが少なく、車の端が切れておらず、望遠で撮っていて、年式・仕様（レース）が対象と同じ。形（シルエット）合わせに使ってよい。",
   "detail": "細部確認だけ：角度・レンズで輪郭の基準にはならない。部品の配置や有無の確認にだけ使う。",
@@ -86,7 +86,7 @@
     "side": {
      "class": "outline",
      "class_ja": "輪郭の基準に使える",
-     "reason": "走行中を真横から 300 mm の超望遠で撮っていて、車全体が切れずに写っている。ブレがない。車は左向き（右側面）。少し高い位置からで、フロアの上面がわずかに見える。",
+     "reason": "走行中を真横から 300 mm の超望遠で撮っていて、車全体が切れずに写っている。ブレがない。車は左向き（左側面）。少し高い位置からで、フロアの上面がわずかに見える。",
      "source": "Wikimedia Commons（撮影 Lukas Raich、CC BY-SA 4.0）",
      "source_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(3).jpg",
      "photo": "FIA F1 Austria 2026 Nr. 63 Russell (3).jpg（Original file、7567×3784 px）",
@@ -334,6 +334,1066 @@
     }
    ],
    "team_id": "mercedes"
+  },
+  {
+   "id": "mclaren",
+   "team_id": "mclaren",
+   "name": "McLaren MCL40",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/mclaren/",
+   "photos": [
+    {
+     "id": "mclaren_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(3).jpg",
+     "taken": "2026:06:26 17:09:21",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "236",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/mclaren/side.jpg"
+    },
+    {
+     "id": "mclaren_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(1).jpg",
+     "taken": "2026:06:26 13:52:54",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/mclaren/s2.jpg"
+    },
+    {
+     "id": "mclaren_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(2).jpg",
+     "taken": "2026:06:26 14:28:15",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/mclaren/f2.jpg"
+    },
+    {
+     "id": "mclaren_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._1_Norris_(4).jpg",
+     "taken": "2026:06:26 17:03:57",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/mclaren/f4.jpg"
+    },
+    {
+     "id": "mclaren_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(2).jpg",
+     "taken": "2026:06:26 14:28:44",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/mclaren/h.jpg"
+    },
+    {
+     "id": "mclaren_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Oscar_Pastry_Mclaren_F1_Car_(55383927484).jpg",
+     "taken": "2026:07:04 15:42:39",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "210",
+     "wings": {
+      "front": "分からない",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/mclaren/b1.jpg"
+    },
+    {
+     "id": "mclaren_b2",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "見ただけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Lando_Norris_Mclaren_F1_(55383927449).jpg",
+     "taken": "2026:07:04 15:14:31",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "165",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/mclaren/b2.jpg"
+    },
+    {
+     "id": "mclaren_s3",
+     "kind_ja": "s3",
+     "use_ja": "見ただけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._81_Piastri_(3).jpg",
+     "taken": "2026:06:26 17:08:36",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "248",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/mclaren/s3.jpg"
+    }
+   ]
+  },
+  {
+   "id": "redbull",
+   "team_id": "red_bull",
+   "name": "Red Bull Racing RB22",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/redbull/",
+   "photos": [
+    {
+     "id": "redbull_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(3).jpg",
+     "taken": "2026:06:26 17:08:19",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "236",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/redbull/side.jpg"
+    },
+    {
+     "id": "redbull_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._6_Hadjar_(1).jpg",
+     "taken": "2026:06:26 14:06:57",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/redbull/s2.jpg"
+    },
+    {
+     "id": "redbull_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(2).jpg",
+     "taken": "2026:06:26 14:28:07",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/redbull/f2.jpg"
+    },
+    {
+     "id": "redbull_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._3_Verstappen_(4).jpg",
+     "taken": "2026:06:26 17:40:35",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/redbull/f4.jpg"
+    },
+    {
+     "id": "redbull_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._6_Hadjar_(2).jpg",
+     "taken": "2026:06:26 14:27:53",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/redbull/h.jpg"
+    },
+    {
+     "id": "redbull_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Red_Bull_F1_Car_(55383927464).jpg",
+     "taken": "2026:07:04 15:40:44",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "180",
+     "wings": {
+      "front": "分からない",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/redbull/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "ferrari",
+   "team_id": "ferrari",
+   "name": "Ferrari SF-26",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/ferrari/",
+   "photos": [
+    {
+     "id": "ferrari_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(3).jpg",
+     "taken": "2026:06:26 17:05:23",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "259",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/ferrari/side.jpg"
+    },
+    {
+     "id": "ferrari_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(1).jpg",
+     "taken": "2026:06:26 13:58:40",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/ferrari/s2.jpg"
+    },
+    {
+     "id": "ferrari_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._44_Hamilton_(2).jpg",
+     "taken": "2026:06:26 14:28:03",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/ferrari/f2.jpg"
+    },
+    {
+     "id": "ferrari_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._16_Leclerc_(4).jpg",
+     "taken": "2026:06:26 17:04:54",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/ferrari/f4.jpg"
+    },
+    {
+     "id": "ferrari_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._38_Beganovic_(2).jpg",
+     "taken": "2026:06:26 14:28:35",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/ferrari/h.jpg"
+    },
+    {
+     "id": "ferrari_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Charles_Leclerc_Ferrari_(55383927244).jpg",
+     "taken": "2026:07:03 15:39:14",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "200",
+     "wings": {
+      "front": "分からない",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/ferrari/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "williams",
+   "team_id": "williams",
+   "name": "Williams FW48",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/williams/",
+   "photos": [
+    {
+     "id": "williams_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._55_Sainz_(3).jpg",
+     "taken": "2026:06:26 17:05:48",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "225",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/williams/side.jpg"
+    },
+    {
+     "id": "williams_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._23_Albon_(1).jpg",
+     "taken": "2026:06:26 14:09:08",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/williams/s2.jpg"
+    },
+    {
+     "id": "williams_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._23_Albon_(2).jpg",
+     "taken": "2026:06:26 14:25:05",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/williams/f2.jpg"
+    },
+    {
+     "id": "williams_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._55_Sainz_(4).jpg",
+     "taken": "2026:06:26 17:02:42",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/williams/f4.jpg"
+    },
+    {
+     "id": "williams_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._46_Browning_(2).jpg",
+     "taken": "2026:06:26 14:27:26",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/williams/h.jpg"
+    },
+    {
+     "id": "williams_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "見ただけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:British_Grand_Prix_2026_Silverstone_(55382810422).jpg",
+     "taken": "2026:07:03 12:13:01",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "240",
+     "wings": {
+      "front": "分からない",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/williams/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "racingbulls",
+   "team_id": "racing_bulls",
+   "name": "Racing Bulls VCARB 03",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/racingbulls/",
+   "photos": [
+    {
+     "id": "racingbulls_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._30_Lawson_(3).jpg",
+     "taken": "2026:06:26 17:08:27",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "236",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/racingbulls/side.jpg"
+    },
+    {
+     "id": "racingbulls_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._41_Lindblad_(1).jpg",
+     "taken": "2026:06:26 14:04:41",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/racingbulls/s2.jpg"
+    },
+    {
+     "id": "racingbulls_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._41_Lindblad_(2).jpg",
+     "taken": "2026:06:26 14:27:16",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/racingbulls/f2.jpg"
+    },
+    {
+     "id": "racingbulls_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._30_Lawson_(4).jpg",
+     "taken": "2026:06:26 17:02:28",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "分からない"
+     },
+     "local_file": "target/car-references/f1/racingbulls/f4.jpg"
+    },
+    {
+     "id": "racingbulls_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._90_Iwasa_(2).jpg",
+     "taken": "2026:06:26 14:27:50",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/racingbulls/h.jpg"
+    }
+   ]
+  },
+  {
+   "id": "astonmartin",
+   "team_id": "aston_martin",
+   "name": "Aston Martin AMR26",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/astonmartin/",
+   "photos": [
+    {
+     "id": "astonmartin_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._14_Alonso_(3).jpg",
+     "taken": "2026:06:26 17:06:23",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "225",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/astonmartin/side.jpg"
+    },
+    {
+     "id": "astonmartin_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._34_Crawford_(1).jpg",
+     "taken": "2026:06:26 13:47:07",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/astonmartin/s2.jpg"
+    },
+    {
+     "id": "astonmartin_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._34_Crawford_(2).jpg",
+     "taken": "2026:06:26 14:29:02",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/astonmartin/f2.jpg"
+    },
+    {
+     "id": "astonmartin_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._18_Stroll_(4).jpg",
+     "taken": "2026:06:26 17:05:09",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "359",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/astonmartin/f4.jpg"
+    },
+    {
+     "id": "astonmartin_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._14_Alonso_(2).jpg",
+     "taken": "2026:06:26 14:23:56",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/astonmartin/h.jpg"
+    },
+    {
+     "id": "astonmartin_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Aston_Martin_F1_Car_(55382810627).jpg",
+     "taken": "2026:07:04 15:12:44",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "135",
+     "wings": {
+      "front": "分からない",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/astonmartin/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "haas",
+   "team_id": "haas",
+   "name": "Haas VF-26",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/haas/",
+   "photos": [
+    {
+     "id": "haas_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._31_Ocon_(3).jpg",
+     "taken": "2026:06:26 17:04:47",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "259",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/haas/side.jpg"
+    },
+    {
+     "id": "haas_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._87_Bearman_(1).jpg",
+     "taken": "2026:06:26 13:46:38",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/haas/s2.jpg"
+    },
+    {
+     "id": "haas_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._87_Bearman_(2).jpg",
+     "taken": "2026:06:26 14:28:09",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/haas/f2.jpg"
+    },
+    {
+     "id": "haas_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._31_Ocon_(4).jpg",
+     "taken": "2026:06:26 17:06:36",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/haas/f4.jpg"
+    },
+    {
+     "id": "haas_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._50_Hirakawa_(2).jpg",
+     "taken": "2026:06:26 14:27:06",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/haas/h.jpg"
+    },
+    {
+     "id": "haas_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Ollie_Bearman_HAAS_F1_(55382810617).jpg",
+     "taken": "2026:07:04 15:14:20",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "140",
+     "wings": {
+      "front": "分からない",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/haas/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "audi",
+   "team_id": "audi",
+   "name": "Audi R26",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/audi/",
+   "photos": [
+    {
+     "id": "audi_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._5_Bortoleto_(3).jpg",
+     "taken": "2026:06:26 17:04:32",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "236",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/audi/side.jpg"
+    },
+    {
+     "id": "audi_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._97_Aron_(1).jpg",
+     "taken": "2026:06:26 13:48:21",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/audi/s2.jpg"
+    },
+    {
+     "id": "audi_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._97_Aron_(2).jpg",
+     "taken": "2026:06:26 14:27:40",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/audi/f2.jpg"
+    },
+    {
+     "id": "audi_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._27_Hülkenberg_(4).jpg",
+     "taken": "2026:06:26 17:06:04",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/audi/f4.jpg"
+    },
+    {
+     "id": "audi_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._27_Hülkenberg_(2).jpg",
+     "taken": "2026:06:26 14:26:33",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/audi/h.jpg"
+    },
+    {
+     "id": "audi_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "見ただけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Gabriel_Bortoleto_British_Grand_Prix_2026.jpg",
+     "taken": "",
+     "event": "?",
+     "camera": "",
+     "focal_mm": "0",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/audi/b1.jpg"
+    }
+   ]
+  },
+  {
+   "id": "alpine",
+   "team_id": "alpine",
+   "name": "Alpine A526",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/alpine/",
+   "photos": [
+    {
+     "id": "alpine_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(3).jpg",
+     "taken": "2026:06:26 17:07:12",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "248",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/alpine/side.jpg"
+    },
+    {
+     "id": "alpine_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(1).jpg",
+     "taken": "2026:06:26 13:46:32",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/alpine/s2.jpg"
+    },
+    {
+     "id": "alpine_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(2).jpg",
+     "taken": "2026:06:26 14:25:33",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/alpine/f2.jpg"
+    },
+    {
+     "id": "alpine_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(4).jpg",
+     "taken": "2026:06:26 17:03:35",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/alpine/f4.jpg"
+    },
+    {
+     "id": "alpine_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(2).jpg",
+     "taken": "2026:06:26 14:26:31",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/alpine/h.jpg"
+    }
+   ]
+  },
+  {
+   "id": "cadillac",
+   "team_id": "cadillac",
+   "name": "Cadillac MAC-26",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "spec_window": "2026年オーストリアGP（2026-06-26〜28）〜イギリスGP（2026-07-03〜05）。イギリスGP で更新した部位はイギリスGP の写真だけ",
+   "measurements": "docs/car-references/f1/measurements/cadillac/",
+   "photos": [
+    {
+     "id": "cadillac_side",
+     "kind_ja": "真横に近い",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(3).jpg",
+     "taken": "2026:06:26 17:07:08",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "270",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/cadillac/side.jpg"
+    },
+    {
+     "id": "cadillac_s2",
+     "kind_ja": "横（確かめ用）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(1).jpg",
+     "taken": "2026:06:26 14:11:57",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/cadillac/s2.jpg"
+    },
+    {
+     "id": "cadillac_f2",
+     "kind_ja": "斜め前",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._77_Bottas_(2).jpg",
+     "taken": "2026:06:26 14:27:54",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/cadillac/f2.jpg"
+    },
+    {
+     "id": "cadillac_f4",
+     "kind_ja": "斜め前（正面寄り）",
+     "use_ja": "測定",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._11_Perez_(4).jpg",
+     "taken": "2026:06:26 17:07:06",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "400",
+     "wings": {
+      "front": "閉じている",
+      "rear": "閉じている"
+     },
+     "local_file": "target/car-references/f1/cadillac/f4.jpg"
+    },
+    {
+     "id": "cadillac_h",
+     "kind_ja": "検証用",
+     "use_ja": "検証だけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._77_Bottas_(1).jpg",
+     "taken": "2026:06:26 14:13:50",
+     "event": "オーストリアGP",
+     "camera": "Canon EOS R5",
+     "focal_mm": "335",
+     "wings": {
+      "front": "分からない",
+      "rear": "開いている"
+     },
+     "local_file": "target/car-references/f1/cadillac/h.jpg"
+    },
+    {
+     "id": "cadillac_b1",
+     "kind_ja": "イギリスGP の写真",
+     "use_ja": "見ただけ",
+     "source": "Wikimedia Commons",
+     "page_url": "https://commons.wikimedia.org/wiki/File:British_Grand_Prix_2026_Silverstone_(55383877853).jpg",
+     "taken": "2026:07:03 15:39:32",
+     "event": "イギリスGP",
+     "camera": "NIKON D3300",
+     "focal_mm": "210",
+     "wings": {
+      "front": "記録なし",
+      "rear": "記録なし"
+     },
+     "local_file": "target/car-references/f1/cadillac/b1.jpg"
+    }
+   ]
   }
  ],
  "teams_note": "2026-12-21 KJ の指示で、Formula の24台を実在のチームに置き換える。2026年の11チーム×2台＝22台を0〜21番に入れ、22・23番は架空の AX-26 のまま残す案（KJ が決める）。チームの並びは FIA の British GP Car Presentation Submissions の順。チーム名は短い名前（タイトルスポンサー名を除く）を使う。ドライバー名は架空のまま（KJ が決める）。",
@@ -353,7 +1413,7 @@
    ],
    "british_gp_2026_updates": "前のブレーキダクト（フロントコーナー）、フロアボードとフロアの小物",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の mclaren）"
   },
   {
    "id": "mercedes",
@@ -379,7 +1439,7 @@
    ],
    "british_gp_2026_updates": "後輪まわりのウイングレット（枚数を変更）",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の redbull）"
   },
   {
    "id": "ferrari",
@@ -392,7 +1452,7 @@
    ],
    "british_gp_2026_updates": "後ろのコーナー（冷却の吸気・排気を大きく、下のデフレクター、後ろ向きのウイングレット）",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の ferrari）"
   },
   {
    "id": "williams",
@@ -405,7 +1465,7 @@
    ],
    "british_gp_2026_updates": "フロントウイング（翼の断面とエンドプレートの面）",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の williams）"
   },
   {
    "id": "racing_bulls",
@@ -418,7 +1478,7 @@
    ],
    "british_gp_2026_updates": "フロアの縁とディフューザー、後ろのコーナーの前向きのデフレクター",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の racingbulls）"
   },
   {
    "id": "aston_martin",
@@ -431,7 +1491,7 @@
    ],
    "british_gp_2026_updates": "なし",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の astonmartin）"
   },
   {
    "id": "haas",
@@ -444,7 +1504,7 @@
    ],
    "british_gp_2026_updates": "リアウイング（翼の断面とフラップ）、リアウイングのエンドプレート（局所的な出っ張り）",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の haas）"
   },
   {
    "id": "audi",
@@ -457,7 +1517,7 @@
    ],
    "british_gp_2026_updates": "なし",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の audi）"
   },
   {
    "id": "alpine",
@@ -470,7 +1530,7 @@
    ],
    "british_gp_2026_updates": "なし",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の alpine）"
   },
   {
    "id": "cadillac",
@@ -483,7 +1543,7 @@
    ],
    "british_gp_2026_updates": "なし",
    "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
-   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+   "references": "collected（cars の cadillac）"
   }
  ]
 }
