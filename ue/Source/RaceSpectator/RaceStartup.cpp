@@ -212,7 +212,7 @@ bool FRaceStartup::WantsStartMenu() const
 		|| FSimAppOptions::Get().bFacilityTest || FSimAppOptions::Get().bRoadDetailTest
 		|| FSimAppOptions::Get().bFieldFinishTest || FSimAppOptions::Get().bInstantReplayTest || FSimAppOptions::Get().bLiveCameraTest;
 	return UGameplayStatics::HasOption(Host.OptionsString,TEXT("SpectatorMenuReturned")) ||
-        !Host.Run.SettingsTest.IsEmpty() || Host.Run.StartMenuTestLaps > 0 || !Host.Qa.RaceSetupReport.IsEmpty() ||
+        !Host.Run.SettingsTest.IsEmpty() || Host.Run.StartMenuTestLaps > 0 || !Host.Qa.RaceSetupReport.IsEmpty() || !Host.Qa.GarageCatalogReport.IsEmpty() ||
 		(Host.Run.bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
 }
 
@@ -230,7 +230,7 @@ bool FRaceStartup::OpenSetup()
 	{
 		FString Error;
 		if (!LoadSimulation()) return false;
-		if (!Host.Setup.Open(Launch, bFile, Host.Qa.RaceSetupReport.IsEmpty() ? FString() : Host.Qa.RaceSetupReport + TEXT(".json"), Error))
+		if (!Host.Setup.Open(Launch, bFile, !Host.Qa.RaceSetupReport.IsEmpty() ? Host.Qa.RaceSetupReport + TEXT(".json") : !Host.Qa.GarageCatalogReport.IsEmpty() ? Host.Qa.GarageCatalogReport + TEXT(".json") : FString(), Error))
 		{
 			Host.Fail(Error, 3);
 			return false;

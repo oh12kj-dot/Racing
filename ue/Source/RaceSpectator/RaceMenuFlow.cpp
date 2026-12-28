@@ -344,6 +344,10 @@ void FRaceMenuFlow::OpenSetupScreen()
 	Actions.Rename = [this](int32 Slot, const FString& Name) { Host.Setup.Rename(Slot, Name); };
 	Actions.Forget = [this](int32 Slot) { Host.Setup.Forget(Slot); };
 	Actions.Notice = [this]() { return Host.Setup.Notice(); };
+	Actions.FeatureRequested = [this](bool bPersonality) { return Host.Setup.FeatureRequested(bPersonality); };
+	Actions.SetFeature = [this](bool bPersonality, bool bOn) { if (!PendingMenuLaps) Host.Setup.SetFeature(bPersonality,bOn); };
+	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
+	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
 	Actions.Start = [this]() { StartChosen(); };
 	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.Close = [this]() { CloseSetupScreen(true); };
@@ -365,13 +369,13 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 {
 	FRaceStartActions Actions;
 	Actions.Setup = &Host.Setup.Chosen;
-	Actions.FeatureRequested = [this](bool bPersonality) { return Host.Setup.FeatureRequested(bPersonality); };
-	Actions.SetFeature = [this](bool bPersonality, bool bOn) { if (!PendingMenuLaps) Host.Setup.SetFeature(bPersonality,bOn); };
 	Actions.Garage = [this]()
 	{
 		if (PendingMenuLaps) return;
 		Host.Run.bGarage = true;
-		TakeChosen();
+		// Garage is a separate mode; it must not consume or modify the race setup.
+		Host.Run.bFormulaRace = Host.Run.bRoadRace = false;
+		Host.Run.bRaceRain = Host.Run.bRaceContactDamage = false;
 		Host.Setup.Use(false);
 		PendingMenuLaps = 5;
 	};
@@ -379,8 +383,6 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 	Actions.Notice = [this]() { return Host.Setup.Notice(); };
 	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
 	Actions.Settings = [this]() { ToggleSettings(); };
-	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
-	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
 	Actions.CycleResolution = [this]() { Host.Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
 	Actions.CycleWindowMode = [this]() { Host.Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 	Actions.DisplayStatus = [this]()

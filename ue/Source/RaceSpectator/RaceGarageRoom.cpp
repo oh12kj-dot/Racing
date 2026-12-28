@@ -172,7 +172,7 @@ double FRaceGarageRoom::GarageRestSeconds(int64 Published) const
     return Rest / static_cast<double>(SimFrameHz);
 }
 
-void FRaceGarageRoom::GarageBegin()
+void FRaceGarageRoom::GarageBegin(TFunction<void()> Back, TFunction<void()> Settings)
 {
     BuildGarageSlots();
     GarageIndex = GarageSlots.IsValidIndex(Host.Run.GarageStartIndex) ? Host.Run.GarageStartIndex : 0;
@@ -210,21 +210,49 @@ void FRaceGarageRoom::GarageBegin()
     }
     if (auto* World=GetWorld(); World && World->GetGameViewport() && !Host.Screen.GarageOverlay && !Host.Run.GaragePhotoCamera.bEnabled)
     {
+        FRaceGarageActions Actions;
+        Actions.bBrowse=!Host.Run.bTestDrive;
+        if (Actions.bBrowse)
+        {
+            Actions.Class=Host.Run.bRoadRace ? FRaceSetup::Road : Host.Run.bFormulaRace ? FRaceSetup::Formula : FRaceSetup::GT3;
+            for (int32 I=0; I<GarageSlots.Num(); ++I) Actions.Entries.Add(GarageEntryTitle(I));
+            Actions.Selected=[this](){return GarageIndex;};
+            Actions.Select=[this](int32 Index){GarageSelect(Index);};
+            Actions.ChooseClass=[this](uint32 Class){GarageChooseClass(Class);};
+            Actions.Back=[this,Back=MoveTemp(Back)](){if(TakesKeys() && GarageReloadOptions.IsEmpty() && Back) Back();};
+            Actions.TestDrive=[this](){GarageReload(true);};
+            Actions.Paint=[this](){GarageCyclePaint();};
+            Actions.View=[this](){GarageCycleView();};
+            Actions.Studio=[this](){GarageSetStudio(!bGarageStudio);};
+            Actions.Auto=[this](){GarageToggleAuto();};
+            Actions.Reset=[this](){GarageResetView();};
+            Actions.Settings=MoveTemp(Settings);
+            if (APlayerController* PC=World->GetFirstPlayerController())
+            {
+                PC->bShowMouseCursor=true;
+                FInputModeGameAndUI Mode;
+                Mode.SetHideCursorDuringCapture(false);
+                Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+                PC->SetInputMode(Mode);
+            }
+        }
         SAssignNew(Host.Screen.GarageOverlay, SRaceGarageOverlay,
             TFunction<FText()>([this]() { return GarageTitle(); }),
             TFunction<FText()>([this]() { return GarageDetail(); }),
             Host.Run.bTestDrive
                 ? FString(TEXT("W / S  throttle, brake        A / D  steer        E / Q  shift        M  auto / manual        I  view        R  restart        Esc  garage"))
-                : FString(TEXT("Left / Right  or  A / D   car        C  paint        Drag  rotate        Wheel  zoom        I  seat view        L  studio        Enter  test drive        Space  auto-rotate        F12  photo        Esc  menu")));
+                : FString(TEXT("")), MoveTemp(Actions));
         World->GetGameViewport()->AddViewportWidgetContent(Host.Screen.GarageOverlay.ToSharedRef(), 30);
     }
     GarageSubject();
 }
 
-FText FRaceGarageRoom::GarageTitle() const
+FText FRaceGarageRoom::GarageTitle() const { return GarageEntryTitle(GarageIndex); }
+
+FText FRaceGarageRoom::GarageEntryTitle(int32 Index) const
 {
-    if (!GarageSlots.IsValidIndex(GarageIndex)) return FText::GetEmpty();
-    const int32 Slot = GarageSlots[GarageIndex];
+    if (!GarageSlots.IsValidIndex(Index)) return FText::GetEmpty();
+    const int32 Slot = GarageSlots[Index];
     const bool bGT3 = !Host.Run.bRoadRace && !Host.Run.bFormulaRace;
     const FString Name = RaceCarPanel::ModelName(Host.Run.RaceClass(), Slot, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Slot) : INDEX_NONE);
     return FText::FromString(Host.Run.bRoadRace ? Name : FString::Printf(TEXT("%s  /  CAR %d"), *Name, Slot+1));
@@ -310,8 +338,23 @@ void FRaceGarageRoom::GarageStep(int32 Delta)
 {
     if (!TakesKeys() || Host.Run.bTestDrive || GarageSlots.IsEmpty() || Host.Run.GaragePhotoCamera.bEnabled) return;
     const int32 Count = GarageSlots.Num();
-    GarageIndex = ((GarageIndex + Delta) % Count + Count) % Count;
+    GarageSelect(((GarageIndex + Delta) % Count + Count) % Count);
+}
+
+void FRaceGarageRoom::GarageSelect(int32 Index)
+{
+    if (!TakesKeys() || Host.Run.bTestDrive || !GarageReloadOptions.IsEmpty() || Host.Run.GaragePhotoCamera.bEnabled || !GarageSlots.IsValidIndex(Index)) return;
+    GarageIndex=Index;
     GarageSubject();
+}
+
+void FRaceGarageRoom::GarageChooseClass(uint32 Class)
+{
+    if (!TakesKeys() || Host.Run.bTestDrive || !GarageReloadOptions.IsEmpty() || Host.Run.GaragePhotoCamera.bEnabled || Class>FRaceSetup::Road) return;
+    const uint32 Current=Host.Run.bRoadRace ? FRaceSetup::Road : Host.Run.bFormulaRace ? FRaceSetup::Formula : FRaceSetup::GT3;
+    if (Class==Current) return;
+    const TCHAR* Name=Class==FRaceSetup::Road ? TEXT("road") : Class==FRaceSetup::Formula ? TEXT("formula") : TEXT("gt3");
+    GarageReloadOptions=FString::Printf(TEXT("SpectatorMenuReturned=1?SpectatorGarage=%s?GarageCar=0"),Name);
 }
 
 void FRaceGarageRoom::GarageResetView()

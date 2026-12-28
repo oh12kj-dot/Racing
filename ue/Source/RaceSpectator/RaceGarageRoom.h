@@ -11,9 +11,12 @@ public:
 	FString TakeGarageReload();
 	void RemoveGarageOverlay();
 	void EndStudio();
-	void GarageBegin();
+	void GarageBegin(TFunction<void()> Back, TFunction<void()> Settings);
 	double GarageRestSeconds(int64 Published) const;
 	void GarageStep(int32 Delta);
+	void GarageSelect(int32 Index);
+	void GarageChooseClass(uint32 Class);
+	FText GarageEntryTitle(int32 Index) const;
 	void GarageCyclePaint();
 	/** The garage listens to its keys: not while the settings are open. */
 	bool TakesKeys() const;

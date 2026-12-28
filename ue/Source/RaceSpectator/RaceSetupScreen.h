@@ -8,6 +8,7 @@ class SButton;
 class SEditableTextBox;
 class SHorizontalBox;
 class SVerticalBox;
+class SScrollBox;
 
 /** What the screen changes, and who keeps the saved setups. */
 struct FRaceSetupActions
@@ -17,7 +18,10 @@ struct FRaceSetupActions
 	TFunction<void(int32, const FString&)> Keep, Rename;
 	TFunction<void(int32)> Take, Forget;
 	TFunction<FString()> Notice;
-	TFunction<void()> Start, Close;
+	TFunction<void()> Start, Close, NewSeries;
+	TFunction<bool(bool)> FeatureRequested;
+	TFunction<void(bool, bool)> SetFeature;
+	TFunction<int32(FString&)> SeriesProgress;
 	TFunction<bool()> SeriesNeedsRestart; // the points of an incompatible series must be kept aside
 };
 
@@ -35,11 +39,13 @@ public:
 
 	/** Automation only: presses keys and buttons as a viewer would. Empty: everything did what it should. */
 	FString RunCheck();
+	bool RunFeatureInputCheck();
+	bool RunShowRulesCheck();
 	bool RunStartInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, uint32 Class);
 	bool RunInvalidStartCheck();
 
 private:
-	enum class EKind : uint8 { Choice, Stepper, Counts, Toggle, Text, Slot, Reset, Back, Start };
+	enum class EKind : uint8 { Choice, Stepper, Counts, Toggle, Feature, SeriesAction, Text, Slot, Reset, Back, Start };
 	struct FRow;
 	static TConstArrayView<FRow> Rows();
 	/** A place the keyboard can stand on. Item: the model of a count, or the slot. */
@@ -69,6 +75,10 @@ private:
 	void PressStop(const FStop& Stop);
 	void ResetAll();
 	void StartSelected();
+	void ChooseFeature(const FRow& Row, bool bOn);
+	void StartNewSeries();
+	void ScrollSelected();
+	void ShowSavedSetups();
 	bool IsTyping() const;
 	void StopTyping(bool bKeepText);
 
@@ -85,14 +95,17 @@ private:
 	FRaceSetupActions Actions;
 	FRaceSetup Shown;
 	uint32 Reason = 0;
-	FString SummaryText, WarningText, PassingNote;
+	FString SummaryText, WarningText, PassingNote, SeriesText;
+	int32 SeriesRaces = 0;
 	TArray<FState> States;
 	TArray<FStop> Stops;
+	TArray<TSharedPtr<SWidget>> StopWidgets;
+	TSharedPtr<SScrollBox> ScrollArea;
 	int32 Stop = 0, Built = INDEX_NONE;
 	int32 SlotAction = Load, AskedSlot = INDEX_NONE, AskedAction = INDEX_NONE, RenamedSlot = INDEX_NONE;
 	TSharedPtr<SBox> RowBox;
 	TSharedPtr<SEditableTextBox> SeedBox, NameBoxes[FRaceSetupFile::SlotCount];
 	struct FButton { TSharedPtr<SButton> Widget; TFunction<bool()> Usable; };
 	TMap<FString, FButton> Buttons; // by what they are, for RunCheck
-	bool bDropText = false, bConfirmRestart = false;
+	bool bDropText = false, bConfirmRestart = false, bConfirmNewSeries = false;
 };

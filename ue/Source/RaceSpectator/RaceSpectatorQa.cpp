@@ -164,6 +164,7 @@ bool FRaceSpectatorQa::ReadMenuTests()
 {
     FSimAppOptions::Get().SettingsTest.Read(Host.Run.SettingsTest);
     FSimAppOptions::Get().RaceSetupTest.Read(RaceSetupReport);
+    if (bCmdGarageMenuTest) FSimAppOptions::Get().RaceMenuReport.Read(GarageCatalogReport);
     FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
     FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
 	FString TestChoice;
@@ -274,16 +275,7 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		Wrong(RunRaceSetupSelfTest(FPaths::GetPath(Report)));
 		Setup = FRaceSetup();
 		break;
-	case 1:
-		if (!Host.Screen.StartMenu->RunFeatureInputCheck()) Wrong(TEXT("independent feature controls"));
-		{
-			FRaceSetupFile Saved;
-			if (Saved.Read(Report+TEXT(".json"),false)!=FRaceSetupFile::ERead::Whole
-				|| Saved.Last.DriverPersonality!=Setup.DriverPersonality || Saved.Last.Penalties!=Setup.Penalties
-				|| !Saved.Last.DriverPersonality.IsSet() || !Saved.Last.Penalties.IsSet()
-				|| Saved.Last.PersonaRequested(true) || !Saved.Last.PenaltiesRequested(false)) Wrong(TEXT("feature choices persist immediately"));
-		}
-		Picture(TEXT("menu")); break;
+	case 1: Picture(TEXT("menu")); break;
 	case 2:
 	{
 		const double Before = FPlatformTime::Seconds();
@@ -292,8 +284,21 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		if (!Host.Screen.SetupScreen) Wrong(TEXT("C does not open the setup screen"));
 		break;
 	}
-	case 3: Picture(TEXT("setup")); break;
-	case 4:
+	case 3:
+		if (!Host.Screen.SetupScreen || !Host.Screen.SetupScreen->RunFeatureInputCheck()) Wrong(TEXT("independent feature controls"));
+		{
+			FRaceSetupFile Saved;
+			if (Saved.Read(Report+TEXT(".json"),false)!=FRaceSetupFile::ERead::Whole
+				|| Saved.Last.DriverPersonality!=Setup.DriverPersonality || Saved.Last.Penalties!=Setup.Penalties
+				|| !Saved.Last.DriverPersonality.IsSet() || !Saved.Last.Penalties.IsSet()
+				|| Saved.Last.PersonaRequested(true) || !Saved.Last.PenaltiesRequested(false)) Wrong(TEXT("feature choices persist immediately"));
+		}
+		Picture(TEXT("setup")); break;
+    case 4:
+        if (!Host.Screen.SetupScreen || !Host.Screen.SetupScreen->RunShowRulesCheck()) Wrong(TEXT("find simulation rules"));
+        break;
+    case 5: Picture(TEXT("rules")); break;
+	case 6:
 		if (Host.Screen.SetupScreen) Wrong(Host.Screen.SetupScreen->RunCheck());
 		Setup = FRaceSetup();
 		Setup.Class = FRaceSetup::Road;
@@ -301,11 +306,13 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		Setup.Laps = 12;
 		Setup.Time = 3;
 		RaceSetupRules::FillCounts(Setup);
+        if (Host.Screen.SetupScreen) Host.Screen.SetupScreen->OnKeyDown(Host.Screen.SetupScreen->GetCachedGeometry(),
+            FKeyEvent(EKeys::Home,FModifierKeysState(),0,false,0,0));
 		break;
-	case 5: Picture(TEXT("models")); break;
-	case 6: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
-	case 7: Picture(TEXT("wrong_total")); break;
-	case 8:
+	case 7: Picture(TEXT("models")); break;
+	case 8: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
+	case 9: Picture(TEXT("wrong_total")); break;
+	case 10:
         if (Host.Screen.SetupScreen)
         {
             if (!Host.Screen.SetupScreen->RunInvalidStartCheck() || Host.Menu.PendingMenuLaps)
@@ -314,12 +321,100 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
         else Wrong(TEXT("setup screen absent for invalid start check"));
         Host.Menu.CloseSetupScreen(true);
 		break;
-	case 9: Picture(TEXT("menu_dark")); break;
+	case 11: Picture(TEXT("menu_dark")); break;
 	default:
 		FFileHelper::SaveStringToFile(RaceSetupWrong.IsEmpty() ? FString(TEXT("race_setup=pass\n")) : TEXT("race_setup=fail\n") + RaceSetupWrong, *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP setup test %s"), RaceSetupWrong.IsEmpty() ? TEXT("pass") : *RaceSetupWrong);
 		FPlatformMisc::RequestExitWithStatus(false, RaceSetupWrong.IsEmpty() ? 0 : 4);
 	}
+}
+
+bool FRaceSpectatorQa::AppendGarageCatalogReport(const FString& Text)
+{
+    FString Existing;
+    FFileHelper::LoadFileToString(Existing,*GarageCatalogReport);
+    return FFileHelper::SaveStringToFile(Existing+Text+TEXT("\n"),*GarageCatalogReport);
+}
+
+/** Report-backed state survives ordinary garage level travel during this opt-in QA. */
+void FRaceSpectatorQa::TickGarageCatalogMenuTest(double MenuAge)
+{
+    if (MenuAge<1. || Host.Menu.bStartMenuTestInputSent) return;
+    Host.Menu.bStartMenuTestInputSent=true;
+    FString Prior;
+    FFileHelper::LoadFileToString(Prior,*GarageCatalogReport);
+    if (!Prior.IsEmpty())
+    {
+        // The old race setup's last explicit feature choices must not have been overwritten by the garage.
+        FRaceSetupFile Saved;
+        const bool bPass=Prior.Contains(TEXT("back=pass")) && Prior.Contains(TEXT("drive=pass"))
+            && Saved.Read(GarageCatalogReport+TEXT(".json"),false)==FRaceSetupFile::ERead::Whole
+            && Saved.Last.DriverPersonality.IsSet() && !Saved.Last.PersonaRequested(true)
+            && Saved.Last.Penalties.IsSet() && Saved.Last.PenaltiesRequested(false)
+            && AppendGarageCatalogReport(TEXT("menu_return=pass garage_catalog=pass"));
+        if (!bPass) { Host.Fail(TEXT("Garage did not return to the menu with race settings saved"),4); return; }
+        FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
+    // Set a different next-race class and toggle choices in Race Setup, then enter the independent catalog.
+    if (!Host.Screen.StartMenu->RunOpenSetupCheck(true) || !Host.Screen.SetupScreen ||
+        !Host.Screen.SetupScreen->RunFeatureInputCheck())
+    { Host.Fail(TEXT("Cannot set race choices before garage test"),4); return; }
+    Host.Setup.Chosen.Class=FRaceSetup::Road;
+    Host.Setup.Chosen.Laps=12;
+    Host.Menu.CloseSetupScreen(true);
+    if (!Host.Screen.StartMenu->RunOpenGarageCheck() || !Host.Run.bGarage || Host.Run.bRoadRace ||
+        Host.Run.bFormulaRace || !Host.Menu.PendingMenuLaps || !AppendGarageCatalogReport(TEXT("entry=pass independent_from_road=pass")))
+    { Host.Fail(TEXT("Garage did not open as an independent class"),4); }
+}
+
+void FRaceSpectatorQa::TickGarageCatalogTest()
+{
+    const double Now=FPlatformTime::Seconds();
+    if (GarageCatalogAt==0.) { GarageCatalogAt=Now; return; }
+    if (Now-GarageCatalogAt<.85) return;
+    GarageCatalogAt=Now;
+    FString Prior;
+    FFileHelper::LoadFileToString(Prior,*GarageCatalogReport);
+    const uint32 Class=Host.Run.bRoadRace ? FRaceSetup::Road : Host.Run.bFormulaRace ? FRaceSetup::Formula : FRaceSetup::GT3;
+    const TCHAR* Name=Class==FRaceSetup::Road ? TEXT("road") : Class==FRaceSetup::Formula ? TEXT("formula") : TEXT("gt3");
+    const int32 Count=Host.Garage.GarageSlots.Num();
+    const int32 Expected=Class==FRaceSetup::Road ? RoadSportRoster::FamilyCount : SimMaxCars;
+    const int32 Pick=Class==FRaceSetup::Road ? Expected-1 : Class==FRaceSetup::Formula ? 8 : 3;
+    if (Count!=Expected) { Host.Fail(TEXT("Garage catalog incomplete"),4); return; }
+    if (Host.Run.bTestDrive)
+    {
+        if (Class!=FRaceSetup::Road || Host.Garage.GarageIndex!=Pick || Host.Run.DriveSlot!=Host.Garage.GarageSlots[Pick] ||
+            !AppendGarageCatalogReport(TEXT("drive=pass")))
+        { Host.Fail(TEXT("Garage selection not retained in test drive"),4); return; }
+        Host.Controls.HandleEscape();
+        if (Host.Garage.GarageReloadOptions.IsEmpty()) Host.Fail(TEXT("Test drive must return to garage"),4);
+        return;
+    }
+    if (Class==FRaceSetup::Road && Prior.Contains(TEXT("drive=pass")))
+    {
+        if (Host.Garage.GarageIndex!=Pick || !Host.Screen.GarageOverlay->RunBackCheck() ||
+            !Host.Menu.bReturnToStartPending || !AppendGarageCatalogReport(TEXT("back=pass")))
+        { Host.Fail(TEXT("Back did not return from the garage"),4); }
+        return;
+    }
+    if (GarageCatalogStep==0)
+    {
+        ++GarageCatalogStep;
+        if (!Host.Screen.GarageOverlay->RunSelectCheck(Pick) || Host.Garage.GarageTitle().IsEmpty())
+            Host.Fail(TEXT("Vehicle catalog selection failed"),4);
+        return;
+    }
+    if (GarageCatalogStep==1)
+    {
+        ++GarageCatalogStep;
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s.%s.png"),*GarageCatalogReport,Name),true,false);
+        return;
+    }
+    if (!AppendGarageCatalogReport(FString::Printf(TEXT("%s=pass count=%d selected=%d"),Name,Count,Pick)))
+    { Host.Fail(TEXT("Cannot save garage test report"),4); return; }
+    const bool bNext=Class==FRaceSetup::Road ? Host.Screen.GarageOverlay->RunDriveCheck() : Host.Screen.GarageOverlay->RunClassCheck(Class+1);
+    if (!bNext || Host.Garage.GarageReloadOptions.IsEmpty()) Host.Fail(TEXT("Garage navigation did not schedule class/drive reload"),4);
 }
 
 /** Verification: presses what a user would press, once the menu has been open for a moment. */
@@ -328,6 +423,7 @@ void FRaceSpectatorQa::TickMenuTests()
 	const double MenuAge = FPlatformTime::Seconds() - Host.Menu.StartMenuShownAt;
     if(!Host.Run.SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
 	if (!RaceSetupReport.IsEmpty()) { TickRaceSetupTest(MenuAge); return; }
+	if (!GarageCatalogReport.IsEmpty()) { TickGarageCatalogMenuTest(MenuAge); return; }
 	if (!Host.Menu.bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
 	{
 		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
@@ -492,6 +588,10 @@ bool FRaceSpectatorQa::RunSelfTests()
 
 bool FRaceSpectatorQa::TickMenuTestReport()
 {
+    if (!GarageCatalogReport.IsEmpty() && Host.Run.bGarage && Host.Screen.GarageOverlay && !Host.Screen.LoadingOverlay && Host.Garage.GarageReloadOptions.IsEmpty())
+    {
+        TickGarageCatalogTest();
+    }
 	if (!(Host.Run.StartMenuTestLaps && StartMenuHudCaptureAt > 0. && FPlatformTime::Seconds() - StartMenuHudCaptureAt > .5)) return false;
 	ReportStartMenuTest();
 	return true;
