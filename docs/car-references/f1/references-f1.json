@@ -1,0 +1,489 @@
+{
+ "schema": "car-references/v2",
+ "updated": "2026-12-21",
+ "classes": {
+  "outline": "輪郭の基準に使える：真横・正面・真後ろからでゆがみが少なく、車の端が切れておらず、望遠で撮っていて、年式・仕様（レース）が対象と同じ。形（シルエット）合わせに使ってよい。",
+  "detail": "細部確認だけ：角度・レンズで輪郭の基準にはならない。部品の配置や有無の確認にだけ使う。",
+  "unusable": "使えない：仕様が違う、CG、レースが分からない、など。"
+ },
+ "counts": {
+  "outline": 1,
+  "detail": 0,
+  "unusable": 0,
+  "extra_views": 12
+ },
+ "views_without_outline_photo": [
+  "ax26:front",
+  "ax26:rear"
+ ],
+ "blueprints": [],
+ "blueprints_note": "W17 の三面図は探していない。F1 の三面図は多くが CG か推定の図なので、見つけても形の基準には使わない。",
+ "images_in_repo": false,
+ "images_note": "写真は著作権があるのでリポジトリに入れない。page_url のページから写真を手元に保存し、local_file（target/ 以下、git管理外）に置いて使う。Commons の写真は元のファイル（Original file）を保存する。メルセデス公式の写真は、ページで同じ M 番号の写真を開き、いちばん大きい版を保存する。",
+ "extra_view_kinds": {
+  "side_check": "真横（確かめ用）",
+  "front_three_quarter": "斜め前",
+  "rear_three_quarter": "斜め後ろ",
+  "high_front_three_quarter": "斜め前（高い位置から）",
+  "top": "真上",
+  "detail": "細部"
+ },
+ "extra_view_uses": {
+  "outline_check": "輪郭の基準と同じ向きの2枚目。縮尺の確かめと、外形のずれが写真のせいか形のせいかの切り分けにだけ使う。合否判定には使わない",
+  "pose_holdout": "カメラ位置を解き、出来たモデルの検証（使わずに残す写真）にも使う",
+  "seam_paint_3d": "継ぎ目・塗り分けの線の3D位置を、ほかの視点と組み合わせて求める",
+  "detail_ratio": "部品の中の比率（縦横比、本数、幅の割合）だけを測る",
+  "presence": "部品の有無・数・配置を確かめる"
+ },
+ "extra_views_note": "extra_views は真横の輪郭の基準（views.side）に加えて集めた写真。形の合否判定には使わない。使い方は use に書いた範囲だけ。測り方は MEASURE-F1.md。checked が「サムネイルで向きを確認」「ファイル名と説明のみ」のものは、使う前に開いて、日付（2026-06-26〜28 または 2026-07-03〜05）・車・向きを確かめる。",
+ "cars": [
+  {
+   "id": "ax26",
+   "name": "Mercedes-AMG F1 W17 E Performance（チーム mercedes の参照。以前は AX-26 全車の形の基準）",
+   "spec_file": "assets/vehicles/formula_x.spec.json",
+   "model_code": "ue/Source/RaceSpectator/FormulaGrid.cpp",
+   "reference_car": "Mercedes-AMG F1 W17 E Performance（2026年）",
+   "year_grade_market": "2026年 F1、W17 のオーストリアGP〜イギリスGP の仕様（2026-06-26〜07-05）",
+   "spec_window": {
+    "from_event": "2026 Austrian Grand Prix（2026-06-26〜28）",
+    "to_event": "2026 British Grand Prix（2026-07-03〜05）",
+    "evidence": [
+     {
+      "event": "2026 Canadian Grand Prix",
+      "dates": "2026-05-22〜24",
+      "mercedes_updates": "フロントウイング、フロントウイングのエンドプレート、フロントコーナー（上のリップの反り、ブレーキの吸気・排気ダクト）、フロアボード、フロアコーナー、フロア本体（ディフューザーの天井と側壁）、リアコーナーのウイングレット",
+      "url": "https://www.fia.com/system/files/decision-document/2026_canadian_grand_prix_-_car_presentation_submissions.pdf"
+     },
+     {
+      "event": "2026 Austrian Grand Prix",
+      "dates": "2026-06-26〜28",
+      "mercedes_updates": "フロントサスペンションのカバー（迎え角）、エンジンカバー（後ろの出口を狭く）",
+      "url": "https://www.fia.com/system/files/decision-document/2026_austrian_grand_prix_-_car_presentation_submissions.pdf"
+     },
+     {
+      "event": "2026 British Grand Prix",
+      "dates": "2026-07-03〜05",
+      "mercedes_updates": "なし（No updates submitted for this event.）",
+      "url": "https://www.fia.com/system/files/decision-document/2026_british_grand_prix_-_car_presentation_submissions.pdf"
+     },
+     {
+      "event": "2026 Belgian Grand Prix",
+      "dates": "2026-07-17〜19",
+      "mercedes_updates": "リアウイング（上の翼の反りを小さく）、リアコーナーのウイングレット、フロントウイングのエンドプレート（上端の反りを大きく）",
+      "url": "https://www.fia.com/system/files/decision-document/2026_belgian_grand_prix_-_car_presentation_submissions.pdf"
+     }
+    ],
+    "not_checked": "モナコGP・バルセロナGP の届け出は確かめていない（その2戦の写真は使わない）。"
+   },
+   "identification_evidence": [
+    "AX-26 の全幅 1.90 m・全高 0.97 m が W17 の公式値（全幅 1900 mm、全高 970 mm）と一致（https://www.mercedesamgf1.com/f1-w17-2026-technical-specifications）。",
+    "タイヤ（前 直径 705 mm・幅 280 mm、後ろ 直径 710 mm・幅 375 mm、18インチ）が 2026 年の Pirelli の寸法（2025 年から前の直径 −15 mm、後ろの直径 −10 mm、前の幅 −25 mm、後ろの幅 −30 mm）と一致。",
+    "docs/formula-sprint.md と docs/formula-art.md で、今のモデルを W17 の 2026 年イギリスGP の写真を見て作ったと記録されている。"
+   ],
+   "identification_caveats": "AX-26 は架空車で、W17 の複製ではない。ホイールベース 3.40 m は 2026 年規則の上限で、W17 の実際の値は公表されていない。全長は AX-26 が 5.40 m、W17 の公式値は「5505 mm 未満」で、同じとは限らない。諸元（spec_file）は変えず、W17 との違いは MEASURE-F1.md の4節の決まりで扱う。塗装とスポンサーの文字は写さない。",
+   "photo_notes": "2026 年の車は前後の翼が可動（直線でフラップが開く）。写真ごとに翼の開閉を確かめる。リアウイング・ビームウイングはサーキットごとに段階が違うことがあるので、オーストリアとイギリスで違って見えたらリアウイングはイギリスGP の写真で測る。走行中の写真は車高・前後の傾き・タイヤのたわみが諸元と違う。",
+   "views": {
+    "side": {
+     "class": "outline",
+     "class_ja": "輪郭の基準に使える",
+     "reason": "走行中を真横から 300 mm の超望遠で撮っていて、車全体が切れずに写っている。ブレがない。車は左向き（右側面）。少し高い位置からで、フロアの上面がわずかに見える。",
+     "source": "Wikimedia Commons（撮影 Lukas Raich、CC BY-SA 4.0）",
+     "source_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(3).jpg",
+     "photo": "FIA F1 Austria 2026 Nr. 63 Russell (3).jpg（Original file、7567×3784 px）",
+     "taken": "2026-06-26 17:17（オーストリアGP の金曜）、Canon EOS R5、300 mm",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、63号車",
+     "checked": "開いて目視、ファイルページで日付・レンズ・解像度を確認",
+     "local_file": "target/car-references/f1/ax26_side.jpg"
+    },
+    "front": {
+     "class": "none",
+     "class_ja": "見つからなかった",
+     "reason": "オーストリア・イギリスGP の W17 を正面から撮った写真は見つからなかった。いちばん近いのは f1_x06（正面から30度ほど）。"
+    },
+    "rear": {
+     "class": "none",
+     "class_ja": "見つからなかった",
+     "reason": "オーストリア・イギリスGP の W17 を真後ろから撮った写真は見つからなかった。"
+    }
+   },
+   "extra_views": [
+    {
+     "id": "f1_x01",
+     "kind": "side_check",
+     "kind_ja": "真横（確かめ用）",
+     "use": [
+      "outline_check"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:Kimi_Antonelli_Mercedes_F1_Car_(55383927539).jpg",
+     "locator": "Original file、6000×4000 px",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）、12号車。2026-07-04 16:04（予選）、Nikon D3300、130 mm",
+     "match": "一致",
+     "differences": "",
+     "checked": "開いて目視、ファイルページで日付・レンズを確認",
+     "note": "真横からの流し撮り。車は画面の約4割。少し高い位置から。",
+     "local_file": "target/car-references/f1/extra/f1_x01.jpg"
+    },
+    {
+     "id": "f1_x02",
+     "kind": "side_check",
+     "kind_ja": "真横（確かめ用）",
+     "use": [
+      "outline_check"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:George_Russell_Mercedes_F1_Car_(55383878398).jpg",
+     "locator": "Original file、6000×4000 px",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）、63号車。2026-07-05 14:14（決勝日）、Nikon D3300、90 mm",
+     "match": "一致",
+     "differences": "",
+     "checked": "開いて目視、ファイルページで日付・レンズを確認",
+     "note": "車が小さい（画面の約3分の1）。流し撮りで車体がわずかにぶれる。",
+     "local_file": "target/car-references/f1/extra/f1_x02.jpg"
+    },
+    {
+     "id": "f1_x03",
+     "kind": "front_three_quarter",
+     "kind_ja": "斜め前",
+     "use": [
+      "pose_holdout"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._12_Antonelli_(3).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、12号車（撮影 Lukas Raich）",
+     "match": "一致",
+     "differences": "",
+     "checked": "サムネイルで向きを確認",
+     "note": "検証用に残す候補。日付・解像度は使う前にファイルページで確かめる。",
+     "local_file": "target/car-references/f1/extra/f1_x03.jpg"
+    },
+    {
+     "id": "f1_x04",
+     "kind": "front_three_quarter",
+     "kind_ja": "斜め前",
+     "use": [
+      "seam_paint_3d"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._12_Antonelli_(1).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、12号車（撮影 Lukas Raich）",
+     "match": "一致",
+     "differences": "",
+     "checked": "サムネイルで向きを確認",
+     "note": "",
+     "local_file": "target/car-references/f1/extra/f1_x04.jpg"
+    },
+    {
+     "id": "f1_x05",
+     "kind": "front_three_quarter",
+     "kind_ja": "斜め前（低い位置から）",
+     "use": [
+      "seam_paint_3d"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(1).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、63号車（撮影 Lukas Raich）",
+     "match": "一致",
+     "differences": "",
+     "checked": "サムネイルで向きを確認",
+     "note": "縁石越しの低い位置から。",
+     "local_file": "target/car-references/f1/extra/f1_x05.jpg"
+    },
+    {
+     "id": "f1_x06",
+     "kind": "front_three_quarter",
+     "kind_ja": "斜め前（正面寄り）",
+     "use": [
+      "seam_paint_3d",
+      "presence"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._63_Russell_(2).jpg",
+     "locator": "Original file（「(2) (cropped)」は同じ写真の切り抜きなので使わない）",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、63号車（撮影 Lukas Raich）",
+     "match": "一致",
+     "differences": "",
+     "checked": "サムネイルで向きを確認",
+     "note": "コーナー出口でこちらへ向かう。正面から30度ほど。前輪は切れている。",
+     "local_file": "target/car-references/f1/extra/f1_x06.jpg"
+    },
+    {
+     "id": "f1_x07",
+     "kind": "front_three_quarter",
+     "kind_ja": "斜め前（遠い）",
+     "use": [
+      "presence"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._12_Antonelli_(4).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年オーストリアGP（2026-06-26〜28）、12号車（撮影 Lukas Raich）",
+     "match": "一致",
+     "differences": "",
+     "checked": "サムネイルで向きを確認",
+     "note": "車が小さい。",
+     "local_file": "target/car-references/f1/extra/f1_x07.jpg"
+    },
+    {
+     "id": "f1_x08",
+     "kind": "detail",
+     "kind_ja": "細部（斜め前、広角）",
+     "use": [
+      "presence"
+     ],
+     "source": "メルセデスAMG F1 公式サイトの写真ギャラリー",
+     "page_url": "https://www.mercedesamgf1.com/news/in-pictures-the-best-images-from-silverstone-2026",
+     "locator": "M611988",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）、決勝前のグリッド",
+     "match": "一致",
+     "differences": "",
+     "checked": "開いて目視",
+     "note": "広角で近くから撮っていてゆがむ。比率も測らない。ノーズの塗装が銀で走行中の写真と違う（塗装はまねない）。",
+     "local_file": "target/car-references/f1/extra/f1_x08.jpg"
+    },
+    {
+     "id": "f1_x09",
+     "kind": "high_front_three_quarter",
+     "kind_ja": "細部（コクピット周り、高い位置から）",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "メルセデスAMG F1 公式サイトの写真ギャラリー",
+     "page_url": "https://www.mercedesamgf1.com/news/in-pictures-the-best-images-from-silverstone-2026",
+     "locator": "M613295",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）、決勝のピットストップ",
+     "match": "一致",
+     "differences": "",
+     "checked": "開いて目視",
+     "note": "サイドポッドの吸気口、ハロー、ミラー、エアボックス。比率は写真の中央付近の部品だけ。",
+     "local_file": "target/car-references/f1/extra/f1_x09.jpg"
+    },
+    {
+     "id": "f1_x10",
+     "kind": "detail",
+     "kind_ja": "細部（ハローとミラー）",
+     "use": [
+      "detail_ratio",
+      "presence"
+     ],
+     "source": "メルセデスAMG F1 公式サイトの写真ギャラリー",
+     "page_url": "https://www.mercedesamgf1.com/news/in-pictures-the-best-images-from-silverstone-2026",
+     "locator": "M611895",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）、スプリント後のパルクフェルメ",
+     "match": "一致",
+     "differences": "",
+     "checked": "開いて目視",
+     "note": "ハローの中央の支柱、ミラーの形と支え、エアボックスの開口。",
+     "local_file": "target/car-references/f1/extra/f1_x10.jpg"
+    },
+    {
+     "id": "f1_x11",
+     "kind": "side_check",
+     "kind_ja": "真横（候補）",
+     "use": [
+      "outline_check"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:George_Russel_Mercedes_F1_(55383745976).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）（撮影 Jason Puddephatt）",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "同じ撮影者の流し撮りと思われる。使う前に開いて真横か確かめる。",
+     "local_file": "target/car-references/f1/extra/f1_x11.jpg"
+    },
+    {
+     "id": "f1_x12",
+     "kind": "side_check",
+     "kind_ja": "真横（候補）",
+     "use": [
+      "outline_check"
+     ],
+     "source": "Wikimedia Commons（CC BY-SA 4.0）",
+     "page_url": "https://commons.wikimedia.org/wiki/File:George_Russell_Mercedes_(55383877873).jpg",
+     "locator": "Original file",
+     "vehicle": "Mercedes-AMG F1 W17 E Performance、2026年イギリスGP（2026-07-03〜05）（撮影 Jason Puddephatt）",
+     "match": "一致",
+     "differences": "",
+     "checked": "ファイル名と説明のみ",
+     "note": "同上。",
+     "local_file": "target/car-references/f1/extra/f1_x12.jpg"
+    }
+   ],
+   "unusable": [
+    {
+     "what": "W17 の発表時の画像（2026年1月）",
+     "reason": "CG の可能性があり、仕様もカナダGP の更新より前。"
+    },
+    {
+     "what": "W17 On Track Desktop Wallpaper 2（formula-art.md の斜め後ろ）",
+     "reason": "どのレースの写真か分からない。"
+    },
+    {
+     "what": "Commons の 2026 年の中国GP・日本GP・バーレーンGP・オランダGP・イタリアGP・ラスベガスGP の W17",
+     "reason": "仕様が違う（カナダGP より前、またはベルギーGP より後）。"
+    },
+    {
+     "what": "メルセデス公式イギリスGP ギャラリーの人だけの写真（M612773 ほか13枚）",
+     "reason": "車が写っていない。"
+    }
+   ],
+   "team_id": "mercedes"
+  }
+ ],
+ "teams_note": "2026-12-21 KJ の指示で、Formula の24台を実在のチームに置き換える。2026年の11チーム×2台＝22台を0〜21番に入れ、22・23番は架空の AX-26 のまま残す案（KJ が決める）。チームの並びは FIA の British GP Car Presentation Submissions の順。チーム名は短い名前（タイトルスポンサー名を除く）を使う。ドライバー名は架空のまま（KJ が決める）。",
+ "teams_source": {
+  "fia_british_gp_submissions": "https://www.fia.com/system/files/decision-document/2026_british_grand_prix_-_car_presentation_submissions.pdf",
+  "chassis_names": "https://www.planetf1.com/news/f1-2026-cars-chassis-names"
+ },
+ "teams": [
+  {
+   "id": "mclaren",
+   "display_name": "McLaren",
+   "fia_entry_name_british_gp": "McLaren Mastercard F1 Team",
+   "chassis": "MCL40",
+   "default_slots": [
+    0,
+    1
+   ],
+   "british_gp_2026_updates": "前のブレーキダクト（フロントコーナー）、フロアボードとフロアの小物",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "mercedes",
+   "display_name": "Mercedes",
+   "fia_entry_name_british_gp": "Mercedes-AMG PETRONAS F1 Team",
+   "chassis": "F1 W17",
+   "default_slots": [
+    2,
+    3
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "collected（このファイルの cars[0]。W17）"
+  },
+  {
+   "id": "red_bull",
+   "display_name": "Red Bull Racing",
+   "fia_entry_name_british_gp": "Oracle Red Bull Racing",
+   "chassis": "RB22",
+   "default_slots": [
+    4,
+    5
+   ],
+   "british_gp_2026_updates": "後輪まわりのウイングレット（枚数を変更）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "ferrari",
+   "display_name": "Ferrari",
+   "fia_entry_name_british_gp": "SCUDERIA FERRARI HP",
+   "chassis": "SF-26",
+   "default_slots": [
+    6,
+    7
+   ],
+   "british_gp_2026_updates": "後ろのコーナー（冷却の吸気・排気を大きく、下のデフレクター、後ろ向きのウイングレット）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "williams",
+   "display_name": "Williams",
+   "fia_entry_name_british_gp": "Williams",
+   "chassis": "FW48",
+   "default_slots": [
+    8,
+    9
+   ],
+   "british_gp_2026_updates": "フロントウイング（翼の断面とエンドプレートの面）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "racing_bulls",
+   "display_name": "Racing Bulls",
+   "fia_entry_name_british_gp": "Visa Cash App Racing Bulls",
+   "chassis": "VCARB 03",
+   "default_slots": [
+    10,
+    11
+   ],
+   "british_gp_2026_updates": "フロアの縁とディフューザー、後ろのコーナーの前向きのデフレクター",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "aston_martin",
+   "display_name": "Aston Martin",
+   "fia_entry_name_british_gp": "Aston Martin Aramco F1 Team",
+   "chassis": "AMR26",
+   "default_slots": [
+    12,
+    13
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "haas",
+   "display_name": "Haas",
+   "fia_entry_name_british_gp": "TGR HAAS F1 TEAM",
+   "chassis": "VF-26",
+   "default_slots": [
+    14,
+    15
+   ],
+   "british_gp_2026_updates": "リアウイング（翼の断面とフラップ）、リアウイングのエンドプレート（局所的な出っ張り）",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "audi",
+   "display_name": "Audi",
+   "fia_entry_name_british_gp": "Audi Revolut F1 Team",
+   "chassis": "R26",
+   "default_slots": [
+    16,
+    17
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "alpine",
+   "display_name": "Alpine",
+   "fia_entry_name_british_gp": "BWT Alpine F1 Team",
+   "chassis": "A526",
+   "default_slots": [
+    18,
+    19
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  },
+  {
+   "id": "cadillac",
+   "display_name": "Cadillac",
+   "fia_entry_name_british_gp": "Cadillac",
+   "chassis": "MAC-26",
+   "default_slots": [
+    20,
+    21
+   ],
+   "british_gp_2026_updates": "なし",
+   "spec": "2026年イギリスGP（2026-07-03〜05）の仕様。オーストリアGP（2026-06-26〜28）の写真は、イギリスGP で更新した部位以外に使ってよい。",
+   "references": "to_collect（作業する AI が MEASURE-F1.md の11節に従って集める）"
+  }
+ ]
+}
