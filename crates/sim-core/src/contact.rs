@@ -21,16 +21,35 @@ use crate::world::VehicleEntry;
 /// A read-only observation of one positive-force vehicle contact.
 /// The wrenches are copied from the values sent to the vehicle solver.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ContactPair {
+pub struct ContactPair {
+    /// First vehicle ID (lower ID).
     pub a: usize,
+    /// Second vehicle ID (higher ID).
     pub b: usize,
+    /// Magnitude of the force actually applied, in newtons.
     pub force_n: f64,
+    /// Relative approach speed at the contact point, in metres per second.
     pub closing_mps: f64,
+    /// Penetration depth, in metres.
     pub depth_m: f64,
+    /// Contact point in world coordinates.
     pub point: Vec3,
+    /// Contact normal pointing from the first car towards the second.
     pub normal: Vec3,
+    /// Wrench actually applied to the first car.
     pub wrench_a: ContactWrench,
+    /// Wrench actually applied to the second car.
     pub wrench_b: ContactWrench,
+    /// Longitudinal contact coordinate relative to the box centre of `a`.
+    pub local_x_a: f64,
+    /// Longitudinal contact coordinate relative to the box centre of `b`.
+    pub local_x_b: f64,
+    /// Collision-box length of `a`, in metres.
+    pub length_a: f64,
+    /// Collision-box length of `b`, in metres.
+    pub length_b: f64,
+    /// Signed track distance from `a` to `b`, in metres.
+    pub signed_delta_s: f64,
 }
 
 /// ペナルティ法のバネ定数 [N/m]。
@@ -179,12 +198,25 @@ pub(crate) fn compute_external_forces_observed(
     compute_external_forces_inner(track, vehicles, withdrawn, loss, None)
 }
 
+/// Failure to reserve observation storage before advancing the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PairObservationError {
+pub enum PairObservationError {
+    /// The required capacity overflows or cannot be allocated.
     Capacity,
+    /// A recorded contact disagreed with the wrench selected by the solver.
+    WrenchMismatch,
 }
 
-fn maximum_pairs(vehicle_count: usize) -> Result<usize, PairObservationError> {
+/// One physics-step contact within a simulation tick.
+#[derive(Clone, Copy, Debug)]
+pub struct ContactSubstep {
+    /// Zero-based physics step inside the simulation tick.
+    pub substep: u8,
+    /// Original same-instant contact and collision-box geometry.
+    pub pair: ContactPair,
+}
+
+pub(crate) fn maximum_pairs(vehicle_count: usize) -> Result<usize, PairObservationError> {
     vehicle_count
         .checked_mul(vehicle_count.saturating_sub(1))
         .map(|n| n / 2)
@@ -383,6 +415,11 @@ fn compute_external_forces_inner(
                 normal: normal.to_xz(),
                 wrench_a: out[i][out[i].len() - 1],
                 wrench_b: out[j][out[j].len() - 1],
+                local_x_a: (point_xz - obbs[i].center).dot(obbs[i].forward),
+                local_x_b: (point_xz - obbs[j].center).dot(obbs[j].forward),
+                length_a: obbs[i].half_length * 2.0,
+                length_b: obbs[j].half_length * 2.0,
+                signed_delta_s: track.signed_delta_s(vehicles[i].coord.s, vehicles[j].coord.s),
             });
         }
     }

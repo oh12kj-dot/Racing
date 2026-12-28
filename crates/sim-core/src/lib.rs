@@ -48,6 +48,7 @@ pub use consumables::{
     ConsumablesConfig, COMPOUND_GT_SLICK_MEDIUM, DASH_FUEL_STEP_KG, DASH_PERIOD_TICKS,
     DASH_TEMP_STEP_C,
 };
+pub use contact::{ContactPair, ContactSubstep, PairObservationError};
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
 pub use racing_line::{line_hash, spec_hash, track_hash, tyre_hash, LocalOffsets, RacingLine};

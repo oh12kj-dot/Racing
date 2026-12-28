@@ -223,6 +223,15 @@ pub enum BlueFlagInputError {
     Tick(usize),
 }
 
+#[derive(Default)]
+struct ContactCapture {
+    scratch: Vec<crate::ContactPair>,
+    samples: Vec<crate::ContactSubstep>,
+    armed: bool,
+    substep: u8,
+    mismatch: bool,
+}
+
 /// 固定タイムステップのシミュレーション世界。
 ///
 /// トラックを所有し、複数の車両を [`sim_vehicle::PHYSICS_DT`] で進める。
@@ -274,6 +283,7 @@ pub struct World {
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     last_vehicle_contact: Vec<Option<sim_vehicle::ContactWrench>>,
+    contact_capture: Option<ContactCapture>,
     // None keeps the unmodified contact/drive path; Some stores reused per-tick scratch.
     contact_consequence: Option<Vec<f64>>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
@@ -402,6 +412,41 @@ pub struct World {
 }
 
 impl World {
+    /// Reserve contact-observation storage before advancing any race state.
+    pub fn prepare_contact_capture(&mut self) -> Result<(), crate::PairObservationError> {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return Err(crate::PairObservationError::WrenchMismatch);
+        }
+        let pairs = crate::contact::maximum_pairs(self.vehicles.len())?;
+        let total = pairs.checked_mul(PHYSICS_TICKS_PER_SIM_TICK)
+            .ok_or(crate::PairObservationError::Capacity)?;
+        let capture = self.contact_capture.get_or_insert_with(ContactCapture::default);
+        crate::contact::prepare_pair_storage(&mut capture.scratch, self.vehicles.len())?;
+        capture.samples.try_reserve(total.saturating_sub(capture.samples.len()))
+            .map_err(|_| crate::PairObservationError::Capacity)?;
+        Ok(())
+    }
+
+    /// The contacts captured by the most recent observed simulation tick.
+    pub fn last_contact_substeps(&self) -> &[crate::ContactSubstep] {
+        self.contact_capture.as_ref().map_or(&[], |c| c.samples.as_slice())
+    }
+
+    /// Advance one simulation tick and capture all four physics substeps.
+    /// Capacity failure leaves the world and the previous capture unchanged.
+    pub fn try_step_sim_tick_with_contact_capture(
+        &mut self, overrides: &[Option<ControlInput>],
+    ) -> Result<(), crate::PairObservationError> {
+        self.prepare_contact_capture()?;
+        let capture = self.contact_capture.as_mut().expect("capture prepared");
+        capture.samples.clear();
+        capture.substep = 0;
+        capture.armed = true;
+        self.step_sim_tick_with_overrides(overrides);
+        let capture = self.contact_capture.as_mut().expect("capture retained");
+        capture.armed = false;
+        if capture.mismatch { Err(crate::PairObservationError::WrenchMismatch) } else { Ok(()) }
+    }
     /// Inputs actually held during the most recently completed simulation tick.
     /// Includes starting-grid and race-control overrides. Empty before tick 1.
     /// Observer only; no control or physics state is changed.
@@ -471,6 +516,7 @@ impl World {
             wake_trail: false,
             last_aero_wakes: Vec::new(),
             last_vehicle_contact: Vec::new(),
+            contact_capture: None,
             contact_consequence: None,
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
@@ -1887,6 +1933,9 @@ impl World {
     where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         // track と vehicles を分離して借りる（TrackGround が &track を持つ間に
         // vehicles を可変で回すため）。
         let World {
@@ -1897,6 +1946,7 @@ impl World {
             wake_trail,
             last_aero_wakes,
             last_vehicle_contact,
+            contact_capture,
             contact_consequence,
             tick,
             withdrawn,
@@ -1918,12 +1968,12 @@ impl World {
             if let Some(loss) = contact_consequence.as_mut() {
                 loss.resize(vehicles.len(), 0.0);
                 loss.fill(0.0);
-                let forces = crate::contact::compute_external_forces_observed(
-                    track,
-                    vehicles,
-                    withdrawn,
-                    Some(loss),
-                );
+                let forces = if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+                    crate::contact::compute_external_forces_with_pairs(track, vehicles, withdrawn, Some(loss), &mut capture.scratch)
+                        .expect("contact capacity reserved before simulation tick")
+                } else {
+                    crate::contact::compute_external_forces_observed(track, vehicles, withdrawn, Some(loss))
+                };
                 for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
                     if target > 0.0 {
                         entry.vehicle.record_contact_power_loss(target);
@@ -1931,7 +1981,12 @@ impl World {
                 }
                 forces
             } else {
-                crate::contact::compute_external_forces(track, vehicles, withdrawn)
+                if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+                    crate::contact::compute_external_forces_with_pairs(track, vehicles, withdrawn, None, &mut capture.scratch)
+                        .expect("contact capacity reserved before simulation tick")
+                } else {
+                    crate::contact::compute_external_forces(track, vehicles, withdrawn)
+                }
             }
         });
         last_vehicle_contact.resize(vehicles.len(), None);
@@ -1941,6 +1996,34 @@ impl World {
                     .length_squared()
                     .total_cmp(&b.force.length_squared())
             });
+        }
+        if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+            if capture.scratch.iter().any(|p| p.force_n.to_bits() != p.wrench_a.force.length().to_bits()
+                || p.force_n.to_bits() != p.wrench_b.force.length().to_bits()) {
+                capture.mismatch = true;
+                return;
+            }
+            for (car, actual) in last_vehicle_contact.iter().enumerate() {
+                let recorded = capture.scratch.iter().filter_map(|p| {
+                    if p.a == car { Some(p.wrench_a) } else if p.b == car { Some(p.wrench_b) } else { None }
+                }).max_by(|a, b| a.force.length_squared().total_cmp(&b.force.length_squared()));
+                let equal = match (*actual, recorded) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => [a.force.x,a.force.y,a.force.z,a.point.x,a.point.y,a.point.z]
+                        .into_iter().zip([b.force.x,b.force.y,b.force.z,b.point.x,b.point.y,b.point.z])
+                        .all(|(x,y)| x.to_bits() == y.to_bits()),
+                    _ => false,
+                };
+                if !equal {
+                    capture.mismatch = true;
+                    return;
+                }
+            }
+            capture.samples.extend(capture.scratch.iter().copied().map(|pair| crate::ContactSubstep {
+                substep: capture.substep,
+                pair,
+            }));
+            capture.substep += 1;
         }
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
@@ -2097,6 +2180,9 @@ impl World {
     ) where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         // 入力バッファをいったん取り出す（Driver フェーズで &mut drivers と
         // &vehicles / &track を同時に借りるため、self からフィールドを分けて借りる）。
         let mut inputs = std::mem::take(&mut self.input_buf);
@@ -2371,9 +2457,14 @@ impl World {
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
+            if self.contact_capture.as_ref().is_some_and(|c| c.armed && c.mismatch) {
+                break;
+            }
         }
 
-        self.sim_tick += 1;
+        if !self.contact_capture.as_ref().is_some_and(|c| c.armed && c.mismatch) {
+            self.sim_tick += 1;
+        }
         self.input_buf = inputs;
         self.neighbour_scratch = neighbours;
         self.laps_scratch = laps_scratch;
@@ -2392,6 +2483,9 @@ impl World {
     where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         let mut overrides = std::mem::take(&mut self.override_scratch);
         overrides.clear();
         overrides.reserve(self.vehicles.len());
@@ -2466,6 +2560,76 @@ fn box_centred(
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    #[test]
+    fn contact_capture_records_four_substeps_without_changing_world() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        for consequence in [false, true] {
+            let make = || {
+                let mut w = World::new(sim_track::load_track(&path).unwrap());
+                w.set_contact_consequence(consequence);
+                w.spawn(params.clone(), 100.0, 0.0).unwrap();
+                w.spawn(params.clone(), 100.1, 0.0).unwrap();
+                w
+            };
+            let mut off = make();
+            let mut on = make();
+            off.step_sim_tick_with_overrides(&[]);
+            on.try_step_sim_tick_with_contact_capture(&[]).unwrap();
+            let samples = on.last_contact_substeps();
+            assert!(!samples.is_empty());
+            assert!(samples.iter().all(|s| s.substep < 4 && s.pair.a == 0 && s.pair.b == 1));
+            assert!(samples.windows(2).all(|s| s[0].substep < s[1].substep));
+            let mut reference = make();
+            for substep in 0..4 {
+                reference.step(&[]);
+                let recorded = samples.iter().find(|sample| sample.substep == substep);
+                for car in 0..2 {
+                    let expected = reference.last_vehicle_contact(VehicleId(car));
+                    let observed = recorded.map(|sample| if car == 0 { sample.pair.wrench_a } else { sample.pair.wrench_b });
+                    assert_eq!(expected.is_some(), observed.is_some());
+                    if let (Some(a), Some(b)) = (expected, observed) {
+                        for (x, y) in [(a.force.x,b.force.x),(a.force.y,b.force.y),(a.force.z,b.force.z),(a.point.x,b.point.x),(a.point.y,b.point.y),(a.point.z,b.point.z)] {
+                            assert_eq!(x.to_bits(), y.to_bits());
+                        }
+                    }
+                }
+            }
+            for id in 0..2 {
+                let a = off.vehicles[id].vehicle.state();
+                let b = on.vehicles[id].vehicle.state();
+                for (x, y) in [(a.position.x,b.position.x),(a.position.y,b.position.y),(a.position.z,b.position.z),(a.velocity.x,b.velocity.x),(a.velocity.y,b.velocity.y),(a.velocity.z,b.velocity.z)] {
+                    assert_eq!(x.to_bits(), y.to_bits());
+                }
+                let x = off.last_vehicle_contact(VehicleId(id));
+                let y = on.last_vehicle_contact(VehicleId(id));
+                assert_eq!(x.is_some(), y.is_some());
+                if let (Some(x), Some(y)) = (x,y) {
+                    for (a,b) in [(x.force.x,y.force.x),(x.force.y,y.force.y),(x.force.z,y.force.z),(x.point.x,y.point.x),(x.point.y,y.point.y),(x.point.z,y.point.z)] {
+                        assert_eq!(a.to_bits(), b.to_bits());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wrench_mismatch_latches_and_prevents_further_world_steps() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let mut w = World::new(sim_track::load_track(path).unwrap());
+        w.spawn(params, 100.0, 0.0).unwrap();
+        w.prepare_contact_capture().unwrap();
+        w.contact_capture.as_mut().unwrap().mismatch = true;
+        let before = (w.tick(), w.sim_tick(), w.vehicles[0].vehicle.state().position);
+        assert_eq!(w.try_step_sim_tick_with_contact_capture(&[]), Err(crate::PairObservationError::WrenchMismatch));
+        w.step(&[]);
+        w.step_sim_tick_with_overrides(&[]);
+        assert_eq!((w.tick(), w.sim_tick(), w.vehicles[0].vehicle.state().position), before);
+    }
 
     /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the
     /// clear gap between the two bodies, for every ordered pair of different cars.

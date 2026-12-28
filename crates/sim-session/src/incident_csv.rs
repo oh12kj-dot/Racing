@@ -8,11 +8,12 @@ fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
 
 /// Export every recorded positive-force pair in its original tick order.
 pub(crate) fn write_contacts(mut out: impl Write, log: &IncidentLog) -> io::Result<()> {
-    writeln!(out, "tick,a,b,force_n,closing_mps,depth_m,point_x,point_y,point_z,normal_x,normal_y,normal_z,force_a_x,force_a_y,force_a_z,force_b_x,force_b_y,force_b_z,local_x_a,local_x_b,length_a,length_b,signed_delta_s")?;
+    writeln!(out, "tick,a,b,substep,force_n,closing_mps,depth_m,point_x,point_y,point_z,normal_x,normal_y,normal_z,force_a_x,force_a_y,force_a_z,force_b_x,force_b_y,force_b_z,local_x_a,local_x_b,length_a,length_b,signed_delta_s")?;
     for timed in log.samples() {
         let ContactSample {
             a,
             b,
+            substep,
             force_n,
             closing_mps,
             depth_m,
@@ -26,7 +27,7 @@ pub(crate) fn write_contacts(mut out: impl Write, log: &IncidentLog) -> io::Resu
             length_b,
             signed_delta_s,
         } = timed.sample;
-        writeln!(out, "{},{a},{b},{force_n},{closing_mps},{depth_m},{},{},{},{},{},{},{},{},{},{},{},{},{local_x_a},{local_x_b},{length_a},{length_b},{signed_delta_s}", timed.tick, point[0],point[1],point[2],normal[0],normal[1],normal[2],force_a[0],force_a[1],force_a[2],force_b[0],force_b[1],force_b[2])?;
+        writeln!(out, "{},{a},{b},{substep},{force_n},{closing_mps},{depth_m},{},{},{},{},{},{},{},{},{},{},{},{},{local_x_a},{local_x_b},{length_a},{length_b},{signed_delta_s}", timed.tick, point[0],point[1],point[2],normal[0],normal[1],normal[2],force_a[0],force_a[1],force_a[2],force_b[0],force_b[1],force_b[2])?;
     }
     Ok(())
 }

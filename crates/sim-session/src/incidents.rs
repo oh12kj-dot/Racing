@@ -23,6 +23,8 @@ pub(crate) use incident_vehicle::{
 pub(crate) struct ContactSample {
     pub a: usize,
     pub b: usize,
+    /// Physics substep within the 60 Hz simulation tick, in 0..4.
+    pub substep: u8,
     pub force_n: f64,
     pub closing_mps: f64,
     pub depth_m: f64,
@@ -148,7 +150,11 @@ impl IncidentLog {
             .try_reserve(publish_extra)
             .map_err(|_| ContactLogError::Capacity)?;
         self.samples
-            .try_reserve(self.max_pairs)
+            .try_reserve(
+                self.max_pairs
+                    .checked_mul(4)
+                    .ok_or(ContactLogError::Capacity)?,
+            )
             .map_err(|_| ContactLogError::Capacity)?;
         self.vehicle_evidence
             .try_reserve(self.car_count)
@@ -221,7 +227,8 @@ impl IncidentLog {
         Ok(())
     }
 
-    /// Samples must have a < b, be strictly pair-sorted and have finite values.
+    /// Samples must have a < b, be strictly sorted by pair then substep,
+    /// and have finite values. Each pair may appear once per substep.
     /// A gap of exactly 60 ticks joins; 61 ticks creates a new episode.
     fn observe(&mut self, tick: u64, samples: &[ContactSample]) -> Result<(), ContactLogError> {
         if self.tick.is_some_and(|last| tick <= last) {
@@ -234,6 +241,7 @@ impl IncidentLog {
         for s in samples {
             if s.a >= s.b
                 || s.b >= self.car_count
+                || s.substep >= 4
                 || !s.force_n.is_finite()
                 || s.force_n <= 0.0
                 || !s.closing_mps.is_finite()
@@ -256,7 +264,7 @@ impl IncidentLog {
             {
                 return Err(ContactLogError::InvalidSample);
             }
-            let key = (s.a, s.b);
+            let key = (s.a, s.b, s.substep);
             if previous.is_some_and(|p| key <= p) {
                 return Err(ContactLogError::PairOrder);
             }
@@ -410,6 +418,7 @@ mod tests {
         ContactSample {
             a,
             b,
+            substep: 0,
             force_n,
             closing_mps,
             depth_m: 0.1,
@@ -569,12 +578,12 @@ mod tests {
         assert_eq!(&rows[1][9..13], &["", "", "", ""]);
         assert_eq!((&rows[1][15], &rows[1][16]), (&"unknown", &""));
         assert_eq!((&rows[2][15], &rows[2][16]), (&"yes", &"0"));
-        assert!(contacts.lines().all(|r| r.split(',').count() == 23));
+        assert!(contacts.lines().all(|r| r.split(',').count() == 24));
         assert!(contacts
             .lines()
             .nth(1)
             .unwrap()
-            .starts_with("0,0,1,10,1,0.1,"));
+            .starts_with("0,0,1,0,10,1,0.1,"));
     }
 
     #[test]
@@ -635,7 +644,7 @@ mod tests {
             s.length_b,
             s.signed_delta_s,
         ];
-        for (cell, value) in row[3..].iter().zip(expected) {
+        for (cell, value) in row[4..].iter().zip(expected) {
             assert_eq!(cell.parse::<f64>().unwrap().to_bits(), value.to_bits());
         }
         struct Limited(usize);
@@ -674,6 +683,43 @@ mod tests {
         assert_eq!(log.episodes()[0].fastest_tick, 0);
         assert_eq!(log.episodes()[0].fastest.force_n, 20.0);
         assert_eq!(log.active().next().unwrap().start_tick, 121);
+    }
+
+    #[test]
+    fn all_four_substeps_preserve_same_instant_and_episode_maxima() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let mut contacts = [sample(0, 1, 10.0, 1.0); 4];
+        for (i, s) in contacts.iter_mut().enumerate() {
+            s.substep = i as u8;
+            s.force_n = [10.0, 40.0, 20.0, 30.0][i];
+            s.closing_mps = [1.0, 2.0, 5.0, 3.0][i];
+            s.point[0] = i as f64;
+        }
+        step(&mut log, 0, &contacts).unwrap();
+        assert_eq!(log.samples().len(), 4);
+        let e = log.active().next().unwrap();
+        assert_eq!(
+            (e.peak.substep, e.peak.point[0], e.peak.closing_mps),
+            (1, 1.0, 2.0)
+        );
+        assert_eq!(
+            (e.fastest.substep, e.fastest.point[0], e.fastest.force_n),
+            (2, 2.0, 20.0)
+        );
+        let mut duplicate = contacts;
+        duplicate[1].substep = 0;
+        assert_eq!(
+            step(&mut log, 1, &duplicate),
+            Err(ContactLogError::PairOrder)
+        );
+        let mut invalid = contacts;
+        invalid[3].substep = 4;
+        assert_eq!(
+            step(&mut log, 1, &invalid),
+            Err(ContactLogError::InvalidSample)
+        );
+        assert_eq!(log.samples().len(), 4);
+        step(&mut log, 1, &contacts).unwrap();
     }
 
     #[test]
@@ -885,6 +931,30 @@ mod tests {
                 log.samples.capacity()
             )
         );
+    }
+
+    #[test]
+    fn preflight_reserves_all_1104_physics_samples() {
+        let mut log = IncidentLog::new(24).unwrap();
+        let samples: Vec<_> = (0..24)
+            .flat_map(|a| {
+                ((a + 1)..24).flat_map(move |b| {
+                    (0..4).map(move |substep| {
+                        let mut s = sample(a, b, 1.0, 0.0);
+                        s.substep = substep;
+                        s
+                    })
+                })
+            })
+            .collect();
+        assert_eq!(samples.len(), 1104);
+        log.prepare_vehicle_tick(0).unwrap();
+        let capacity = log.samples.capacity();
+        let cars: Vec<_> = (0..24).map(|car| vehicle(0, car)).collect();
+        log.observe_with_vehicles(0, &samples, &cars).unwrap();
+        assert_eq!(log.samples.len(), 1104);
+        assert_eq!(log.samples.capacity(), capacity);
+        assert_eq!(log.active().count(), 276);
     }
 
     #[test]
