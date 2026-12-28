@@ -275,3 +275,6 @@ impl LocalOffsets<'_> {
             + f.powi(3) / 6.0 * o(i + 2)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

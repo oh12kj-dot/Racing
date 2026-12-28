@@ -3945,3 +3945,6 @@ mod tests {
         assert_eq!((c.deadline_returns, c.late_returns), (0, 0));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

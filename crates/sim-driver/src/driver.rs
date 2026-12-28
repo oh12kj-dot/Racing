@@ -5274,3 +5274,10 @@ mod start_yield_tests {
         .is_none());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::DriverCheckpointCodec;

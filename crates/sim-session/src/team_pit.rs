@@ -515,3 +515,6 @@ mod tests {
         assert_eq!(lap_pace(&[130, 6130, 11950, 19510], 100.), (97., 126.));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

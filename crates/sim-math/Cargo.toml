@@ -10,10 +10,11 @@ description = "Deterministic math foundation for the race simulation core."
 # 決定性を外部クレートの実装変更に依存させないため（ADR-0001 / DECISIONS.md）。
 # それ以外の依存追加には Opus の承認が必要。
 [dependencies]
+sim-snapshot = { path = "../sim-snapshot", optional = true }
 libm = "=0.2.16"
 
 [features]
-snapshot-tools = []
+snapshot-tools = ["dep:sim-snapshot"]
 
 [dev-dependencies]
 approx = "0.5"

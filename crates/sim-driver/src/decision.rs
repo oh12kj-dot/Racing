@@ -1334,3 +1334,6 @@ mod pit_queue_tests {
         assert!(!on_pit_surface(&at(&plain, ego, 3800.0, 15.0), ego, &plain));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

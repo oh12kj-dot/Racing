@@ -2955,3 +2955,6 @@ mod published_follow_tests {
         assert!(!permits_follow_refresh(43.0, 36.0, 35.2));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

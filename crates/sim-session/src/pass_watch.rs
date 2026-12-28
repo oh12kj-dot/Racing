@@ -159,3 +159,6 @@ mod tests {
         assert!(run(back, 3600).is_empty(), "{:?}", run(back, 3600));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

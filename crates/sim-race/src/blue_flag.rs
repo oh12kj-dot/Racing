@@ -746,3 +746,6 @@ impl BlueFlagAuthority {
         Ok(())
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

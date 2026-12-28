@@ -366,3 +366,6 @@ macro_rules! impl_vec_ops {
 
 impl_vec_ops!(Vec2, x, y);
 impl_vec_ops!(Vec3, x, y, z);
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

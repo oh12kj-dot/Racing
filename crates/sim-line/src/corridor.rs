@@ -223,3 +223,6 @@ mod widened_tests {
         assert_eq!(w.limit_bounds(150.0).1, 9.0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

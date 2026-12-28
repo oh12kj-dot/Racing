@@ -149,3 +149,6 @@ impl ProfileFamily {
         lerp(lo, hi, fg)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

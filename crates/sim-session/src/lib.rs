@@ -27,8 +27,10 @@
 
 #[cfg(feature = "snapshot-tools")]
 mod checkpoint;
+#[cfg(feature = "snapshot-file-tools")]
+pub mod snapshot_file;
 #[cfg(feature = "snapshot-tools")]
-pub use checkpoint::{SessionState, SnapshotError};
+pub use checkpoint::{ResumeInputs, SessionState, SnapshotError};
 
 use mixed::ClassRules;
 pub use race_setup::LengthRules;
@@ -1248,6 +1250,10 @@ pub struct RaceSession {
     spectator_stall_review: bool,
     /// Test drive: the one human-driven car and its input assists (docs/test-drive.md).
     player: Option<(usize, PlayerAssist)>,
+    #[cfg(feature = "snapshot-tools")]
+    snapshot_carry_over: bool,
+    #[cfg(feature = "snapshot-tools")]
+    snapshot_inputs: Option<ResumeInputs>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1388,6 +1394,8 @@ impl RaceSession {
         arm: StrategyArm,
         config: &Pb2Config,
     ) -> Result<RaceSession, SessionError> {
+        #[cfg(feature = "snapshot-tools")]
+        let requested = (config, arm);
         // Enforce the road format at the session boundary as well as the menu.
         let config = if config.spectator_road {
             &Pb2Config {
@@ -1405,7 +1413,18 @@ impl RaceSession {
         } else {
             arm
         };
-        Self::build(track_json, spec_json, pit_json, seed, arm, config, None)
+        let session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        #[cfg(feature = "snapshot-tools")]
+        let session = session.with_snapshot_inputs(ResumeInputs::capture(
+            track_json,
+            spec_json,
+            pit_json,
+            seed,
+            requested,
+            (config, arm),
+            None,
+        ));
+        Ok(session)
     }
 
     /// Builds the race of a [`race_setup::RaceSetup`]. The settings are taken as resolved: nothing
@@ -1418,7 +1437,7 @@ impl RaceSession {
         seed: u64,
         race: &Resolved,
     ) -> Result<RaceSession, SessionError> {
-        Self::build(
+        let session = Self::build(
             track_json,
             spec_json,
             pit_json,
@@ -1426,7 +1445,18 @@ impl RaceSession {
             race.arm,
             &race.config,
             Some(race),
-        )
+        )?;
+        #[cfg(feature = "snapshot-tools")]
+        let session = session.with_snapshot_inputs(ResumeInputs::capture(
+            track_json,
+            spec_json,
+            pit_json,
+            seed,
+            (&race.config, race.arm),
+            (&race.config, race.arm),
+            Some(race),
+        ));
+        Ok(session)
     }
 
     /// `race` is `None` for the races of the presets: [`CARS`] cars from the fixed tables.
@@ -1886,6 +1916,10 @@ impl RaceSession {
             spectator_stall_review: (config.spectator_gt3 || config.spectator_road)
                 && config.incident_flags,
             player: None,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_carry_over: false,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_inputs: None,
         })
     }
 
@@ -1896,6 +1930,12 @@ impl RaceSession {
     pub fn schedule_retire(&mut self, car: usize, at_sim_tick: u64) {
         if car < self.cars() {
             self.scheduled_retire.push((car, at_sim_tick));
+            #[cfg(feature = "snapshot-tools")]
+            if self.sim_tick() == 0 {
+                if let Some(inputs) = &mut self.snapshot_inputs {
+                    inputs.schedule_retire(car, at_sim_tick);
+                }
+            }
         }
     }
 
@@ -2304,7 +2344,12 @@ impl RaceSession {
         if self.world.sim_tick() != 0 {
             return Err("venue walls must be configured before the first step".into());
         }
-        self.world.configure_venue_walls(Some(json))
+        self.world.configure_venue_walls(Some(json))?;
+        #[cfg(feature = "snapshot-tools")]
+        if let Some(inputs) = &mut self.snapshot_inputs {
+            inputs.set_venue(json);
+        }
+        Ok(())
     }
 
     /// Take the warmed simulator out of the race session for a closed-loop
@@ -2320,6 +2365,10 @@ impl RaceSession {
             return false;
         }
         self.world.set_contact_consequence(enabled);
+        #[cfg(feature = "snapshot-tools")]
+        if let Some(inputs) = &mut self.snapshot_inputs {
+            inputs.set_contact_consequence(enabled);
+        }
         true
     }
 
@@ -2337,6 +2386,12 @@ impl RaceSession {
     #[doc(hidden)]
     pub fn set_racecraft_parts(&mut self, parts: u32) {
         self.world.set_racecraft_parts(parts);
+        #[cfg(feature = "snapshot-tools")]
+        if self.sim_tick() == 0 {
+            if let Some(inputs) = &mut self.snapshot_inputs {
+                inputs.set_racecraft_parts(parts);
+            }
+        }
     }
 
     /// The track hazard flags delivered on the last tick (one per car): a car retired on the
@@ -3158,3 +3213,6 @@ mod tests {
 /// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
 mod pit_timing_tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

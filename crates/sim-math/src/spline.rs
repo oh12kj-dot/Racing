@@ -815,3 +815,6 @@ mod closest_s_m3_tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

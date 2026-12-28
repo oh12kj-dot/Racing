@@ -40,7 +40,7 @@ A は依存入力と派生値の同一性が証明できるものだけ再構築
 
 - 外部指紋は `RaceView::state_digest` と同じフィールド・順序・f64 ビットの FNV-1a。内部指紋は正規化した本文全体に SHA-256。T の復元直後と以後の毎 tick で両方を一致させる。T と T+K では本文と、同じ実行条件の決定的な情報部を含めた再保存をバイト比較し、比較両側の正規化した保存バイトを証拠として保管する。時刻・一時パス・計測時間は正規化した保存に入れない。
 - 短い組は指定 seed `0x6C0A0051`。GT3 は app_gt3(true, 5).with_desktop_pits() でカウントダウン、青信号直後、混戦の3点。Formula は app(false, 5).with_desktop_pits()、Road は app_road_laps(5) で各1点。それぞれ600 tick。snapshot-tools を有効にした通常の cargo test でこの短い組を実行する。長い app5 の app(true, 5) と短い Formula は別の設定として記録する。復元直後の往復と1 tickずれの感度を確認する。B の感度試験は少なくとも RNG、遅延フレーム、最後のウェイク、ピットの予約、レース時計から各1値を初期値へ戻し、別々に差を観測する。値が初期値から変化した checkpoint を選ぶ。
-- 長い組は指定7ケース。基準走行 A はケースごとに1本で、候補 tick の保存と全 tick 指紋を記録。事象が後で確定する場面は一度の走行で直前のリングから保存を確定する。リングは必要な事前区間に限り、連続する tick の共通データの共有や差分保持を許す。比較用保存の正規形式にはリングの内部表現を反映しない。青信号前とピット前（ピットなしは1周目最初の接触前）は全車がチェッカー結果を持つかリタイアして順位が確定するまで、他の場面は3600 tick。チェッカーの判定は各車の checker_crossing を使い、首位の Finished だけで止めない。指定プリセットの会場なしの組は rejoin が稼働している状態を検証する。実際の会場壁からの復帰は別途、会場ありの Formula で対象にする。同じ実行で奇数・偶数や並列設定を変更しない。最初の不一致で対象の比較を止め、保持済み入力・指紋とフィールドパスで最初の tick を報告する。到達しない必須事象は合格とせず、ケース・seed・理由を記録して判断を求める。legacy の既定は UNLIMITED_LAPS で、CheckerResults::distance は 0。RaceSession はチェッカー通過を記録しない。指定の legacy 9000 tick ダイジェストは維持する。KJ 決定（2026-12-28）により、legacy の長い証明は 9,000 tick を終点とする。7ケース用の計測では legacy の基準走行中に保存点、毎 tick の指紋、指定の製品ダイジェストを取得できるようにする。チェッカー後の結果確定は完走可能な残り6ケースで確認する。
+- 長い組は指定7ケース。基準走行 A はケースごとに1本で、候補 tick の保存と全 tick 指紋を記録。事象が後で確定する場面は一度の走行で直前のリングから保存を確定する。リングは必要な事前区間に限り、連続する tick の共通データの共有や差分保持を許す。比較用保存の正規形式にはリングの内部表現を反映しない。青信号前とピット前（ピットなしは1周目最初の接触前）は全車がチェッカー結果を持つかリタイアして順位が確定するまで、他の場面は3600 tick。チェッカーの判定は各車の checker_crossing を使い、首位の Finished だけで止めない。指定プリセットの会場なしの組は rejoin が稼働している状態を検証する。実際の会場壁からの復帰は別途、会場ありの Formula で対象にする。同じ実行で奇数・偶数や並列設定を変更しない。最初の不一致で対象の比較を止め、保持済み入力・指紋とフィールドパスで最初の tick を報告する。到達しない必須事象は合格とせず、ケース・seed・理由を記録して判断を求める。legacy の既定は UNLIMITED_LAPS で、CheckerResults::distance は 0。RaceSession はチェッカー通過を記録しない。指定の legacy 9000 tick ダイジェストは維持する。KJ 決定（2026-12-28）により、legacy の長い証明は 9,000 tick を終点とする。7ケース用の計測では legacy の基準走行中に保存点、毎 tick の指紋、指定の製品ダイジェストを取得できるようにする。チェッカー後の結果確定は完走可能な残り6ケースで確認する。 KJ の追加決定（2026-12-28 14:56:58 JST）: legacy の指定 seed・9,000 tick で実測 passes=0 の場合に限り、legacy の追い抜き場面は対象外にする。延長・seed変更はしない。残り6プリセットでは実際の追い抜きの証明が必須で、legacy の他の場面・毎 tick 一致・終点の本文バイト・製品ダイジェストはいずれも免除しない。
 - 第3段では保存するプロセス、復元する冷間プロセス、止めない比較プロセスを区別する。短・長の両組、負の読込み、持ち込み区分、24台のサイズと I/O 時間を確認する。
 - 第2〜4段の段末で各1回、指定7ダイジェスト、全 `cargo test --release`、clippy、fmt、長い証明、WASM/ネイティブ照合を実施する。全体テストの失敗は現在の master と照合する。依頼作成時の2件は現行 TODO で解決済みのため、再発を無条件に許容しない。実行前に値・長さ・失敗時停止を登録し、引数、バイナリ・コミット・入力ハッシュ、時刻、ログ、毎 tick の比較値を `target/snapshot-20261228/runs` とその索引に残す。覆らない基準ログを再レースで作り直さない。
 
@@ -99,3 +99,132 @@ KJ の指示で統合待ちを解除した。着手時 `d9eeb413` は clean。�
 `17be9925` の Release 短期比較は6件合格。GT3 3点、Formula と Road 各1点の600 tick、混走180 tick。車両内部バイト、入力、公開レース状態を毎 tick で照合した。残り2件は試乗とカスタムプールの拒否。通常構成の cargo check も合格。証拠は `target/snapshot-20261228/stage2-short-reviewed.log` と `stage2-custom-pool.log`。GPT-6.3 Astra high の独立レビューは経路キャッシュの指摘を修正後、当該差分を APPROVED。フルレース0、打ち切り0。
 
 第2段は部分完了。現行 API は不透明な所有クローニングで元の構築データを保持する経路で、外部の ResumeInputs との厳密照合は未実装。全所有者を通じた正規バイト表現と内部指紋、感度試験、長い組、製品7種の段末全桁照合、全テストと WASM 照合は残る。先に全状態の比較手段を接続してから、長い基準走行をケースごとに1回だけ行う。legacy の終点は9,000 tick。レース構成の最終統合を5分間隔で確認し、証拠のある統合を検知したら同じ snapshot ブランチへ取り込み直す。
+
+### 引継ぎ後の第2段ソース点検
+
+KJ が承認した GPT-6.2 Astra high の独立点検は **APPROVED WITH NOTES**。
+初回指摘3件（混走規則の入力照合・所有型専用復元器・後段のfeature分離）
+およびオンライン厳密比較の指摘に対応。最終注記は外部指紋だけ異なるときの
+観測項目特定。段末の7製品ダイジェスト、長い組、全体テスト、WASM照合は
+未完了で、ソース点検は段の完了承認ではない。詳細と根拠は
+`02-stage2-takeover.md`。KJPC で別作業の実機性能計測が進行している間は、
+長い検証や追加の性能計測を起動しない。
+
+### KJの第2段重点検証への変更承認（2026-12-28 15:43:49 JST）
+
+従前の全7種の二本の完走枝・他場面3600 tickの指定は、この承認を優先する。
+長期の無制限反復は行わず、次の重点検証を実施する。
+
+- 7製品プリセット、seed、既存製品ダイジェストの指定 tick は従前どおり。
+  Aは各プリセットで1本だけ連続走行し、7件を同じ方式で全数照合する。
+- 実際の重要場面のTから600 tick、比較範囲内の全 tick の正規本文の完全な
+  バイト一致、SHA-256、外部FNVを照合する。保存T・終点は保存し直した正規
+  本文も一致させる。実際の壁を解決したFormula Worldの独立fixtureは走行復帰
+  まで証明する。実在しない場面を作って合格させない。legacy追い抜きは既承認
+  の実測0件なら対象外、それ以外の必須場面の不在は報告して停止する。
+- 既存の `gt3_8`（晴れ・8周・ピット必須）を代表として、青前から全車
+  のチェッカーまたは確定リタイアまでの1本の復元枝を別途比較する。
+  これはピット・摩耗・戦略・順位確定の遅発差分を代表で検査するため。
+  既存の雨5周は別の短窓で比較する。雨8周という第8プリセットを創作しない。
+- 他6例の終点までの独立枝と、代表例のピット前起点のもう1本の全長枝は、
+  今回は省く。比較範囲外のAの本体指紋は取らない。6例の遅発差分の全周証明
+  および全場面の3600 tick証明は未実施として明記する。正規形式と比較する
+  1 tickあたりの同一性は変更しない。
+- 事後に確定する場面は、必要な期間の実際のAのraw本文と外部観測をリングに
+  保存。実際に比較するtickのAのSHAをそのraw本文から算出する。別走行で
+  近似したAや、ハッシュだけの同一性で本文比較を代替してはならない。
+- 同時に最大2ケース。最初の実不一致、必須場面未捕捉等で他の自分のケースも
+  次tickまでに中止し、新ケースは開始しない。他のセッションに干渉しない。
+  20分のハード上限でこの検証用実行ファイル自身だけ終了する。完了した
+  比較とログを残し、失敗や上限を合格とせず報告する。
+
+### KJの効率化方式への追加承認（2026-12-28 16:07:13 JST）
+
+重点検証の一度目は履歴の上限を超え、実際に中止した。下記の効率化を明示承認。
+これは正規保存形式の変更ではなく、第2段の毎比較tickの内部指紋の定義を更新する。
+
+- 遅延観測は実Frameのtickと車・フィールドを区切りにする。候補キーの一致で
+  内容を同じとせず、ページの実バイトを必ず比較。順序や全バイトは保持する。
+  未捕捉事象の最大先行区間に合わせて必要な履歴だけ単調に縮め、疎保存の
+  間隔は30tickにする。追い抜きのTは実PassEvent記録の1tick前（発見時刻の
+  1tickの遅れを含め保持）。これにより旧8秒前からの接近証明は省く。
+  第4段の場面型・CLIの仕様は変更しない。ピット5秒前、生の接触前は維持。
+- Worldの構築済み不変5値（field IDs 2 track、9 racing_line、10 spec_lines、
+  65 families、67 pit_lines）を検証用の所有値型で包む。型の実値は所有
+  データで、共有された内部可変ストレージは持たないことを点検した。
+  変更可能参照を渡す前にキャッシュを無効化、値置換・clone・復号は別の
+  所有値から実際のState encodingを取り直す。通常保存時はキャッシュを
+  読まず、独立して所有値を従来の正規形式で出力する。
+- 同じ全フィールド台帳から従来全文codecと検証専用codecを生成。検証専用の
+  A5値は固定マーカーと生payloadのbinding、B/D等の全動的フィールドは
+  省略せず元のフィールドEncode。ケースローカルのregistryでは初出の実値を
+  ハッシュだけで同一とせず全バイトを照合して共通tokenにする。以降は
+  同じ不変Arcの確認済み実値だけを弱参照で識別・再利用する。
+  ケース間ではregistryを共有しない。変更後は必ず新規照合。不一致は
+  そのtickで元の全文A/Bを復元し出力して停止する。
+- 毎比較tickは動的正規本文の全バイト、静的bindingの厳密同一性、外部FNV、
+  および動的本文と5値のID・型・実長・実payload SHAを一意に区切った
+  domain-separated proof SHA-256を照合。**これは旧全文SHAの毎tick計算
+  ではない**。しかし静的payload全バイトと動的本文全バイトが同じなら、
+  元のrecord順序、元の型・長さ、展開後の全文も同じである。T/終点は
+  検証専用形式を全文へ展開し、A/Bが独立に通常保存した全文及び全文SHA
+  を照合する。通常wire、ファイル版、FeatureOff、WASM/ABIは変更しない。
+- 履歴512MiB/ケース（観測列とメタデータ込み）は維持。静的bindingの
+  異なる実payload保持は追加の128MiB/ケース上限。実行中セッション、
+  疎保存、actual cached payloadは別で、プロセスRSS上限ではない。
+- 既に合格したFormula実壁証明は今回の旧実行ファイルに固有のログと
+  T/end全バイト、1817tickの指紋全一致を検証し、監査済み現在source
+  manifest一致、現在の実World初期全文と一致する場合だけ再利用する。
+  旧dirty sourceの全ファイルSHAが記録されていたとは主張しない。
+  今後のsource変更には転用せず、現在の限定した通常計算非変更監査を
+  根拠にする。
+- 重点検証の7製品ダイジェスト設定、実600tick窓、代表GT3 8周実結果確定、
+  発見した不一致で中止、2ケース上限と20分ハード上限は変更しない。
+
+### KJの実在場面横断検証への承認（2026-12-28 16:35:03 JST）
+
+同一実行の全7製品プリセット・seed・指定tickでの製品ダイジェストは変更しない。
+旧重点ゲートの雨GT3 5周は全車結果確定30,964tickまでの実Aでrejoinが発生せず、
+照合済み30,000tickの製品digestと実6窓は全て一致したが、当時の必須事象規則で停止した。
+このような偶発的な初周接触・追い抜き・rejoinは、実Aが完走（legacyは9,000tick）し、
+製品digestと観測された全該当窓が合格した場合のみ未発生として明記し対象外にできる。
+全7ケースを横断し、それぞれの事象が少なくとも1件実際に発生して600tick照合に
+合格することは必須。ピット入庫・作業、雨の中盤、最終周、チェッカー後および
+グリーン前など規定場面は従来どおり必須。追加seed、意図的な事象生成は行わない。
+
+- 旧実行のGT3晴・雨5周の完了ケースと実12窓は、旧実行ファイルのSHA、レビュー済み
+  source manifest、保存T/終点A/B全文、各tick連続のA/B外部FNV/内部proof SHA、
+  規定製品digestおよび実完走ログの資格照合後に再使用する。走行の再測定はしない。
+- 代表GT3_8の旧5窓も同じ資格照合を通す。新しいAが実際に同じ発生時刻と保存Tを
+  記録し、旧26,177tickまでの全prefixに一致した場合のみその5窓を再使用する。
+  旧実行は他ケース停止で中断され、当時の連続A/Bの型付き状態が残っていない。
+  途中の状態を両方復号しても独立した無中断Aの証明にはならないため、
+  代表A/Bだけは独立T0から1回継続し全車結果確定を証明する。
+- 残り5プリセットのみ実行。旧実証17窓とFormula Worldの壁復帰実証は再実行しない。
+  最大2並列、全試験1200秒上限、最初の実差異・必須ゲートNGで中断は維持。
+  停止時の合格証拠を残し、未確認時間範囲を合格と扱わない。
+- 旧証拠の再使用条件は今回の限定の固定manifest/実行ログによるもので、将来の
+  別ソースや別実行結果を自動的に承認する一般化ではない。
+### 第2段重点ゲート結果（2026-12-28 17:02 JST）
+
+承認済み重点条件でPASS。残5caseの実行は987.19秒（16分27秒）、20分以内。
+全7製品digest全桁一致。実600tick窓36（旧17再利用、今回19新規）、
+代表GT3_8のT0から全車結果確定46,632tickまでの全比較点も一致。
+独立Formula Worldの実壁復帰1817比較点も資格再使用。横断実在9事象全て証明。
+全7の独立B終点と従来3600tick試験はKJ承認により個別の未実証として残る。
+原文・ログ・実行exeハッシュ等は `02-stage2-takeover.md` とrunタグ
+`focused-remaining-20261228-164533` に記録。Astra最終実証監査でPASSと矛盾なし。
+段末の静的compile/clippyと未確認全体テスト・WASM比較・fmt残差は同報告を参照。
+第3段・第4段を合格とみなさず、製品配置は行っていない。
+### 第3段重点ファイル検証（2026-12-28 19:05 JST）
+
+KJの18:48承認により第3段へ移行、全体release/WASM実行一致/fmtを最終段へ繰越し。
+厳密ビルド由来・実入力/構築payload・本文/ヘッダSHA・構造検査、明示carry-over、
+原子的非上書き出版を実装。実別3プロセス短窓と旧資格3窓をcold restoreして
+計2404比較点・T/end全文一致、82.39秒、exit0。旧7製品digestの重複再走なし。
+24台保存27.90–28.08MB、書込424–522ms、読込＋復元417–508ms。
+独立Astra再監査 APPROVED WITH NOTES。実証・原因・限界・source対応は
+03-stage3-takeover.md。全周独立別processやStage4 CLI/配布は未実証。
+### Stage 4 final verification disposition (2026-12-28)
+KJ approved Stage 4 at 19:09:46. All practical native CLI operations were implemented; actual start, pass (8s before), pit-entry (10s before through Done+5s), and 8 road checkpoints exercised, with exact file verification. Three actual 30s comparisons obtained 2.37x / 6.73x / 8.04x speedups including restore. The F5 wall scenario correctly reported no occurrence; no alternate seed/full run. Normal suite ran once with 1245 passed/1 static-source assertion failed/154 ignored and 2 FFI tests timed out; the assertion is a snapshot schema whitelist mismatch, and the two FFI tests are unresolved, not claimed passing. Native/WASM actual 7 digest rows match precisely. See 04-stage4-takeover.md for logs, prior proof qualification, independent review and unresolved gates. No product integration approved.
+Final U11 whitelist-only targeted repair passed all 3 tests and received independent Astra APPROVED. Latest all-targets snapshot-feature compile/clippy and diff check passed; 7 baseline vehicle formatting files remain outside scope. Native-WASM comparison was seven points of one preset, not seven separate WASM presets. Two FFI tests remain timed out, and F5 CLI wall scene was absent; no unqualified all-gates-complete assertion.

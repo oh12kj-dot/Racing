@@ -1340,3 +1340,6 @@ mod lead_braking_tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -82,3 +82,7 @@ pub const GRAVITY: f64 = 9.806_65;
 
 /// 空気密度 [kg/m^3]（海面上・15 degC）。
 pub const AIR_DENSITY: f64 = 1.225;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use vehicle::VehicleCheckpointCodec;

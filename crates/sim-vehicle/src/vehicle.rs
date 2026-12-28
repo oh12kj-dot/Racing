@@ -134,6 +134,10 @@ pub struct Vehicle {
     /// Tyre sets fitted by service.
     tyre_fits: u32,
     last_wheel_ground: [Option<crate::ground::GroundHit>;4],
+    /// Diagnostic for the previous committed physics step only, never fed
+    /// into the vehicle or driver decisions.
+    #[cfg(feature = "snapshot-tools")]
+    snapshot_applied_chassis_constraint: bool,
 }
 
 impl Vehicle {
@@ -246,6 +250,8 @@ impl Vehicle {
             services_done: 0,
             tyre_fits: 0,
             last_wheel_ground: [None;4],
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_applied_chassis_constraint: false,
         })
     }
 
@@ -413,6 +419,13 @@ impl Vehicle {
         self.contact_power_loss
     }
 
+    /// True only if the supplied static chassis constraint actually produced
+    /// the pose committed by the previous physics step.
+    #[cfg(feature = "snapshot-tools")]
+    pub fn snapshot_applied_chassis_constraint(&self) -> bool {
+        self.snapshot_applied_chassis_constraint
+    }
+
     /// Run the existing fixed-step vehicle update, optionally resolving static
     /// chassis contacts after the ordinary forces and before writing the pose.
     pub fn step_with_constraint(
@@ -442,6 +455,10 @@ impl Vehicle {
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
         let heat = self.solve_wheels(&input, &contacts, dt);
+        #[cfg(feature = "snapshot-tools")]
+        {
+            self.snapshot_applied_chassis_constraint = false;
+        }
         self.integrate_body(&contacts, external, wake, dt, constraint);
         // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
         if self.state.consumables.is_some() {
@@ -461,6 +478,10 @@ impl Vehicle {
             self.slip_energy_split_j = slip_energy_snapshot;
             (self.service, self.services_done, self.tyre_fits) = service_snapshot;
             self.state.recovered_steps += 1;
+            #[cfg(feature = "snapshot-tools")]
+            {
+                self.snapshot_applied_chassis_constraint = false;
+            }
         }
         self.initialized = true;
     }
@@ -983,6 +1004,10 @@ impl Vehicle {
                 self.state.orientation = resolved.orientation;
                 self.state.velocity = resolved.velocity;
                 self.state.angular_velocity = resolved.angular_velocity;
+                #[cfg(feature = "snapshot-tools")]
+                {
+                    self.snapshot_applied_chassis_constraint = true;
+                }
                 return;
             }
             self.state.position += self.state.velocity * dt;
@@ -1411,3 +1436,10 @@ mod tests {
         assert!(run(1.0) > run(90.0) + 0.5);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::VehicleCheckpointCodec;

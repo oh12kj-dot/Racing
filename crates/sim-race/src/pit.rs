@@ -935,6 +935,36 @@ mod tests {
         )
     }
 
+    #[cfg(feature = "snapshot-tools")]
+    #[test]
+    fn checkpoint_sensitivity_pit_reservation() {
+        use sim_snapshot::{Decoder, Encoder, OwnerCodec};
+
+        fn bytes(control: &PitControl) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            PitControlCheckpointCodec::write(control, &mut Encoder::new(&mut bytes)).unwrap();
+            bytes
+        }
+
+        let mut live = ctl(1, 4);
+        let initial = live.called_tick(0);
+        live.call_now(0, 600, 0);
+        let checkpoint = bytes(&live);
+        let mut decoder = Decoder::new(&checkpoint);
+        let mut restored = PitControlCheckpointCodec::read(&mut decoder).unwrap();
+        decoder.finish().unwrap();
+        assert_eq!(bytes(&restored), checkpoint);
+        assert_eq!(restored.state(0), PitState::Called);
+        assert_eq!(restored.called_tick(0), Some(600));
+        assert_ne!(restored.called_tick(0), initial);
+        restored.cars[0].called_tick = initial;
+        assert_ne!(
+            bytes(&restored),
+            checkpoint,
+            "pit-call reset escaped the fingerprint"
+        );
+    }
+
     #[test]
     fn desktop_pit_call_rules_use_active_laps_not_clock() {
         let mut off = ctl(1, 3);
@@ -1516,3 +1546,10 @@ mod tests {
         assert_eq!(c.state(0), PitState::Dnf);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::PitControlCheckpointCodec;

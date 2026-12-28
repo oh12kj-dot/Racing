@@ -258,3 +258,6 @@ impl Perception {
         self.latest
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

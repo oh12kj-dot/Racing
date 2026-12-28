@@ -210,3 +210,6 @@ impl Rng {
         h ^ (h >> 31)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

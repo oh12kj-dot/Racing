@@ -1121,3 +1121,6 @@ pub(crate) fn heavy_zone_ahead(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

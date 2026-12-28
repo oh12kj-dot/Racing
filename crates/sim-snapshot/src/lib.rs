@@ -6,11 +6,22 @@
 use std::fmt;
 
 mod fingerprint;
+mod frozen;
+pub use frozen::{FrozenBinding, FrozenMarkerCodec, FrozenValue};
+mod labels;
+mod state;
 pub use fingerprint::sha256;
+pub use state::{
+    finish_record, read_field, read_owner_field, write_field, write_owner_field, OptionalOwner,
+    OwnerCodec, OwnerSequence, State, ValueCodec,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     Truncated,
+    InvalidText,
+    InvalidVariant(u16),
+    UnexpectedField { expected: u16, actual: u16 },
     TrailingBytes,
     LengthOutOfRange,
     NonCanonicalField { previous: u16, actual: u16 },
@@ -22,6 +33,11 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidText => f.write_str("invalid snapshot text"),
+            Self::InvalidVariant(tag) => write!(f, "invalid variant {tag}"),
+            Self::UnexpectedField { expected, actual } => {
+                write!(f, "expected field {expected}, got {actual}")
+            }
             Self::Truncated => f.write_str("truncated snapshot value"),
             Self::TrailingBytes => f.write_str("trailing bytes in snapshot value"),
             Self::LengthOutOfRange => f.write_str("snapshot length is out of range"),
@@ -101,6 +117,28 @@ impl Encoder<'_> {
         Ok(())
     }
 
+    /// Write a u32-length-prefixed value without allocating a temporary buffer.
+    pub fn sized(
+        &mut self,
+        write: impl FnOnce(&mut Encoder<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let start = self.bytes.len();
+        self.u32(0);
+        let payload = self.bytes.len();
+        let result = write(&mut Encoder::new(self.bytes)).and_then(|()| {
+            u32::try_from(self.bytes.len() - payload).map_err(|_| Error::LengthOutOfRange)
+        });
+        match result {
+            Ok(length) => {
+                self.bytes[start..payload].copy_from_slice(&length.to_le_bytes());
+                Ok(())
+            }
+            Err(error) => {
+                self.bytes.truncate(start);
+                Err(error)
+            }
+        }
+    }
     pub fn record(&mut self) -> RecordEncoder<'_> {
         RecordEncoder {
             output: self.bytes,
@@ -156,6 +194,10 @@ impl<'a> Decoder<'a> {
         }
     }
 
+    pub fn remaining(&self) -> usize {
+        self.bytes.len()
+    }
+
     pub fn finish(self) -> Result<(), Error> {
         if self.bytes.is_empty() {
             Ok(())
@@ -187,7 +229,7 @@ macro_rules! integer {
     };
 }
 
-integer!(u8, u16, u32, u64, i8, i32, i64);
+integer!(u8, u16, u32, u64, i8, i32, i64, f32);
 
 pub struct RecordEncoder<'a> {
     output: &'a mut Vec<u8>,

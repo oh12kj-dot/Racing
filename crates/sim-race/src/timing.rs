@@ -60,3 +60,6 @@ impl RaceTiming {
         self.fastest.as_ref().map(|(car, lap)| (*car, lap))
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

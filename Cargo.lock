@@ -361,6 +361,7 @@ dependencies = [
  "sim-math",
  "sim-race",
  "sim-session",
+ "sim-snapshot",
  "sim-track",
  "sim-vehicle",
 ]
@@ -371,6 +372,7 @@ version = "0.1.0"
 dependencies = [
  "sim-line",
  "sim-math",
+ "sim-snapshot",
  "sim-track",
  "sim-vehicle",
 ]
@@ -395,6 +397,7 @@ name = "sim-line"
 version = "0.1.0"
 dependencies = [
  "sim-math",
+ "sim-snapshot",
  "sim-track",
  "sim-vehicle",
 ]
@@ -405,6 +408,7 @@ version = "0.1.0"
 dependencies = [
  "approx",
  "libm",
+ "sim-snapshot",
 ]
 
 [[package]]
@@ -412,6 +416,7 @@ name = "sim-race"
 version = "0.1.0"
 dependencies = [
  "sim-math",
+ "sim-snapshot",
  "sim-track",
 ]
 
@@ -441,6 +446,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-math",
+ "sim-snapshot",
 ]
 
 [[package]]

@@ -348,3 +348,6 @@ pub(crate) fn room_violated(t: f64, bounds: (f64, f64)) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

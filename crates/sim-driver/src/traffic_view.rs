@@ -311,3 +311,6 @@ mod tests {
         assert!(view.car(7, &track).is_none());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

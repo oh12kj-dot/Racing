@@ -427,3 +427,6 @@ mod tests {
         assert!(!separated(long, 0.0, 0.0, -0.05, 0.08, 2.2, true));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

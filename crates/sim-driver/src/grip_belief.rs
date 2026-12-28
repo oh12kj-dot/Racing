@@ -535,3 +535,6 @@ mod tests {
         assert_eq!(run(), run());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

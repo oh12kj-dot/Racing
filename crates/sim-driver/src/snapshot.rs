@@ -524,3 +524,6 @@ mod tests {
             .all(|(f, c)| f.cars.capacity() == c));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -166,3 +166,6 @@ impl DriverState {
         self.ticks_since_mistake = self.ticks_since_mistake.saturating_add(1);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

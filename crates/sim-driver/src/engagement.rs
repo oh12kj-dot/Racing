@@ -3725,3 +3725,6 @@ fn meet_jumped(o: &ownership::Ownership, prev: &ownership::Ownership) -> bool {
 mod attack_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

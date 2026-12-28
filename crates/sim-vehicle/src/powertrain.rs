@@ -484,3 +484,6 @@ mod tests {
         assert_eq!(torque_at_rpm(&[], 3000.0), 0.0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

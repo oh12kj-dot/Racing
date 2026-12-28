@@ -1891,3 +1891,6 @@ mod safe_brake_tests {
         assert!(brake > floor + 0.3, "{brake} vs feed-forward floor {floor}");
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

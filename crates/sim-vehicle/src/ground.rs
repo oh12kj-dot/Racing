@@ -108,3 +108,6 @@ mod tests {
         assert!(g.probe(Vec3::new(0.0, -0.2, 0.0), 1.0).is_some());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

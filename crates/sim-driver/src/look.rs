@@ -558,3 +558,6 @@ mod tests {
         assert_eq!(look.counters.started, 1);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

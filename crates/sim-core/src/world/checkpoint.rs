@@ -1,6 +1,22 @@
 use super::World;
 
 impl World {
+    /// The five actual canonical payloads omitted by WorldProofCodec.
+    #[doc(hidden)]
+    pub fn snapshot_construction_bindings(
+        &self,
+    ) -> Result<Vec<sim_snapshot::FrozenBinding>, sim_snapshot::Error> {
+        Ok(vec![
+            self.track.binding(2)?,
+            self.racing_line.binding(9)?,
+            self.spec_lines.binding(10)?,
+            self.families.binding(65)?,
+            self.pit_lines.binding(67)?,
+        ])
+    }
+}
+
+impl World {
     /// Worker configuration for a fresh native session. An inner None
     /// means the configured pool requires an external spawner.
     #[doc(hidden)]
@@ -114,7 +130,7 @@ impl World {
             wake_trail: *wake_trail,
             last_aero_wakes: last_aero_wakes.clone(),
             last_vehicle_contact: last_vehicle_contact.clone(),
-            contact_consequence: contact_consequence.as_ref().map(|_| Vec::new()),
+            contact_consequence: contact_consequence.clone(),
             traffic_avoidance_enabled: *traffic_avoidance_enabled,
             attack_options: *attack_options,
             dive_limit_errors: dive_limit_errors.clone(),

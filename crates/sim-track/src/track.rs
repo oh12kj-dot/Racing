@@ -598,3 +598,6 @@ fn smoothed_bank_delta(bank: &[f64], closed: bool, spacing: f64) -> Vec<f64> {
 
 #[cfg(test)]
 mod projection_tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -85,3 +85,6 @@ mod tests {
         assert_eq!(q.push(None), None);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

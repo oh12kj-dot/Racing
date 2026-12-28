@@ -48,6 +48,7 @@ impl Vehicle {
             services_done,
             tyre_fits,
             last_wheel_ground,
+            snapshot_applied_chassis_constraint,
         } = self;
         let mut record = output.record();
         write_field(&mut record, 1, state)?;
@@ -67,7 +68,8 @@ impl Vehicle {
                 CombinedSlip::Similarity => 1,
             });
             Ok(())
-        })
+        })?;
+        write_field(&mut record, 13, snapshot_applied_chassis_constraint)
     }
 }
 

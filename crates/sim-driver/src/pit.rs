@@ -1868,3 +1868,6 @@ mod tests {
         assert_eq!(limited_throttle(0.7, 30.0, None), 0.7);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
