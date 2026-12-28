@@ -111,11 +111,14 @@ pub const ASSIGNMENT: [u8; PEOPLE] = [
 
 /// The 64 people, by pool index.
 pub fn people() -> Vec<DriverModel> {
+    people_of(|p| &TYPES[usize::from(ASSIGNMENT[p])])
+}
+
+/// The 64 people with the type `kind_of` gives each pool index: a person's own abilities and
+/// variation stay, whatever the type. For measurements and for types still being tried.
+pub fn people_of<'a>(kind_of: impl Fn(usize) -> &'a PersonaType) -> Vec<DriverModel> {
     let mut rng = Rng::from_seed(PERSONA_SEED).derive("person");
-    ASSIGNMENT
-        .iter()
-        .map(|&t| person(&TYPES[usize::from(t)], &mut rng))
-        .collect()
+    (0..PEOPLE).map(|p| person(kind_of(p), &mut rng)).collect()
 }
 
 /// One draw per field of `DriverModel`, in declaration order, whatever the type: a new type does
