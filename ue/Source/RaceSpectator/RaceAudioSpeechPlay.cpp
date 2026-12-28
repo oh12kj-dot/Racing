@@ -426,6 +426,8 @@ void FRaceAudio::ResetBroadcastHistory()
 FRaceAudio::ECall FRaceAudio::RaceOpeningCue(uint32 Laps) const
 {
     if(Laps!=5 && Laps!=8) return ECall::Count;
+    // Every opening speaks of one class only; the general grid and green calls are true for two.
+    if(RaceLineup::IsMixed()) return ECall::Count;
     // Road 8 has no dedicated recording: use the dry/wet grid preview and green call,
     // followed by the existing accurate eight-lap/one-stop format cue. Never play Road 5.
     if(bRoadSport) return Laps==5 ? ECall::CastOpenRoad5 : ECall::Count;
@@ -495,8 +497,8 @@ bool FRaceAudio::SpeakingSubject(FSpeakingSubject& Out) const
 
 bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec,int32 Car2)
 {
-    const bool bCast=Speech==ESpeech::Broadcast;
-    const int32 Next=static_cast<int32>(Kind);
+    if(RefusePair(Kind,Car,PendingParts.Car2!=INDEX_NONE ? PendingParts.Car2 : Car2)) return false;
+    const bool bCast=Speech==ESpeech::Broadcast; const int32 Next=static_cast<int32>(Kind);
     const bool bPassClass=bCast && IsPassClass(Kind);
     const bool bUrgent=bCast && IsUrgentClass(Kind);
     // The liveliness calls never cut a clip off; the hot replacements keep the rules of the call they replace.

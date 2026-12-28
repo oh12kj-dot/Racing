@@ -48,6 +48,7 @@ namespace
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
 	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 72.f, 57.f};
 	constexpr float LastLapGutter = 14.f;
+	constexpr float ClassW = 30.f; // the place in the class, only in a race of two classes
 	constexpr float NameW = 122.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
 
 	const FSlateColorBrush& YellowBrush()
@@ -419,18 +420,54 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	];
 }
 
+TAttribute<EVisibility> SRaceHud::TwoClasses() const
+{
+	return TAttribute<EVisibility>::CreateLambda([M = Model]()
+		{ return M->bTwoClasses ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; });
+}
+
+/** The place in the car's own class, on the colour of the class. */
+TSharedRef<SWidget> SRaceHud::MakeClassChip(int32 I)
+{
+	return SNew(SBox).Visibility(TwoClasses()).WidthOverride(ClassW).Padding(FMargin(0.f, 0.f, 6.f, 0.f))
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(0.f).HAlign(HAlign_Center)
+		.BorderBackgroundColor_Lambda([M = Model, I]() { return FSlateColor(RaceCarPanel::ClassColor(M->Rows[I].Class)); })
+		[
+			SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(FLinearColor::Black)
+			.Text_Lambda([M = Model, I]() { return FText::AsNumber(M->Rows[I].ClassPos); })
+		]
+	];
+}
+
+/** Which class the tower shows; a click takes the next. */
+TSharedRef<SWidget> SRaceHud::MakeClassBar()
+{
+	return SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 2.f)).HAlign(HAlign_Center)
+		.Visibility_Lambda([M = Model]() { return M->bTwoClasses ? EVisibility::Visible : EVisibility::Collapsed; })
+		.OnMouseButtonDown_Lambda([A = Actions](const FGeometry&, const FPointerEvent& Event)
+		{
+			if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+			if (A->NextClass) { A->NextClass(); }
+			ReturnFocus();
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock).Font(Font(12, true))
+			.ColorAndOpacity_Lambda([M = Model]() { return FSlateColor(M->OnlyClass == INDEX_NONE ? TextColor : RaceCarPanel::ClassColor(M->OnlyClass)); })
+			.Text_Lambda([M = Model]() { return FText::FromString(M->OnlyClass == INDEX_NONE ? FString(TEXT("BOTH CLASSES  [G]"))
+				: FString::Printf(TEXT("%s ONLY  [G]"), RaceCarPanel::ClassName(M->OnlyClass))); })
+		];
+}
+
 TSharedRef<SWidget> SRaceHud::MakeTower()
 {
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	Box->AddSlot().AutoHeight()
 	[
-		SNew(SBorder)
-		.BorderImage(&HeaderBrush())
-		.Padding(FMargin(8.f, 4.f))
+		SNew(SBorder).BorderImage(&HeaderBrush()).Padding(FMargin(8.f, 4.f))
 		[
-			SNew(STextBlock)
-			.Font(Font(15, true))
-			.ColorAndOpacity(FLinearColor::White)
+			SNew(STextBlock).Font(Font(15, true)).ColorAndOpacity(FLinearColor::White)
 			.Text_Lambda([M = Model]() { return FText::FromString(M->Header); })
 		]
 	];
@@ -463,11 +500,12 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 				SNew(STextBlock).Font(Font(Size)).Text(Text).ColorAndOpacity(Color)
 			];
 	};
-	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F, const TCHAR* G, const TCHAR* H)
+	auto Titles = [&Cell, this](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F, const TCHAR* G, const TCHAR* H)
 	{
 		const FSlateColor Dim(DimColor);
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(TwoClasses())[Cell(ClassW, FText::FromString(TEXT("CLS")), Dim, false, 11)]]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(9.f, 0.f, 0.f, 0.f)[Cell(ColW[1], FText::FromString(B), Dim, false, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(RaceRoster::Enabled() ? NameW : 0.f, FText::FromString(RaceRoster::Enabled() ? TEXT("DRIVER") : TEXT("")), Dim, false, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 11)]
@@ -543,6 +581,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 13)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeClassChip(I)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
 			[
 				// The car's livery colour, as broadcast towers show a team colour beside the number.
@@ -599,6 +638,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 	[
 		SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 4.f))[Rows]
 	];
+	Box->AddSlot().AutoHeight()[MakeClassBar()];
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(SBorder).BorderImage(&HeaderBrush()).Padding(FMargin(8.f, 2.f)).HAlign(HAlign_Center)
@@ -612,7 +652,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		[
 			SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(FLinearColor::White)
 			.Text_Lambda([M = Model]() { return FText::FromString(M->bTowerExpanded
-				? TEXT("TOP 10  \u25B2  [T]") : FString::Printf(TEXT("ALL %d  \u25BC  [T]"), M->NumRows)); })
+				? TEXT("TOP 10  \u25B2  [T]") : FString::Printf(TEXT("ALL %d  \u25BC  [T]"), M->NumListed())); })
 		]
 	];
 	return Box;
@@ -796,6 +836,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("その他"), nullptr},
 		{TEXT("B"), TEXT("順位表と実況カードを表示 / 非表示")},
 		{TEXT("T"), TEXT("順位表を上位 10 台 / 全車に切り替え")},
+		{TEXT("G"), TEXT("2 クラスのレース：順位表を両方 / 片方のクラスだけに切り替え")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
 		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
         {TEXT("Tab"), TEXT("HUD全体を表示 / 非表示。車内ではカーソルも切り替え")},
@@ -998,6 +1039,15 @@ bool FRaceHudTowerTest::RunTest(const FString&)
 	M.NumRows = 6;
 	M.ShownRow = INDEX_NONE;
 	TestEqual(TEXT("A small field shows everyone, no empty rows"), Count(), 6);
+	// Two classes, twelve cars each, taking turns: one class alone has its own top ten.
+	M.NumRows = 24;
+	for (int32 I = 0; I < 24; ++I) { M.Rows[I].Class = I % 2; M.Rows[I].ClassPos = I / 2 + 1; }
+	M.OnlyClass = 1;
+	TestTrue(TEXT("Only the cars of the class"), Count() == 10 && !M.RowVisible(0) && M.RowVisible(19) && !M.RowVisible(21) && M.NumListed() == 12);
+	M.ShownRow = 23;
+	TestTrue(TEXT("The last of the class is shown with the one ahead"), Count() == 12 && Gaps() == 0);
+	M.ShownRow = 22;
+	TestEqual(TEXT("A car of the other class on screen adds nothing"), Count(), 10);
 	return true;
 }
 #endif

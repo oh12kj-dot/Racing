@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "RacePart.h"
+#include "RaceLineup.h"
 #include "GaragePhotoCamera.h"
 
 /** What this race is: class, laps, weather, seed, and whether a script or a test drives the app. Decided before the start, read after it. */
@@ -13,7 +14,11 @@ public:
 	uint32 StartMenuTestLaps = 0;
 	bool bRaceContactDamage = false;
 	bool bRaceRain = false;
-	bool bFormulaRace = false, bRoadRace = false;
+	bool bFormulaRace = false, bRoadRace = false; // the race's class; with two classes, the faster one's (both false: GT3)
+	ERaceClass RaceClass() const { return bRoadRace ? ERaceClass::Road : bFormulaRace ? ERaceClass::Formula : ERaceClass::GT3; }
+	/** What belongs to one car asks for the class of that car; what the race has once goes by RaceClass. */
+	ERaceClass ClassOf(int32 Car) const { return RaceLineup::ClassOf(Car, RaceClass()); }
+	bool Has(ERaceClass Class) const { return RaceLineup::IsMixed() ? RaceLineup::Classes.Contains(Class) : Class == RaceClass(); }
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	// Command-line values parsed once in BeginPlay (the command line is immutable
 	// for the process; re-parsing at every consumer was the old pattern).

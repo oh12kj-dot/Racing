@@ -226,7 +226,7 @@ FText FRaceGarageRoom::GarageTitle() const
     if (!GarageSlots.IsValidIndex(GarageIndex)) return FText::GetEmpty();
     const int32 Slot = GarageSlots[GarageIndex];
     const bool bGT3 = !Host.Run.bRoadRace && !Host.Run.bFormulaRace;
-    const FString Name = RaceCarPanel::ModelName(Host.Run.bRoadRace, Host.Run.bFormulaRace, Slot, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Slot) : INDEX_NONE);
+    const FString Name = RaceCarPanel::ModelName(Host.Run.RaceClass(), Slot, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Slot) : INDEX_NONE);
     return FText::FromString(Host.Run.bRoadRace ? Name : FString::Printf(TEXT("%s  /  CAR %d"), *Name, Slot+1));
 }
 

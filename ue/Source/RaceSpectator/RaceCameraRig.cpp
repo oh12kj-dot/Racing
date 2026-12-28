@@ -722,10 +722,11 @@ bool FRaceCameraRig::AimFromCabin(const FShot& Shot, const FTransform& Car)
     if (Host.Cabin.bCockpit)
     {
         FVector Eye,Target;
-        if (Host.Run.bRoadRace ? FRoadCarGrid::View(Shot.Car,true,Eye,Target) :
-            Host.Run.bFormulaRace ? FFormulaGrid::View(Eye,Target) : Host.Field.GT3Cockpit.View(Shot.Car,Eye,Target))
+        const ERaceClass Class=Host.Run.ClassOf(Shot.Car);
+        if (Class==ERaceClass::Road ? FRoadCarGrid::View(Shot.Car,true,Eye,Target) :
+            Class==ERaceClass::Formula ? FFormulaGrid::View(Eye,Target) : Host.Field.GT3Cockpit.View(Shot.Car,Eye,Target))
         {
-            bMirror=!Host.Run.bFormulaRace && !Host.Run.bRoadRace && !bInspect && !Host.Screen.SettingsPanel && Host.Run.VenueOverview.IsEmpty();
+            bMirror=Class==ERaceClass::GT3 && !bInspect && !Host.Screen.SettingsPanel && Host.Run.VenueOverview.IsEmpty();
             Host.Cabin.FollowCabinMotion(Shot.Car);
             CamLoc=Car.TransformPosition(Eye+Host.Cabin.CabinMotionNow);
             FRotator LocalLook=(Target-Eye).Rotation()+Host.Cabin.CabinMotionAngle;

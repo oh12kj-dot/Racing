@@ -23,11 +23,9 @@ namespace
 	}
 }
 
-void SRaceBroadcastIntro::Construct(const FArguments&, FString Format, FString Rules, bool bRain, bool bFormula, bool bRoad)
+void SRaceBroadcastIntro::Construct(const FArguments&, FString Format, FString Rules, bool bRain, FString Title, FString Tyres)
 {
-	const TCHAR* Conditions = bRoad
-        ? (bRain ? TEXT("WET TRACK  /  ROAD TYRES") : TEXT("DRY TRACK  /  ROAD TYRES"))
-        : (bRain ? TEXT("WET TRACK  /  RAIN TYRES") : TEXT("DRY TRACK  /  SLICK TYRES"));
+	const FString Conditions = (bRain ? TEXT("WET TRACK  /  ") : TEXT("DRY TRACK  /  ")) + Tyres;
 
 	ChildSlot
 	[
@@ -51,7 +49,7 @@ void SRaceBroadcastIntro::Construct(const FArguments&, FString Format, FString R
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("AOYAMA RING"),65,White,true)]
-							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(bRoad ? TEXT("ROAD SPORT") : bFormula ? TEXT("FORMULA   /   AX-26") : TEXT("GT3 SPRINT"),32,Accent,true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(Title,32,Accent,true)]
 							+ SVerticalBox::Slot().AutoHeight()[Text(Format,24,White,true)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,5.f,0.f,0.f)[Text(Rules,15,Muted)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,4.f,0.f,0.f)[Text(Conditions,15,Muted)]

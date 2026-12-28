@@ -117,7 +117,17 @@ namespace
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[Name]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f)[Name]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+						[
+							SNew(STextBlock).Font(Font(14, true)).Text_Lambda([Keep = Model, P = D]() { return P->ClassPlace.Text; })
+							.Visibility_Lambda([Keep = Model, P = D]() { return P->Class < 0 ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+							.ColorAndOpacity_Lambda([Keep = Model, P = D]() { return FSlateColor(RaceCarPanel::ClassColor(P->Class)); })
+						]
+					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SHorizontalBox)

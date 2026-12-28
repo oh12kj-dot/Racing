@@ -34,7 +34,8 @@ namespace RaceWheels
 	    {
 	        double Wheelbase=2.75, CgHeight=.42, Distribution=.45, Limiter=7600.;
 	    };
-	    FModel Style[RoadSportRoster::FamilyCount];
+	    static constexpr int32 GT3Style=RoadSportRoster::FamilyCount; // the GT3 bodies stand behind the road families
+	    FModel Style[GT3Style+5];
 	    int32 CarStyle[SimMaxCars]={};
 	    bool bModelledGT3=false;
 	    double HubOffsetCm = 0.0;

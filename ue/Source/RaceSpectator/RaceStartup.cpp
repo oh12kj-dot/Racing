@@ -225,6 +225,7 @@ bool FRaceStartup::OpenSetup()
 	const bool bFile = Options.RaceSetup.IsSet() && !UGameplayStatics::HasOption(Host.OptionsString, TEXT("SpectatorMenuReturned"));
 	const ERaceLaunch Launch = RaceLaunchOf(Host.Run.bGarage || Options.Garage.IsSet(), bTest && bMenu, bFile, bMenu);
 	RaceLineup::Models.Reset();
+	RaceLineup::Classes.Reset();
 	if (Launch != ERaceLaunch::Garage && Launch != ERaceLaunch::Direct)
 	{
 		FString Error;
@@ -309,8 +310,8 @@ void FRaceStartup::DecideFromSetup(FRacePlan& Plan)
 	FRaceSetup& Setup = Host.Setup.Chosen;
 	// A map without the full grid has cars of three models only.
 	if (Setup.Class == FRaceSetup::GT3 && Setup.LineUp == FRaceSetup::Auto && !GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"))) { Setup.LineUp = FRaceSetup::AutoThree; }
-	Host.Run.bRoadRace = Setup.Class == FRaceSetup::Road;
-	Host.Run.bFormulaRace = Setup.Class == FRaceSetup::Formula;
+	Host.Run.bRoadRace = Setup.FirstClass() == ERaceClass::Road;
+	Host.Run.bFormulaRace = Setup.FirstClass() == ERaceClass::Formula;
 	Host.Run.bRaceRain = Setup.Weather != 0;
 	Host.Run.bRaceContactDamage = Setup.Damage != 0;
 	Plan = {DefaultPreset, Host.Run.bRoadRace ? uint32(SIM_APP_FIELD_ROAD) : Host.Run.bFormulaRace ? 0u : Setup.LineUp == FRaceSetup::AutoThree ? 2u : 3u, 1u, Setup.Laps, true};
@@ -426,6 +427,11 @@ bool FRaceStartup::LoadSimulation()
 		Host.Fail(FString::Printf(TEXT("cannot load %s"), *SimLibrary::Path()), 3);
 		return false;
 	}
+	if (sim_ffi_abi_version() != SIM_FFI_ABI_VERSION)
+	{
+		Host.Fail(FString::Printf(TEXT("%s is of another version (%u, not %u)"), *SimLibrary::Path(), sim_ffi_abi_version(), SIM_FFI_ABI_VERSION), 3);
+		return false;
+	}
 	return true;
 }
 
@@ -451,7 +457,13 @@ bool FRaceStartup::FillFromSetup(const FRacePlan& Plan, FSimRaceInputs& Inputs)
 	const FRaceSetup& Setup = Host.Setup.Chosen;
 	SimRaceSetupFacts Facts;
 	const uint32 Reason = RaceSetupRules::Reason(Setup);
-	RaceLineup::Models = RaceSetupRules::Grid(Setup, Host.Run.Seed);
+	RaceLineup::Models.Reset();
+	RaceLineup::Classes.Reset();
+	for (const RaceSetupRules::FCar& Car : RaceSetupRules::Grid(Setup, Host.Run.Seed))
+	{
+		RaceLineup::Models.Add(Car.Model);
+		if (Setup.Class == FRaceSetup::Mixed) { RaceLineup::Classes.Add(Car.Class); }
+	}
 	if (Reason || !RaceSetupRules::Facts(Setup, Facts) || !RaceLineup::IsChosen())
 	{
 		Host.Fail(TEXT("This race cannot be run: ") + RaceSetupRules::Words(Reason), 3);
@@ -549,7 +561,7 @@ bool FRaceStartup::PrepareCars(const std::string& SpecJson, uint32 Mixed)
 	Host.Field.ReadCarHeights(SpecJson);
 	if (!Host.Field.BindCarModels()) return false;
 	Host.Field.BindCarEffects();
-	if ((Mixed==2 || Mixed==3 || Host.Run.bRoadRace) && !Host.Field.ReadModelProfiles(Mixed)) return false;
+	if ((Mixed==2 || Mixed==3 || Host.Run.bRoadRace || RaceLineup::IsMixed()) && !Host.Field.ReadModelProfiles(Mixed)) return false;
 	Host.Field.BindRenderParts();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wheel parts=%d hub_offset_cm=%.2f"),
 		Host.Field.Wheels->Parts.Num(), Host.Field.Wheels->HubOffsetCm);
@@ -587,7 +599,10 @@ void FRaceStartup::StartRaceAudio()
 {
     TArray<int32> SoundStyles;
     for(int32 C=0;C<RaceLineup::Num();++C)
-        SoundStyles.Add(Host.Run.bRoadRace ? RoadSportRoster::FamilyBySlot(C) : Host.Run.bFormulaRace ? (C/2)%5 : Host.Field.GT3Cockpit.BodyStyle(C));
+    {
+        const ERaceClass Class=Host.Run.ClassOf(C);
+        SoundStyles.Add(Class==ERaceClass::Road ? RoadSportRoster::FamilyBySlot(C) : Class==ERaceClass::Formula ? (C/2)%5 : Host.Field.GT3Cockpit.BodyStyle(C));
+    }
     Host.RaceAudio.Init(&Host,Host.Venue.Track,SimAssetsDir(),SoundStyles,Host.Run.Seed,Host.Run.bFormulaRace,Host.Run.bRoadRace);
     Host.RaceAudio.SetRaceFormat(Host.Run.TotalLaps,!Host.Run.bPitStops,Host.Run.bMustStop);
     Host.Facts.PitComparison.Reset();

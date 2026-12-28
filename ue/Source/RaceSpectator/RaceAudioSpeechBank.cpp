@@ -556,6 +556,19 @@ int32 FRaceAudio::ReplyChance(int32 Cue)
     }
 }
 
+bool FRaceAudio::SameClass(int32 Car,int32 Other) const
+{
+    return Car<0 || Other<0 || RaceLineup::ClassOf(Car,ERaceClass::GT3)==RaceLineup::ClassOf(Other,ERaceClass::GT3);
+}
+
+/** The last gate; the callers leave such pairs out before. A contact is a contact. */
+bool FRaceAudio::RefusePair(ECall Kind,int32 Car,int32 Other)
+{
+    if(!IsPairCue(Kind) || Kind==ECall::CastContact || SameClass(Car,Other)) return false;
+    LastDropReason=1;
+    return true;
+}
+
 bool FRaceAudio::IsPairCue(ECall Kind)
 {
     switch(Kind)

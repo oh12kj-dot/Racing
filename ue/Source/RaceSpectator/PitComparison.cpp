@@ -122,7 +122,7 @@ void FPitComparison::Step(const FSimRecording& Rec,int64 I,double L)
         for(int32 B=0; B<int32(Curr.CarCount); ++B)
         {
             const auto& PB=Prev.Status[B]; const auto& CB=Curr.Status[B];
-            if(A==B || !Track(PB) || !Track(CB) || CB.stops>0 ||
+            if(A==B || RaceLineup::ClassOf(A,ERaceClass::GT3)!=RaceLineup::ClassOf(B,ERaceClass::GT3) || !Track(PB) || !Track(CB) || CB.stops>0 ||
                 FMath::Abs(int32(PB.position)-int32(PA.position))>3) { continue; }
             const double M=FMath::Abs(Dist(PA,L)-Dist(PB,L));
             if(M>115. || M>=Best) { continue; }

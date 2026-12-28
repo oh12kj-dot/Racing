@@ -52,12 +52,12 @@ private:
 	uint32 WhyNot(const FRaceSetup& Next) const;
 	bool IsShown(const FRow& Row) const;
 	bool IsOffered(const FRow& Row, int32 Value) const;
-	int32 RowSet() const { return int32(Setup().Class) * 2 + (Setup().LineUp == FRaceSetup::ByModel ? 1 : 0); }
+	int32 RowSet() const { return (int32(Setup().Class) * 3 + (Setup().Class == FRaceSetup::Mixed ? int32(Setup().Mix) : 0)) * 2 + (Setup().LineUp == FRaceSetup::ByModel ? 1 : 0); }
 
 	void Choose(int32 Row, uint32 Value);
 	void Step(int32 Row, int32 By);
 	/** 0 for a row of the class before, which stands until the next Tick. */
-	int32 CarsOf(int32 Model) const { return Model < Setup().NumModels() ? Setup().Counts()[Model] : 0; }
+	int32 CarsOf(int32 Model) const { return Model < Setup().NumModels() ? Setup().Count(Model) : 0; }
 	void StepCount(int32 Model, int32 By);
 	void SetSeedFixed(bool bFixed);
 	void ActOnSlot(int32 Slot, int32 Action);

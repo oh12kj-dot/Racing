@@ -317,8 +317,8 @@ ERaceMenuStep FRaceMenuFlow::TickStartMenu(uint32& RaceLaps)
 void FRaceMenuFlow::TakeChosen()
 {
 	const FRaceSetup& Chosen = Host.Setup.Chosen;
-	Host.Run.bFormulaRace = Chosen.Class == FRaceSetup::Formula;
-	Host.Run.bRoadRace = Chosen.Class == FRaceSetup::Road;
+	Host.Run.bFormulaRace = Chosen.FirstClass() == ERaceClass::Formula;
+	Host.Run.bRoadRace = Chosen.FirstClass() == ERaceClass::Road;
 	Host.Run.bRaceRain = Chosen.Weather != 0;
 	Host.Run.bRaceContactDamage = Chosen.Damage != 0;
 }
@@ -434,7 +434,11 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 		Cars = RaceSetupRules::CarsTitle(Host.Setup.Chosen.Cars);
 		Rules = RaceSetupRules::PitTitle(Host.Setup.Chosen);
 	}
-	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Host.Run.bFormulaRace, Host.Run.bRoadRace)
+	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("FORMULA AX-26   +   GT3"), TEXT("FORMULA AX-26   +   ROAD SPORT")};
+	const bool bPair = Host.Setup.InUse() && Host.Setup.Chosen.Class == FRaceSetup::Mixed;
+	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("FORMULA   /   AX-26") : TEXT("GT3 SPRINT");
+	const FString Tyres = bPair ? TEXT("TWO CLASSES") : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
+	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Title, Tyres)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(Host.Screen.BroadcastIntro.ToSharedRef(), 30);
 	BroadcastIntroPendingLaps = Laps;

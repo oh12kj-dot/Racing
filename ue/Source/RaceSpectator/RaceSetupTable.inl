@@ -27,6 +27,7 @@
 
 RACE_ROW_GROUP(Cars, "CARS")
 RACE_ROW_CHOICE(Class, Cars, "Class", "GT3|Formula AX-26|Road Sport|Mixed")
+RACE_ROW_CHOICE(Mix, Cars, "Two classes", "GT3 + Road Sport|Formula AX-26 + GT3|Formula AX-26 + Road Sport") // Mixed only
 RACE_ROW_STEPPER(Cars, Cars, "Cars on the grid", 1, FRaceSetup::MostCars)
 RACE_ROW_CHOICE(LineUp, Cars, "Line-up", "Auto|Three models|By model")
 RACE_ROW_COUNTS(LineUp, Cars, "")
