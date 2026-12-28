@@ -297,14 +297,14 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	{
 		Inputs.Chosen.conditions = &Inputs.Conditions; // the inputs were moved here
 		const int32 Rc = Inputs.bPersona
-			? sim_race_create_from_setup_with_personas(Track, Spec, Pit, &Inputs.Chosen, Inputs.RosterSeed, &Race)
+			? Inputs.PersonaApi.CreateFromSetup(Track, Spec, Pit, &Inputs.Chosen, Inputs.RosterSeed, &Race)
 			: sim_race_create_from_setup(Track, Spec, Pit, &Inputs.Chosen, &Race);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_from_setup"), Rc); }
 		return Rc;
 	}
 	if (Inputs.bPersona)
 	{
-		const int32 Rc = sim_race_create_with_personas(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
+		const int32 Rc = Inputs.PersonaApi.Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_with_personas"), Rc); }
 		return Rc;
 	}

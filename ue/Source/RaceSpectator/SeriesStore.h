@@ -21,6 +21,46 @@
 namespace RaceSeries
 {
     constexpr int32_t MaxCars=24, MaxRaces=32, Length=5;   // Length: races in a series
+    // Legacy series have no personality metadata and are treated as personality-off.
+    // Off/off must preserve the pre-personality rules, even across race classes.
+    inline bool PersonalityNeedsRestart(bool Saved, uint32_t SavedClasses, bool Next, uint32_t NextClasses, bool ValidSidecar = true)
+    {
+        return !ValidSidecar || ((Saved || Next) && (Saved != Next || SavedClasses != NextClasses || SavedClasses == 0));
+    }
+
+    // An incompatible series may start only after both existing files have been preserved.
+    template<typename KeepPoints, typename KeepGrid>
+    bool ArchiveForRestart(KeepPoints Points, KeepGrid Grid)
+    {
+        return Points() && Grid();
+    }
+
+    // Non-security fingerprint of the canonical points text. The sidecar and result file
+    // are one logical record: a crash between replacements must not mix their identities.
+    inline std::string PointsFingerprint(const std::string& Points)
+    {
+        uint64_t Hash = 14695981039346656037ull;
+        for (unsigned char Ch : Points) { Hash ^= Ch; Hash *= 1099511628211ull; }
+        char Hex[17] = {};
+        std::snprintf(Hex, sizeof(Hex), "%016llx", static_cast<unsigned long long>(Hash));
+        return Hex;
+    }
+
+    inline bool PairFingerprintMatches(bool Tagged, const std::string& Fingerprint, const std::string& Points)
+    {
+        // Historical, pre-personality sidecars have no new metadata at all.
+        return !Tagged || Fingerprint == PointsFingerprint(Points);
+    }
+
+    enum class EPairSave { Saved, GridFailed, PointsFailed, RollbackFailed };
+    template<typename SaveGrid, typename SavePoints, typename RestoreGrid>
+    EPairSave SavePair(SaveGrid Grid, SavePoints Points, RestoreGrid Restore)
+    {
+        if (!Grid()) { return EPairSave::GridFailed; }
+        if (Points()) { return EPairSave::Saved; }
+        return Restore() ? EPairSave::PointsFailed : EPairSave::RollbackFailed;
+    }
+
     // The points of a finishing position (1-based); a DNF scores none. Default: 25-18-15-12-10-8-6-4-2-1.
     inline int32_t PointsFor(int32_t Position,bool bDnf)
     {
