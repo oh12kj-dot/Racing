@@ -53,6 +53,7 @@ namespace FormulaTeam
         FVector MirrorLow, MirrorHigh;
         double MirrorTilt=0.;            // rise per cm outwards
         bool bPlainInside=false;         // the inner faces of the wing end plates keep the bare finish
+        EFinish FrontInside=Weave;       // ... or, at the front, this colour
         double MirrorSweep=0.;           // forward per cm outwards
         EFinish RimEdge=Accent, HaloLine=Accent, HaloMain=Dark, MirrorBody=Dark, MirrorTop=Accent;
         double FinRake=3.;               // half of what the foot of the fin reaches behind its top
@@ -214,7 +215,7 @@ namespace FormulaTeam
     };
 
     // Colours the part of the triangles from First on that lies inside Edge. Only faces turned that way are painted.
-    inline void Paint(FMesh& M,int32 First,const TArray<FVector2D>& Outline,bool bFromAbove,FColor Colour,bool bRound=true,bool bOutside=false)
+    inline void Paint(FMesh& M,int32 First,const TArray<FVector2D>& Outline,bool bFromAbove,FColor Colour,bool bRound=true,int32 Side=0)
     {
         const TArray<FVector2D> Edge=bRound ? Faired(Outline) : Outline;
         FLinearColor Ink=FLinearColor::FromSRGBColor(Colour);
@@ -233,7 +234,9 @@ namespace FormulaTeam
             const int32 A=M.I[K], B=M.I[K+1], D=M.I[K+2];
             const FVector2D Q[3]={Cutter.Flat(A),Cutter.Flat(B),Cutter.Flat(D)};
             const FVector Turn=M.N[A]+M.N[B]+M.N[D];
-            const bool bFaces=bFromAbove ? FMath::Max(M.N[A].Z,FMath::Max(M.N[B].Z,M.N[D].Z))>.05 : Turn.Y*FMath::Sign(M.P[A].Y+M.P[B].Y+M.P[D].Y)>-.3 || (Turn.Z>.3 && !bOutside);
+            // Side: 1 only the faces that look away from the car, -1 only those that look in, 0 both the outside and the top.
+            const double Away=Turn.Y*FMath::Sign(M.P[A].Y+M.P[B].Y+M.P[D].Y);
+            const bool bFaces=bFromAbove ? FMath::Max(M.N[A].Z,FMath::Max(M.N[B].Z,M.N[D].Z))>.05 : Side<0 ? Away<-1. : Away>-.3 || (Turn.Z>.3 && Side==0);
             const bool bApart=FMath::Max(Q[0].X,FMath::Max(Q[1].X,Q[2].X))<Low[0] || FMath::Min(Q[0].X,FMath::Min(Q[1].X,Q[2].X))>High[0]
                 || FMath::Max(Q[0].Y,FMath::Max(Q[1].Y,Q[2].Y))<Low[1] || FMath::Min(Q[0].Y,FMath::Min(Q[1].Y,Q[2].Y))>High[1];
             if(bApart || !bFaces) { Cutter.Out.Add(A); Cutter.Out.Add(B); Cutter.Out.Add(D); }
@@ -671,7 +674,8 @@ namespace FormulaTeam
         FMesh M;
         const auto Finish=[&](EPart Part,int32 First)
         {
-            for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black,B.bPlainInside && (Part==FrontPlate || Part==RearPlate));
+            for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black,B.bPlainInside && (Part==FrontPlate || Part==RearPlate) ? 1 : 0);
+            if(Part==FrontPlate && B.FrontInside!=Weave) Paint(M,First,{{300,0},{300,100},{180,100},{180,0}},false,B.Finish[B.FrontInside],false,-1);
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();

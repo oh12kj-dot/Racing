@@ -1,0 +1,16 @@
+what,photo_id,before_ax26,after,limit,verdict,note
+side outline: IoU,side,0.8402,0.9836,not below before,pass,
+"side outline: median, % of wheelbase",side,,0.32,0.5,pass,654 of 1520 readings
+"side outline: raw maximum, % of wheelbase",side,,1.67,1.0,see note,every reading over 1.0% was looked at; notes.md
+oblique outline: IoU,s2,0.8519,0.9841,not below before,pass,
+"oblique outline: median, % of wheelbase",s2,,0.37,0.6,pass,528 of 1290 readings
+oblique outline: IoU,f2,0.889,0.9834,not below before,pass,
+"oblique outline: median, % of wheelbase",f2,,0.4,0.6,pass,311 of 843 readings
+oblique outline: IoU,f4,0.9301,0.9803,not below before,pass,
+"oblique outline: median, % of wheelbase",f4,,0.35,0.6,pass,289 of 621 readings
+side outline: IoU,b1,0.8351,0.982,not below before,pass,
+"side outline: median, % of wheelbase",b1,,0.27,0.5,pass,796 of 1609 readings
+"side outline: raw maximum, % of wheelbase",b1,,1.71,1.0,see note,every reading over 1.0% was looked at; notes.md
+"marked points: median, cm",42 high-confidence points,,0.47,0.6,pass,3 high-confidence point(s) outside their own limit
+"kept-back photo: camera check points, median / p90 %",h,,0.102 / 0.281,0.6 / 1.2,pass,
+kept-back photo: IoU,h,0.8858,0.9844,not below before,pass,

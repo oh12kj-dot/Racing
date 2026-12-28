@@ -1,0 +1,2 @@
+photo_id,yaw_deg,pitch_deg,check_points,median_pct,p90_pct,outline_read,iou,iou_before,verdict
+h,65.56,5.52,10,0.102,0.281,328,0.9844,0.8858,pass
