@@ -3150,3 +3150,49 @@ mod tests {
 /// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
 mod pit_timing_tests;
+
+/// Personas off must stay what it was: these values were recorded before `Pb2Config::personas`
+/// existed (ADR-0019).
+#[cfg(test)]
+mod abilities_pin_tests {
+    use super::*;
+
+    fn fnv(models: &[DriverModel]) -> u64 {
+        let bits = models.iter().flat_map(|m| {
+            [
+                m.pace,
+                m.braking_skill,
+                m.cornering_skill,
+                m.racecraft,
+                m.aggression,
+                m.consistency,
+                m.overtaking_skill,
+                m.defending_skill,
+                m.wet_skill,
+                m.tyre_management,
+                m.risk_tolerance,
+                m.reaction_time,
+                m.spatial_awareness,
+                m.error_rate,
+            ]
+        });
+        bits.flat_map(|v| v.to_bits().to_le_bytes())
+            .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    #[test]
+    fn the_fixed_abilities_and_their_seeded_order_are_unchanged() {
+        let got = [
+            fnv(&abilities()),
+            fnv(&seeded_field(&Rng::from_seed(7), abilities())),
+            fnv(&seeded_field(&Rng::from_seed(1_812_594_824), abilities())),
+        ];
+        assert_eq!(
+            got,
+            [0xd9ab_ffe8_4fff_b403, 0xf963_3457_8166_376a, 0xa524_0214_95ef_feae],
+            "{got:#x?}"
+        );
+    }
+}
