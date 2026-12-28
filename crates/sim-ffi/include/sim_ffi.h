@@ -67,8 +67,10 @@
  * `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
  * レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
  * `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
+ * ドライバーの個性（`sim_persona_*`・`sim_race_create_with_personas`・
+ * `sim_race_create_from_setup_with_personas`）を足して 6。
  */
-#define SIM_FFI_ABI_VERSION 5
+#define SIM_FFI_ABI_VERSION 6
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -1107,6 +1109,73 @@ int32_t sim_race_create_from_setup(const char *track_json,
                                    const char *pit_json,
                                    const struct SimRaceSetupV2 *setup,
                                    struct SimRace **out);
+
+/**
+ * The number of persona types (`sim_session::personas::TYPES`). The app's table of their
+ * names must have as many.
+ */
+ uint32_t sim_persona_count(void);
+
+/**
+ * Who drives each car (index = car id) of the race [`sim_race_create_with_personas`] makes
+ * from the same `setup` and `roster_seed`, without creating it. The weather does not change
+ * it.
+ *
+ * # Safety
+ * `setup` is readable; `pool` and `persona` hold `cap` elements; `written` is writable.
+ */
+
+int32_t sim_persona_lineup(const struct SimRaceSetup *setup,
+                           uint64_t roster_seed,
+                           int32_t *pool,
+                           int32_t *persona,
+                           uint32_t cap,
+                           uint32_t *written);
+
+/**
+ * [`sim_persona_lineup`] for a race of [`sim_race_create_from_setup_with_personas`].
+ *
+ * # Safety
+ * `setup` is a readable `SimRaceSetupV2`; `pool` and `persona` hold `cap` elements;
+ * `written` is writable.
+ */
+
+int32_t sim_persona_lineup_from_setup(const struct SimRaceSetupV2 *setup,
+                                      uint64_t roster_seed,
+                                      int32_t *pool,
+                                      int32_t *persona,
+                                      uint32_t cap,
+                                      uint32_t *written);
+
+/**
+ * [`sim_race_create_with_weather`] with driver personalities: `roster_seed` draws who
+ * starts and where they sit ([`sim_persona_lineup`]).
+ *
+ * # Safety
+ * As [`sim_race_create_with_weather`].
+ */
+
+int32_t sim_race_create_with_personas(const char *track_json,
+                                      const char *vehicle_spec_json,
+                                      const char *pit_json,
+                                      const struct SimRaceSetup *setup,
+                                      uint32_t weather,
+                                      uint64_t roster_seed,
+                                      struct SimRace **out);
+
+/**
+ * [`sim_race_create_from_setup`] with driver personalities.
+ *
+ * # Safety
+ * As [`sim_race_create_from_setup`].
+ */
+
+int32_t sim_race_create_from_setup_with_personas(const char *track_json,
+                                                 const char *vehicle_spec_json,
+                                                 const char *pit_json,
+                                                 const struct SimRaceSetupV2 *setup,
+                                                 uint64_t roster_seed,
+                                                 struct SimRace **out);
 
 /**
  * Install the optional static venue before the first race tick.

@@ -58,8 +58,8 @@ fn the_lineup_is_what_the_cars_of_a_preset_race_are_given() {
     ] {
         let road = config.spectator_road;
         config.personas = Some(31);
-        let s = RaceSession::new_with_config(TRACK, spec, PIT, 5, StrategyArm::All, &config)
-            .unwrap();
+        let s =
+            RaceSession::new_with_config(TRACK, spec, PIT, 5, StrategyArm::All, &config).unwrap();
         let seats = persona_lineup(&config, None, 5).unwrap();
         let mut who: Vec<usize> = seats.iter().map(|s| s.pool).collect();
         assert_eq!(models_of(&s), of_seats(seats), "road {road}");

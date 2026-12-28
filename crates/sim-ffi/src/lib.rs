@@ -769,7 +769,9 @@ pub mod ffi {
     /// `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
     /// レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
     /// `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
-    pub const SIM_FFI_ABI_VERSION: u32 = 5;
+    /// ドライバーの個性（`sim_persona_*`・`sim_race_create_with_personas`・
+    /// `sim_race_create_from_setup_with_personas`）を足して 6。
+    pub const SIM_FFI_ABI_VERSION: u32 = 6;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
 
@@ -1855,6 +1857,30 @@ pub mod ffi {
         weather: u32,
         out: *mut *mut SimRace,
     ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_with_weather(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                weather,
+                None,
+                out,
+            )
+        }
+    }
+
+    /// The body of [`sim_race_create_with_weather`] and [`sim_race_create_with_personas`].
+    unsafe fn create_with_weather(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetup,
+        weather: u32,
+        roster_seed: Option<u64>,
+        out: *mut *mut SimRace,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
@@ -1870,6 +1896,13 @@ pub mod ffi {
             || -> Result<sim_session::RaceSession, (i32, String)> {
                 let (mut config, arm) =
                     config_from_setup(&setup).map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e))?;
+                if roster_seed.is_some() && setup.preset != SIM_PRESET_APP {
+                    return Err((
+                        SIM_ERR_INVALID_ARGUMENT,
+                        "personas require a desktop spectator field".into(),
+                    ));
+                }
+                config.personas = roster_seed;
                 config.surface_condition = match weather {
                     0 => sim_track::surface::SurfaceCondition::Dry,
                     1 if setup.preset == SIM_PRESET_APP => {
@@ -2246,6 +2279,19 @@ pub mod ffi {
         setup: *const SimRaceSetupV2,
         out: *mut *mut SimRace,
     ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe { create_from_setup(track_json, vehicle_spec_json, pit_json, setup, None, out) }
+    }
+
+    /// The body of [`sim_race_create_from_setup`] and its personas form.
+    unsafe fn create_from_setup(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        roster_seed: Option<u64>,
+        out: *mut *mut SimRace,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
@@ -2257,6 +2303,7 @@ pub mod ffi {
                 let (v, s) = unsafe { read_setup(setup) }.map_err(bad)?;
                 let mut race = sim_session::race_setup::resolve_for_app(&s, v.seed)
                     .map_err(|r| bad(r.text().into()))?;
+                race.config.personas = roster_seed;
                 race.config.follow_gap_dr = v.follow_gap_dr == 1;
                 race.config.follow_gap_geom = v.follow_gap_geom == 1;
                 let arm = sim_session::StrategyArm::from_code(v.arm)
@@ -2298,6 +2345,171 @@ pub mod ffi {
                 }
             }
         })
+    }
+
+    /// The number of persona types (`sim_session::personas::TYPES`). The app's table of their
+    /// names must have as many.
+    #[no_mangle]
+    pub extern "C" fn sim_persona_count() -> u32 {
+        sim_session::personas::TYPES.len() as u32
+    }
+
+    /// Writes the person (name pool index) and persona type of each car of `seats`.
+    unsafe fn write_lineup(
+        seats: &[sim_session::Seat],
+        pool: *mut i32,
+        persona: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if seats.len() > cap as usize {
+            set_last_error("the lineup needs more room");
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        for (i, seat) in seats.iter().enumerate() {
+            // SAFETY: both arrays have `cap` writable elements and `i < cap`.
+            unsafe {
+                ptr::write(pool.add(i), seat.pool as i32);
+                ptr::write(persona.add(i), seat.persona as i32);
+            }
+        }
+        // SAFETY: by the caller's contract.
+        unsafe { ptr::write(written, seats.len() as u32) };
+        SIM_OK
+    }
+
+    /// Who drives each car (index = car id) of the race [`sim_race_create_with_personas`] makes
+    /// from the same `setup` and `roster_seed`, without creating it. The weather does not change
+    /// it.
+    ///
+    /// # Safety
+    /// `setup` is readable; `pool` and `persona` hold `cap` elements; `written` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_persona_lineup(
+        setup: *const SimRaceSetup,
+        roster_seed: u64,
+        pool: *mut i32,
+        persona: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if setup.is_null() || pool.is_null() || persona.is_null() || written.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        guarded(|| {
+            // SAFETY: by the caller's contract.
+            let setup = unsafe { ptr::read(setup) };
+            let seats = config_from_setup(&setup).and_then(|(mut config, _)| {
+                if setup.preset != SIM_PRESET_APP {
+                    return Err("personas require a desktop spectator field".into());
+                }
+                config.personas = Some(roster_seed);
+                sim_session::persona_lineup(&config, None, setup.seed)
+                    .ok_or_else(|| "personas are off".to_string())
+            });
+            match seats {
+                // SAFETY: by the caller's contract.
+                Ok(seats) => unsafe { write_lineup(&seats, pool, persona, cap, written) },
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
+    /// [`sim_persona_lineup`] for a race of [`sim_race_create_from_setup_with_personas`].
+    ///
+    /// # Safety
+    /// `setup` is a readable `SimRaceSetupV2`; `pool` and `persona` hold `cap` elements;
+    /// `written` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_persona_lineup_from_setup(
+        setup: *const SimRaceSetupV2,
+        roster_seed: u64,
+        pool: *mut i32,
+        persona: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if pool.is_null() || persona.is_null() || written.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        guarded(|| {
+            // SAFETY: by the caller's contract.
+            let seats = unsafe { read_setup(setup) }.and_then(|(v, s)| {
+                let mut race = sim_session::race_setup::resolve_for_app(&s, v.seed)
+                    .map_err(|r| r.text().to_string())?;
+                race.config.personas = Some(roster_seed);
+                sim_session::persona_lineup(&race.config, Some(&race), v.seed)
+                    .ok_or_else(|| "personas are off".to_string())
+            });
+            match seats {
+                // SAFETY: by the caller's contract.
+                Ok(seats) => unsafe { write_lineup(&seats, pool, persona, cap, written) },
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
+    /// [`sim_race_create_with_weather`] with driver personalities: `roster_seed` draws who
+    /// starts and where they sit ([`sim_persona_lineup`]).
+    ///
+    /// # Safety
+    /// As [`sim_race_create_with_weather`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_with_personas(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetup,
+        weather: u32,
+        roster_seed: u64,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_with_weather(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                weather,
+                Some(roster_seed),
+                out,
+            )
+        }
+    }
+
+    /// [`sim_race_create_from_setup`] with driver personalities.
+    ///
+    /// # Safety
+    /// As [`sim_race_create_from_setup`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_from_setup_with_personas(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        roster_seed: u64,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_from_setup(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                Some(roster_seed),
+                out,
+            )
+        }
     }
 
     /// Install the optional static venue before the first race tick.
@@ -3055,7 +3267,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 5);
+        assert_eq!(SIM_FFI_ABI_VERSION, 6);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -3846,6 +4058,68 @@ mod race_tests {
                 }
                 sim_race_destroy(race);
             }
+        }
+    }
+
+    /// The lineup the app asks for is what the cars of the created race are given, through both
+    /// ways of creating a race.
+    #[test]
+    fn persona_lineup_is_what_the_created_race_drives() {
+        let (t, gt, p) = cstrings();
+        let (tp, sp, pp) = (t.as_ptr(), gt.as_ptr(), p.as_ptr());
+        let people = sim_session::personas::people();
+        assert_eq!(
+            sim_persona_count() as usize,
+            sim_session::personas::TYPES.len()
+        );
+        let v1 = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        let v2 = setup_v2(0, 5, 5);
+        for from_setup in [false, true] {
+            let (mut pool, mut persona, mut n) = ([0i32; 24], [0i32; 24], 0u32);
+            let (pl, pe) = (pool.as_mut_ptr(), persona.as_mut_ptr());
+            let mut race = std::ptr::null_mut();
+            unsafe {
+                let (a, b) = if from_setup {
+                    (
+                        sim_persona_lineup_from_setup(&v2, 31, pl, pe, 24, &mut n),
+                        sim_race_create_from_setup_with_personas(tp, sp, pp, &v2, 31, &mut race),
+                    )
+                } else {
+                    (
+                        sim_persona_lineup(&v1, 31, pl, pe, 24, &mut n),
+                        sim_race_create_with_personas(tp, sp, pp, &v1, 0, 31, &mut race),
+                    )
+                };
+                assert_eq!((a, b), (SIM_OK, SIM_OK), "{}", last_error());
+                assert_eq!(n, 24);
+                let world = (*race).inner_for_test().world();
+                for car in 0..24 {
+                    let got = world.driver(sim_core::VehicleId(car)).unwrap().model();
+                    let who = &people[pool[car] as usize];
+                    // The form of the day does not touch these.
+                    assert_eq!(got.racecraft, who.racecraft, "car {car}");
+                    assert_eq!(got.braking_skill, who.braking_skill, "car {car}");
+                    assert_eq!(
+                        persona[car],
+                        i32::from(sim_session::personas::ASSIGNMENT[pool[car] as usize])
+                    );
+                }
+                sim_race_destroy(race);
+            }
+        }
+        // Too little room, and a preset without a seeded field.
+        let (mut pool, mut persona, mut n) = ([0i32; 24], [0i32; 24], 0u32);
+        let (pl, pe) = (pool.as_mut_ptr(), persona.as_mut_ptr());
+        let legacy = setup(SIM_PRESET_DEFAULT, 0, 1, 1, 5, 5);
+        unsafe {
+            assert_eq!(
+                sim_persona_lineup(&v1, 31, pl, pe, 23, &mut n),
+                SIM_ERR_INVALID_ARGUMENT
+            );
+            assert_eq!(
+                sim_persona_lineup(&legacy, 31, pl, pe, 24, &mut n),
+                SIM_ERR_INVALID_ARGUMENT
+            );
         }
     }
 

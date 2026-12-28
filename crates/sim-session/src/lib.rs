@@ -3237,11 +3237,11 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod persona_tests;
 /// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
 mod pit_timing_tests;
-#[cfg(test)]
-mod persona_tests;
 
 /// Personas off must stay what it was: these values were recorded before `Pb2Config::personas`
 /// existed (ADR-0019).
