@@ -107,18 +107,36 @@ namespace FormulaTeam
 
     // ---- paint and panel gaps: cut into the surface itself, so there is nothing to float or flicker ----
 
-    inline double SignedDistance(const TArray<FVector2D>& Edge,FVector2D Q)
+    inline bool Inside(const TArray<FVector2D>& Edge,FVector2D Q)
     {
-        double Best=1.e30; bool bInside=false;
+        bool bInside=false;
         for(int32 K=0,L=Edge.Num()-1;K<Edge.Num();L=K++)
         {
-            const FVector2D A=Edge[L], B=Edge[K], D=B-A, R=Q-A;
-            const double Size=D.X*D.X+D.Y*D.Y;
-            const double T=Size>0. ? FMath::Clamp((R.X*D.X+R.Y*D.Y)/Size,0.,1.) : 0.;
-            Best=FMath::Min(Best,FMath::Square(R.X-T*D.X)+FMath::Square(R.Y-T*D.Y));
-            if((A.Y>Q.Y)!=(B.Y>Q.Y) && Q.X<A.X+(Q.Y-A.Y)*D.X/D.Y) bInside=!bInside;
+            const FVector2D A=Edge[L], B=Edge[K];
+            if((A.Y>Q.Y)!=(B.Y>Q.Y) && Q.X<A.X+(Q.Y-A.Y)*(B.X-A.X)/(B.Y-A.Y)) bInside=!bInside;
         }
-        return (bInside ? -1. : 1.)*FMath::Sqrt(Best);
+        return bInside;
+    }
+
+    // Rounds a measured outline: gentle bends over their whole length, sharp corners by about a centimetre.
+    inline TArray<FVector2D> Faired(const TArray<FVector2D>& Edge)
+    {
+        TArray<FVector2D> Now=Edge;
+        for(int32 Pass=0;Pass<2;++Pass)
+        {
+            TArray<FVector2D> Next;
+            const int32 Count=Now.Num();
+            for(int32 K=0;K<Count;++K)
+            {
+                const FVector2D B=Now[K], A=Now[(K+Count-1)%Count]-B, C=Now[(K+1)%Count]-B;
+                const double SA=FMath::Sqrt(A.X*A.X+A.Y*A.Y), SC=FMath::Sqrt(C.X*C.X+C.Y*C.Y);
+                const bool bSharp=-(A.X*C.X+A.Y*C.Y)<.6*SA*SC;
+                const double Reach=bSharp ? (Pass ? .3 : .9) : 1.e9;
+                Next.Add(B+A*FMath::Min(.25,Reach/SA)); Next.Add(B+C*FMath::Min(.25,Reach/SC));
+            }
+            Now=Next;
+        }
+        return Now;
     }
 
     struct FCutter
@@ -127,7 +145,6 @@ namespace FormulaTeam
         const TArray<FVector2D>& Edge;
         bool bFromAbove;
         FLinearColor Ink;
-        double Fine;
         TArray<int32> Out;
 
         FVector2D Flat(int32 V) const { const FVector P=M.P[V]; return bFromAbove ? FVector2D(P.X,FMath::Abs(P.Y)) : FVector2D(P.X,P.Z); }
@@ -144,38 +161,58 @@ namespace FormulaTeam
             if(bInk) for(int32* V:{&A,&B,&D}) { *V=Copy(*V); M.C[*V]=Ink; }
             Out.Add(A); Out.Add(B); Out.Add(D);
         }
-        void Cut(int32 A,int32 B,int32 D,int32 Depth)
+        // Splits the triangle where a value that is linear over it passes zero; Then gets each piece.
+        template<typename FThen>
+        void Split(int32 A,int32 B,int32 D,double SA,double SB,double SD,FThen Then)
         {
-            int32 V[3]={A,B,D}; double S[3];
-            for(int32 K=0;K<3;++K) S[K]=SignedDistance(Edge,Flat(V[K]));
-            int32 Long=0; double Length=0.;
-            for(int32 K=0;K<3;++K)
+            const double Zero=1.e-5, S[3]={SA,SB,SD}; const int32 V[3]={A,B,D};
+            const int32 In=(SA<-Zero)+(SB<-Zero)+(SD<-Zero), Up=(SA>Zero)+(SB>Zero)+(SD>Zero);
+            if(!In || !Up) { Then(A,B,D,In>0); return; }
+            // One corner stands alone; a corner on the line goes with the larger side.
+            const bool bAlone=In==1; int32 K=0;
+            while(bAlone ? S[K]>=-Zero : S[K]<=Zero) ++K;
+            const int32 P=V[K], Q=V[(K+1)%3], R=V[(K+2)%3];
+            const double SQ=S[(K+1)%3], SR=S[(K+2)%3];
+            const int32 PQ=FMath::Abs(SQ)<=Zero ? Q : Between(P,Q,S[K]/(S[K]-SQ)), PR=FMath::Abs(SR)<=Zero ? R : Between(P,R,S[K]/(S[K]-SR));
+            Then(P,PQ,PR,bAlone);
+            if(PQ!=Q) Then(PQ,Q,R,!bAlone);
+            if(PR!=R) Then(PQ,R,PR,!bAlone);
+        }
+        // Cuts along every stretch of the outline that crosses the triangle, then asks which side each piece is on.
+        void Cut(int32 A,int32 B,int32 D,int32 From)
+        {
+            const FVector2D Q[3]={Flat(A),Flat(B),Flat(D)};
+            const auto Cross=[](FVector2D U,FVector2D V){ return U.X*V.Y-U.Y*V.X; };
+            const double Area=Cross(Q[1]-Q[0],Q[2]-Q[0]);
+            if(FMath::Abs(Area)>1.e-7) for(int32 K=From;K<Edge.Num();++K)
             {
-                const FVector2D E=Flat(V[(K+1)%3])-Flat(V[K]);
-                const double Size=FMath::Sqrt(E.X*E.X+E.Y*E.Y);
-                if(Size>Length) { Length=Size; Long=K; }
-            }
-            const double Near=FMath::Min(FMath::Abs(S[0]),FMath::Min(FMath::Abs(S[1]),FMath::Abs(S[2])));
-            if(Depth>0 && Length>Fine && Near<Length)
-            {
-                const int32 P=V[Long], Q=V[(Long+1)%3], R=V[(Long+2)%3], H=Between(P,Q,.5);
-                Cut(P,H,R,Depth-1); Cut(H,Q,R,Depth-1);
+                const FVector2D E=Edge[K], G=Edge[(K+1)%Edge.Num()]-E;
+                const double Size=FMath::Sqrt(G.X*G.X+G.Y*G.Y);
+                if(Size<1.e-6) continue;
+                double S[3];
+                for(int32 L=0;L<3;++L) S[L]=Cross(G,Q[L]-E)/Size;
+                if(FMath::Min(S[0],FMath::Min(S[1],S[2]))>-1.e-4 || FMath::Max(S[0],FMath::Max(S[1],S[2]))<1.e-4) continue;
+                double Low=0., High=1.;
+                for(int32 L=0;L<3;++L)
+                {
+                    const FVector2D W=Q[(L+1)%3]-Q[L];
+                    const double Way=Area>0. ? 1. : -1., At=Way*Cross(W,E-Q[L]), Rate=Way*Cross(W,G);
+                    if(FMath::Abs(Rate)<1.e-12) { if(At<0.) High=-1.; }
+                    else if(Rate>0.) Low=FMath::Max(Low,-At/Rate);
+                    else High=FMath::Min(High,-At/Rate);
+                }
+                if((High-Low)*Size<1.e-4) continue;
+                Split(A,B,D,S[0],S[1],S[2],[&](int32 U,int32 V,int32 W,bool){ Cut(U,V,W,K+1); });
                 return;
             }
-            const int32 In=(S[0]<0.)+(S[1]<0.)+(S[2]<0.);
-            if(In==0 || In==3) { Emit(A,B,D,In==3); return; }
-            // One corner stands alone on its side of the edge.
-            int32 K=0;
-            while((S[K]<0.)!=(In==1)) ++K;
-            const int32 P=V[K], Q=V[(K+1)%3], R=V[(K+2)%3];
-            const int32 PQ=Between(P,Q,S[K]/(S[K]-S[(K+1)%3])), PR=Between(P,R,S[K]/(S[K]-S[(K+2)%3]));
-            Emit(P,PQ,PR,In==1); Emit(PQ,Q,R,In==2); Emit(PQ,R,PR,In==2);
+            Emit(A,B,D,Inside(Edge,(Q[0]+Q[1]+Q[2])*(1./3.)));
         }
     };
 
     // Colours the part of the triangles from First on that lies inside Edge. Only faces turned that way are painted.
-    inline void Paint(FMesh& M,int32 First,const TArray<FVector2D>& Edge,bool bFromAbove,FColor Colour,double Fine=1.2)
+    inline void Paint(FMesh& M,int32 First,const TArray<FVector2D>& Outline,bool bFromAbove,FColor Colour,bool bRound=true)
     {
+        const TArray<FVector2D> Edge=bRound ? Faired(Outline) : Outline;
         FLinearColor Ink=FLinearColor::FromSRGBColor(Colour);
         Ink.A=Colour.A/255.f;
         double Low[2]={1.e30,1.e30}, High[2]={-1.e30,-1.e30};
@@ -184,7 +221,7 @@ namespace FormulaTeam
             Low[0]=FMath::Min(Low[0],Q.X); High[0]=FMath::Max(High[0],Q.X);
             Low[1]=FMath::Min(Low[1],Q.Y); High[1]=FMath::Max(High[1],Q.Y);
         }
-        FCutter Cutter{M,Edge,bFromAbove,Ink,Fine};
+        FCutter Cutter{M,Edge,bFromAbove,Ink};
         for(int32 K=0;K<First;++K) Cutter.Out.Add(M.I[K]);
         const int32 End=M.I.Num();
         for(int32 K=First;K<End;K+=3)
@@ -192,11 +229,19 @@ namespace FormulaTeam
             const int32 A=M.I[K], B=M.I[K+1], D=M.I[K+2];
             const FVector2D Q[3]={Cutter.Flat(A),Cutter.Flat(B),Cutter.Flat(D)};
             const FVector Turn=M.N[A]+M.N[B]+M.N[D];
-            const bool bFaces=bFromAbove ? Turn.Z>.15 : Turn.Y*FMath::Sign(M.P[A].Y+M.P[B].Y+M.P[D].Y)>-.3 || Turn.Z>.3;
+            const bool bFaces=bFromAbove ? FMath::Max(M.N[A].Z,FMath::Max(M.N[B].Z,M.N[D].Z))>.05 : Turn.Y*FMath::Sign(M.P[A].Y+M.P[B].Y+M.P[D].Y)>-.3 || Turn.Z>.3;
             const bool bApart=FMath::Max(Q[0].X,FMath::Max(Q[1].X,Q[2].X))<Low[0] || FMath::Min(Q[0].X,FMath::Min(Q[1].X,Q[2].X))>High[0]
                 || FMath::Max(Q[0].Y,FMath::Max(Q[1].Y,Q[2].Y))<Low[1] || FMath::Min(Q[0].Y,FMath::Min(Q[1].Y,Q[2].Y))>High[1];
             if(bApart || !bFaces) { Cutter.Out.Add(A); Cutter.Out.Add(B); Cutter.Out.Add(D); }
-            else Cutter.Cut(A,B,D,9);
+            else if(!bFromAbove) Cutter.Cut(A,B,D,0);
+            // From above: each half of the car by itself, and only as far down as the surface still faces up.
+            else Cutter.Split(A,B,D,M.P[A].Y,M.P[B].Y,M.P[D].Y,[&](int32 U,int32 V,int32 W,bool)
+            {
+                Cutter.Split(U,V,W,.05-M.N[U].Z,.05-M.N[V].Z,.05-M.N[W].Z,[&](int32 F,int32 G,int32 H,bool bUp)
+                {
+                    if(bUp) Cutter.Cut(F,G,H,0); else Cutter.Emit(F,G,H,false);
+                });
+            });
         }
         M.I=Cutter.Out;
     }
@@ -220,7 +265,7 @@ namespace FormulaTeam
     // The surface is split at both rims and along the bottom, then the bottom is pressed in.
     inline void Groove(FMesh& M,int32 First,const TArray<FVector2D>& Line,double Width=.3,double Depth=.3)
     {
-        FCutter Cutter{M,Line,false,FLinearColor(),1.};
+        FCutter Cutter{M,Line,false,FLinearColor()};
         const auto Flat=[&](int32 V){ return FromLine(Line,FVector2D(M.P[V].X,M.P[V].Z)); };
         for(double Level:{-.5*Width,0.,.5*Width})
         {
@@ -404,7 +449,7 @@ namespace FormulaTeam
         {
             const int32 First=M.I.Num();
             Hull(M,B.RailKeys,B.Finish[Dark],4.,28,S);
-            Paint(M,First,{{120,60},{120,90},{45,90},{36,69},{30,60}},false,B.Finish[Main]);
+            Paint(M,First,{{120,60},{120,90},{45,90},{33,69},{27,65.4},{21,62.5},{19,60}},false,B.Finish[Main]);
             M.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
             M.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
             M.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
@@ -575,15 +620,16 @@ namespace FormulaTeam
             M.Loft({{B.FloorKeys[B.FloorKeys.Num()-1].X-1.,.55,11,20,K},{-200,.85,6.5,17.5,K},{-181,.55,6,13,K}},B.Finish[Weave],.47,12);
         // Tail pipe and the rain light.
         const FVector E=B.Exhaust;
-        M.Rod(B.PipeRoot,E+FVector(1,0,0),4.7,FColor(104,99,101,150),32);
+        M.Skin(2,36,[&](int32 J,double A){ return (J ? E+FVector(1,0,0) : B.PipeRoot)+FVector(0,4.7*FMath::Cos(A),4.7*FMath::Sin(A)); },FColor(104,99,101,150),false);
         M.Skin(2,36,[&](int32 J,double A){ return E+FVector(1.-1.5*J,4.75*FMath::Cos(A),4.75*FMath::Sin(A)); },FormulaArt::Alloy,false);
-        M.Mouth({E.X-.5,4.75,E.Z-4.75,E.Z+4.75},{E.X-.7,4.35,E.Z-4.35,E.Z+4.35},{E.X+14.,4.1,E.Z-5.2,E.Z+3.},FormulaArt::Copper,1.);
+        const double Deep=E.Z+14.*(B.PipeRoot.Z-E.Z)/(B.PipeRoot.X-E.X);
+        M.Mouth({E.X-.5,4.75,E.Z-4.75,E.Z+4.75},{E.X-.7,4.35,E.Z-4.35,E.Z+4.35},{E.X+14.,3.9,Deep-3.9,Deep+3.9},FormulaArt::Copper,1.);
         const FKey& T=B.TailKeys[B.TailKeys.Num()-1];
         M.Loft({{T.X-.9,3.,T.Belt-6.,T.Belt+6.},{T.X+.2,3.3,T.Belt-6.4,T.Belt+6.4}},Inlet,.4);
         for(int32 J=0;J<5;++J) M.Rod({T.X-1.,-2.1,T.Belt-4.4+J*2.2},{T.X-1.,2.1,T.Belt-4.4+J*2.2},.6,FColor(157,21,29,90));
     }
 
-    // The race number: raised strokes lying on the nose, and flat ones on the outside of the rear wing plates.
+    // The race number: raised strokes lying on the nose, read from the front, and flat ones on the outside of the rear wing plates.
     inline void BuildNumber(FMesh& M,const FTeamBody& B,int32 ID)
     {
         const uint8 Digits[]={0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f};
@@ -593,7 +639,7 @@ namespace FormulaTeam
         {
             const double Offset=ID<10 ? 0. : D ? 4.2 : -4.2;
             const int32 N=ID>9 && !D ? ID/10 : ID%10;
-            const auto OnNose=[&](int32 J){ const double X=B.NumberX+Points[J].Y, Y=Points[J].X+Offset; return FVector(X,Y,TopAt(B.NoseKeys,X,Y)); };
+            const auto OnNose=[&](int32 J){ const double X=B.NumberX-Points[J].Y, Y=-Points[J].X-Offset; return FVector(X,Y,TopAt(B.NoseKeys,X,Y)); };
             const auto OnPlate=[&](int32 J,double S){ const double H=-Points[J].Y, W=Points[J].X+Offset; return FVector(-222.+S*1.21*W,S*PlateY,81.+H*1.1); };
             for(int32 J=0;J<7;++J) if(Digits[N]&(1<<J))
             {
@@ -612,7 +658,7 @@ namespace FormulaTeam
         FMesh M;
         const auto Finish=[&](EPart Part,int32 First)
         {
-            for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish==Pattern ? 1.6 : 3.2);
+            for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black);
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();

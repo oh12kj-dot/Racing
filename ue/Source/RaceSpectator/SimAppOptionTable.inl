@@ -206,7 +206,7 @@ SIMAPP_VALUE(GarageDistance, double, "SimAppGarageDistance=", Check, "820（Form
 SIMAPP_VALUE(GarageFocal, double, "SimAppGarageFocal=", Check, "35", "2026-12-19", "", "撮影用。ガレージのカメラの焦点距離[mm]")
 SIMAPP_VALUE(GarageFocus, double, "SimAppGarageFocus=", Check, "62（Formula 48）", "2026-12-19", "", "撮影用。ガレージのカメラが見る高さ")
 SIMAPP_SWITCH(bGarageMenuTest, "SimAppGarageMenuTest", Check, "2026-12-19", "", "メニューから V キーでガレージに入る自動確認")
-SIMAPP_LINE(GaragePhoto, "SimAppGaragePhoto=", Check, "なし", "2026-12-21", "", "撮影用。Road のガレージ写真のカメラ指定（Script= が必要）")
+SIMAPP_LINE(GaragePhoto, "SimAppGaragePhoto=", Check, "なし", "2026-12-21", "", "撮影用。Road と Formula のガレージ写真のカメラ指定（Script= が必要）")
 SIMAPP_SWITCH(bGaragePhotoBrake, "SimAppGaragePhotoBrake", Check, "2026-12-21", "", "ガレージ写真で尾灯を点ける")
 SIMAPP_VALUE(GaragePhotoThrottle, float, "SimAppGaragePhotoThrottle=", Check, "0", "2026-12-25", "", "ガレージの撮影で使うアクセル開度（0〜1）。吸気口のフラップの確認用")
 SIMAPP_VALUE(GaragePitch, double, "SimAppGaragePitch=", Check, "12", "2026-12-19", "", "撮影用。ガレージのカメラの上下角[度]")

@@ -177,7 +177,7 @@
 | `-SimAppGarageFocal=` | 35 | 2026-12-19 |  | 撮影用。ガレージのカメラの焦点距離[mm] |
 | `-SimAppGarageFocus=` | 62（Formula 48） | 2026-12-19 |  | 撮影用。ガレージのカメラが見る高さ |
 | `-SimAppGarageMenuTest` | 切 | 2026-12-19 |  | メニューから V キーでガレージに入る自動確認 |
-| `-SimAppGaragePhoto=` | なし | 2026-12-21 |  | 撮影用。Road のガレージ写真のカメラ指定（Script= が必要） |
+| `-SimAppGaragePhoto=` | なし | 2026-12-21 |  | 撮影用。Road と Formula のガレージ写真のカメラ指定（Script= が必要） |
 | `-SimAppGaragePhotoBrake` | 切 | 2026-12-21 |  | ガレージ写真で尾灯を点ける |
 | `-SimAppGaragePhotoThrottle=` | 0 | 2026-12-25 |  | ガレージの撮影で使うアクセル開度（0〜1）。吸気口のフラップの確認用 |
 | `-SimAppGaragePitch=` | 12 | 2026-12-19 |  | 撮影用。ガレージのカメラの上下角[度] |
