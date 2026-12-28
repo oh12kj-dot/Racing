@@ -1,4 +1,5 @@
 #include "FormulaGrid.h"
+#include "RaceLineup.h"
 #include "PitCrewPlayback.h"
 
 #include "Engine/World.h"
@@ -43,8 +44,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     if (!World || !Material || Cars.Num()) return false;
     const FMesh Wheels[]={MakeWheel(true,-1),MakeWheel(true,1),MakeWheel(false,-1),MakeWheel(false,1)};
-    Cars.Reserve(SimMaxCars);
-    for (int32 J=0;J<SimMaxCars;++J)
+    Cars.Reserve(RaceLineup::Num());
+    for (int32 J=0;J<RaceLineup::Num();++J)
     {
         auto* Owner=World->SpawnActor<AActor>();
         if (!Owner) return false;

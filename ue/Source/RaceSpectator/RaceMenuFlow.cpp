@@ -45,6 +45,7 @@
 #include "CourseLook.h"
 #include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
+#include "RaceSetupScreen.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
 #include "RaceRoster.h"
@@ -135,16 +136,21 @@ void FRaceMenuFlow::FocusStartMenu()
 	}
 }
 
-void FRaceMenuFlow::FocusSettings()
+void FRaceMenuFlow::FocusOn(const TSharedPtr<SWidget>& Screen)
 {
     auto* PC=GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-    if(!Host.Screen.SettingsPanel || !PC) return;
+    if(!Screen || !PC) return;
     PC->bShowMouseCursor=true;
     FInputModeUIOnly Mode;
-    Mode.SetWidgetToFocus(Host.Screen.SettingsPanel);
+    Mode.SetWidgetToFocus(Screen);
     Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
     PC->SetInputMode(Mode);
-    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Host.Screen.SettingsPanel,EFocusCause::SetDirectly);
+    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(Screen,EFocusCause::SetDirectly);
+}
+
+void FRaceMenuFlow::FocusSettings()
+{
+    FocusOn(Host.Screen.SettingsPanel);
 }
 
 void FRaceMenuFlow::ToggleSettings()
@@ -303,53 +309,79 @@ ERaceMenuStep FRaceMenuFlow::TickStartMenu(uint32& RaceLaps)
 	}
 	if (bRefocusStartMenu)
 	{
-		if(!Host.Screen.SettingsPanel) FocusStartMenu();
+		if(!Host.Screen.SettingsPanel && !Host.Screen.SetupScreen) FocusStartMenu();
 		bRefocusStartMenu = false;
 	}
 	return ERaceMenuStep::Open;
+}
+
+void FRaceMenuFlow::TakeChosen()
+{
+	const FRaceSetup& Chosen = Host.Setup.Chosen;
+	Host.Run.bFormulaRace = Chosen.Class == FRaceSetup::Formula;
+	Host.Run.bRoadRace = Chosen.Class == FRaceSetup::Road;
+	Host.Run.bRaceRain = Chosen.Weather != 0;
+	Host.Run.bRaceContactDamage = Chosen.Damage != 0;
+}
+
+void FRaceMenuFlow::StartChosen()
+{
+	if (PendingMenuLaps) return;
+	TakeChosen();
+	Host.Setup.Use(true);
+	Host.Setup.Remember();
+	PendingMenuLaps = Host.Setup.Chosen.Laps;
+}
+
+void FRaceMenuFlow::OpenSetupScreen()
+{
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!Viewport || PendingMenuLaps || Host.Screen.SetupScreen) return;
+	FRaceSetupActions Actions;
+	Actions.Setup = &Host.Setup.Chosen;
+	Actions.Kept = [this](int32 Slot) -> const TOptional<FRaceSetupFile::FSlot>& { return Host.Setup.Kept(Slot); };
+	Actions.Keep = [this](int32 Slot, const FString& Name) { Host.Setup.KeepAs(Slot, Name); };
+	Actions.Take = [this](int32 Slot) { Host.Setup.TakeFrom(Slot); };
+	Actions.Rename = [this](int32 Slot, const FString& Name) { Host.Setup.Rename(Slot, Name); };
+	Actions.Forget = [this](int32 Slot) { Host.Setup.Forget(Slot); };
+	Actions.Notice = [this]() { return Host.Setup.Notice(); };
+	Actions.Close = [this]() { CloseSetupScreen(true); };
+	SAssignNew(Host.Screen.SetupScreen, SRaceSetupScreen, MoveTemp(Actions));
+	Viewport->AddViewportWidgetContent(Host.Screen.SetupScreen.ToSharedRef(), 60);
+	FocusOn(Host.Screen.SetupScreen);
+}
+
+void FRaceMenuFlow::CloseSetupScreen(bool bRestore)
+{
+	if (!Host.Screen.SetupScreen) return;
+	if (GetWorld() && GetWorld()->GetGameViewport()) GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Host.Screen.SetupScreen.ToSharedRef());
+	Host.Screen.SetupScreen.Reset();
+	if (bRestore) FocusStartMenu();
 }
 
 /** What the buttons and keys of the start menu do. */
 FRaceStartActions FRaceMenuFlow::StartMenuActions()
 {
 	FRaceStartActions Actions;
-	Actions.Formula = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Host.Run.bFormulaRace = true; Host.Run.bRoadRace = false;
-        PendingMenuLaps = Laps;
-    };
-    Actions.Road = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Host.Run.bFormulaRace = false; Host.Run.bRoadRace = true;
-        PendingMenuLaps = Laps;
-    };
-    Actions.Garage = [this](int32 ClassIndex)
-    {
-        if (PendingMenuLaps) return;
-        Host.Run.bGarage = true;
-        Host.Run.bFormulaRace = ClassIndex==1; Host.Run.bRoadRace = ClassIndex==2;
-        PendingMenuLaps = 5;
-    };
-    Actions.Start = [this](uint32 Laps)
-    {
-        if (PendingMenuLaps) return;
-        Host.Run.bFormulaRace = Host.Run.bRoadRace = false;
-        PendingMenuLaps = Laps;
-    };
-	Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) Host.Run.bRaceRain = bRain; };
-    Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) Host.Run.bRaceContactDamage = bEnable; };
+	Actions.Setup = &Host.Setup.Chosen;
+	Actions.Start = [this]() { StartChosen(); };
+	Actions.Garage = [this]()
+	{
+		if (PendingMenuLaps) return;
+		Host.Run.bGarage = true;
+		TakeChosen();
+		Host.Setup.Use(false);
+		PendingMenuLaps = 5;
+	};
+	Actions.EditSetup = [this]() { OpenSetupScreen(); };
+	Actions.Notice = [this]() { return Host.Setup.Notice(); };
 	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
-    Actions.Settings=[this](){ToggleSettings();};
-    Actions.Series = [this](bool bOn) { if (!PendingMenuLaps) Host.SeriesDesk.ChooseSeries(bOn); };
-    Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
-    Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
-    Actions.bSeries = Host.SeriesDesk.SeriesChosen();
+	Actions.Settings = [this]() { ToggleSettings(); };
+	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
+	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
+	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.CycleResolution = [this]() { Host.Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
 	Actions.CycleWindowMode = [this]() { Host.Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
-	Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { Host.Display.SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
-	Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { Host.Display.SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
 	Actions.DisplayStatus = [this]()
 	{
 		const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
@@ -397,7 +429,13 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 	auto* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
 	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
 
-	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, Laps, Host.Run.bRaceRain, Host.Run.bFormulaRace, Host.Run.bRoadRace)
+	FString Cars = TEXT("24 CARS"), Rules = Laps == 8 ? TEXT("MANDATORY STOP   /   LAPS 3–5") : TEXT("NO PIT STOPS");
+	if (Host.Setup.InUse())
+	{
+		Cars = RaceSetupRules::CarsTitle(Host.Setup.Chosen.Cars);
+		Rules = RaceSetupRules::PitTitle(Host.Setup.Chosen);
+	}
+	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Host.Run.bFormulaRace, Host.Run.bRoadRace)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(Host.Screen.BroadcastIntro.ToSharedRef(), 30);
 	BroadcastIntroPendingLaps = Laps;
@@ -499,14 +537,15 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 	if (Published > 0)
 	{
 		const auto& GridFrame = Host.Playback.Recording->Get(0);
-		if (!bGridPreviewShown && GridFrame.ClassCount >= 5)
+		if (!bGridPreviewShown && GridFrame.ClassCount > 0)
 		{
-			FString Line = FString::Printf(TEXT("FRONT ROW   #%u / #%u      WATCH   #%u  (P5)"),
-				GridFrame.Classification[0]+1, GridFrame.Classification[1]+1, GridFrame.Classification[4]+1);
+			FString Line = FString::Printf(TEXT("%s   #%u"), GridFrame.ClassCount > 1 ? TEXT("FRONT ROW") : TEXT("ON THE GRID"), GridFrame.Classification[0]+1);
+			if (GridFrame.ClassCount > 1) { Line += FString::Printf(TEXT(" / #%u"), GridFrame.Classification[1]+1); }
+			if (GridFrame.ClassCount >= 5) { Line += FString::Printf(TEXT("      WATCH   #%u  (P5)"), GridFrame.Classification[4]+1); }
 			if (RaceRoster::Enabled())
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
-				for (int32 P = 0; P < 5; ++P)
+				for (int32 P = 0; P < FMath::Min<int32>(5, GridFrame.ClassCount); ++P)
 				{
 					const int32 Car = int32(GridFrame.Classification[P]);
 					const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(Car) : nullptr;

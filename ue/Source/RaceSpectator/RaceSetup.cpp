@@ -1,0 +1,401 @@
+#include "RaceSetup.h"
+#include "RaceSpectator.h"
+#include "SimRecording.h"
+
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+	const TCHAR* const ClassKeys[] = {TEXT("gt3"), TEXT("formula"), TEXT("road"), TEXT("mixed")};
+	const TCHAR* const LineUpKeys[] = {TEXT("auto"), TEXT("auto_three"), TEXT("counts")};
+	const TCHAR* const OrderKeys[] = {TEXT("usual"), TEXT("shuffled")};
+	const TCHAR* const PitKeys[] = {TEXT("auto"), TEXT("none"), TEXT("optional"), TEXT("mandatory")};
+	const TCHAR* const WeatherKeys[] = {TEXT("clear"), TEXT("rain")};
+	const TCHAR* const GT3Keys[] = {TEXT("gt3_crest"), TEXT("gt3_flare"), TEXT("gt3_ridge"), TEXT("gt3_mesa"), TEXT("gt3_ion")};
+	static_assert(UE_ARRAY_COUNT(GT3Keys) == FRaceSetup::GT3Models);
+
+	const TCHAR* const WeatherKey = TEXT("conditions.weather_plan");
+	const TCHAR* const TimeKey = TEXT("conditions.start_time");
+
+	// A missing key keeps the default; a value that is not in the list is an error.
+	bool ReadWord(const FJsonObject& Json, const TCHAR* Key, TConstArrayView<const TCHAR*> Words, uint32& Out)
+	{
+		if (!Json.HasField(Key)) { return true; }
+		FString Word;
+		if (!Json.TryGetStringField(Key, Word)) { return false; }
+		for (int32 I = 0; I < Words.Num(); ++I)
+			if (Word == Words[I]) { Out = I; return true; }
+		return false;
+	}
+
+	bool ReadNumber(const FJsonObject& Json, const TCHAR* Key, uint32 Least, uint32 Most, uint32& Out)
+	{
+		if (!Json.HasField(Key)) { return true; }
+		double Value = 0.;
+		if (!Json.TryGetNumberField(Key, Value) || Value != FMath::FloorToDouble(Value) || Value < Least || Value > Most) { return false; }
+		Out = static_cast<uint32>(Value);
+		return true;
+	}
+
+	bool ReadFlag(const FJsonObject& Json, const TCHAR* Key, uint32& Out)
+	{
+		if (!Json.HasField(Key)) { return true; }
+		bool bValue = false;
+		if (!Json.TryGetBoolField(Key, bValue)) { return false; }
+		Out = bValue;
+		return true;
+	}
+
+	bool ReadSeed(const FJsonObject& Json, uint64& Out)
+	{
+		if (!Json.HasField(TEXT("seed")) || Json.HasTypedField<EJson::Null>(TEXT("seed"))) { return true; }
+		// A string: a JSON number cannot hold every seed.
+		FString Text;
+		return Json.TryGetStringField(TEXT("seed"), Text) && FRaceSetup::SeedFromText(Text, Out);
+	}
+
+	bool ReadCounts(const FJsonObject& Json, FRaceSetup& Out)
+	{
+		const TSharedPtr<FJsonObject>* Counts = nullptr;
+		if (!Json.HasField(TEXT("counts"))) { return true; }
+		if (!Json.TryGetObjectField(TEXT("counts"), Counts)) { return false; }
+		for (const auto& Row : (*Counts)->Values)
+		{
+			const FString Model(Row.Key);
+			uint32 Cars = 0;
+			if (!ReadNumber(**Counts, *Model, 0, FRaceSetup::MostCars, Cars)) { return false; }
+			uint8* Place = nullptr;
+			for (int32 I = 0; I < FRaceSetup::GT3Models; ++I) { if (Model == GT3Keys[I]) { Place = &Out.GT3Counts[I]; } }
+			for (int32 I = 0; I < FRaceSetup::RoadModels; ++I) { if (Model == RoadSportRoster::SpecNames[I]) { Place = &Out.RoadCounts[I]; } }
+			if (!Place && Cars > 0) { return false; } // a car that this version does not have
+			if (Place) { *Place = static_cast<uint8>(Cars); }
+		}
+		return true;
+	}
+
+	TSharedPtr<FJsonObject> Parse(const FString& Text)
+	{
+		TSharedPtr<FJsonObject> Json;
+		return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) ? Json : nullptr;
+	}
+}
+
+bool FRaceSetup::SeedFromText(const FString& Text, uint64& Out)
+{
+	if (Text.IsEmpty() || Text.Len() > 20) { return false; }
+	for (const TCHAR C : Text) { if (!FChar::IsDigit(C)) { return false; } }
+	const uint64 Value = FCString::Strtoui64(*Text, nullptr, 10);
+	if (FString::Printf(TEXT("%llu"), Value) != Text) { return false; }
+	Out = Value;
+	return true;
+}
+
+TConstArrayView<FRaceSetup::FTime> FRaceSetup::Times()
+{
+	static const FTime Table[] = {
+		{TEXT("default"), MAX_uint32, TEXT("")},
+		{TEXT("09:00"), 9 * 60, TEXT("morning")},
+		{TEXT("13:00"), 13 * 60, TEXT("noon")},
+		{TEXT("17:00"), 17 * 60, TEXT("sunset")},
+		{TEXT("19:30"), 19 * 60 + 30, TEXT("")},
+	};
+	return Table;
+}
+
+uint8* FRaceSetup::Counts()
+{
+	return Class == GT3 ? GT3Counts : Class == Road ? RoadCounts : nullptr;
+}
+
+int32 FRaceSetup::CountedCars() const
+{
+	int32 Sum = 0;
+	for (int32 I = 0; I < NumModels(); ++I) { Sum += Counts()[I]; }
+	return Sum;
+}
+
+void FRaceSetup::FitToClass()
+{
+	if (LineUp == AutoThree && Class != GT3) { LineUp = Auto; }
+	if (Class != Formula) { return; }
+	LineUp = Auto;
+	Order = 0;
+}
+
+bool FRaceSetup::SameGrid(const FRaceSetup& O) const
+{
+	return Class == O.Class && Cars == O.Cars && LineUp == O.LineUp && Order == O.Order
+		&& (LineUp != ByModel || !Counts() || FMemory::Memcmp(Counts(), O.Counts(), NumModels()) == 0);
+}
+
+bool FRaceSetup::operator==(const FRaceSetup& O) const
+{
+	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage
+		&& Series == O.Series && Seed == O.Seed;
+}
+
+TSharedRef<FJsonObject> FRaceSetup::ToJson() const
+{
+	const TSharedRef<FJsonObject> Json = Source ? MakeShared<FJsonObject>(*Source) : MakeShared<FJsonObject>();
+	Json->SetStringField(TEXT("class"), ClassKeys[Class]);
+	Json->SetNumberField(TEXT("field_size"), Cars);
+	Json->SetStringField(TEXT("lineup"), LineUpKeys[LineUp]);
+	const TSharedRef<FJsonObject> Models = MakeShared<FJsonObject>();
+	for (int32 I = 0; I < GT3Models; ++I) { if (GT3Counts[I]) { Models->SetNumberField(GT3Keys[I], GT3Counts[I]); } }
+	for (int32 I = 0; I < RoadModels; ++I) { if (RoadCounts[I]) { Models->SetNumberField(RoadSportRoster::SpecNames[I], RoadCounts[I]); } }
+	Json->SetObjectField(TEXT("counts"), Models);
+	Json->SetStringField(TEXT("grid"), OrderKeys[Order]);
+	Json->SetNumberField(TEXT("laps"), Laps);
+	Json->SetStringField(TEXT("pit"), PitKeys[Pit]);
+	const TSharedPtr<FJsonObject>* Before = nullptr;
+	const TSharedRef<FJsonObject> Conditions = Source && Source->TryGetObjectField(TEXT("conditions"), Before)
+		? MakeShared<FJsonObject>(**Before) : MakeShared<FJsonObject>();
+	Conditions->SetStringField(WeatherKey, WeatherKeys[Weather]);
+	Conditions->SetStringField(TimeKey, Times()[Time].Key);
+	Json->SetObjectField(TEXT("conditions"), Conditions);
+	Json->SetBoolField(TEXT("contact_damage"), Damage != 0);
+	if (Seed) { Json->SetStringField(TEXT("seed"), FString::Printf(TEXT("%llu"), Seed)); }
+	else { Json->SetField(TEXT("seed"), MakeShared<FJsonValueNull>()); }
+	Json->SetBoolField(TEXT("series"), Series != 0);
+	return Json;
+}
+
+bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
+{
+	Out = FRaceSetup();
+	if (!Json) { return false; }
+	Out.Source = Json;
+	bool bOk = ReadWord(*Json, TEXT("class"), ClassKeys, Out.Class) && ReadNumber(*Json, TEXT("field_size"), 1, MostCars, Out.Cars)
+		&& ReadWord(*Json, TEXT("lineup"), LineUpKeys, Out.LineUp) && ReadCounts(*Json, Out)
+		&& ReadWord(*Json, TEXT("grid"), OrderKeys, Out.Order) && ReadNumber(*Json, TEXT("laps"), FewestLaps, MostLaps, Out.Laps)
+		&& ReadWord(*Json, TEXT("pit"), PitKeys, Out.Pit) && ReadFlag(*Json, TEXT("contact_damage"), Out.Damage)
+		&& ReadSeed(*Json, Out.Seed) && ReadFlag(*Json, TEXT("series"), Out.Series);
+	const TSharedPtr<FJsonObject>* Conditions = nullptr;
+	if (!bOk || !Json->HasField(TEXT("conditions"))) { return bOk; }
+	if (!Json->TryGetObjectField(TEXT("conditions"), Conditions)) { return false; }
+	TArray<const TCHAR*> TimeKeys;
+	for (const FTime& T : Times()) { TimeKeys.Add(T.Key); }
+	return ReadWord(**Conditions, WeatherKey, WeatherKeys, Out.Weather) && ReadWord(**Conditions, TimeKey, TimeKeys, Out.Time);
+}
+
+SimRaceSetupV2 RaceSetupRules::Native(const FRaceSetup& Setup, uint64 Seed, SimRaceConditions& Conditions)
+{
+	Conditions = {};
+	Conditions.size = sizeof(Conditions);
+	Conditions.weather = Setup.Weather;
+	Conditions.start_minute = FRaceSetup::Times()[Setup.Time].Minute;
+	SimRaceSetupV2 Out{};
+	Out.size = sizeof(Out);
+	Out.klass = Setup.Class;
+	Out.field_size = Setup.Cars;
+	Out.lineup = Setup.LineUp;
+	Out.grid = Setup.Order;
+	Out.total_laps = Setup.Laps;
+	Out.pit = Setup.Pit;
+	Out.contact_damage = Setup.Damage;
+	Out.series = Setup.Series;
+	Out.arm = SIM_ARM_ALL;
+	Out.follow_gap_dr = Out.follow_gap_geom = 1;
+	Out.seed = Seed;
+	static_assert(FRaceSetup::GT3Models <= UE_ARRAY_COUNT(Out.gt3_counts) && FRaceSetup::RoadModels <= UE_ARRAY_COUNT(Out.road_counts));
+	FMemory::Memcpy(Out.gt3_counts, Setup.GT3Counts, FRaceSetup::GT3Models);
+	FMemory::Memcpy(Out.road_counts, Setup.RoadCounts, FRaceSetup::RoadModels);
+	Out.conditions = &Conditions;
+	return Out;
+}
+
+uint32 RaceSetupRules::Reason(const FRaceSetup& Setup)
+{
+	constexpr uint32 OutOfRange = 7;
+	SimRaceConditions Conditions;
+	const SimRaceSetupV2 Race = Native(Setup, Setup.Seed, Conditions);
+	uint32 Why = 0;
+	return sim_race_setup_check(&Race, sizeof(FSimFrame), &Why) == SIM_OK ? Why : OutOfRange;
+}
+
+FString RaceSetupRules::Words(uint32 Why)
+{
+	return UTF8_TO_TCHAR(sim_race_setup_reason(Why));
+}
+
+bool RaceSetupRules::Facts(const FRaceSetup& Setup, SimRaceSetupFacts& Out)
+{
+	SimRaceConditions Conditions;
+	const SimRaceSetupV2 Race = Native(Setup, Setup.Seed, Conditions);
+	Out = {};
+	return sim_race_setup_facts(&Race, &Out) == SIM_OK;
+}
+
+TArray<int32> RaceSetupRules::Grid(const FRaceSetup& Setup, uint64 Seed)
+{
+	SimRaceConditions Conditions;
+	const SimRaceSetupV2 Race = Native(Setup, Seed, Conditions);
+	SimFieldSlot Slots[SimMaxCars];
+	uint32 Written = 0;
+	TArray<int32> Out;
+	if (sim_race_setup_field(&Race, Slots, SimMaxCars, &Written) != SIM_OK || Written > static_cast<uint32>(SimMaxCars)) { return Out; }
+	for (uint32 I = 0; I < Written; ++I) { Out.Add(static_cast<int32>(Slots[I].model)); }
+	return Out;
+}
+
+void RaceSetupRules::FillCounts(FRaceSetup& Setup)
+{
+	uint8* const Counts = Setup.Counts();
+	if (!Counts || Setup.CountedCars() > 0) { return; }
+	FRaceSetup Usual = Setup;
+	Usual.LineUp = FRaceSetup::Auto;
+	Usual.Order = 0;
+	for (const int32 Model : Grid(Usual, 1)) { if (Model >= 0 && Model < Setup.NumModels()) { ++Counts[Model]; } }
+}
+
+FString RaceSetupRules::CarsTitle(uint32 Cars)
+{
+	return Cars == 1 ? FString(TEXT("1 CAR")) : FString::Printf(TEXT("%u CARS"), Cars);
+}
+
+FString RaceSetupRules::PitTitle(const FRaceSetup& Setup)
+{
+	SimRaceSetupFacts F;
+	if (!Facts(Setup, F) || F.pit == FRaceSetup::NoStops) { return TEXT("NO PIT STOPS"); }
+	return FString::Printf(TEXT("%s   /   LAPS %u–%u"), F.pit == FRaceSetup::MandatoryStop ? TEXT("MANDATORY STOP") : TEXT("OPTIONAL STOP"), F.window_first, F.window_last);
+}
+
+FString RaceSetupRules::PitWords(const FRaceSetup& Setup)
+{
+	SimRaceSetupFacts F;
+	if (!Facts(Setup, F)) { return FString(); }
+	if (F.pit == FRaceSetup::NoStops) { return Setup.Laps <= 5 ? TEXT("Sprint  /  no pit stops") : TEXT("No pit stops"); }
+	return FString::Printf(TEXT("%s  /  laps %u-%u"), F.pit == FRaceSetup::MandatoryStop ? TEXT("One required stop") : TEXT("Optional stop"),
+		F.window_first, F.window_last);
+}
+
+FString RaceSetupRules::Summary(const FRaceSetup& Setup)
+{
+	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD SPORT"), TEXT("MIXED CLASSES")};
+	FString Out = Classes[Setup.Class];
+	const auto Add = [&Out](const FString& Text) { Out += TEXT("  /  ") + Text; };
+	if (Setup.Cars != FRaceSetup::MostCars) { Add(CarsTitle(Setup.Cars)); }
+	if (Setup.LineUp == FRaceSetup::AutoThree) { Add(TEXT("THREE MODELS")); }
+	if (Setup.LineUp == FRaceSetup::ByModel) { Add(TEXT("OWN LINE-UP")); }
+	if (Setup.Order) { Add(TEXT("SHUFFLED")); }
+	Add(FString::Printf(TEXT("%u LAPS"), Setup.Laps));
+	if (Setup.Pit == FRaceSetup::NoStops) { Add(TEXT("NO STOPS")); }
+	if (Setup.Pit == FRaceSetup::OptionalStops) { Add(TEXT("OPTIONAL STOP")); }
+	if (Setup.Pit == FRaceSetup::MandatoryStop) { Add(TEXT("1 STOP")); }
+	Add(Setup.Weather ? TEXT("LIGHT RAIN") : TEXT("CLEAR"));
+	if (Setup.Time) { Add(FRaceSetup::Times()[Setup.Time].Key); }
+	return Out;
+}
+
+bool FRaceSetupFile::KeepAside(const FString& Path)
+{
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path)) { return false; }
+	for (int32 N = 1; N < 1000; ++N)
+	{
+		const FString Aside = Path + (N == 1 ? FString(TEXT(".bad")) : FString::Printf(TEXT(".bad%d"), N));
+		FString Kept;
+		if (FFileHelper::LoadFileToString(Kept, *Aside, FFileHelper::EHashOptions::None, FILEREAD_Silent)) { if (Kept == Text) { return true; } continue; }
+		return IFileManager::Get().Copy(*Aside, *Path, false) == COPY_OK;
+	}
+	return false;
+}
+
+void FRaceSetupFile::KeepOrProtect(const FString& Path)
+{
+	if (KeepAside(Path)) { return; }
+	bOnlyCopy = true;
+	Notice = TEXT("The saved race setup could not be read or copied. It is left as it is, and nothing is saved this time.");
+}
+
+FRaceSetupFile::ERead FRaceSetupFile::Read(const FString& Path, bool bKeepAside)
+{
+	*this = FRaceSetupFile();
+	if (!IFileManager::Get().FileExists(*Path)) { return ERead::Missing; }
+	FString Text;
+	FFileHelper::LoadFileToString(Text, *Path);
+	const TSharedPtr<FJsonObject> Json = Parse(Text);
+	double Written = 0.;
+	if (!Json || !Json->TryGetNumberField(TEXT("version"), Written) || Written < 1. || Written > Version)
+	{
+		Notice = Written > Version ? TEXT("The saved race setup is from a newer version. It was kept aside and the usual race is shown.")
+			: TEXT("The saved race setup could not be read. It was kept aside and the usual race is shown.");
+		if (bKeepAside) { KeepOrProtect(Path); }
+		return ERead::Unreadable;
+	}
+	bool bWhole = true;
+	const auto Take = [&bWhole](const TSharedPtr<FJsonObject>& From, FRaceSetup& To)
+	{
+		if (FRaceSetup::FromJson(From, To) && RaceSetupRules::Reason(To) == 0) { return true; }
+		To = FRaceSetup();
+		return bWhole = false;
+	};
+	const TSharedPtr<FJsonObject>* Object = nullptr;
+	if (Json->HasField(TEXT("last"))) { Take(Json->TryGetObjectField(TEXT("last"), Object) ? *Object : nullptr, Last); }
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	if (Json->HasField(TEXT("slots")) && !Json->TryGetArrayField(TEXT("slots"), Rows)) { bWhole = false; }
+	for (int32 I = 0; Rows && I < FMath::Min(Rows->Num(), SlotCount); ++I)
+	{
+		if (!(*Rows)[I] || (*Rows)[I]->IsNull()) { continue; }
+		FSlot Slot;
+		const TSharedPtr<FJsonObject>* Setup = nullptr;
+		if (!(*Rows)[I]->TryGetObject(Object)) { bWhole = false; continue; }
+		(*Object)->TryGetStringField(TEXT("name"), Slot.Name);
+		if (Take((*Object)->TryGetObjectField(TEXT("setup"), Setup) ? *Setup : nullptr, Slot.Setup)) { Slots[I] = MoveTemp(Slot); }
+	}
+	if (bWhole) { return ERead::Whole; }
+	Notice = TEXT("Part of the saved race setup is not available any more. A copy was kept and the usual race is shown there.");
+	if (bKeepAside) { KeepOrProtect(Path); }
+	return ERead::Partly;
+}
+
+bool FRaceSetupFile::Replace(const FString& Path, const FString& Text)
+{
+	const FString Draft = Path + TEXT(".tmp");
+	IFileManager& Files = IFileManager::Get();
+	Files.MakeDirectory(*FPaths::GetPath(Path), true);
+	if (FFileHelper::SaveStringToFile(Text, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) && Files.Move(*Path, *Draft, true, true)) { return true; }
+	Files.Delete(*Draft, false, false, true);
+	UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP could not save %s"), *Path);
+	return false;
+}
+
+TSharedPtr<FJsonObject> FRaceSetupFile::ObjectIn(const FString& Path)
+{
+	FString Text;
+	return FFileHelper::LoadFileToString(Text, *Path, FFileHelper::EHashOptions::None, FILEREAD_Silent) ? Parse(Text) : nullptr;
+}
+
+FString FRaceSetupFile::OneLine(const FRaceSetup& Setup)
+{
+	const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+	Json->SetNumberField(TEXT("version"), Version);
+	Json->SetObjectField(TEXT("last"), Setup.ToJson());
+	FString Text;
+	FJsonSerializer::Serialize(Json, TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Text));
+	return Text;
+}
+
+bool FRaceSetupFile::Write(const FString& Path) const
+{
+	const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+	Json->SetNumberField(TEXT("version"), Version);
+	Json->SetObjectField(TEXT("last"), Last.ToJson());
+	TArray<TSharedPtr<FJsonValue>> Rows;
+	for (const TOptional<FSlot>& Slot : Slots)
+	{
+		if (!Slot) { Rows.Add(MakeShared<FJsonValueNull>()); continue; }
+		const TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
+		Row->SetStringField(TEXT("name"), Slot->Name);
+		Row->SetObjectField(TEXT("setup"), Slot->Setup.ToJson());
+		Rows.Add(MakeShared<FJsonValueObject>(Row));
+	}
+	Json->SetArrayField(TEXT("slots"), Rows);
+	FString Text;
+	return FJsonSerializer::Serialize(Json, TJsonWriterFactory<>::Create(&Text)) && Replace(Path, Text);
+}

@@ -115,6 +115,8 @@
 #include "RaceStatus.h"
 #include "RaceText.h"
 #include "RaceWheels.h"
+#include "RaceLineup.h"
+#include "SimLibrary.h"
 
 using namespace RaceDisplayModes;
 using namespace RaceFiles;
@@ -210,8 +212,32 @@ bool FRaceStartup::WantsStartMenu() const
 		|| FSimAppOptions::Get().bFacilityTest || FSimAppOptions::Get().bRoadDetailTest
 		|| FSimAppOptions::Get().bFieldFinishTest || FSimAppOptions::Get().bInstantReplayTest || FSimAppOptions::Get().bLiveCameraTest;
 	return UGameplayStatics::HasOption(Host.OptionsString,TEXT("SpectatorMenuReturned")) ||
-        !Host.Run.SettingsTest.IsEmpty() || Host.Run.StartMenuTestLaps > 0 ||
+        !Host.Run.SettingsTest.IsEmpty() || Host.Run.StartMenuTestLaps > 0 || !Host.Qa.RaceSetupReport.IsEmpty() ||
 		(Host.Run.bCmdVenueWalls && !bAutomation && !IsRunningDedicatedServer() && !FSimAppOptions::Get().Garage.IsSet());
+}
+
+bool FRaceStartup::OpenSetup()
+{
+	const FSimAppOptions& Options = FSimAppOptions::Get();
+	const bool bMenu = WantsStartMenu();
+	const bool bTest = Host.Run.StartMenuTestLaps > 0 || !Host.Run.SettingsTest.IsEmpty() || Host.Qa.bCmdGarageMenuTest || !Host.Qa.RaceSetupReport.IsEmpty();
+	// Back in the menu after a race from a file: the viewer's own setup from here on.
+	const bool bFile = Options.RaceSetup.IsSet() && !UGameplayStatics::HasOption(Host.OptionsString, TEXT("SpectatorMenuReturned"));
+	const ERaceLaunch Launch = RaceLaunchOf(Host.Run.bGarage || Options.Garage.IsSet(), bTest && bMenu, bFile, bMenu);
+	RaceLineup::Models.Reset();
+	if (Launch != ERaceLaunch::Garage && Launch != ERaceLaunch::Direct)
+	{
+		FString Error;
+		if (!LoadSimulation()) return false;
+		if (!Host.Setup.Open(Launch, bFile, Host.Qa.RaceSetupReport.IsEmpty() ? FString() : Host.Qa.RaceSetupReport + TEXT(".json"), Error))
+		{
+			Host.Fail(Error, 3);
+			return false;
+		}
+		Host.Setup.Use(Launch == ERaceLaunch::SetupFile);
+	}
+	Host.Menu.SetWaitingForChoice(bMenu && Launch != ERaceLaunch::SetupFile);
+	return true;
 }
 
 void FRaceStartup::StartRace(uint32 MenuLaps)
@@ -227,7 +253,7 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
 	const bool bDrive = Inputs.bPlayerDrive;
-	DrawNames(MenuLaps);
+	DrawNames();
 	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
@@ -251,7 +277,8 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
 {
 	if (bCmdSeconds) { Host.Run.RunSeconds = CmdSecondsValue; }
 	FSimAppOptions::Get().Preroll.Read(Host.Run.PrerollSeconds);
-	FSimAppOptions::Get().Seed.Read(Host.Run.Seed);
+	if (Host.Setup.InUse()) { Host.Run.Seed = Host.Setup.Chosen.Seed; }
+	else { FSimAppOptions::Get().Seed.Read(Host.Run.Seed); }
 	if (Host.Run.Seed == 0)
 	{
 		// Not given: a different race at every launch (wall clock mixed with the cycle counter;
@@ -259,6 +286,42 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
 		Host.Run.Seed = static_cast<uint64>(FDateTime::UtcNow().GetTicks()) ^ (FPlatformTime::Cycles64() * 0x9E3779B97F4A7C15ull);
 		Host.Run.Seed = (Host.Run.Seed & 0x7FFFFFFFFFFFFFFFull) | 1ull;
 	}
+	if (Host.Setup.InUse()) { DecideFromSetup(Plan); }
+	else { DecideFromOptions(MenuLaps, Plan); }
+    Host.RaceAudio.SetWetness(Host.Run.bRaceRain ? 1.f : 0.f);
+    if (Host.Run.bRaceRain && !Plan.bWetOrDamage)
+    {
+        Host.Fail(TEXT("Light rain requires a GT3, F1 or Road Sport race"), 3);
+        return false;
+    }
+    RaceRain::SetTrailFix(Host.Run.bRaceRain);
+    if (Host.Run.bRaceRain) Host.Field.RainStreaks = RaceRain::Configure(&Host);
+	Host.Run.PrerollSeconds = FMath::Max(0.0, Host.Run.PrerollSeconds);
+    // The display car needs recorded frames in which its springs carry it.
+    if (Host.Run.bGarage && !Host.Run.bTestDrive) Host.Run.PrerollSeconds = FMath::Max(Host.Run.PrerollSeconds, 1.5);
+	Host.Run.bNoHud = FSimAppOptions::Get().bNoHud;
+	return true;
+}
+
+/** The race of the start menu and the setup screen, or of a setup file. */
+void FRaceStartup::DecideFromSetup(FRacePlan& Plan)
+{
+	FRaceSetup& Setup = Host.Setup.Chosen;
+	// A map without the full grid has cars of three models only.
+	if (Setup.Class == FRaceSetup::GT3 && Setup.LineUp == FRaceSetup::Auto && !GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"))) { Setup.LineUp = FRaceSetup::AutoThree; }
+	Host.Run.bRoadRace = Setup.Class == FRaceSetup::Road;
+	Host.Run.bFormulaRace = Setup.Class == FRaceSetup::Formula;
+	Host.Run.bRaceRain = Setup.Weather != 0;
+	Host.Run.bRaceContactDamage = Setup.Damage != 0;
+	Plan = {DefaultPreset, Host.Run.bRoadRace ? uint32(SIM_APP_FIELD_ROAD) : Host.Run.bFormulaRace ? 0u : Setup.LineUp == FRaceSetup::AutoThree ? 2u : 3u, 1u, Setup.Laps, true};
+	if (Setup.Class == FRaceSetup::GT3) { FSimAppOptions::Get().FollowGap.Read(Plan.FollowGap); }
+	RaceClearSky::Light(GetWorld(), FRaceSetup::Times()[Setup.Time].Sun, false);
+}
+
+/** The race of scripts and tools, the garage and the test drive, from the command line. It stays as it was before there
+ *  were setups: a new choice belongs into FRaceSetup. */
+void FRaceStartup::DecideFromOptions(uint32 MenuLaps, FRacePlan& Plan)
+{
 	const bool bExpandedGrid = GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"));
 	Plan = {DefaultPreset, bExpandedGrid ? 3u : 2u, 1u, DefaultLaps};
 	FSimAppOptions::Get().Preset.Read(Plan.Preset);
@@ -268,9 +331,6 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
     {
         Host.Run.bRaceRain = FSimAppOptions::Get().bLightRain;
         Host.Run.bRaceContactDamage = FSimAppOptions::Get().bContactDamage;
-    }
-    if (!MenuLaps)
-    {
         Host.Run.bRoadRace=FSimAppOptions::Get().bRoad;
         Host.Run.bFormulaRace=!Host.Run.bRoadRace && FSimAppOptions::Get().bFormula;
         if(const auto& GarageClass=FSimAppOptions::Get().Garage)
@@ -282,35 +342,16 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
             FSimAppOptions::Get().GarageCar.Read(Host.Run.GarageStartIndex);
         }
     }
-    if (Host.Run.bRoadRace)
+    if (Host.Run.bRoadRace || Host.Run.bFormulaRace)
     {
-        Plan.Mixed=SIM_APP_FIELD_ROAD;
+        Plan.Mixed=Host.Run.bRoadRace ? uint32(SIM_APP_FIELD_ROAD) : 0u;
         Plan.Preset=SIM_PRESET_APP;
         Plan.FollowGap=1;
     }
-    if (Host.Run.bFormulaRace)
-    {
-        Plan.Mixed = 0;
-        Plan.Preset = SIM_PRESET_APP;
-        Plan.FollowGap = 1;
-    }
-    Host.RaceAudio.SetWetness(Host.Run.bRaceRain ? 1.f : 0.f);
     Plan.bWetOrDamage = Plan.Preset == SIM_PRESET_APP && (Host.Run.bFormulaRace || Host.Run.bRoadRace || Plan.Mixed == 2 || Plan.Mixed == 3);
-    if (Host.Run.bRaceRain && !Plan.bWetOrDamage)
-    {
-        Host.Fail(TEXT("Light rain requires a GT3, F1 or Road Sport race"), 3);
-        return false;
-    }
-    RaceRain::SetTrailFix(Host.Run.bRaceRain);
-    if (Host.Run.bRaceRain) Host.Field.RainStreaks = RaceRain::Configure(&Host);
     if (MenuLaps) Plan.Laps = MenuLaps;
 	else FSimAppOptions::Get().Laps.Read(Plan.Laps);
     if ((Host.Run.bRoadRace || Host.Run.bFormulaRace) && Plan.Laps != 8) Plan.Laps = 5;
-	Host.Run.PrerollSeconds = FMath::Max(0.0, Host.Run.PrerollSeconds);
-    // The display car needs recorded frames in which its springs carry it.
-    if (Host.Run.bGarage && !Host.Run.bTestDrive) Host.Run.PrerollSeconds = FMath::Max(Host.Run.PrerollSeconds, 1.5);
-	Host.Run.bNoHud = FSimAppOptions::Get().bNoHud;
-	return true;
 }
 
 bool FRaceStartup::ReadScript()
@@ -381,18 +422,10 @@ bool FRaceStartup::ReadReportOptions()
 
 bool FRaceStartup::LoadSimulation()
 {
-	// The editor exe lives in the engine directory, so delay-load would not find the DLL that
-	// RuntimeDependencies copied next to the module. Load it explicitly by full path.
-	const FString DllPath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries/Win64/sim_ffi.dll")));
-    // Process lifetime: the import table and native thread cleanup can still
-    // refer to this module across world travel and after each worker returns.
-    static void* ProcessFfiDll=nullptr;
-    if(!ProcessFfiDll) ProcessFfiDll=FPlatformProcess::GetDllHandle(*DllPath);
-    Host.Playback.FfiDllHandle=ProcessFfiDll;
+	Host.Playback.FfiDllHandle = SimLibrary::Load();
 	if (!Host.Playback.FfiDllHandle)
 	{
-		Host.Fail(FString::Printf(TEXT("cannot load %s"), *DllPath), 3);
+		Host.Fail(FString::Printf(TEXT("cannot load %s"), *SimLibrary::Path()), 3);
 		return false;
 	}
 	return true;
@@ -407,6 +440,37 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
         Inputs.ReadBrakeSlip=reinterpret_cast<decltype(Inputs.ReadBrakeSlip)>(
             FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,TEXT("sim_race_wheel_brake_slip")));
     }
+    Inputs.bWet = Host.Run.bRaceRain;
+    Inputs.bStopAtFieldFinish = (Host.Run.RunSeconds <= 0.0 && !Host.Run.bScripted) ||
+		FSimAppOptions::Get().bStopAtFinish;
+	if (!(Host.Setup.InUse() ? FillFromSetup(Plan, Inputs) : FillFromOptions(Plan, Inputs))) return false;
+	Host.Run.TotalLaps = Plan.Laps;
+	return true;
+}
+
+bool FRaceStartup::FillFromSetup(const FRacePlan& Plan, FSimRaceInputs& Inputs)
+{
+	const FRaceSetup& Setup = Host.Setup.Chosen;
+	SimRaceSetupFacts Facts;
+	const uint32 Reason = RaceSetupRules::Reason(Setup);
+	RaceLineup::Models = RaceSetupRules::Grid(Setup, Host.Run.Seed);
+	if (Reason || !RaceSetupRules::Facts(Setup, Facts) || !RaceLineup::IsChosen())
+	{
+		Host.Fail(TEXT("This race cannot be run: ") + RaceSetupRules::Words(Reason), 3);
+		return false;
+	}
+	Inputs.bFromSetup = true;
+	Inputs.Chosen = RaceSetupRules::Native(Setup, Host.Run.Seed, Inputs.Conditions);
+	Inputs.Chosen.follow_gap_dr = Inputs.Chosen.follow_gap_geom = Plan.FollowGap;
+	Inputs.Setup.total_laps = Plan.Laps;
+	Inputs.RecordSeconds = Facts.recording_seconds;
+	Host.Run.bPitStops = Facts.pit != FRaceSetup::NoStops;
+	Host.Run.bMustStop = Facts.pit == FRaceSetup::MandatoryStop;
+	return true;
+}
+
+bool FRaceStartup::FillFromOptions(FRacePlan& Plan, FSimRaceInputs& Inputs)
+{
 	Inputs.Setup.preset = Plan.Preset;
 	Inputs.Setup.mixed = Plan.Mixed;
 	Inputs.Setup.follow_gap_dr = Plan.FollowGap;
@@ -449,15 +513,14 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
         Host.Fail(TEXT("This simulator build does not include optional contact damage"),3);
         return false;
     }
-    Inputs.bStopAtFieldFinish = (Host.Run.RunSeconds <= 0.0 && !Host.Run.bScripted) ||
-		FSimAppOptions::Get().bStopAtFinish;
 	if (Plan.Laps < 1 || Plan.Laps > MaxLaps)
 	{
 		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP setup laps=%u out of range, clamped to [1, %u]"), Plan.Laps, MaxLaps);
 		Plan.Laps = FMath::Clamp<uint32>(Plan.Laps, 1, MaxLaps);
 		Inputs.Setup.total_laps = Plan.Laps;
 	}
-	Host.Run.TotalLaps = Plan.Laps;
+	Host.Run.bPitStops = Plan.Laps == 8;
+	Host.Run.bMustStop = Plan.Laps >= 8;
 	return true;
 }
 
@@ -514,20 +577,21 @@ void FRaceStartup::ResetViews()
 	}
 }
 
-void FRaceStartup::DrawNames(uint32 MenuLaps)
+void FRaceStartup::DrawNames()
 {
     // This race's drivers are drawn from the common-name pool by the race seed (display only;
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
-    RaceRoster::SetSeed(Host.SeriesDesk.BeginSeriesRace(MenuLaps!=0));
+    RaceRoster::SetSeed(Host.SeriesDesk.BeginSeriesRace());
 }
 
 void FRaceStartup::StartRaceAudio()
 {
     TArray<int32> SoundStyles;
-    for(int32 C=0;C<SimMaxCars;++C)
+    for(int32 C=0;C<RaceLineup::Num();++C)
         SoundStyles.Add(Host.Run.bRoadRace ? RoadSportRoster::FamilyBySlot(C) : Host.Run.bFormulaRace ? (C/2)%5 : Host.Field.GT3Cockpit.BodyStyle(C));
     Host.RaceAudio.Init(&Host,Host.Venue.Track,SimAssetsDir(),SoundStyles,Host.Run.Seed,Host.Run.bFormulaRace,Host.Run.bRoadRace);
+    Host.RaceAudio.SetRaceFormat(Host.Run.TotalLaps,!Host.Run.bPitStops,Host.Run.bMustStop);
     Host.Facts.PitComparison.Reset();
     Host.Facts.PitCompareView={};
     Host.Facts.LastPitCompareKey=Host.Desk.LastPitSpokenKey=-1;
@@ -539,7 +603,8 @@ bool FRaceStartup::StartWorker(FSimRaceInputs&& Inputs)
 	// A whole race must fit: about 70-85 s a lap here, so 120 s a lap plus 5 minutes for the field
 	// to finish. Chunks are allocated as they fill, so a large capacity costs nothing until used.
 	const double RaceSeconds = FMath::Max(MaxRaceSeconds, 120.0 * (Host.Run.TotalLaps + GridLineCrossings) + 300.0);
-	const double RecordSeconds = Host.Run.RunSeconds > 0.0 ? Host.Run.RunSeconds + Host.Run.PrerollSeconds + 5.0 : RaceSeconds;
+	const double RecordSeconds = Host.Run.RunSeconds > 0.0 ? Host.Run.RunSeconds + Host.Run.PrerollSeconds + 5.0
+		: Inputs.RecordSeconds > 0.0 ? Inputs.RecordSeconds : RaceSeconds;
 	Host.Playback.Recording = MakeUnique<FSimRecording>(static_cast<int64>(RecordSeconds * SimFrameHz) + 1);
 	Host.Playback.Worker = MakeUnique<FSimWorker>(MoveTemp(Inputs), *Host.Playback.Recording);
 	if (!Host.Playback.Worker->Start())
@@ -568,6 +633,13 @@ void FRaceStartup::SaveLastRaceSetup(const FRacePlan& Plan) const
             Host.Run.bCmdVenueWalls ? 1u : 0u);
         if (Host.Run.bFormulaRace) Reproduction += TEXT("formula=AX-26\n");
         if (Host.Run.bRoadRace) Reproduction += TEXT("road=ROAD-SPORT\n");
+        if (Host.Setup.InUse())
+        {
+            // The value is a whole file for -SimAppRaceSetup=.
+            FRaceSetup Again = Host.Setup.Chosen;
+            Again.Seed = Host.Run.Seed;
+            Reproduction += TEXT("setup=") + FRaceSetupFile::OneLine(Again) + TEXT("\n");
+        }
         if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
         {
             if (!Files.Move(*Record, *Draft, true, true)) Files.Delete(*Draft, false, false, true);

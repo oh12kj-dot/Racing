@@ -37,6 +37,7 @@
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
 #include "FormulaRoster.h"
+#include "GT3Lineup.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -179,6 +180,15 @@ bool FRaceField::BindCarModels()
             Group.Reset();
         }
     }
+    else if (RaceLineup::IsChosen())
+    {
+        int32 Copies=0;
+        const double Start=FPlatformTime::Seconds();
+        if (!GT3Lineup::Arrange(*GetWorld(),CarActors,RaceLineup::Models,Copies))
+        { Host.Fail(TEXT("Could not put the chosen GT3 cars on the grid"),3); return false; }
+        NumCarGroups=RaceLineup::Num();
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP gt3_lineup cars=%d copies=%d ms=%.1f"),NumCarGroups,Copies,(FPlatformTime::Seconds()-Start)*1000.);
+    }
 	for (const auto& Group : CarActors)
 	{
 		BindWheelParts(Group, WheelPlayback);
@@ -195,14 +205,14 @@ bool FRaceField::BindCarModels()
     else if (Host.Run.bRoadRace)
     {
         uint32 RoadFamiliesInField=0;
-        for(int32 Slot=0;Slot<SimMaxCars;++Slot)
+        for(int32 Slot=0;Slot<RaceLineup::Num();++Slot)
         {
             const int32 Family=RoadSportRoster::FamilyBySlot(Slot);
             if(!RoadSportRoster::IsFamily(Family))
             { Host.Fail(TEXT("Road Sport grid contains an unknown vehicle family"),3); return false; }
             RoadFamiliesInField|=1u<<Family;
         }
-        if(RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
+        if(!RaceLineup::IsChosen() && RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
         { Host.Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return false; }
         if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain))
         {
@@ -252,7 +262,7 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
 	FWheelPlayback& WheelPlayback = *Wheels;
     static constexpr const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
     static_assert(RoadSportRoster::FamilyCount<=UE_ARRAY_COUNT(WheelPlayback.Style));
-    const int32 ProfileCount=Host.Run.bRoadRace ? RoadSportRoster::FamilyCount : Mixed==3 ? 5 : 3;
+    const int32 ProfileCount=Host.Run.bRoadRace ? RoadSportRoster::FamilyCount : Mixed==3 || RaceLineup::IsChosen() ? 5 : 3;
     for(int32 S=0;S<ProfileCount;++S)
     {
         FString Json;
@@ -272,11 +282,12 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
             !(*E)->TryGetNumberField(TEXT("limiter_rpm"),P.Limiter))
         { Host.Fail(TEXT("Missing or invalid vehicle body / physics profile"),3); return false; }
     }
-    for(int32 C=0;C<SimMaxCars;++C)
+    for(int32 C=0;C<RaceLineup::Num();++C)
     {
         const int32 S=Host.Run.bRoadRace ? RoadSportRoster::FamilyBySlot(C) : GT3Cockpit.BodyStyle(C);
         static constexpr int32 Expanded[]={0,1,2,3,4,2};
-        if(!Host.Run.bRoadRace && (S!=(Mixed==3 ? Expanded[C%6] : C%3) || !CarActors.IsValidIndex(C)))
+        const int32 Wanted=RaceLineup::IsChosen() ? RaceLineup::ModelOf(C) : Mixed==3 ? Expanded[C%6] : C%3;
+        if(!Host.Run.bRoadRace && (S!=Wanted || !CarActors.IsValidIndex(C)))
         { Host.Fail(TEXT("Cooked GT3 body order does not match simulation field"),3); return false; }
         WheelPlayback.CarStyle[C]=S;
         const auto& P=WheelPlayback.Style[S];
@@ -697,7 +708,7 @@ void FRaceField::WriteModelReport() const
     FString Data=TEXT("car,style,body_xscale,axles_m,limiter,peak_rpm,shift_count\n");
     const auto* Models=Wheels.Get();
     if(Models && Models->bModelledGT3)
-        for(int32 C=0;C<SimMaxCars;++C)
+        for(int32 C=0;C<RaceLineup::Num();++C)
         {
             const int32 S=GT3Cockpit.BodyStyle(C);
             double Peak=0.; int32 Shifts=0, PreviousGear=0;

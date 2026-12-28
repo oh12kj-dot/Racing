@@ -98,6 +98,9 @@ public:
         VenuePA.DispatchGrid(Frame,Show,Grid);
         DispatchGridTalk(Frame,Show,Grid,RaceLaps,Shown,ShownSince,ShownLeft);
     }
+    // The recorded lines about the length of a race know two races: 5 laps without a stop and 8 with one that must be
+    // made. In any other race they are left out, and so is what they say about cars that still have to stop.
+    void SetRaceFormat(uint32 Laps,bool bNoStops,bool bInMustStop) { SpokenLaps=(Laps==5 && bNoStops) || (Laps==8 && bInMustStop) ? Laps : 0; bMustStop=bInMustStop; }
     // The series this race belongs to (null: a race on its own): the results before it and, once the leader has finished,
     // the order at the shown frame; bTopTen: the places that score are settled. Set before Update.
     void SetSeries(const RaceSeries::FStore* Before,const RaceSeries::FRace* Now,bool bTopTen);
@@ -243,6 +246,8 @@ private:
     static void RequiredCars(ECall Kind,int32 Car,int32 Car2,int32 TailCar,bool bSlotOnly,int32& R1,int32& R2);
     FSpeakingSubject Speaking;
     ECall RaceOpeningCue(uint32 Laps) const;
+    uint32 SpokenLaps=0;
+    bool bMustStop=false;
     bool HasOpeningDeck(ECall Kind) const;
     bool PlayRaceOpening(ECall Kind,int64 Frame);
     int32 RaceOpeningWording=INDEX_NONE, ForcedOpeningWording=INDEX_NONE;

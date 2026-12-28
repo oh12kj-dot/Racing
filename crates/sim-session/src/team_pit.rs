@@ -101,16 +101,70 @@ fn decide(o: Outlook) -> Decision {
     }
 }
 
+/// The race a stop is planned for. [`Stint::product`] leaves every number of the 8-lap race as it was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Stint {
+    /// How many times faster than usual the tyres wear (contract 4b).
+    pub wear_scale: [f64; CARS],
+    /// 8 over the race length, where the wear is scaled: `decide` was tuned on 8 laps.
+    pub lap_scale: f64,
+    /// Every car's own last lap for the stop (its fuel may end before the window).
+    pub last: [u32; CARS],
+    /// The stop is optional: racing laps, and seconds a lap lost by a tyre with wear 1.
+    pub optional: Option<(u32, f64)>,
+}
+
+impl Stint {
+    pub fn product(last: u32) -> Self {
+        Stint {
+            wear_scale: [1.0; CARS],
+            lap_scale: 1.0,
+            last: [last; CARS],
+            optional: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OptionalStop {
+    lap: u32,
+    first: u32,
+    laps: u32,
+    k_wear: f64,
+    wear: f64,
+    pace_loss: f64,
+    /// Time the stop costs against staying on the track [s].
+    loss: f64,
+    cautious: bool,
+}
+
+/// An optional stop is worth it when the pace the tyres have lost, over the laps that remain after
+/// this one, is more than the stop costs.
+fn worth_a_stop(o: OptionalStop) -> bool {
+    let per_lap = o.pace_loss.max(o.k_wear * o.wear);
+    let gain = per_lap * f64::from(o.laps.saturating_sub(o.lap));
+    let margin = if o.cautious {
+        0.28
+    } else if o.lap == o.first {
+        0.42
+    } else {
+        0.20
+    };
+    gain > o.loss + margin
+}
+
 /// Per-entrant planning state. Decisions do not read each other, and can
 /// coincide when the public information and own constraints justify it.
 pub(crate) struct TeamPit {
     def: PitLaneDef,
     first: u32,
-    last: u32,
     min_stop: f64,
     wet: bool,
     tyre_optimum: f64,
     defer_on_recovery: bool,
+    stint: Stint,
+    /// The cars it plans for: one class. The others are traffic.
+    cars: std::ops::Range<usize>,
     pub decisions: [Option<Decision>; CARS],
 }
 
@@ -127,13 +181,24 @@ impl TeamPit {
         Self {
             def,
             first,
-            last,
             min_stop,
             wet,
             tyre_optimum,
             defer_on_recovery,
+            stint: Stint::product(last),
+            cars: 0..CARS,
             decisions: [None; CARS],
         }
+    }
+
+    /// Plans for a race that is not the product's 8 laps.
+    pub fn set_stint(&mut self, stint: Stint) {
+        self.stint = stint;
+    }
+
+    /// Plans for the cars of one class only.
+    pub fn set_cars(&mut self, cars: std::ops::Range<usize>) {
+        self.cars = cars;
     }
 
     pub fn update(
@@ -145,18 +210,20 @@ impl TeamPit {
     ) {
         let eligible = |i: usize, c: &PitCarInput| {
             !c.retired
+                && self.cars.contains(&i)
                 && c.services_done == 0
-                && (self.first..=self.last).contains(&c.laps)
+                && (self.first..=self.stint.last[i]).contains(&c.laps)
                 && self.decisions[i].is_none_or(|d| d.lap != c.laps)
                 && ctl.state(i) == PitState::Out
                 && ctl.at_call_gate(c.s)
                 // Avoid giving an optional call to a car that needs all local recovery feedback.
                 // Reconsider later at this gate; this does not defer the final mandatory call.
                 && (!self.defer_on_recovery
-                    || c.laps == self.last
+                    || (c.laps == self.stint.last[i] && self.stint.optional.is_none())
                     || !world.driver(VehicleId(i)).is_some_and(|d| d.rejoin_status().0))
         };
-        let eligible: [bool; CARS] = std::array::from_fn(|i| eligible(i, &cars[i]));
+        let eligible: [bool; CARS] =
+            std::array::from_fn(|i| cars.get(i).is_some_and(|c| eligible(i, c)));
         if !eligible.into_iter().any(|x| x) {
             return;
         }
@@ -164,7 +231,7 @@ impl TeamPit {
         let length = world.track().length();
         let default_pace = length / if self.wet { 33.0 } else { 42.0 };
         let public: [Option<PublicTiming>; CARS] = std::array::from_fn(|i| {
-            let c = &cars[i];
+            let c = cars.get(i)?;
             (!c.retired).then(|| PublicTiming {
                 s: c.s,
                 t: c.t,
@@ -197,6 +264,35 @@ impl TeamPit {
                 + (self.def.exit_end_s - self.def.limit_end_s).rem_euclid(length) / 24.0
                 + self.min_stop
                 + 2.25;
+            if let Some((laps, k_wear)) = self.stint.optional {
+                let on_track = (self.def.exit_end_s - c.s).rem_euclid(length) / length * own.lap_s;
+                let stop = worth_a_stop(OptionalStop {
+                    lap: c.laps,
+                    first: self.first,
+                    laps,
+                    k_wear,
+                    wear,
+                    pace_loss: (recent - own.lap_s).clamp(0.0, 4.0),
+                    loss: projected_pit_s - on_track,
+                    cautious: self.wet || self.min_stop < 6.0,
+                });
+                self.decisions[i] = Some(Decision {
+                    lap: c.laps,
+                    reason: if stop {
+                        Reason::TyreBenefit
+                    } else {
+                        Reason::Wait
+                    },
+                    #[cfg(test)]
+                    now_cost: 0.0,
+                    #[cfg(test)]
+                    wait_cost: 0.0,
+                });
+                if stop {
+                    ctl.call_for_team_strategy(i, c.laps, c.s);
+                }
+                continue;
+            }
             let mut now_traffic = 0.0;
             let mut next_traffic = 0.0;
             let mut lane: f64 = 0.0;
@@ -245,10 +341,10 @@ impl TeamPit {
             let d = decide(Outlook {
                 lap: c.laps,
                 first: self.first,
-                last: self.last,
+                last: self.stint.last[i],
                 hot: (temp - self.tyre_optimum - 3.0).max(0.0),
-                wear,
-                pace_loss: (recent - own.lap_s).clamp(0.0, 4.0),
+                wear: wear / self.stint.wear_scale[i] * self.stint.lap_scale,
+                pace_loss: ((recent - own.lap_s) / self.stint.wear_scale[i]).clamp(0.0, 4.0),
                 follow_loss,
                 now_traffic: now_traffic.min(4.5),
                 next_traffic: next_traffic.min(4.5),
@@ -362,6 +458,53 @@ mod tests {
         assert_eq!(decide(short).reason, Reason::Wait);
         let final_chance = Outlook { lap: 5, ..short };
         assert_eq!(decide(final_chance).reason, Reason::Deadline);
+    }
+
+    /// Contract, chapter 4: the formula of the optional stop on its own.
+    #[test]
+    fn an_optional_stop_needs_more_gain_than_loss() {
+        let base = OptionalStop {
+            lap: 11,
+            first: 11,
+            laps: 30,
+            k_wear: 3.0,
+            wear: 0.0,
+            pace_loss: 0.0,
+            loss: 30.0,
+            cautious: false,
+        };
+        assert!(!worth_a_stop(base), "fresh tyres never pay for a stop");
+        assert!(worth_a_stop(OptionalStop { wear: 0.6, ..base }));
+        assert!(worth_a_stop(OptionalStop {
+            pace_loss: 1.7,
+            ..base
+        }));
+        assert!(
+            !worth_a_stop(OptionalStop {
+                wear: 0.6,
+                lap: 20,
+                ..base
+            }),
+            "too late"
+        );
+        assert!(
+            !worth_a_stop(OptionalStop {
+                wear: 0.6,
+                laps: 15,
+                ..base
+            }),
+            "too short"
+        );
+        // 19 laps left: 30.42 s is needed on the first lap of the window.
+        assert!(!worth_a_stop(OptionalStop {
+            pace_loss: 30.4 / 19.0,
+            ..base
+        }));
+        assert!(worth_a_stop(OptionalStop {
+            pace_loss: 30.4 / 19.0,
+            cautious: true,
+            ..base
+        }));
     }
 
     #[test]
