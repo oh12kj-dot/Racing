@@ -767,9 +767,9 @@ mod tests {
         };
         let r = resolve(&s, 1).unwrap();
         assert!(r.field[..12].iter().all(|c| c.class == RaceClass::Gt3));
-        // The app cannot show them yet.
         let long = mixed(MixPair::Gt3Road, 30, 24);
-        assert_eq!(check(&long, 1, 0), Err(Reason::MixedNotAvailable));
+        assert_eq!(check(&long, 1, 0), Ok(()));
+        assert_eq!(check(&long, 1, 20_000), Err(Reason::RecordingTooLong));
     }
 
     #[test]

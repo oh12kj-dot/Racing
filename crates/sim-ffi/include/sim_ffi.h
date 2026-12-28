@@ -67,8 +67,9 @@
  * `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
  * レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
  * `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
+ * 6 はドライバーの個性の分。混走（`SimRaceSetupV2::mix`・`sim_race_class_positions`）を足して 7。
  */
-#define SIM_FFI_ABI_VERSION 5
+#define SIM_FFI_ABI_VERSION 7
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -626,6 +627,15 @@ typedef struct SimRaceSetupV2 {
      * Weather and time of day, or null.
      */
     const struct SimRaceConditions *conditions;
+    /**
+     * The two classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
+     * Road Sport. Not read for one class.
+     */
+    uint32_t mix;
+    /**
+     * 0.
+     */
+    uint32_t reserved;
 } SimRaceSetupV2;
 
 /**
@@ -1020,6 +1030,19 @@ int32_t sim_race_classification(const struct SimRace *race,
                                 uint32_t *written);
 
 /**
+ * Place in its own class of every car, by `VehicleId`: the order of [`sim_race_classification`]
+ * with the other class left out. The overall place in a race of one class.
+ *
+ * # Safety
+ * As [`sim_race_classification`].
+ */
+
+int32_t sim_race_class_positions(const struct SimRace *race,
+                                 uint32_t *out,
+                                 uint32_t cap,
+                                 uint32_t *written);
+
+/**
  * 設定付きでレースセッションを構築する（APP1 PLAN §1-8）。`setup` の既定値
  * （preset 0・mixed 0・補正 0・total_laps 0）は [`sim_race_create`] とビット一致。
  *
@@ -1096,7 +1119,7 @@ int32_t sim_race_setup_field(const struct SimRaceSetupV2 *setup,
  * Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
  * of [`sim_race_create_with_weather`]; from 8 laps the tyres wear to suit the race length, from
  * 10 the fuel does too. `vehicle_spec_json` is the spec the app passes for the
- * class today (Formula must be `formula_x`, the others must not).
+ * class today (Formula must be `formula_x`, the others must not); a mixed race brings its own.
  *
  * # Safety
  * The strings are NUL-terminated; `setup` as [`sim_race_setup_check`]; `out` is writable.

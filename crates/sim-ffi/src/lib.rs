@@ -769,7 +769,8 @@ pub mod ffi {
     /// `sim_road_family_for_slot` も 4 に含まれる（いずれも既存の関数の形を変えない追加）。
     /// レースの構成（`sim_race_create_from_setup`・`sim_race_setup_check`・`sim_race_setup_reason`・
     /// `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
-    pub const SIM_FFI_ABI_VERSION: u32 = 5;
+    /// 6 はドライバーの個性の分。混走（`SimRaceSetupV2::mix`・`sim_race_class_positions`）を足して 7。
+    pub const SIM_FFI_ABI_VERSION: u32 = 7;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
 
@@ -1819,6 +1820,29 @@ pub mod ffi {
         })
     }
 
+    /// Place in its own class of every car, by `VehicleId`: the order of [`sim_race_classification`]
+    /// with the other class left out. The overall place in a race of one class.
+    ///
+    /// # Safety
+    /// As [`sim_race_classification`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_class_positions(
+        race: *const SimRace,
+        out: *mut u32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            // SAFETY: a live handle by contract.
+            let places = unsafe { &*race }.inner.class_positions();
+            copy_to_buffer(places, out, cap, written)
+        })
+    }
+
     /// 設定付きでレースセッションを構築する（APP1 PLAN §1-8）。`setup` の既定値
     /// （preset 0・mixed 0・補正 0・total_laps 0）は [`sim_race_create`] とビット一致。
     ///
@@ -1968,6 +1992,11 @@ pub mod ffi {
         pub road_counts: [u8; 24],
         /// Weather and time of day, or null.
         pub conditions: *const SimRaceConditions,
+        /// The two classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
+        /// Road Sport. Not read for one class.
+        pub mix: u32,
+        /// 0.
+        pub reserved: u32,
     }
 
     /// One place on the grid.
@@ -2068,8 +2097,12 @@ pub mod ffi {
             },
             conditions,
             series: flag("series", v.series)?,
-            // No field for it yet: two classes are refused by `resolve_for_app`.
-            mix: rs::RaceSetup::default().mix,
+            mix: match v.mix {
+                0 => sim_session::mixed::MixPair::Gt3Road,
+                1 => sim_session::mixed::MixPair::FormulaGt3,
+                2 => sim_session::mixed::MixPair::FormulaRoad,
+                x => return Err(format!("unknown pair of classes {x}")),
+            },
         };
         Ok((v, out))
     }
@@ -2144,7 +2177,7 @@ pub mod ffi {
         guarded(|| {
             // SAFETY: by the caller's contract.
             let race = unsafe { read_setup(setup) }.and_then(|(v, s)| {
-                sim_session::race_setup::resolve_for_app(&s, v.seed).map_err(|r| r.text().into())
+                sim_session::race_setup::resolve(&s, v.seed).map_err(|r| r.text().into())
             });
             match race {
                 Ok(race) => {
@@ -2234,7 +2267,7 @@ pub mod ffi {
     /// Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
     /// of [`sim_race_create_with_weather`]; from 8 laps the tyres wear to suit the race length, from
     /// 10 the fuel does too. `vehicle_spec_json` is the spec the app passes for the
-    /// class today (Formula must be `formula_x`, the others must not).
+    /// class today (Formula must be `formula_x`, the others must not); a mixed race brings its own.
     ///
     /// # Safety
     /// The strings are NUL-terminated; `setup` as [`sim_race_setup_check`]; `out` is writable.
@@ -2255,7 +2288,7 @@ pub mod ffi {
                 let bad = |e: String| (SIM_ERR_INVALID_ARGUMENT, e);
                 // SAFETY: by the caller's contract.
                 let (v, s) = unsafe { read_setup(setup) }.map_err(bad)?;
-                let mut race = sim_session::race_setup::resolve_for_app(&s, v.seed)
+                let mut race = sim_session::race_setup::resolve(&s, v.seed)
                     .map_err(|r| bad(r.text().into()))?;
                 race.config.follow_gap_dr = v.follow_gap_dr == 1;
                 race.config.follow_gap_geom = v.follow_gap_geom == 1;
@@ -3055,7 +3088,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 5);
+        assert_eq!(SIM_FFI_ABI_VERSION, 7);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -3701,6 +3734,8 @@ mod race_tests {
             gt3_counts: [0; 8],
             road_counts: [0; 24],
             conditions: ptr::null(),
+            mix: 0,
+            reserved: 0,
         }
     }
 
@@ -3866,7 +3901,15 @@ mod race_tests {
         assert_eq!(words(7), Ok("Out of range"));
         s = base;
         s.klass = 3;
-        assert_eq!(check(&s, 0).1, 8);
+        for mix in 0..3 {
+            s.mix = mix;
+            assert_eq!(check(&s, 0), (SIM_OK, 0));
+        }
+        s.mix = 3;
+        assert_eq!(check(&s, 0).0, SIM_ERR_INVALID_ARGUMENT);
+        s.mix = 0;
+        s.series = 1;
+        assert_eq!(check(&s, 0), (SIM_OK, 2));
         s = base;
         s.total_laps = 30;
         assert_eq!(check(&s, 0).1, 0);
@@ -3900,19 +3943,50 @@ mod race_tests {
         // The spec has to fit the class, and a refused race leaves no handle.
         let (t, gt, p) = cstrings();
         let mut race = ptr::null_mut();
-        // Two classes are not for the app yet.
-        let mut mixed = setup_v2(0, 8, 1);
-        mixed.klass = 3;
-        assert_eq!(
-            unsafe { sim_race_setup_facts(&mixed, facts.as_mut_ptr()) },
-            SIM_ERR_INVALID_ARGUMENT
-        );
-        for v2 in [setup_v2(1, 5, 1), setup_v2(0, 2, 1), mixed] {
+        for v2 in [setup_v2(1, 5, 1), setup_v2(0, 2, 1)] {
             let rc = unsafe {
                 sim_race_create_from_setup(t.as_ptr(), gt.as_ptr(), p.as_ptr(), &v2, &mut race)
             };
             assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT);
             assert!(race.is_null() && !last_error().is_empty());
+        }
+    }
+
+    /// A mixed race comes over with the class of every car and its place in that class.
+    #[test]
+    fn setup_v2_builds_two_classes() {
+        let (t, gt, p) = cstrings();
+        for (mix, fast, slow) in [(0, 0, 2), (1, 1, 0), (2, 1, 2)] {
+            let mut v2 = setup_v2(3, 8, 5);
+            v2.mix = mix;
+            v2.field_size = 6;
+            let mut slots = [SimFieldSlot { klass: 9, model: 9 }; 24];
+            let mut race = ptr::null_mut();
+            let (mut n, mut m) = (0, 0);
+            let mut places = [0u32; 24];
+            // SAFETY: live buffers of 24 and a race of this test.
+            unsafe {
+                assert_eq!(
+                    sim_race_setup_field(&v2, slots.as_mut_ptr(), 24, &mut n),
+                    SIM_OK
+                );
+                assert_eq!(
+                    sim_race_create_from_setup(t.as_ptr(), gt.as_ptr(), p.as_ptr(), &v2, &mut race),
+                    SIM_OK,
+                    "{}",
+                    last_error()
+                );
+                assert_eq!(sim_race_step(race, 60), SIM_OK);
+                assert_eq!(
+                    sim_race_class_positions(race, places.as_mut_ptr(), 24, &mut m),
+                    SIM_OK
+                );
+                sim_race_destroy(race);
+            }
+            assert_eq!((n, m), (6, 6));
+            let classes: Vec<u32> = slots[..6].iter().map(|s| s.klass).collect();
+            assert_eq!(classes, [fast, fast, fast, slow, slow, slow]);
+            assert_eq!(places[..6], [1, 2, 3, 1, 2, 3]);
         }
     }
 
