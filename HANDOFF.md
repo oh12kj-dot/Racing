@@ -1,8 +1,8 @@
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## レースの構成の画面（2026-12-28、ブランチ `race-setup-20261227`、第3段まで完了、push・統合・配布なし）
-- 作業ツリーは `build/wt-race-setup-20261227`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15・16 章）、最新の報告は [05-stage3-report.md](docs/race-setup/2026-12-27/05-stage3-report.md)。
-- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。次は第4段（クラス混走の計算）。`sim-driver` を変える前に KJ の「はい」を待つ。
+## レースの構成の画面（2026-12-28、ブランチ `race-setup-20261227`、第4段の計算まで、push・統合・配布なし）
+- 作業ツリーは `build/wt-race-setup-20261227`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15〜17 章）、最新の報告は [07-stage4-report.md](docs/race-setup/2026-12-27/07-stage4-report.md)。
+- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は基準のうち 3 つが不合格で、**基準をどうするか KJ の決定待ち**。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）。`sim-driver` を変える前に KJ の「はい」を待つ。
 - パッケージを作ると UAT が `ue/Config/DefaultEngine.ini` に `SecurityToken` の行を足す。コミットせず `git checkout -- ue/Config/DefaultEngine.ini` で戻す。
 - master の前に残る確認: 速さ（`check_budget.py`、HUD の p95、Rust の 1 ステップ）、`run_checks.py` の build・digest-s1・visual-quick（土台のパッケージの記録が無く未実行）。
 - master に入ったら、ドライバーの個性の作業にコミットを知らせる。
