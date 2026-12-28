@@ -43,3 +43,15 @@
 追記: Sessionに既定offの生記録経路を追加し、tick事前予約・失敗後の停止・4 substep・車両データ・途中までのCSV書出しを実装。独立点検は部分差分として APPROVED WITH NOTES、Session対象試験は合格。車両姿勢は物理前境界、輪接地点は直前の物理substepのプローブであり厳密な同時刻とは限らない。順位・青旗・第1コーナーは欠測。FFI、非接触出来事、実走行、digest、性能と実不一致注入は未完了。純粋判定の原型は別ファイルで部分点検済みだが、特徴量・時間窓とレースには未接続。
 
 追記: 青旗と走行中順位を記録に追加。順位は事前確保した領域で既存classificationと同順序にし、同値・NaNの比較試験と独立部分点検を実施。スピン・4輪外・停止・リタイアは履歴から開始候補をCSVへ出力し、不明区間では確定時刻を作らない。イベント候補とCSVの部分独立点検・関連試験27件は合格。ただし候補は確定イベントではなく、全件共通キュー・期間終了・自力喪失・FFI・判定への接続は未実装。最初のコーナー位置は未記録。2026-12-28の継続指示により長時間検証前の確認は不要。
+
+
+## Dot の引継ぎ（2026-12-28 19:40以降）
+
+- 既存Orcaセッションは停止済み・作業ツリーclean (`af3b258d`) を確認。ユーザー承認済みの現行master `f3a92896` を通常merge (`89ad3a69`) でこの作業ブランチだけへ取り込んだ。本体master、他作業ツリー、配布は変更していない。
+- 実装: 接触・非接触の共通incident IDと時刻順のappend-only view、60/61 tickの分離・閾値・閉鎖・600 tick特徴確定; Spin/4輪外/Stopped/Retired区間、Unknownと確定境界、未確定・順序待ち状態。接触個別の60/120/600 tick履歴、順位変化、双方の自力喪失・回復、青旗、第1コーナー、同substep rear証拠、初期/ピーク/最大接近の各時刻。旧Worldの計算は不変。未観測未来を過去へ遡って配信しない。
+- 生車両行はpre-physics simulation boundary (tick t の開始時点)、そのtickのsubstep接触は同tickを添える。したがって被害窓最終の `t0+600` はその開始境界まで。最終tick内の物理変化は次境界で初めて観測されるため窓外。輪接地は直前substepのプローブで厳密に同時刻ではない。非収束投影を事実扱いせずUnknownとし、同substepの車体中心投影に失敗したrear順序候補は別の未知証拠に保つ。対応コースはbundled Aoyama全frameの一致で確認。
+- 既定設定off、初期化時のみ新設定。FFI ABIは現在masterの7から8へ; 既存setupのレイアウトを変更せず、新生成関数とrecord/view/status追加、エラー通知・不足copy境界。第3段の裁定/正式分類、新旧DLL識別の製品側配線、録画/seek・UEは未接続。判定結果・配布はまだ完了でない。
+- `penalty_review` は選択した実車クラスプリセット・seed・ticksのon/off確認、記録CSV/view出力（rawは要求時のみ）、tickrate計測用。300tick間隔の物理状態Debug値とcar_status/passesのdigestはパリティの補助であり、7 product digestや全状態ビット一致の代替ではない。
+- 最初の対象静的check (2crate lib/tests) 成功24.90秒。対象fixture15件合格 (20.10秒ビルド、試験0.01秒)。FFI2台180tick/buffer試験合格 (68秒ビルド、試験16.04秒)。いずれも監査追加修正前の部分結果; 最終差分では関連fixtureのみ再検証する。重いsnapshot検証と競合を避け、長い測定はまだ開始せず。実レース証拠、7 product digest、性能+1%上限、進行中の長期ログの容量実測は未検証。
+
+- 最終監査 APPROVED WITH NOTES。指摘（公開キューの未確定/順序待ち件数、同名別コース、checked位置のUnknown・substepのrear証拠、時刻境界）を修正。最終差分の対象check 28.89秒（3crateのtests/examples）、core接触8件、session incidents33件、同名別コース拒否1件、FFI1件、計43件合格。商品digestと同式で測る `prod_<case>` をCLIに追加し、追加のexample check 9.24秒成功。長いgateを繰り返していない。ローカルの部分成果として保存、stage2完了・本体反映ではない。

@@ -49,6 +49,7 @@ use std::sync::Arc;
 
 pub mod mixed;
 mod incidents;
+pub use incidents::{ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase};
 mod pass_watch;
 pub mod player;
 pub mod race_setup;
@@ -751,6 +752,7 @@ pub enum SessionError {
     WeatherNotSupported,
     /// The given vehicle spec is not the one of the class of the race setup.
     ClassMismatch,
+    IncidentCapture(IncidentCaptureError),
 }
 
 impl core::fmt::Display for SessionError {
@@ -767,6 +769,7 @@ impl core::fmt::Display for SessionError {
                 f,
                 "rain requires a GT3, Formula AX-26 or Road Sport spectator field"
             ),
+            SessionError::IncidentCapture(e) => write!(f, "incident observation: {e:?}"),
             SessionError::ClassMismatch => {
                 write!(
                     f,
@@ -908,6 +911,10 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
+    /// Observe incidents without changing physics or the driving policy.
+    pub incident_log: bool,
+    /// Incident adjudication is a later stage; product presets keep this off.
+    pub stewards: bool,
     /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. On in the
     /// product presets since 2026-12-27; off gives the old driving bit for bit (except the return
     /// from a wall, `rejoin.rs`). The old driving may be removed when the user has watched races
@@ -958,6 +965,8 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            incident_log: false,
+            stewards: false,
             racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
@@ -1005,6 +1014,8 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            incident_log: false,
+            stewards: false,
             racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
@@ -1255,6 +1266,12 @@ pub enum IncidentCaptureError {
     InvalidEvidence,
     /// Capture must be enabled before the first simulation tick.
     AlreadyStarted,
+    /// No explicit first-corner definition exists for this track.
+    UnsupportedTrack,
+    /// Stage 2 records evidence only; adjudication is not yet available.
+    StewardsUnavailable,
+    /// Stewards require the common incident log.
+    StewardsNeedLog,
 }
 
 struct IncidentCapture {
@@ -1262,7 +1279,41 @@ struct IncidentCapture {
     contacts: Vec<incidents::ContactSample>,
     vehicles: Vec<incidents::VehicleObservation>,
     ranks: Vec<VehicleId>,
+    first_corner: Vec<incidents::FirstCorner>,
     failure: Option<IncidentCaptureError>,
+}
+
+impl IncidentCapture {
+    fn supported_layout(track:&Track)->bool {
+        // Name is not identity. Compare the full evaluated centerline/frame
+        // layout against the explicitly supported, bundled venue geometry.
+        // Done once only when enabling observation; the off path is unchanged.
+        let Ok(def)=sim_track::track_from_json_str(include_str!("../../../assets/tracks/aoyama_ring.track.json")) else{return false;};
+        let Ok(reference)=Track::build(&def) else{return false;};
+        if track.name()!=reference.name() || track.is_closed()!=reference.is_closed()
+            || track.start_finish_s()!=reference.start_finish_s() || track.length().to_bits()!=reference.length().to_bits()
+            || track.frame_count()!=reference.frame_count() {return false;}
+        (0..track.frame_count()).all(|i|{
+            let s=(i as f64*Track::FRAME_SPACING_M).min(track.length());
+            let a=track.frame_at(s);let b=reference.frame_at(s);
+            a.position==b.position && a.tangent==b.tangent && a.lateral==b.lateral
+                && a.width_left==b.width_left && a.width_right==b.width_right
+                && a.curvature==b.curvature && a.banking==b.banking && a.camber==b.camber
+        })
+    }
+    fn new(world: &World) -> Result<Self, IncidentCaptureError> {
+        let track=world.track();
+        // Aoyama Ring is the contract's explicitly defined track region.
+        // A different layout must supply its own contract before capture starts.
+        if !Self::supported_layout(track) {return Err(IncidentCaptureError::UnsupportedTrack); }
+        let n=world.vehicles().len();
+        let mut log=incidents::IncidentLog::new(n).map_err(|_|IncidentCaptureError::Capacity)?;
+        log.set_track_length(track.length());
+        let mut first_corner=Vec::new();
+        first_corner.try_reserve_exact(n).map_err(|_|IncidentCaptureError::Capacity)?;
+        first_corner.resize(n,incidents::FirstCorner::default());
+        Ok(Self{log,contacts:Vec::new(),vehicles:Vec::new(),ranks:Vec::new(),first_corner,failure:None})
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1409,6 +1460,8 @@ impl RaceSession {
                 follow_gap_geom: config.follow_gap_geom,
                 surface_condition: config.surface_condition,
                 racecraft_v2: config.racecraft_v2,
+                incident_log: config.incident_log,
+                stewards: config.stewards,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -1453,6 +1506,9 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
+        if config.stewards {
+            return Err(SessionError::IncidentCapture(if config.incident_log {IncidentCaptureError::StewardsUnavailable} else {IncidentCaptureError::StewardsNeedLog}));
+        }
         if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
             return Self::build_mixed(track_json, pit_json, seed, race);
         }
@@ -1869,9 +1925,10 @@ impl RaceSession {
             )
         });
 
+        let incident_capture=if config.incident_log {Some(IncidentCapture::new(&world).map_err(SessionError::IncidentCapture)?)}else{None};
         Ok(RaceSession {
             world,
-            incident_capture: None,
+            incident_capture,
             rc,
             wiring,
             pit,
@@ -1962,8 +2019,7 @@ impl RaceSession {
     pub fn enable_contact_observation(&mut self) -> Result<(), IncidentCaptureError> {
         if self.world.sim_tick() != 0 { return Err(IncidentCaptureError::AlreadyStarted); }
         if self.incident_capture.is_none() {
-            let log = incidents::IncidentLog::new(self.cars()).map_err(|_| IncidentCaptureError::Capacity)?;
-            self.incident_capture = Some(IncidentCapture { log, contacts: Vec::new(), vehicles: Vec::new(), ranks: Vec::new(), failure: None });
+            self.incident_capture = Some(IncidentCapture::new(&self.world)?);
         }
         Ok(())
     }
@@ -2001,6 +2057,37 @@ impl RaceSession {
     pub fn write_vehicle_event_candidates(&self, out: impl std::io::Write) -> std::io::Result<()> {
         let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
         incidents::incident_csv::write_vehicle_event_candidates(out, &capture.log)
+    }
+
+    /// Final records, published in detection order. Check observation status
+    /// and all pending counts before treating a race's list as complete.
+    pub fn incidents(&self) -> &[IncidentEvent] {
+        self.incident_capture.as_ref().map_or(&[],|c|c.log.incidents())
+    }
+    /// Append-only observed-time updates, even for open and blocked incidents.
+    pub fn incident_views(&self) -> &[IncidentView] {
+        self.incident_capture.as_ref().map_or(&[],|c|c.log.incident_views())
+    }
+    /// All active non-contact intervals, including terminal conditions that may persist.
+    pub fn pending_vehicle_incident_count(&self)->usize {
+        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_vehicle_incident_count())
+    }
+    /// Completed incidents waiting for an earlier unresolved record.
+    pub fn pending_ordered_incident_count(&self)->usize {
+        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_ordered_incident_count())
+    }
+    /// Contact episodes still awaiting closure or the outcome window.
+    pub fn pending_contact_count(&self) -> usize {
+        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_contact_count())
+    }
+    pub fn write_incidents(&self,out:impl std::io::Write)->std::io::Result<()>{
+        let c=self.incident_capture.as_ref().ok_or_else(||std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incidents(out,&c.log)
+    }
+
+    pub fn write_incident_views(&self,out:impl std::io::Write)->std::io::Result<()>{
+        let c=self.incident_capture.as_ref().ok_or_else(||std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incident_views(out,&c.log)
     }
 
     fn step_one(&mut self) {
@@ -2179,7 +2266,7 @@ impl RaceSession {
                 let state = entry.vehicle.state();
                 let track = self.world.track();
                 let (center, center_valid, _) = track.world_to_track_checked(state.position, Some(entry.coord.s));
-                let frame = track.frame_at(entry.coord.s);
+                let frame = track.frame_at(center.s);
                 let heading = (state.yaw() - (-frame.tangent.z).datan2(frame.tangent.x) + std::f64::consts::PI)
                     .rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
                 let mut wheel_inside = [None; 4];
@@ -2213,14 +2300,14 @@ impl RaceSession {
                     },
                 );
                 capture.vehicles.push(incidents::VehicleObservation {
-                    tick, car, s: Some(entry.coord.s), t: Some(entry.coord.t),
+                    tick, car, s: center_valid.then_some(center.s), t: center_valid.then_some(center.t),
                     lap: entry.laps_completed, speed_mps: Some(state.velocity.length()),
                     forward_speed_mps: Some(state.forward_speed()),
-                    heading_error: Some(heading), yaw_rate: Some(state.angular_velocity.y), wheel_inside,
+                    heading_error: center_valid.then_some(heading), yaw_rate: Some(state.angular_velocity.y), wheel_inside,
                     center_on_track,
                     rejoin_active: self.world.driver(VehicleId(car)).map(|d| d.rejoin_status().0),
                     blue_yield, rank: capture.ranks.iter().position(|id| id.0==car).map(|rank| rank as u32 + 1),
-                    first_corner: None, contact_this_tick: None, retired: Some(self.rc.is_retired(car)),
+                    first_corner: capture.first_corner[car].update(center_valid.then_some(center.s),track.length()), contact_this_tick: None, retired: Some(self.rc.is_retired(car)),
                 });
             }
             if let Err(error) = self.world.try_step_sim_tick_with_contact_capture(&overrides) {
@@ -2816,6 +2903,17 @@ mod tests {
             st.position.z.to_bits(),
             st.velocity.x.to_bits(),
         ]
+    }
+
+    #[test]
+    fn incident_layout_rejects_same_name_different_geometry() {
+        let mut def=sim_track::track_from_json_str(AOYAMA).unwrap();
+        let original=Track::build(&def).unwrap();
+        assert!(IncidentCapture::supported_layout(&original));
+        for p in &mut def.centerline{p.x+=20.0;}
+        let different=Track::build(&def).unwrap();
+        assert_eq!(different.name(), original.name());
+        assert!(!IncidentCapture::supported_layout(&different));
     }
 
     #[test]

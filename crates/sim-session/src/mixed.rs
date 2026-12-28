@@ -450,9 +450,10 @@ impl RaceSession {
         }
         let road = (race.parts.iter()).find(|p| p.class == RaceClass::Road && !rain);
 
+        let incident_capture=if config.incident_log {Some(super::IncidentCapture::new(&world).map_err(SessionError::IncidentCapture)?)}else{None};
         Ok(RaceSession {
             world,
-            incident_capture: None,
+            incident_capture,
             rc,
             wiring,
             pit,

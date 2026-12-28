@@ -15,6 +15,13 @@ pub(crate) mod incident_csv;
 mod incident_vehicle;
 #[path = "incident_events.rs"]
 mod incident_events;
+#[path = "incident_history.rs"]
+mod incident_history;
+#[path = "incident_public.rs"]
+mod incident_public;
+pub use incident_history::{ContactFeatures, IncidentCarFeatures};
+pub use incident_public::{IncidentEvent, IncidentKind, IncidentView, ViewPhase};
+pub(crate) use incident_history::FirstCorner;
 
 pub(crate) use incident_vehicle::{
     BlueYieldObservation, Evidence, VehicleEvidence, VehicleObservation,
@@ -40,7 +47,7 @@ pub(crate) struct ContactSample {
     pub length_a: f64,
     pub length_b: f64,
     /// Signed track distance from a to b; positive means b is ahead.
-    pub signed_delta_s: f64,
+    pub signed_delta_s: Option<f64>,
 }
 
 /// One unmodified contact sample and the tick at which it occurred.
@@ -71,6 +78,8 @@ pub(crate) struct ContactEpisode {
     /// so a later pure rejudge can change that threshold without a new race.
     pub rear_by_a: Option<TimedContactSample>,
     pub rear_by_b: Option<TimedContactSample>,
+    pub rear_unknown_a: Option<f64>,
+    pub rear_unknown_b: Option<f64>,
 }
 
 impl ContactEpisode {
@@ -102,6 +111,7 @@ pub(crate) struct IncidentLog {
     published: Vec<ContactEpisode>,
     samples: Vec<TimedContactSample>,
     vehicle_evidence: Vec<VehicleEvidence>,
+    publication: incident_public::Publication,
 }
 
 impl IncidentLog {
@@ -128,6 +138,7 @@ impl IncidentLog {
             published: Vec::new(),
             samples: Vec::new(),
             vehicle_evidence: Vec::new(),
+            publication: incident_public::Publication::new(car_count)?,
         })
     }
 
@@ -161,6 +172,7 @@ impl IncidentLog {
         self.vehicle_evidence
             .try_reserve(self.car_count)
             .map_err(|_| ContactLogError::Capacity)?;
+        self.publication.reserve(self.max_pairs)?;
         self.prepared_tick = Some(tick);
         Ok(())
     }
@@ -220,14 +232,24 @@ impl IncidentLog {
             }
         }
         self.observe(tick, contacts)?;
+        let batch_start=self.vehicle_evidence.len();
         for observation in vehicles {
             self.vehicle_evidence.push(
                 VehicleEvidence::from_observation(*observation, self.car_count)
                     .expect("vehicle batch already validated"),
             );
         }
+        self.publication.contacts(tick,self.active.iter().flatten().copied());
+        self.publication.vehicles(tick,&self.vehicle_evidence[batch_start..],&self.vehicle_evidence);
         Ok(())
     }
+
+    pub(crate) fn set_track_length(&mut self,length:f64) {self.publication.set_track_length(length);}
+    pub(crate) fn incidents(&self)->&[IncidentEvent]{self.publication.records()}
+    pub(crate) fn incident_views(&self)->&[IncidentView]{self.publication.views()}
+    pub(crate) fn pending_vehicle_incident_count(&self)->usize {self.publication.pending_vehicle_incident_count()}
+    pub(crate) fn pending_ordered_incident_count(&self)->usize {self.publication.pending_ordered_incident_count()}
+    pub(crate) fn pending_contact_count(&self)->usize{self.publication.pending_contact_count()}
 
     /// Samples must have a < b, be strictly sorted by pair then substep,
     /// and have finite values. Each pair may appear once per substep.
@@ -255,7 +277,7 @@ impl IncidentLog {
                 || s.length_a <= 0.0
                 || !s.length_b.is_finite()
                 || s.length_b <= 0.0
-                || !s.signed_delta_s.is_finite()
+                || s.signed_delta_s.is_some_and(|x|!x.is_finite())
                 || !s
                     .point
                     .iter()
@@ -296,6 +318,8 @@ impl IncidentLog {
                 fastest_tick: tick,
                 rear_by_a: None,
                 rear_by_b: None,
+                rear_unknown_a:None,
+                rear_unknown_b:None,
             });
             episode.last_tick = tick;
             if s.force_n > episode.peak_force_n {
@@ -313,7 +337,11 @@ impl IncidentLog {
             let b_front = s.local_x_b >= s.length_b / 6.0;
             let b_rear = s.local_x_b <= -s.length_b / 6.0;
             let candidate = TimedContactSample { tick, sample: *s };
-            if s.signed_delta_s > 0.0
+            if s.signed_delta_s.is_none(){
+                if a_front && b_rear {episode.rear_unknown_a=Some(episode.rear_unknown_a.map_or(s.closing_mps,|x|x.max(s.closing_mps)));}
+                if b_front && a_rear {episode.rear_unknown_b=Some(episode.rear_unknown_b.map_or(s.closing_mps,|x|x.max(s.closing_mps)));}
+            }
+            if s.signed_delta_s.is_some_and(|x|x>0.0)
                 && a_front
                 && b_rear
                 && episode
@@ -322,7 +350,7 @@ impl IncidentLog {
             {
                 episode.rear_by_a = Some(candidate);
             }
-            if s.signed_delta_s < 0.0
+            if s.signed_delta_s.is_some_and(|x|x<0.0)
                 && b_front
                 && a_rear
                 && episode
@@ -432,7 +460,7 @@ mod tests {
             local_x_b: 0.0,
             length_a: 6.0,
             length_b: 6.0,
-            signed_delta_s: 0.0,
+            signed_delta_s: Some(0.0),
         }
     }
 
@@ -456,6 +484,62 @@ mod tests {
             contact_this_tick: None,
             retired: Some(false),
         }
+    }
+
+    #[test]
+    fn incident_publication_uses_observation_time_and_shared_order() {
+        use super::incident_public::{IncidentKind, ViewPhase};
+        let mut log = IncidentLog::new(2).unwrap();
+        log.set_track_length(4_139.0);
+        // Contact reaches threshold on tick 2, closes at 63, and its features
+        // become available at tick 601. A younger spin is visible immediately,
+        // but waits in the final list until the contact completes.
+        for tick in 0..=601 {
+            let mut v = [vehicle(tick,0),vehicle(tick,1)];
+            for car in &mut v {car.wheel_inside=[Some(true);4];}
+            if (3..=4).contains(&tick) {v[1].heading_error=Some(2.0);}
+            let contacts = match tick {1=>vec![sample(0,1,10.0,1.0)],2=>vec![sample(0,1,10.0,3.0)],_=>vec![]};
+            log.prepare_vehicle_tick(tick).unwrap();
+            log.observe_with_vehicles(tick,&contacts,&v).unwrap();
+            if tick==63 {
+                assert!(log.incidents().is_empty());
+                assert_eq!(log.pending_ordered_incident_count(),1);
+                let views=log.incident_views();
+                assert_eq!(views.iter().map(|v|(v.observed_tick,v.event.id,v.phase)).collect::<Vec<_>>(),
+                    vec![(1,1,ViewPhase::Open),(2,1,ViewPhase::Threshold),(3,2,ViewPhase::Open),(5,2,ViewPhase::Complete),(63,1,ViewPhase::Closed)]);
+                assert!(views[0].event.threshold_tick.is_none());
+                assert!(views[4].event.contact_features.is_none());
+            }
+        }
+        let events=log.incidents();
+        assert_eq!(events.len(),2);
+        assert_eq!((events[0].kind,events[1].kind),(IncidentKind::Contact,IncidentKind::Spin));
+        assert_eq!(events[0].end_tick,Some(2));
+        assert_eq!(events[0].threshold_tick,Some(2));
+        assert_eq!(events[0].contact_features.unwrap().car[1].spin_in_window,Some(true));
+        assert_eq!(log.incident_views().last().unwrap().observed_tick,601);
+        assert_eq!(log.pending_contact_count(),0);
+    }
+
+    #[test]
+    fn incident_stopped_requires_45_known_samples_and_unknown_duration_is_retained() {
+        use super::incident_public::IncidentKind;
+        let mut log=IncidentLog::new(1).unwrap();
+        for tick in 0..=49 {
+            let mut v=vehicle(tick,0);
+            v.wheel_inside=[Some(true);4];
+            if (1..=45).contains(&tick) {v.speed_mps=Some(0.0);}
+            if tick==46 {v.speed_mps=None;}
+            if tick==47 {v.speed_mps=Some(0.0);}
+            log.prepare_vehicle_tick(tick).unwrap();
+            log.observe_with_vehicles(tick,&[],&[v]).unwrap();
+        }
+        let e=&log.incidents()[0];
+        assert_eq!(e.kind,IncidentKind::Stopped);
+        assert_eq!(e.start_tick,45);
+        assert_eq!(e.end_tick,Some(45));
+        assert_eq!(e.latest_end_tick,Some(47));
+        assert!(e.uncertain);
     }
 
     #[test]
@@ -656,7 +740,7 @@ mod tests {
         s.local_x_b = 3.2;
         s.length_a = 4.1;
         s.length_b = 4.2;
-        s.signed_delta_s = -5.1;
+        s.signed_delta_s = Some(-5.1);
         log.prepare_vehicle_tick(0).unwrap();
         log.observe_with_vehicles(0, &[s], &[vehicle(0, 0), vehicle(0, 1)])
             .unwrap();
@@ -684,7 +768,7 @@ mod tests {
             s.local_x_b,
             s.length_a,
             s.length_b,
-            s.signed_delta_s,
+            s.signed_delta_s.unwrap(),
         ];
         for (cell, value) in row[4..].iter().zip(expected) {
             assert_eq!(cell.parse::<f64>().unwrap().to_bits(), value.to_bits());
@@ -861,6 +945,15 @@ mod tests {
     }
 
     #[test]
+    fn rear_evidence_does_not_convert_unprojectable_contact_into_fault() {
+        let mut log=IncidentLog::new(2).unwrap();
+        let mut s=sample(0,1,31_000.0,5.0);
+        s.local_x_a=1.0;s.local_x_b=-1.0;s.signed_delta_s=None;
+        step(&mut log,0,&[s]).unwrap();step(&mut log,61,&[]).unwrap();
+        let e=log.episodes()[0];assert!(e.rear_by_a.is_none());assert_eq!(e.rear_unknown_a,Some(5.0));
+    }
+
+    #[test]
     fn rear_evidence_uses_a_qualifying_sample_not_independent_maxima() {
         let mut log = IncidentLog::new(2).unwrap();
         let peak = sample(0, 1, 30.0, 1.0);
@@ -868,14 +961,14 @@ mod tests {
         let mut rear_a = sample(0, 1, 15.0, 4.0);
         rear_a.local_x_a = 1.0; // Inclusive front-third boundary.
         rear_a.local_x_b = -1.0; // Inclusive rear-third boundary.
-        rear_a.signed_delta_s = 2.0;
+        rear_a.signed_delta_s = Some(2.0);
         rear_a.point[0] = 2.0;
         let mut rear_a_tie = rear_a;
         rear_a_tie.point[0] = 3.0;
         let mut rear_b = sample(0, 1, 30.0, 9.0);
         rear_b.local_x_a = -1.0;
         rear_b.local_x_b = 1.0;
-        rear_b.signed_delta_s = -2.0;
+        rear_b.signed_delta_s = Some(-2.0);
         rear_b.point[0] = 4.0;
         for (tick, sample) in [peak, fastest, rear_a, rear_a_tie, rear_b]
             .iter()

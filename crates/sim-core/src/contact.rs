@@ -49,7 +49,7 @@ pub struct ContactPair {
     /// Collision-box length of `b`, in metres.
     pub length_b: f64,
     /// Signed track distance from `a` to `b`, in metres.
-    pub signed_delta_s: f64,
+    pub signed_delta_s: Option<f64>,
 }
 
 /// ペナルティ法のバネ定数 [N/m]。
@@ -405,6 +405,11 @@ fn compute_external_forces_inner(
             point,
         });
         if let Some(pairs) = pairs.as_deref_mut() {
+            // Recording only: check both actual positions at this physics
+            // substep. The solver's candidate coordinates may be stale or
+            // unprojectable. Never use them to manufacture a contact order.
+            let (a_coord,a_valid,_)=track.world_to_track_checked(vehicles[i].vehicle.state().position,Some(vehicles[i].coord.s));
+            let (b_coord,b_valid,_)=track.world_to_track_checked(vehicles[j].vehicle.state().position,Some(vehicles[j].coord.s));
             pairs.push(ContactPair {
                 a: i,
                 b: j,
@@ -419,7 +424,7 @@ fn compute_external_forces_inner(
                 local_x_b: (point_xz - obbs[j].center).dot(obbs[j].forward),
                 length_a: obbs[i].half_length * 2.0,
                 length_b: obbs[j].half_length * 2.0,
-                signed_delta_s: track.signed_delta_s(vehicles[i].coord.s, vehicles[j].coord.s),
+                signed_delta_s: (a_valid && b_valid).then(||track.signed_delta_s(a_coord.s,b_coord.s)),
             });
         }
     }

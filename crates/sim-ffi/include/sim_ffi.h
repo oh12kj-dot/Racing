@@ -69,12 +69,13 @@
  * `sim_race_setup_field`・`sim_race_setup_facts`）を足して 5。
  * 6 はドライバーの個性の分。混走（`SimRaceSetupV2::mix`・`sim_race_class_positions`）を足して 7。
  */
-#define SIM_FFI_ABI_VERSION 7
+#define SIM_FFI_ABI_VERSION 8
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
  */
 #define SIM_ERR_PIT -9
+#define SIM_ERR_INCIDENT -10
 
 /**
  * `SimCarStatus::pit_phase`: コース走行中。
@@ -1147,6 +1148,22 @@ int32_t sim_race_create_from_setup(const char *track_json,
  * `race` は有効なハンドル。`out` は `cap` 個分の `SimPassEvent` を書き込める領域
  * （`cap > 0` の場合）。`written` は null でなければ `u32` 1 個分の書き込み可能領域。
  */
+
+int32_t sim_race_create_from_setup_with_incidents(const char *track_json,
+ const char *vehicle_spec_json, const char *pit_json, const struct SimRaceSetupV2 *setup,
+ uint32_t incident_log, uint32_t stewards, struct SimRace **out);
+
+typedef struct SimIncidentEvent {
+ uint64_t incident_id, start_tick, earliest_start_tick, end_tick, latest_end_tick, threshold_tick, peak_tick, fastest_tick;
+ uint32_t kind, uncertain;
+ int32_t car, opponent, initial_substep, peak_substep, fastest_substep;
+ double peak_force_n, max_closing_mps;
+} SimIncidentEvent;
+typedef struct SimIncidentView {uint64_t observed_tick; uint32_t phase; struct SimIncidentEvent event;} SimIncidentView;
+typedef struct SimIncidentStatus {uint32_t capture; uint64_t records, views, pending_contacts, pending_vehicle_incidents, pending_ordered_incidents;} SimIncidentStatus;
+int32_t sim_race_incidents(const struct SimRace *race, struct SimIncidentEvent *out, uint32_t cap, uint32_t *written);
+int32_t sim_race_incident_views(const struct SimRace *race, struct SimIncidentView *out, uint32_t cap, uint32_t *written);
+int32_t sim_race_incident_status(const struct SimRace *race, struct SimIncidentStatus *out);
 
 int32_t sim_race_passes(const struct SimRace *race,
                         struct SimPassEvent *out,
