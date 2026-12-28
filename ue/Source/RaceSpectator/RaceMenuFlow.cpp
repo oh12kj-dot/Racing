@@ -344,6 +344,8 @@ void FRaceMenuFlow::OpenSetupScreen()
 	Actions.Rename = [this](int32 Slot, const FString& Name) { Host.Setup.Rename(Slot, Name); };
 	Actions.Forget = [this](int32 Slot) { Host.Setup.Forget(Slot); };
 	Actions.Notice = [this]() { return Host.Setup.Notice(); };
+	Actions.Start = [this]() { StartChosen(); };
+	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.Close = [this]() { CloseSetupScreen(true); };
 	SAssignNew(Host.Screen.SetupScreen, SRaceSetupScreen, MoveTemp(Actions));
 	Viewport->AddViewportWidgetContent(Host.Screen.SetupScreen.ToSharedRef(), 60);
@@ -365,7 +367,6 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 	Actions.Setup = &Host.Setup.Chosen;
 	Actions.FeatureRequested = [this](bool bPersonality) { return Host.Setup.FeatureRequested(bPersonality); };
 	Actions.SetFeature = [this](bool bPersonality, bool bOn) { if (!PendingMenuLaps) Host.Setup.SetFeature(bPersonality,bOn); };
-	Actions.Start = [this]() { StartChosen(); };
 	Actions.Garage = [this]()
 	{
 		if (PendingMenuLaps) return;
@@ -380,7 +381,6 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 	Actions.Settings = [this]() { ToggleSettings(); };
 	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
 	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
-	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.CycleResolution = [this]() { Host.Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
 	Actions.CycleWindowMode = [this]() { Host.Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 	Actions.DisplayStatus = [this]()
@@ -414,6 +414,7 @@ void FRaceMenuFlow::HideLoading()
 
 void FRaceMenuFlow::RemoveStartMenu()
 {
+	CloseSetupScreen(false);
 	if (Host.Screen.StartMenu && GetWorld() && GetWorld()->GetGameViewport())
 	{
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Host.Screen.StartMenu.ToSharedRef());

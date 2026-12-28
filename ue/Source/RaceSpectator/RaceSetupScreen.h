@@ -17,7 +17,8 @@ struct FRaceSetupActions
 	TFunction<void(int32, const FString&)> Keep, Rename;
 	TFunction<void(int32)> Take, Forget;
 	TFunction<FString()> Notice;
-	TFunction<void()> Close;
+	TFunction<void()> Start, Close;
+	TFunction<bool()> SeriesNeedsRestart; // the points of an incompatible series must be kept aside
 };
 
 /** Every choice about the next race. Its rows come from RaceSetupTable.inl. */
@@ -34,9 +35,11 @@ public:
 
 	/** Automation only: presses keys and buttons as a viewer would. Empty: everything did what it should. */
 	FString RunCheck();
+	bool RunStartInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, uint32 Class);
+	bool RunInvalidStartCheck();
 
 private:
-	enum class EKind : uint8 { Choice, Stepper, Counts, Toggle, Text, Slot, Reset, Back };
+	enum class EKind : uint8 { Choice, Stepper, Counts, Toggle, Text, Slot, Reset, Back, Start };
 	struct FRow;
 	static TConstArrayView<FRow> Rows();
 	/** A place the keyboard can stand on. Item: the model of a count, or the slot. */
@@ -65,6 +68,7 @@ private:
 	void StepStop(const FStop& Stop, int32 By);
 	void PressStop(const FStop& Stop);
 	void ResetAll();
+	void StartSelected();
 	bool IsTyping() const;
 	void StopTyping(bool bKeepText);
 
@@ -90,5 +94,5 @@ private:
 	TSharedPtr<SEditableTextBox> SeedBox, NameBoxes[FRaceSetupFile::SlotCount];
 	struct FButton { TSharedPtr<SButton> Widget; TFunction<bool()> Usable; };
 	TMap<FString, FButton> Buttons; // by what they are, for RunCheck
-	bool bDropText = false;
+	bool bDropText = false, bConfirmRestart = false;
 };

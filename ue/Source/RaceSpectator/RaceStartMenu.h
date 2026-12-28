@@ -11,7 +11,6 @@ class SButton;
 struct FRaceStartActions
 {
 	FRaceSetup* Setup = nullptr;                  // the race the menu shows and changes; it outlives the menu
-	TFunction<void()> Start;
 	TFunction<void()> Garage;                     // free 360-degree viewer for the cars of the chosen class
 	TFunction<bool(bool)> FeatureRequested;
 	TFunction<void(bool, bool)> SetFeature;
@@ -24,7 +23,6 @@ struct FRaceStartActions
 	TFunction<FText()> DisplayStatus;
 	TFunction<void()> NewSeries;                  // forget the saved results
 	TFunction<int32(FString&)> SeriesProgress;    // races done, and a line about them
-	TFunction<bool()> SeriesNeedsRestart;         // the series under way has other cars
 };
 
 class SRaceMenuReturnPrompt : public SCompoundWidget
@@ -71,7 +69,7 @@ public:
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
 	bool RunFeatureInputCheck();
-	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
+	bool RunOpenSetupCheck(bool bMouse);
 
 private:
     FRaceStartActions Actions;
@@ -86,18 +84,14 @@ private:
     TSharedRef<SWidget> MakeFeaturePanel();
     FString WarningText() const;
 
-    TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice, PersonaChoice, PenaltyChoice;
-    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice, SetupChoice;
-    FReply SetClass(uint32 Class);
-    FReply SetLaps(uint32 Laps);
+    TSharedPtr<SButton> PersonaChoice, PenaltyChoice, RainChoice, DamageChoice, GarageChoice, SetupChoice;
     FReply SetWeather(bool bRain);
     FReply ToggleDamage();
-    bool bConfirmNewSeries = false, bSeriesNeedsRestart = false, bConfirmRestart = false;
+    bool bConfirmNewSeries = false;
     int32 SeriesRaces = 0;
     FString SeriesText;
     FReply SetSeries(bool bOn);
     FReply StartNewSeries();
-    FReply StartSelected();
     FReply OpenGarage();
     FReply OpenSetup();
 };

@@ -85,6 +85,7 @@ uint32 SRaceSetupScreen::WhyNot(const FRaceSetup& Next) const
 void SRaceSetupScreen::Change(TFunctionRef<void(FRaceSetup&)> Edit)
 {
 	PassingNote.Reset();
+	bConfirmRestart = false;
 	AskedSlot = INDEX_NONE;
 	const FRaceSetup Before = Setup();
 	Edit(Setup());
@@ -94,6 +95,7 @@ void SRaceSetupScreen::Change(TFunctionRef<void(FRaceSetup&)> Edit)
 
 void SRaceSetupScreen::Refresh()
 {
+	if (!(Shown == Setup())) { bConfirmRestart = false; }
 	Shown = Setup();
 	Reason = RaceSetupRules::Reason(Shown);
 	SummaryText = RaceSetupRules::Summary(Shown);
@@ -188,6 +190,7 @@ bool SRaceSetupScreen::CanActOnSlot(int32 Slot, int32 Action) const
 void SRaceSetupScreen::ActOnSlot(int32 Slot, int32 Action)
 {
 	if (!CanActOnSlot(Slot, Action)) { return; }
+	bConfirmRestart = false;
 	PassingNote.Reset();
 	const bool bKept = Actions.Kept(Slot).IsSet();
 	const bool bAsk = Action == Delete || (Action == Save && bKept);
@@ -251,6 +254,19 @@ void SRaceSetupScreen::StepStop(const FStop& At, int32 By)
 	}
 }
 
+void SRaceSetupScreen::StartSelected()
+{
+    Refresh(); // Re-check the actual chosen setup, not stale button state.
+    if (Reason || !Actions.Start) { return; }
+    if (Setup().Series && Actions.SeriesNeedsRestart && Actions.SeriesNeedsRestart() && !bConfirmRestart)
+    {
+        bConfirmRestart = true; // A second press is only for this exact choice.
+        return;
+    }
+    bConfirmRestart = false;
+    Actions.Start();
+}
+
 void SRaceSetupScreen::PressStop(const FStop& At)
 {
 	switch (At.Kind)
@@ -263,6 +279,7 @@ void SRaceSetupScreen::PressStop(const FStop& At)
 	case EKind::Slot: ActOnSlot(At.Item, SlotAction); break;
 	case EKind::Reset: ResetAll(); break;
 	case EKind::Back: Actions.Close(); break;
+	case EKind::Start: StartSelected(); break;
 	default: break;
 	}
 }
@@ -281,6 +298,7 @@ FReply SRaceSetupScreen::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	{
 		Stop = (Stop + (Key == EKeys::Up ? Stops.Num() - 1 : 1)) % Stops.Num();
 		AskedSlot = INDEX_NONE;
+		bConfirmRestart = false;
 		PassingNote.Reset();
 		return FReply::Handled();
 	}
@@ -448,13 +466,19 @@ TSharedRef<SWidget> SRaceSetupScreen::MakeFooter()
 {
 	Stops.Add({EKind::Reset, INDEX_NONE, 0});
 	Stops.Add({EKind::Back, INDEX_NONE, 0});
+	Stops.Add({EKind::Start, INDEX_NONE, 0});
 	const auto Always = []() { return true; };
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Label(TEXT("Up/Down  row     Left/Right  value     Enter  choose     Esc  back"), 12, Muted)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Reset"), []() { return FString(TEXT("Reset to default")); },
 			[this]() { return IsOn(EKind::Reset, INDEX_NONE, 0); }, Always, [this]() { ResetAll(); })]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Back"), []() { return FString(TEXT("Back")); },
-			[this]() { return IsOn(EKind::Back, INDEX_NONE, 0); }, Always, [this]() { Actions.Close(); })];
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Back"), []() { return FString(TEXT("Back")); },
+			[this]() { return IsOn(EKind::Back, INDEX_NONE, 0); }, Always, [this]() { Actions.Close(); })]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[MakeStop(EKind::Start, INDEX_NONE, 0, Button(TEXT("Start"),
+			[this]() { return FString(bConfirmRestart ? TEXT("CONFIRM NEW SERIES") : TEXT("START RACE")); },
+			[this]() { return Reason == 0; }, [this]() { return Reason == 0 && bool(Actions.Start); },
+			[this]() { StartSelected(); }))];
 }
 
 TSharedRef<SWidget> SRaceSetupScreen::MakeRows()
@@ -516,7 +540,12 @@ void SRaceSetupScreen::Construct(const FArguments&, FRaceSetupActions InActions)
 							[Words([this]() { return SummaryText; }, []() { return Paper; }, 14)]
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(8, 0, 0, 0)
-						[Words([this]() { return !PassingNote.IsEmpty() ? PassingNote : !WarningText.IsEmpty() ? WarningText : Actions.Notice(); }, []() { return Gold; }, 13)]
+						[Words([this]()
+                        {
+                            if (!WarningText.IsEmpty()) return WarningText;
+                            if (bConfirmRestart) return FString(TEXT("This changes the series grid. Press again to keep the old points aside and start a new series."));
+                            return !PassingNote.IsEmpty() ? PassingNote : Actions.Notice();
+                        }, []() { return Gold; }, 13)]
 						+ SVerticalBox::Slot().AutoHeight()[SAssignNew(RowBox, SBox)[MakeRows()]]
 					]
 				]
@@ -572,7 +601,7 @@ FString SRaceSetupScreen::RunCheck()
 	Expect(Buttons.Contains(TEXT("Model16+")), TEXT("a row for every model"));
 	Expect(GoTo(EKind::Counts, TEXT("Counts"), 0), TEXT("reach a count"));
 	Press(EKeys::Right);
-	Expect(Setup().CountedCars() == 25 && Reason == RaceSetupRules::CountsDoNotAddUp && !CanActOnSlot(0, Save), TEXT("counts that do not add up cannot be saved"));
+	Expect(Setup().CountedCars() == 25 && Reason == RaceSetupRules::CountsDoNotAddUp && !CanActOnSlot(0, Save) && !Click(TEXT("Start")), TEXT("invalid counts cannot be saved or started"));
 	Press(EKeys::Left);
 	Expect(Reason == 0, TEXT("counts add up again"));
 	Expect(Click(TEXT("LineUp0")), TEXT("line-up auto"));
@@ -601,4 +630,80 @@ FString SRaceSetupScreen::RunCheck()
 	Press(EKeys::Enter);
 	Expect(!Actions.Kept(0).IsSet(), TEXT("delete"));
 	return Wrong;
+}
+
+bool SRaceSetupScreen::RunInvalidStartCheck()
+{
+    Refresh();
+    const FButton* Start = Buttons.Find(TEXT("Start"));
+    if (!Reason || !Start || Start->Usable() || Start->Widget->IsEnabled()) return false;
+    const FRaceSetup Before = Setup();
+    // Exercise the Enter handler too, not just the disabled mouse button.
+    const int32 SavedStop = Stop;
+    Stop = Stops.IndexOfByPredicate([](const FStop& S) { return S.Kind == EKind::Start; });
+    if (!Stops.IsValidIndex(Stop)) { Stop = SavedStop; return false; }
+    const bool bHandled = OnKeyDown(GetCachedGeometry(), FKeyEvent(EKeys::Enter,FModifierKeysState(),0,false,0,0)).IsEventHandled();
+    Stop = SavedStop;
+    return bHandled && Reason && Setup() == Before;
+}
+
+bool SRaceSetupScreen::RunStartInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, uint32 Class)
+{
+    if (Laps < FRaceSetup::FewestLaps || Laps > FRaceSetup::MostLaps || Class > FRaceSetup::Road) return false;
+    const auto Rebuild = [this]()
+    {
+        if (Built != RowSet()) { RowBox->SetContent(MakeRows()); }
+    };
+    const auto Press = [this, &Rebuild](const FKey& Key)
+    {
+        const bool bHandled = OnKeyDown(GetCachedGeometry(), FKeyEvent(Key,FModifierKeysState(),0,false,0,0)).IsEventHandled();
+        Rebuild();
+        return bHandled;
+    };
+    const auto Click = [this, &Rebuild](const FString& Id)
+    {
+        const FButton* Found = Buttons.Find(Id);
+        if (!Found || !Found->Usable() || !Found->Widget->IsEnabled()) return false;
+        const TSharedPtr<SButton> Hold = Found->Widget;
+        const FGeometry& G = Hold->GetCachedGeometry();
+        const FVector2D At = G.LocalToAbsolute(G.GetLocalSize()*.5f);
+        const bool bHandled = Hold->OnMouseButtonDown(G,FPointerEvent(0,At,At,TSet<FKey>{EKeys::LeftMouseButton},
+            EKeys::LeftMouseButton,0.f,FModifierKeysState())).IsEventHandled();
+        Rebuild();
+        return bHandled;
+    };
+    const auto GoTo = [this, &Press](EKind Kind, const TCHAR* Id)
+    {
+        for (int32 I=0; I<Stops.Num(); ++I)
+        {
+            const FStop& S = Stops[Stop];
+            if (S.Kind==Kind && (S.Row==INDEX_NONE || FCString::Strcmp(Rows()[S.Row].Id,Id)==0)) return true;
+            if (!Press(EKeys::Down)) return false;
+        }
+        return false;
+    };
+    if (bMouse)
+    {
+        if (!Click(FString(TEXT("Class"))+FString::FromInt(Class))) return false;
+        for (int32 I=0; I<int32(FRaceSetup::MostLaps) && Setup().Laps!=Laps; ++I)
+            if (!Click(Setup().Laps<Laps ? TEXT("Laps+") : TEXT("Laps-"))) return false;
+        if (!Click(bRain ? TEXT("Weather1") : TEXT("Weather0"))) return false;
+        if ((Setup().Damage!=0)!=bDamage && !Click(TEXT("Damage"))) return false;
+    }
+    else
+    {
+        if (!GoTo(EKind::Choice,TEXT("Class"))) return false;
+        for (int32 I=0; I<4 && Setup().Class!=Class; ++I)
+            if (!Press(Setup().Class<Class ? EKeys::Right : EKeys::Left)) return false;
+        if (!GoTo(EKind::Stepper,TEXT("Laps"))) return false;
+        for (int32 I=0; I<int32(FRaceSetup::MostLaps) && Setup().Laps!=Laps; ++I)
+            if (!Press(Setup().Laps<Laps ? EKeys::Right : EKeys::Left)) return false;
+        if (!GoTo(EKind::Choice,TEXT("Weather"))) return false;
+        if ((Setup().Weather!=0)!=bRain && !Press(bRain ? EKeys::Right : EKeys::Left)) return false;
+        if (!GoTo(EKind::Toggle,TEXT("Damage"))) return false;
+        if ((Setup().Damage!=0)!=bDamage && !Press(EKeys::Enter)) return false;
+    }
+    if (Setup().Class!=Class || Setup().Laps!=Laps || (Setup().Weather!=0)!=bRain
+        || (Setup().Damage!=0)!=bDamage || Reason) return false;
+    return bMouse ? Click(TEXT("Start")) : GoTo(EKind::Start,TEXT("")) && Press(EKeys::Enter);
 }

@@ -171,6 +171,7 @@ bool FRaceSpectatorQa::ReadMenuTests()
 	{
 		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) Host.Run.StartMenuTestLaps = 5;
 		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) Host.Run.StartMenuTestLaps = 8;
+		if (TestChoice == TEXT("12-key") || TestChoice == TEXT("12-click")) Host.Run.StartMenuTestLaps = 12;
 		if (TestChoice == TEXT("formula8-click") || TestChoice == TEXT("formula8-key"))
         {
             Host.Run.StartMenuTestLaps = 8;
@@ -189,7 +190,7 @@ bool FRaceSpectatorQa::ReadMenuTests()
         }
         if (!Host.Run.StartMenuTestLaps)
         {
-			Host.Fail(TEXT("Race menu test expects 5, 8, formula, formula8, road or road8 followed by -key or -click"), 4);
+			Host.Fail(TEXT("Race menu test expects 5, 8, 12, formula, formula8, road or road8 followed by -key or -click"), 4);
 			return false;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
@@ -305,9 +306,13 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 	case 6: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
 	case 7: Picture(TEXT("wrong_total")); break;
 	case 8:
-		Host.Menu.CloseSetupScreen(true);
-		Press(EKeys::Enter);
-		if (Host.Menu.PendingMenuLaps) Wrong(TEXT("a race that cannot be run was started"));
+        if (Host.Screen.SetupScreen)
+        {
+            if (!Host.Screen.SetupScreen->RunInvalidStartCheck() || Host.Menu.PendingMenuLaps)
+                Wrong(TEXT("invalid setup start must be blocked by button and Enter"));
+        }
+        else Wrong(TEXT("setup screen absent for invalid start check"));
+        Host.Menu.CloseSetupScreen(true);
 		break;
 	case 9: Picture(TEXT("menu_dark")); break;
 	default:
@@ -339,7 +344,9 @@ void FRaceSpectatorQa::TickMenuTests()
 	{
 		Host.Menu.bStartMenuTestInputSent = true;
 		if (Host.Playback.Worker || Host.Playback.Recording || Host.Menu.PendingMenuLaps ||
-			!Host.Screen.StartMenu->RunInputCheck(Host.Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage, bStartMenuTestFormula, bStartMenuTestRoad)
+			!Host.Screen.StartMenu->RunOpenSetupCheck(bStartMenuTestMouse) || Host.Menu.PendingMenuLaps || !Host.Screen.SetupScreen ||
+			!Host.Screen.SetupScreen->RunStartInputCheck(Host.Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage,
+                bStartMenuTestRoad ? FRaceSetup::Road : bStartMenuTestFormula ? FRaceSetup::Formula : FRaceSetup::GT3)
             || Host.Run.bRoadRace != bStartMenuTestRoad || Host.Run.bFormulaRace != bStartMenuTestFormula || Host.Menu.PendingMenuLaps != Host.Run.StartMenuTestLaps || Host.Run.bRaceRain != bStartMenuTestRain || Host.Run.bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Host.Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
@@ -371,7 +378,7 @@ void FRaceSpectatorQa::ReportStartMenuTest()
             RoadOrder += FString::FromInt(Family);
         }
     }
-    const bool bPass = Host.Run.TotalLaps == Host.Run.StartMenuTestLaps && Host.Screen.Hud && !Host.Screen.StartMenu && Host.Playback.Worker && Host.Playback.Recording
+    const bool bPass = Host.Run.TotalLaps == Host.Run.StartMenuTestLaps && Host.Screen.Hud && !Host.Screen.StartMenu && !Host.Screen.SetupScreen && Host.Playback.Worker && Host.Playback.Recording
         && Host.Run.bFormulaRace == bStartMenuTestFormula && (!Host.Run.bFormulaRace || Host.Field.FormulaGrid.Num() == SimMaxCars)
         && Host.Run.bRoadRace == bStartMenuTestRoad && (!Host.Run.bRoadRace || (Host.Field.RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)
             && Zr1Count==1 && RoadSportRoster::FamilyBySlot(SimMaxCars-1)==RoadSportRoster::Zr1))
