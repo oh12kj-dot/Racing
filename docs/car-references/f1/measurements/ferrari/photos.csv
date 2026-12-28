@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,ferrari/side.jpg,1,30947,259mm/36mmx7313->3840,10,9
+s2,ferrari/s2.jpg,1,55514,335mm/36mmx5273->3840,20,12
+f2,ferrari/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,ferrari/f4.jpg,1,91022,400mm/36mmx8192,78,5
+b1,ferrari/b1.jpg,1,51064,200mm/23.5mmx6000,0,4

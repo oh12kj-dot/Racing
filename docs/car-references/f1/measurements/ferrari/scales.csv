@@ -1,0 +1,4 @@
+photo_id,front_px_per_cm,rear_px_per_cm,difference_pct,verdict
+side,6.704,7.086,5.7,camera solved instead (4.3)
+s2,6.915,7.394,6.9,camera solved instead (4.3)
+b1,8.665,8.748,1.0,ok

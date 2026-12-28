@@ -4,7 +4,7 @@
 
 Photo frame: X forward, Y towards the camera's side of the car (its left), Z up, cm; origin on the road midway between the
 axles. The app's body frame has +Y to the right. landmarks.csv: car,view,photo_id,name,x_px,y_px,sigma_px. Names that start
-with "centre." lie on the centre line. "tyre.*" rows are the outer edges of the tyres (TYRES below). photos.csv gives the
+with "centre." lie on the centre line; "NAME@far" is the point NAME on the other side of the car. "tyre.*" rows are the outer edges of the tyres (TYRES below). photos.csv gives the
 focal length in pixels and a first guess of yaw and pitch.
 """
 import csv
@@ -15,7 +15,8 @@ import numpy as np
 
 A = np.linspace(0, 2 * np.pi, 721)[:-1]
 TYRES = ("tyre.near_front.left", "tyre.near_front.right", "tyre.near_front.top", "tyre.near_rear.left", "tyre.near_rear.right",
-         "tyre.near_rear.top", "tyre.far_front.top", "tyre.far_rear.top")
+         "tyre.near_rear.top", "tyre.far_front.top", "tyre.far_rear.top", "tyre.far_front.left", "tyre.far_front.right",
+         "tyre.far_rear.left", "tyre.far_rear.right")
 WHEEL = {True: (35.25, 14., 81.), False: (35.5, 18.75, 76.25)}  # radius, half width, distance from the centre line
 
 
@@ -75,11 +76,12 @@ def solve(folder):
     photos = {r["photo_id"]: r for r in rows(folder / "photos.csv") if r["solve"] == "1"}
     marks = [r for r in rows(folder / "landmarks.csv") if r["photo_id"] in photos]
     pid = list(photos)
-    names = list(dict.fromkeys(r["name"] for r in marks if not r["name"].startswith("tyre.")))
-    obs = [(pid.index(r["photo_id"]), names.index(r["name"]), float(r["x_px"]), float(r["y_px"]), float(r["sigma_px"]))
+    names = list(dict.fromkeys(r["name"].removesuffix("@far") for r in marks if not r["name"].startswith("tyre.")))
+    obs = [(pid.index(r["photo_id"]), names.index(r["name"].removesuffix("@far")), float(r["x_px"]), float(r["y_px"]), float(r["sigma_px"]))
            for r in marks if not r["name"].startswith("tyre.")]
     oc, on, ou, ov, sig = map(np.array, zip(*obs))
-    box = np.full((len(pid), 8), np.nan)
+    side = np.array([[1., -1. if r["name"].endswith("@far") else 1., 1.] for r in marks if not r["name"].startswith("tyre.")])
+    box = np.full((len(pid), len(TYRES)), np.nan)
     for r in marks:
         if r["name"] in TYRES:
             box[pid.index(r["photo_id"]), TYRES.index(r["name"])] = float(r["x_px" if r["name"].endswith(("left", "right")) else "y_px"])
@@ -91,7 +93,7 @@ def solve(folder):
             q = project(tyre(front, wb / 2 if front else -wb / 2, side, c[6] if front else 0.), c[:6], f)
             return q[:, 0].min(), q[:, 0].max(), q[:, 1].min()
         a, b, e, h = edge(True, 1), edge(False, 1), edge(True, -1), edge(False, -1)
-        return np.array([*a, *b, e[2], h[2]])
+        return np.array([*a, *b, e[2], h[2], *e[:2], *h[:2]])
 
     n = 9 * len(pid)
 
@@ -100,7 +102,7 @@ def solve(folder):
         out, px = [], np.zeros((len(obs), 2))
         for i, c in enumerate(cams):
             m = oc == i
-            px[m] = project(lift(x[on[m]], c[7:]), c[:6], focal[i]) - np.stack([ou[m], ov[m]], 1)
+            px[m] = project(lift(x[on[m]] * side[m], c[7:]), c[:6], focal[i]) - np.stack([ou[m], ov[m]], 1)
             s = focal[i] / c[3]
             out.append((px[m] / (s * .45 * sig[m][:, None])).ravel())
             w = (wheels(c, focal[i], wb) - box[i]) / (s * .8)

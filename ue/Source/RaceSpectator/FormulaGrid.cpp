@@ -13,6 +13,7 @@
 #include "FormulaTeamBody.h"
 #include "FormulaMCL40.h"
 #include "FormulaRB22.h"
+#include "FormulaSF26.h"
 #include "FormulaW17.h"
 
 namespace
@@ -26,6 +27,7 @@ namespace
         case FormulaRoster::Mercedes: return &FormulaTeam::W17();
         case FormulaRoster::McLaren: return &FormulaTeam::MCL40();
         case FormulaRoster::RedBull: return &FormulaTeam::RB22();
+        case FormulaRoster::Ferrari: return &FormulaTeam::SF26();
         default: return nullptr;
         }
     }
