@@ -194,7 +194,7 @@ pub(crate) fn seated(
 ) -> Vec<(usize, DriverModel)> {
     let people = people();
     let drawn = draw(roster_seed);
-    let entrants = drawn.iter().take(n).map(|&p| (p, people[p].clone()));
+    let entrants = drawn.iter().take(n).map(|&p| (p, people[p]));
     if !seeded {
         return entrants.collect();
     }
@@ -202,7 +202,7 @@ pub(crate) fn seated(
     let mut order = Rng::from_seed(roster_seed).derive("field");
     let mut scored: Vec<(f64, (usize, DriverModel))> = entrants
         .map(|(p, m)| {
-            let (today, _) = crate::day_form(&mut form, m.clone());
+            let (today, _) = crate::day_form(&mut form, m);
             let (_, quali) = crate::day_form(&mut order, m);
             (quali, (p, today))
         })

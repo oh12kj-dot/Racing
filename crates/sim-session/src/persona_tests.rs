@@ -8,7 +8,7 @@ const FORMULA: &str = include_str!("../../../assets/vehicles/formula_x.spec.json
 
 fn models_of(s: &RaceSession) -> Vec<DriverModel> {
     (0..s.world().vehicles().len())
-        .map(|i| s.world().driver(VehicleId(i)).unwrap().model().clone())
+        .map(|i| *s.world().driver(VehicleId(i)).unwrap().model())
         .collect()
 }
 
@@ -20,10 +20,7 @@ fn of_seats(seats: Vec<Seat>) -> Vec<DriverModel> {
 fn equal_seeds_are_the_usual_qualifying_of_the_drawn_people() {
     let people = personas::people();
     for seed in [1, 42, 1_812_594_824] {
-        let drawn: Vec<DriverModel> = personas::draw(seed)
-            .iter()
-            .map(|&p| people[p].clone())
-            .collect();
+        let drawn: Vec<DriverModel> = personas::draw(seed).iter().map(|&p| people[p]).collect();
         let usual = seeded_field(&Rng::from_seed(seed), drawn);
         let seated: Vec<DriverModel> = personas::seated(CARS, seed, seed, true)
             .into_iter()
