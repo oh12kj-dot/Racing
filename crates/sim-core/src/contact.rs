@@ -18,6 +18,21 @@ use sim_vehicle::ContactWrench;
 
 use crate::world::VehicleEntry;
 
+/// A read-only observation of one positive-force vehicle contact.
+/// The wrenches are copied from the values sent to the vehicle solver.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ContactPair {
+    pub a: usize,
+    pub b: usize,
+    pub force_n: f64,
+    pub closing_mps: f64,
+    pub depth_m: f64,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub wrench_a: ContactWrench,
+    pub wrench_b: ContactWrench,
+}
+
 /// ペナルティ法のバネ定数 [N/m]。
 ///
 /// 実測校正（T-RACE-06・接触 100 回で NaN ゼロ・貫通ゼロ・吹き飛びゼロ）に基づく値。
@@ -159,7 +174,33 @@ pub(crate) fn compute_external_forces_observed(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
+    loss: Option<&mut [f64]>,
+) -> Vec<Vec<ContactWrench>> {
+    compute_external_forces_inner(track, vehicles, withdrawn, loss, None)
+}
+
+/// Observe pairs without feeding any observation back into force calculation.
+pub(crate) fn compute_external_forces_with_pairs(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
+    loss: Option<&mut [f64]>,
+) -> (Vec<Vec<ContactWrench>>, Vec<ContactPair>) {
+    let mut pairs = Vec::new();
+    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut pairs));
+    // This is an observation after the solver has finished, not an input to it.
+    for pair in &mut pairs {
+        pair.force_n = pair.wrench_a.force.length();
+    }
+    (forces, pairs)
+}
+
+fn compute_external_forces_inner(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
     mut loss: Option<&mut [f64]>,
+    mut pairs: Option<&mut Vec<ContactPair>>,
 ) -> Vec<Vec<ContactWrench>> {
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
@@ -303,6 +344,19 @@ pub(crate) fn compute_external_forces_observed(
             force: force_on_j.to_xz(),
             point,
         });
+        if let Some(pairs) = pairs.as_deref_mut() {
+            pairs.push(ContactPair {
+                a: i,
+                b: j,
+                force_n: 0.0,
+                closing_mps: closing_speed,
+                depth_m: depth,
+                point,
+                normal: normal.to_xz(),
+                wrench_a: out[i][out[i].len() - 1],
+                wrench_b: out[j][out[j].len() - 1],
+            });
+        }
     }
 
     out
@@ -461,6 +515,78 @@ pub(crate) mod tests {
         }
     }
 
+    fn wrench_bits(w: &ContactWrench) -> [u64; 6] {
+        [
+            w.force.x.to_bits(),
+            w.force.y.to_bits(),
+            w.force.z.to_bits(),
+            w.point.x.to_bits(),
+            w.point.y.to_bits(),
+            w.point.z.to_bits(),
+        ]
+    }
+
+    #[test]
+    fn pair_observation_preserves_solver_wrenches_and_withdrawal() {
+        let tr = track();
+        let field = [
+            entry_at(0.0, 0.0, 0.0, 100.0, 0.0),
+            entry_at(1.0, 0.0, 0.0, 101.0, 0.0),
+            entry_at(2.0, 0.0, 0.0, 102.0, 0.0),
+        ];
+        for withdrawn in [[false, false, false], [false, true, false]] {
+            let mut original_loss = [0.0; 3];
+            let mut observed_loss = [0.0; 3];
+            let original =
+                compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut original_loss));
+            let (observed, pairs) = compute_external_forces_with_pairs(
+                &tr,
+                &field,
+                &withdrawn,
+                Some(&mut observed_loss),
+            );
+            assert_eq!(
+                original_loss.map(f64::to_bits),
+                observed_loss.map(f64::to_bits)
+            );
+            for (before, after) in original.iter().zip(&observed) {
+                assert_eq!(
+                    before.iter().map(wrench_bits).collect::<Vec<_>>(),
+                    after.iter().map(wrench_bits).collect::<Vec<_>>()
+                );
+            }
+            let expected = if withdrawn[1] {
+                vec![(0, 2)]
+            } else {
+                vec![(0, 1), (0, 2), (1, 2)]
+            };
+            assert_eq!(
+                pairs.iter().map(|p| (p.a, p.b)).collect::<Vec<_>>(),
+                expected
+            );
+            for p in pairs {
+                assert!(p.depth_m > 0.0 && p.normal.length() > 0.99);
+                assert_eq!(p.closing_mps, 0.0);
+                assert_eq!(p.force_n.to_bits(), p.wrench_a.force.length().to_bits());
+                assert_eq!(p.point, p.wrench_a.point);
+                assert_eq!(p.point, p.wrench_b.point);
+                assert!(observed[p.a]
+                    .iter()
+                    .any(|w| wrench_bits(w) == wrench_bits(&p.wrench_a)));
+                assert!(observed[p.b]
+                    .iter()
+                    .any(|w| wrench_bits(w) == wrench_bits(&p.wrench_b)));
+            }
+        }
+        for count in 0..=1 {
+            let (forces, pairs) =
+                compute_external_forces_with_pairs(&tr, &field[..count], &[], None);
+            assert_eq!(forces.len(), count);
+            assert!(forces.iter().all(Vec::is_empty));
+            assert!(pairs.is_empty());
+        }
+    }
+
     /// (a) 再現: 車体幅だけのゲート（旧実装）は捨てるが、外接円ゲート
     /// （新実装）は候補として残し、SAT が実際の重なりを検出する配置。
     ///
@@ -570,7 +696,28 @@ pub(crate) mod tests {
             let existing = compute_external_forces(&tr, &field, &withdrawn);
             let measured =
                 compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut loss));
+            let mut pair_loss = [0.0_f64; 2];
+            let (observed, pairs) =
+                compute_external_forces_with_pairs(&tr, &field, &withdrawn, Some(&mut pair_loss));
             assert_eq!(existing, measured);
+            assert_eq!(measured, observed);
+            for (before, after) in measured.iter().zip(&observed) {
+                assert_eq!(
+                    before.iter().map(wrench_bits).collect::<Vec<_>>(),
+                    after.iter().map(wrench_bits).collect::<Vec<_>>()
+                );
+            }
+            assert_eq!(loss.map(f64::to_bits), pair_loss.map(f64::to_bits));
+            assert_eq!(pairs.len(), measured[0].len());
+            if let Some(pair) = pairs.first() {
+                assert_eq!(
+                    pair.force_n.to_bits(),
+                    measured[0][0].force.length().to_bits()
+                );
+                if expect_loss {
+                    assert!(pair.closing_mps >= 8.0);
+                }
+            }
             assert_eq!(loss[0], loss[1]);
             assert_eq!(loss[0] >= 0.06, expect_loss);
             assert!(loss[0] <= 0.12);

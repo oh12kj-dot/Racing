@@ -4,7 +4,11 @@
 
 ### 第1段の中断位置
 
-[Design Contract](docs/penalty/2026-12-28/DESIGN-CONTRACT.md) の独立点検は初稿から3回 REJECTED、録画容量の修正差分に限る最後の再点検は APPROVED WITH NOTES。[点検結果](docs/penalty/2026-12-28/01-review.md)に指摘と修正状況を記録した。ユーザーは1周目でも復帰ルールを被害条件より優先し、接触が長引けば終了後に最大値を確定してから判定する変更を承認。審議は力30 kNまたは接近3 m/sに達した瞬間から表示し、弱い接触は表示しないと決定した。段階末のrelease testは1,246合格・失敗0、7種digestも一致。ただしdigest走行の接触ごとの詳細CSVを取得しておらず、指定された走行記録の要件は未達。現行データ・途中再開ブランチを調査した結果、当時の詳細は復元できない。[第1段報告](docs/penalty/2026-12-28/01-design-report.md)に証拠と、第2段のもともと必要なスイッチon digestで別の新しい接触記録を保存する後続作業を記した。この新記録を第1段の復元と偽らない。各段で止まる指示に従い、第2段には進まない。
+[Design Contract](docs/penalty/2026-12-28/DESIGN-CONTRACT.md) の独立点検は初稿から3回 REJECTED、録画容量の修正差分に限る最後の再点検は APPROVED WITH NOTES。[点検結果](docs/penalty/2026-12-28/01-review.md)に指摘と修正状況を記録した。ユーザーは1周目でも復帰ルールを被害条件より優先し、接触が長引けば終了後に最大値を確定してから判定する変更を承認。審議は力30 kNまたは接近3 m/sに達した瞬間から表示し、弱い接触は表示しないと決定した。段階末のrelease testは1,246合格・失敗0、7種digestも一致。ただしdigest走行の接触ごとの詳細CSVを取得しておらず、指定された走行記録の要件は未達。現行データ・途中再開ブランチを調査した結果、当時の詳細は復元できない。[第1段報告](docs/penalty/2026-12-28/01-design-report.md)に証拠と、第2段のもともと必要なスイッチon digestで別の新しい接触記録を保存する後続作業を記した。この新記録を第1段の復元と偽らない。
+
+### 第2段の途中（未完了）
+
+ユーザーの継続指示で第2段を開始。接触ペア観測と接触件の集約プリミティブを、未接続の部分として追加した。部分点検は各 APPROVED WITH NOTES、局所テストは接触7件・集約3件合格。`world.rs`・`sim-session/src/lib.rs`・`sim-ffi` は未統合のレース構成作業と重なり、後者の `lib.rs` はドライバー個性作業とも重なるため、ユーザーの禁止事項に従って未変更。全特徴量、非接触種別、FFIと全体接続、長期接触時の容量対策、digest・性能・実走行は未実施。[途中経過](docs/penalty/2026-12-28/02-progress.md)に対象・証拠と再開条件を記載。第2段は未完了でアプリには反映されていない。
 
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
