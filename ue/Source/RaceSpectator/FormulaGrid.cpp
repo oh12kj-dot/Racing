@@ -18,6 +18,7 @@
 #include "FormulaVCARB03.h"
 #include "FormulaAMR26.h"
 #include "FormulaVF26.h"
+#include "FormulaR26.h"
 #include "FormulaW17.h"
 
 namespace
@@ -36,6 +37,7 @@ namespace
         case FormulaRoster::RacingBulls: return &FormulaTeam::VCARB03();
         case FormulaRoster::AstonMartin: return &FormulaTeam::AMR26();
         case FormulaRoster::Haas: return &FormulaTeam::VF26();
+        case FormulaRoster::Audi: return &FormulaTeam::R26();
         default: return nullptr;
         }
     }
