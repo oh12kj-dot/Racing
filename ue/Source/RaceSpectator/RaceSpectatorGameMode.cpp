@@ -134,7 +134,7 @@ ARaceSpectatorGameMode::ARaceSpectatorGameMode()
 void ARaceSpectatorGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	RaceClearSky::Apply(GetWorld());
+	RaceClearSky::Light(GetWorld(), FString(), true);
 	RaceClearSky::FreezeCloudWind(GetWorld());
 	Startup.ReadSavedSettings();
 	Startup.ReadCommandLine();
@@ -142,7 +142,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 	Menu.ReadIntroOptions();
 	if (!Qa.ReadMenuTests()) return;
 	Startup.ReadGarageTravel();
-	Menu.SetWaitingForChoice(Startup.WantsStartMenu());
+	if (!Startup.OpenSetup()) return;
 	if (!Menu.bWaitingForRaceChoice) Startup.StartRace();
 }
 
@@ -400,6 +400,7 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Pip.BattlePip.Stop();
 	Menu.CloseStartMenuPrompt(false);
 	if (Screen.SettingsPanel) Menu.CloseSettings(false);
+	Menu.CloseSetupScreen(false);
 	RaceAudio.Stop();
 	Field.PitCrew.Stop();
 	Garage.RemoveGarageOverlay();

@@ -826,6 +826,24 @@ GameMode は約 410 行。役割ごとに読め、別々の作業が別々のフ
 案 1。2 と 3 は、それぞれが Tick と寿命を持ち、順番と片付けの順が散らばる。4 は状態を誰でも書ける問題が残る。
 正本は [docs/ue-architecture.md](docs/ue-architecture.md)、見張りは `tools/check_ue_structure.py`。
 
-## ADR-0018: ドライバーの個性は人物（名前の pool 番号）に固定し、sim が抽選と座る順を持つ（Sonnet 案・Opus の独立点検は注意つきで承認・2026-12-28）
+## ADR-0018: レースの構成を 1 件のデータにし、Pb2Config と顔ぶれへの写しを Rust に置く（2026-12-27）
+
+- **Date**: 2026-12-27
+- **Status**: ACCEPTED（設計の点検: 別の Opus、1 回目 REJECTED、直して APPROVED WITH NOTES）
+
+### Current State
+レースの形は、UE の `StartRace`、起動オプション、FFI の `config_from_setup`、`RaceSession` の中の 5・8 周の分かれ道に分かれて決まる。画面で選べるのはクラス、5 / 8 周、天気、ダメージ、シリーズだけで、保存されない。
+
+### Decision
+構成 1 件（`RaceSetup`）を画面・保存・起動オプションの共通の入口にする。`Pb2Config` と車の顔ぶれへの写しと、選べない組み合わせの検査は、Rust の `sim_session::race_setup` の純粋な関数に置く。FFI は新しい構造体と関数を足し、今の形は変えない。
+
+### Alternatives
+- 写しを UE に置く: 「今の製品と 1 ビットも違わない」をレースなしで試験できず、選べない判定が 2 か所になる。
+- `SimRaceSetup` を広げる: 今の呼び出し元と 32 バイトの約束が壊れる。
+
+### Consequences
+項目を足すときは表・登録表・構造体の末尾に 1 行ずつ。詳しくは `docs/race-setup/2026-12-27/DESIGN-CONTRACT.md`。
+
+## ADR-0019: ドライバーの個性は人物（名前の pool 番号）に固定し、sim が抽選と座る順を持つ（Sonnet 案・Opus の独立点検は注意つきで承認・2026-12-28）
 
 能力値は車の番号ごとに作り、名前は UE が別に抽選していたため、「この人は攻める」と言える根拠が無かった。人物ごとに 6 つの型を表で固定し、その値を `DriverModel` としてその人が乗る車に渡す。名前の抽選（`RaceRoster::Build`）は Rust に写し、UE はレースを作る前にハンドルの要らない関数で「車ごとの人物と型」を読む。走りの判断は作らず、今ある判断と走行の刷新が読む値だけを変える。スイッチ（`Pb2Config::personas`）が off なら今と 1 ビットも違わない。採らなかった案: UE の抽選を sim に渡し返す（乗る車が予選順で決まるので、人物の値を知る側が座る順を決める必要がある）、`SimRaceSetup` に欄を足す（今の形を変えない決まり）。契約は `docs/personality/2026-12-27/DESIGN-CONTRACT.md`。

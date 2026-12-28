@@ -1,4 +1,4 @@
-//! Driver personalities (ADR-0018, docs/personality/2026-12-27/DESIGN-CONTRACT.md).
+//! Driver personalities (ADR-0019, docs/personality/2026-12-27/DESIGN-CONTRACT.md).
 //!
 //! A person is an entry of the 64-name pool in `ue/Source/RaceSpectator/RaceRoster.h`: the person's
 //! type and abilities are fixed, and do not depend on the race, the class or the seed. Nothing here

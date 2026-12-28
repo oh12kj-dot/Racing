@@ -467,7 +467,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     if(Payoff!=INDEX_NONE) Offer(CandStoryPayoff,1.3,1.,0);
     // Strategy (stage 2 H): a car on screen that has not stopped yet, once others have, in the formats with a stop.
     int32 Unstopped=INDEX_NONE;
-    if(!bNoNameOnly && bLegacyOk && RaceLaps>=8 && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
+    if(!bNoNameOnly && bLegacyOk && bMustStop && LapNow>=3 && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car) &&
         B.Status[OnAir.Car].stops==0 && B.Status[OnAir.Car].position<=10 && Facts.LastAt(FactKey(EFact::StillToStop,OnAir.Car))<0)
     {
         bool bOthers=false;

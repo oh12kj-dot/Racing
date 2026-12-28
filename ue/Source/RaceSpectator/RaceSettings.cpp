@@ -1,4 +1,5 @@
 #include "RaceSettings.h"
+#include "RaceSettingsWidgets.h"
 #include "SimAppOptions.h"
 #include "RaceAudio.h"
 #include "RaceDisplayPresets.h"
@@ -17,13 +18,10 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+using namespace RaceSettingsWidgets;
+
 namespace
 {
-	const FLinearColor Paper(.94f, .96f, .98f), Muted(.65f, .73f, .80f), Lime(.68f, .97f, .43f);
-	const FLinearColor Idle(.125f, .17f, .22f), Active(.22f, .38f, .19f);
-	const FSlateColorBrush Shade(FLinearColor(.014f, .022f, .035f, .92f));
-	const FSlateColorBrush Card(FLinearColor(.045f, .067f, .09f));
-
 	enum class EGroup : uint8
 	{
 #define SIMAPP_PANEL_GROUP(Id, Name, Above, Below) Id,
@@ -41,25 +39,6 @@ namespace
 	};
 
 	enum class EKind : uint8 { Choice, Toggle, Slider, OptionSwitch, OptionFeature, OptionNumber };
-
-	TSharedRef<STextBlock> Label(const TCHAR* Text, int32 Size, FLinearColor Color, bool bBold = false)
-	{
-		return SNew(STextBlock).Text(FText::FromString(Text)).ColorAndOpacity(Color)
-			.Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size));
-	}
-
-	TSharedRef<SButton> TextButton(float PadX, TFunction<FString()> Text, TFunction<bool()> On, TFunction<bool()> Usable, TFunction<void()> Click)
-	{
-		return SNew(SButton)
-			.ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(PadX, 7))
-			.IsEnabled_Lambda([Usable = MoveTemp(Usable)]() { return Usable(); })
-			.ButtonColorAndOpacity_Lambda([On = MoveTemp(On)]() { return FSlateColor(On() ? Active : Idle); })
-			.OnClicked_Lambda([Click = MoveTemp(Click)]() { Click(); return FReply::Handled(); })
-			[
-				SNew(STextBlock).Text_Lambda([Text = MoveTemp(Text)]() { return FText::FromString(Text()); })
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13)).ColorAndOpacity(Paper)
-			];
-	}
 
 	TArray<FString> ChoiceNames(ERaceSetting Id)
 	{

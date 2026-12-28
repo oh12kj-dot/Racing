@@ -7,19 +7,17 @@
 // Every group has a switch that brings the former picture back.
 namespace CourseLook
 {
-    // As good as constants: nothing here depends on time or on the previous frame.
-    // Daytime sun only: -SimAppSunPath=morning and sunset keep their own light and grading.
-    inline bool DayLight()
+    // As good as constants while a race runs: nothing here depends on time or on the previous frame.
+    // The name of the sun, as in -SimAppSunPath= (empty: the usual light). Set by RaceClearSky::Light.
+    inline FString Sun;
+    inline bool bDaySun=true;
+    inline void SetSun(const FString& Name)
     {
-        static const bool b=[]
-        {
-            FString Sun;
-            FSimAppOptions::Get().SunPath.Read(Sun);
-            return !FSimAppOptions::Get().bLegacyDayLight && (Sun.IsEmpty() || Sun.Equals(TEXT("noon"),ESearchCase::IgnoreCase)
-                || Sun.Equals(TEXT("default"),ESearchCase::IgnoreCase));
-        }();
-        return b;
+        Sun=Name;
+        bDaySun=Sun.IsEmpty() || Sun.Equals(TEXT("noon"),ESearchCase::IgnoreCase) || Sun.Equals(TEXT("default"),ESearchCase::IgnoreCase);
     }
+    // Daytime sun only: morning and sunset keep their own light and grading.
+    inline bool DayLight() { return bDaySun && !FSimAppOptions::Get().bLegacyDayLight; }
     inline bool RoadFinish() { return !FSimAppOptions::Get().bLegacyRoadFinish; }
     inline bool GroundTone() { return !FSimAppOptions::Get().bLegacyGroundTone; }
     inline bool ClassTyreMarks() { return !FSimAppOptions::Get().bNoClassTyreMarks; }

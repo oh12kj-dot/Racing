@@ -8,7 +8,8 @@ struct FFieldFinish
     static constexpr uint32 GridLineCrossings = 1;
     static constexpr uint64 ReplayTail = 4 * SimFrameHz;
 
-    explicit FFieldFinish(uint32 InLaps=0) : Target(InLaps ? InLaps+GridLineCrossings : 0) {}
+    // bInEndEmpty: also over when nobody is left running before the leader's finish (a race of one car that retires).
+    explicit FFieldFinish(uint32 InLaps=0,bool bInEndEmpty=false) : Target(InLaps ? InLaps+GridLineCrossings : 0), bEndEmpty(bInEndEmpty) {}
 
     bool Add(const FSimFrame& Frame)
     {
@@ -17,7 +18,14 @@ struct FFieldFinish
         {
             for (uint32 I=0; I<Frame.CarCount; ++I)
                 bChequered |= Frame.Status[I].laps>=Target;
-            if (!bChequered) { return false; }
+            if (!bChequered)
+            {
+                bool bRuns=!bEndEmpty;
+                for (uint32 I=0; I<Frame.CarCount; ++I) { bRuns |= Frame.Status[I].run_state==SIM_RUN_RUNNING; }
+                if (bRuns) { return false; }
+                if (TailStart==TNumericLimits<uint64>::Max()) { TailStart=Frame.SimTick; }
+                return Frame.SimTick>=TailStart+ReplayTail;
+            }
             for (uint32 I=0; I<Frame.CarCount; ++I)
             {
                 const auto& Car=Frame.Status[I];
@@ -60,11 +68,21 @@ struct FFieldFinish
         if (Check.Add(F)) { return false; }
         F.SimTick++;
         FFieldFinish Unlimited;
-        return Check.Add(F) && !Unlimited.Add(F);
+        if (!Check.Add(F) || Unlimited.Add(F)) { return false; }
+        // One car that retires on its first lap: over after the tail, and only where that was asked for.
+        FSimFrame One{};
+        One.CarCount=1; One.SimTick=100;
+        FFieldFinish Ends(3,true), Waits(3);
+        if (Ends.Add(One)) { return false; }
+        One.Status[0].run_state=SIM_RUN_RETIRED; One.SimTick=200;
+        if (Ends.Add(One) || Waits.Add(One)) { return false; }
+        One.SimTick=200+ReplayTail;
+        return Ends.Add(One) && !Waits.Add(One);
     }
 
 private:
     uint32 Target;
+    bool bEndEmpty;
     uint32 AtFlag[SimMaxCars]{};
     bool Done[SimMaxCars]{};
     bool bChequered=false;

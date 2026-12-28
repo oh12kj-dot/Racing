@@ -65,7 +65,7 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
         return false;
     };
     const ECall Weather=Wetness>.5f ? ECall::CastGridWet : ECall::CastGridDry;
-    const ECall Format=RaceLaps==5 ? ECall::CastGridFormat5 : RaceLaps==8 ? ECall::CastGridFormat8 : ECall::Count;
+    const ECall Format=SpokenLaps==5 ? ECall::CastGridFormat5 : SpokenLaps==8 ? ECall::CastGridFormat8 : ECall::Count;
     // Two cars next to each other in the first eight, from the hash.
     const int32 Place=1+int32(SpeechHash(0,733,VoiceSeed)%7);
     int32 First=INDEX_NONE, Next=INDEX_NONE;

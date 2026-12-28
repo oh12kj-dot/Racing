@@ -387,7 +387,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                 if(S.run_state!=SIM_RUN_RUNNING) continue;
                 if(S.position==1) Lead=C; else if(S.position==2) Second=C;
             }
-            if(bGreen && !PlayRaceOpening(RaceOpeningCue(RaceLaps),I))
+            if(bGreen && !PlayRaceOpening(RaceOpeningCue(SpokenLaps),I))
                 PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
             if(I==Finish)
             {
@@ -520,8 +520,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             TakeRadioInserts(I,A,B,News.Best,RaceLaps);
             DispatchRadioInsert(I,B);
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
-            if(!bMentionedFormat && !bRaceOpeningCommitted && SinceGreen<=26*SimFrameHz && (RaceLaps==5 || RaceLaps==8))
-                bMentionedFormat=PlaySpeech(RaceLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
+            if(!bMentionedFormat && !bRaceOpeningCommitted && SinceGreen<=26*SimFrameHz && SpokenLaps)
+                bMentionedFormat=PlaySpeech(SpokenLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
             if(bRaceOpeningCommitted && !bLaunchNews && SinceGreen>=9*SimFrameHz &&
                 SinceGreen<=32*SimFrameHz && HasCue(ECall::CastLaunchGain,BroadcastMask))
             {
@@ -567,7 +567,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     if(!bMentionedFinal && bLastOffAir) Want(EWant::Final,Lead,INDEX_NONE,68,true,I,15,I+60*SimFrameHz);
                 }
             }
-            if(!bMentionedPitWindow && RaceLaps==8 && LapNow==3 && Length>0. && First.s<Length*.36)
+            if(!bMentionedPitWindow && SpokenLaps==8 && LapNow==3 && Length>0. && First.s<Length*.36)
                 bMentionedPitWindow=PlaySpeech(ECall::CastPitWindow,2,I,Lead);
             if(Second!=INDEX_NONE && Length>0. && OnTrack(First) && OnTrack(B.Status[Second]) &&
                 First.laps==B.Status[Second].laps && First.speed_mps>14. && B.Status[Second].speed_mps>14.)
@@ -716,7 +716,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(!bMentionedThreeToGo && RaceLaps>=5 && LapNow==RaceLaps-2 && bEarlyInLap)
                 bMentionedThreeToGo=PlaySpeech(ECall::RadioThreeToGo,2,I,Cabin);
-            if(!bMentionedHalfway && RaceLaps==8 && LapNow==5 && bEarlyInLap)
+            if(!bMentionedHalfway && SpokenLaps==8 && LapNow==5 && bEarlyInLap)
                 bMentionedHalfway=PlaySpeech(ECall::RadioHalfway,2,I,Cabin);
             // A lap fact waits for a quiet moment: against the car ahead, the car behind, or the last lap.
             if(Car.laps>Prev.laps && Done>=2 && FMath::IsFinite(Car.last_lap_s) && Car.last_lap_s>=10.)
