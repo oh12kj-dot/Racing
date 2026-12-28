@@ -26,7 +26,7 @@ namespace FormulaRoster
             {TEXT("Mercedes"),TEXT("Mercedes F1 W17"),FColor(0,210,190),true},
             {TEXT("Red Bull Racing"),TEXT("Red Bull Racing RB22"),FColor(54,113,198),true},
             {TEXT("Ferrari"),TEXT("Ferrari SF-26"),FColor(212,14,12),true},
-            {TEXT("Williams"),TEXT("Williams FW48"),FColor::White,false},
+            {TEXT("Williams"),TEXT("Williams FW48"),FColor(0,108,196),true},
             {TEXT("Racing Bulls"),TEXT("Racing Bulls VCARB 03"),FColor::White,false},
             {TEXT("Aston Martin"),TEXT("Aston Martin AMR26"),FColor::White,false},
             {TEXT("Haas"),TEXT("Haas VF-26"),FColor::White,false},

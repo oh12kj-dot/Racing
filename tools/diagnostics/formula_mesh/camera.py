@@ -110,6 +110,31 @@ def solve(folder):
         out += [[(wb - 340) / 15], x[centre, 1] / .3, (x[~centre, 1] - 50) / 60]
         return px if pixels else np.concatenate(out)
 
+    # A camera moves only its own photo's residuals and a point only its own, so one step per kind of unknown is enough.
+    cam_of, point_of = [], []
+    for i in range(len(pid)):
+        m, k = oc == i, int((~np.isnan(box[i])).sum()) + 4
+        cam_of += [i] * (2 * m.sum() + k)
+        point_of += [*np.repeat(on[m], 2), *[-1] * k]
+    cam_of = np.array(cam_of + [-1] * (1 + len(names)))
+    point_of = np.array(point_of + [-1, *np.flatnonzero(centre), *np.flatnonzero(~centre)])
+
+    def jacobian(q):
+        base, step = residual(q), 1e-6 * np.maximum(np.abs(q), scale)
+        J = np.zeros((len(base), len(q)))
+        for first, width, owner in ((0, 9, cam_of), (n + 1, 3, point_of)):
+            r = np.flatnonzero(owner >= 0)
+            for k in range(width):
+                at = np.arange(first + k, n if first == 0 else len(q), width)
+                t = q.copy()
+                t[at] += step[at]
+                c = first + k + width * owner[r]
+                J[r, c] = (residual(t) - base)[r] / step[c]
+        t = q.copy()
+        t[n] += step[n]
+        J[:, n] = (residual(t) - base) / step[n]
+        return J
+
     q = []
     for i, k in enumerate(pid):
         y, p, w = float(photos[k]["yaw0_deg"]), float(photos[k]["pitch0_deg"]), box[i]
@@ -118,7 +143,7 @@ def solve(folder):
     q = np.array(q + [340.] + [v for c in centre for v in (0, 0 if c else 50, 50)])
     scale = np.concatenate([np.tile([.05, .05, .05, 300, 200, 200, .05, 1, 1], len(pid)), [10], np.full(3 * len(names), 20.)])
     for f in (5., 1.5):
-        r = least_squares(residual, q, x_scale=scale, loss="soft_l1", f_scale=f, max_nfev=60, diff_step=1e-6)
+        r = least_squares(residual, q, jacobian, x_scale=scale, loss="soft_l1", f_scale=f, max_nfev=60)
         q = r.x
     se = np.sqrt(np.diag(np.linalg.pinv(r.jac.T @ r.jac)))
     px, cams, wb, x = residual(q, True), q[:n].reshape(-1, 9), q[n], q[n + 1:].reshape(-1, 3)
