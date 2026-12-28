@@ -208,8 +208,9 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     }
     if(!bUseWindscreens) return;
     TMap<UStaticMesh*,int32> ByMesh;
-    GlassComponents.SetNum(Cars.Num());
-    GlassIndex.Init(INDEX_NONE,Cars.Num());
+    // The road cars of a mixed race have theirs already.
+    GlassComponents.SetNum(FMath::Max(GlassComponents.Num(),Cars.Num()));
+    while(GlassIndex.Num()<GlassComponents.Num()) GlassIndex.Add(INDEX_NONE);
     for(int32 Id=0;Id<Cars.Num();++Id)
     {
         for(const auto& Weak:Cars[Id])

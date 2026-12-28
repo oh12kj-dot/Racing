@@ -66,6 +66,7 @@ TConstArrayView<SRaceSetupScreen::FRow> SRaceSetupScreen::Rows()
 bool SRaceSetupScreen::IsShown(const FRow& Row) const
 {
 	if (Row.Kind == EKind::Counts) { return Setup().LineUp == FRaceSetup::ByModel; }
+	if (Row.Value == &FRaceSetup::Mix) { return Setup().Class == FRaceSetup::Mixed; }
 	return Row.Value != &FRaceSetup::LineUp || Setup().NumModels() > 0; // Formula cars are all the same
 }
 
@@ -85,9 +86,9 @@ void SRaceSetupScreen::Change(TFunctionRef<void(FRaceSetup&)> Edit)
 {
 	PassingNote.Reset();
 	AskedSlot = INDEX_NONE;
+	const FRaceSetup Before = Setup();
 	Edit(Setup());
-	Setup().FitToClass();
-	if (Setup().LineUp == FRaceSetup::ByModel) { RaceSetupRules::FillCounts(Setup()); }
+	RaceSetupRules::Fit(Setup(), Before);
 	Refresh();
 }
 
@@ -114,8 +115,8 @@ void SRaceSetupScreen::Refresh()
 			{
 				FRaceSetup Next = Shown;
 				Next.*Row.Value = V;
-				Next.FitToClass();
-				// What the row's own choice puts right again (FitToClass) is not a choice here: ask for the value itself.
+				RaceSetupRules::Fit(Next, Shown);
+				// What the row's own choice puts right again (Fit) is not a choice here: ask for the value itself.
 				Next.*Row.Value = V;
 				const uint32 Why = Shown.*Row.Value == uint32(V) || !IsOffered(Row, V) ? 0 : WhyNot(Next);
 				State.Reasons.Add(Why);
@@ -156,7 +157,7 @@ void SRaceSetupScreen::StepCount(int32 Model, int32 By)
 	Change([&](FRaceSetup& S)
 	{
 		if (Model >= S.NumModels()) { return; }
-		uint8& Cars = S.Counts()[Model];
+		uint8& Cars = S.Count(Model);
 		// The last car stays: a line-up without any cars would be filled with the usual one again.
 		if (By < 0 && S.CountedCars() <= 1) { return; }
 		Cars = uint8(FMath::Clamp<int32>(Cars + By, 0, FRaceSetup::MostCars));
@@ -384,11 +385,10 @@ TSharedRef<SWidget> SRaceSetupScreen::MakeCounts(int32 Row)
 		for (int32 M = C * Lines; M < FMath::Min(Num, (C + 1) * Lines); ++M)
 		{
 			Stops.Add({EKind::Counts, Row, M});
-			const TCHAR* Name = Setup().Class == FRaceSetup::GT3 ? GT3Roster::DisplayNames[M] : RoadSportRoster::DisplayNames[M];
 			const FString Id = FString::Printf(TEXT("Model%d"), M);
 			const auto Never = []() { return false; };
 			Column->AddSlot().AutoHeight()[MakeStop(EKind::Counts, Row, M, SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Label(Name, 12, Muted)]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Label(Setup().ModelName(M), 12, Muted)]
 				+ SHorizontalBox::Slot().AutoWidth()[Button(Id + TEXT("-"), []() { return FString(TEXT("<")); }, Never, [this, M]() { return CarsOf(M) > 0; }, [this, M]() { StepCount(M, -1); })]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(32).HAlign(HAlign_Center)
 					[Words([this, M]() { return FString::FromInt(CarsOf(M)); }, []() { return Lime; }, 14)]]
@@ -397,8 +397,12 @@ TSharedRef<SWidget> SRaceSetupScreen::MakeCounts(int32 Row)
 		if (C == Columns - 1)
 		{
 			Column->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0, 8, 8, 0)
-				[Words([this]() { return FString::Printf(TEXT("total %d / %u"), Setup().CountedCars(), Setup().Cars); },
-					[this]() { return Setup().CountedCars() == int32(Setup().Cars) ? Lime : Gold; }, 13)];
+				[Words([this]()
+				{
+					const int32 Rest = Setup().RestCars();
+					return (Setup().Class == FRaceSetup::Mixed && Setup().Has(ERaceClass::Formula) ? FString::Printf(TEXT("Formula AX-26: the other %d      "), Rest) : FString())
+						+ FString::Printf(TEXT("total %d / %u"), Setup().CountedCars() + Rest, Setup().Cars);
+				}, [this]() { return Reason == RaceSetupRules::CountsDoNotAddUp ? Gold : Lime; }, 13)];
 		}
 		Box->AddSlot().FillWidth(1.f).Padding(0, 0, 10, 0)[Column];
 	}
@@ -559,7 +563,11 @@ FString SRaceSetupScreen::RunCheck()
 	Press(EKeys::Right); Press(EKeys::Right);
 	Expect(Setup().Class == FRaceSetup::Road, TEXT("class by key"));
 	Press(EKeys::Right);
-	Expect(Setup().Class == FRaceSetup::Road && !Click(TEXT("Class3")), TEXT("mixed stays dark"));
+	Expect(Setup().Class == FRaceSetup::Mixed && Reason == 0 && !Click(TEXT("Series1")), TEXT("mixed by key, never a series"));
+	Expect(Click(TEXT("LineUp2")) && Buttons.Contains(TEXT("Model21+")) && Setup().CountedCars() == 24 && Reason == 0, TEXT("both classes are counted"));
+	Expect(Click(TEXT("Mix1")) && Setup().NumModels() == FRaceSetup::GT3Models && Setup().RestCars() == 12 && Reason == 0, TEXT("Formula takes the rest of the grid"));
+	Expect(Click(TEXT("Class0")) && Setup().CountedCars() == 24 && Reason == 0, TEXT("counts are filled anew for another class"));
+	Expect(Click(TEXT("LineUp0")) && Click(TEXT("Class2")), TEXT("back to road"));
 	Expect(Click(TEXT("LineUp2")) && Setup().LineUp == FRaceSetup::ByModel && Setup().CountedCars() == 24 && Reason == 0, TEXT("own line-up starts from the usual cars"));
 	Expect(Buttons.Contains(TEXT("Model16+")), TEXT("a row for every model"));
 	Expect(GoTo(EKind::Counts, TEXT("Counts"), 0), TEXT("reach a count"));

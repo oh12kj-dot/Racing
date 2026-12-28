@@ -269,8 +269,8 @@ UProceduralMeshComponent* FRaceImpactFx::MakeRing(USceneComponent* On, const FVe
 	Ring->RegisterComponent();
 	Ring->CreateMeshSection_LinearColor(0, P, Tri, N, UV, {}, {}, false);
 	auto* Material = UMaterialInstanceDynamic::Create(Look, Ring);
-	Material->SetScalarParameterValue(TEXT("Hot"), BrakesOf(Class).Hot);
-	Material->SetScalarParameterValue(TEXT("Gain"), BrakesOf(Class).Gain);
+	Material->SetScalarParameterValue(TEXT("Hot"), BrakesOf(ClassOf(Disc.Car)).Hot);
+	Material->SetScalarParameterValue(TEXT("Gain"), BrakesOf(ClassOf(Disc.Car)).Gain);
 	Material->SetScalarParameterValue(TEXT("Caliper"), Caliper);
 	Material->SetScalarParameterValue(TEXT("Half"), Half);
 	Ring->SetMaterial(0, Material);
@@ -417,9 +417,9 @@ void FRaceImpactFx::UpdateGlow(const FSimRecording& Rec, int64 Frame)
 	double CarHeat[SimMaxCars];
 	for (double& H : CarHeat) { H = -1.0; }
 	int32 Lit = 0;
-	const FBrakeClass& Brakes = BrakesOf(Class);
 	for (FDisc& Disc : Discs)
 	{
+		const FBrakeClass& Brakes = BrakesOf(ClassOf(Disc.Car));
 		if (CarHeat[Disc.Car] < 0.0) { CarHeat[Disc.Car] = Heat(Rec, Frame, Disc.Car, bRadial ? Brakes.Cool : CoolSeconds); }
 		const double H = CarHeat[Disc.Car] * (Disc.bFront ? 1.0 : bRadial ? Brakes.RearShare : RearShare);
 		const float G = bRadial ? GlowOf(H, Brakes.From, Brakes.Span) : GlowOf(H);
@@ -451,13 +451,13 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 	if (!Batch) { return; }
 	FDraw Out;
 	Out.Eye = Eye;
-	Out.Bright = Streaks.IsValid() ? &SparksOf(Class) : nullptr;
-	const int32 SparkFor = Out.Bright ? LongSparkWindow : SparkWindow;
+	const int32 SparkFor = Streaks.IsValid() ? LongSparkWindow : SparkWindow;
 	const FSimFrame& Now = Rec.Get(Frame);
 	for (int32 C = 0; C < int32(Now.CarCount) && C < SimMaxCars && !Out.Full(); ++C)
 	{
 		if (Now.Status[C].run_state == SIM_RUN_WITHDRAWN) { continue; }
 		if (FVector::DistSquared(BodyAt(Now, C), Eye) > CullCm * CullCm) { continue; }
+		Out.Bright = Streaks.IsValid() ? &SparksOf(ClassOf(C)) : nullptr;
 
 		// Debris lives longest, so one pass over its window finds every event that still shows.
 		for (int64 E = FMath::Max<int64>(1, Frame - DebrisWindow); E <= Frame && !Out.Full(); ++E)
@@ -470,7 +470,7 @@ void FRaceImpactFx::DrawParticles(const FSimRecording& Rec, int64 Frame, const F
 			if (bSparkAge)
 			{
 				Kerb = KerbStrike(Rec.Get(E), C);
-				bBottom = Kerb == INDEX_NONE && (Out.Bright && Class == ECourseCar::Formula ? Skidding(Rec, E, C) : Bottoming(Rec, E, C));
+				bBottom = Kerb == INDEX_NONE && (Out.Bright && ClassOf(C) == ECourseCar::Formula ? Skidding(Rec, E, C) : Bottoming(Rec, E, C));
 				if (Out.Bright && Out.Bright->Kerb == 0) { Kerb = INDEX_NONE; bBottom = false; }
 			}
 			if (!bContact && Kerb == INDEX_NONE && !bBottom) { continue; }

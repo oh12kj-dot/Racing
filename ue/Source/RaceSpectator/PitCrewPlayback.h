@@ -15,14 +15,19 @@ class FPitCrewPlayback
 {
 public:
     bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops,bool bRoad=false,const FString& AssetsRoot=FString());
+    /** Before Build: crews for these cars only, and the people who stand about only with the first of two. The cars of the
+     *  other class have their own crews in Partner, which this one draws and asks along with its own. */
+    void ServeOnly(uint32 Slots,bool bWithPeople) { Served=Slots; bPeople=bWithPeople; }
+    TUniquePtr<FPitCrewPlayback> Partner;
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     bool FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car);
     bool Camera(int32 Car,FVector& Eye,FVector& Target,bool bProbe=false) const;
     bool WheelOff(int32 Car,int32 Corner) const
     {
+        if(Partner && !Serves(Car)) return Partner->WheelOff(Car,Corner);
         return Car>=0 && Car<Cars && Corner>=0 && Corner<4 && (WheelOffByCar[Car]&(1u<<Corner))!=0;
     }
-    double BodyLiftCm(int32 Car) const { return Car>=0 && Car<Cars ? BodyLift[Car] : 0.; }
+    double BodyLiftCm(int32 Car) const { return Partner && !Serves(Car) ? Partner->BodyLiftCm(Car) : Car>=0 && Car<Cars ? BodyLift[Car] : 0.; }
     double HubLiftCm(int32 Car) const { return BodyLiftCm(Car)*(5./9.); }
     void WriteReport(const FString& Path) const;
     void Stop();
@@ -36,7 +41,9 @@ private:
         uint32 RoadWheelKey[4]={};
         bool bBuilt=false;
     };
-    bool bSingleSeater=false, bFixedProbe=false, bRoadSport=false;
+    bool bSingleSeater=false, bFixedProbe=false, bRoadSport=false, bPeople=true;
+    uint32 Served=MAX_uint32; // cars by bit; for the car of a box see RaceLineup::CarOfBox
+    bool Serves(int32 Car) const { return Car>=0 && Car<Cars && (Served>>Car&1u)!=0; }
     struct FProbeWorker
     {
         FVector Pelvis,LeftFoot,RightFoot;

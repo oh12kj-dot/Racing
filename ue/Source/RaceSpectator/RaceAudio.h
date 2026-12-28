@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "CornerTable.h"
 #include "RoadSportRoster.h"
+#include "RaceLineup.h"
 #include "RaceDirector.h"
 #include "BroadcastReplay.h"
 #include "RaceVenuePA.h"
@@ -124,6 +125,10 @@ private:
     struct FAcousticWall { FVector A,B; double TopA,TopB; };
     struct FPitAcousticBay { FVector Front, Along, Lateral; float HalfWidth=0.f; };
     void ReadOptions();
+    /** One kind of engine in this race. One class: every model of it. Two: only the ones on the grid. */
+    struct FSoundModel { ERaceClass Class; int32 Model; bool operator==(const FSoundModel&) const=default; };
+    TArray<FSoundModel> Sounds;
+    void GiveEngines(const TArray<int32>& Styles);
     void LoadTyreWidth(int32 S,const FString& Assets);
     void SetupAcoustics(const FTrackGeometry& Track,const FString& Assets);
     void RefreshAcousticWalls(const FVector& Ear);
@@ -132,7 +137,9 @@ private:
     struct FVoice
     {
         float Amp=0., PanL=.7071f, PanR=.7071f, Phase=0., Rev=0., GearPhase=0., GearAmp=0.;
-        int32 Style=0;
+        int32 Style=0;                      // which of Sounds
+        int32 Model=0;                      // its model in its class
+        bool bFormula=false, bRoad=false;   // its class; neither: GT3
         float Smooth=0., Rasp=0., EdgeLow=0., Intake=0., Texture=0., TexturePos=0., KerbPhase=0., Noise=0.;
         float Load=0., PreviousLoad=0., Dop=1., Drift=0., LastCycle=0., Pulse=1., Cut=0., Spool=0.;
         float TCabinMix=0., CabinEnvelope=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
@@ -243,6 +250,9 @@ private:
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0,int32 Car2=INDEX_NONE);
     // Every wording of these cues may point at a second car, so both must be on air.
     static bool IsPairCue(ECall Kind);
+    /** Cars of two classes do not race each other: no battle, pass or comparison between them is spoken of. */
+    bool SameClass(int32 Car,int32 Other) const;
+    bool RefusePair(ECall Kind,int32 Car,int32 Other);
     static void RequiredCars(ECall Kind,int32 Car,int32 Car2,int32 TailCar,bool bSlotOnly,int32& R1,int32& R2);
     FSpeakingSubject Speaking;
     ECall RaceOpeningCue(uint32 Laps) const;
@@ -296,9 +306,10 @@ private:
     int32 CutFade=0, CutCount=0, PitRoomBlocks=0, FenceBlocks=0, GridRevBlocks=0;
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<URaceOutputWave> Stream;
-    static constexpr int32 EngineBandCapacity=5;
-    TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
-    float RoadTyreWidth[RoadSportRoster::FamilyCount]={};
+    static constexpr int32 EngineBandCapacity=5, SoundCapacity=MaxCars;
+    static_assert(SoundCapacity>=RoadSportRoster::FamilyCount);
+    TArray<float> Sine, Soft[SoundCapacity][EngineBandCapacity], Hard[SoundCapacity][EngineBandCapacity], PA[2], EngineTexture[SoundCapacity];
+    float RoadTyreWidth[SoundCapacity]={};
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; the spoken car callout is two pieces played in
@@ -672,7 +683,7 @@ private:
     bool bEnglishSubtitles=false, bJapaneseSubtitles=false;
     static constexpr int32 ReflectionSize=8192;
     TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
-    int32 RefAt=0, Solo=-1, StyleCounts[RoadSportRoster::FamilyCount]={}, StyleBlocks[RoadSportRoster::FamilyCount]={}, StyleShifts[RoadSportRoster::FamilyCount]={};
+    int32 RefAt=0, Solo=-1, StyleCounts[SoundCapacity]={}, StyleBlocks[SoundCapacity]={}, StyleShifts[SoundCapacity]={};
     TArray<int16> Block, Capture;
     TArray<int16> Surround;          // 6-channel copy of the block when 5.1 is on; Block itself stays stereo
     bool bSurround=false;
@@ -724,7 +735,7 @@ private:
     void ClearVenueSpeakers();
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
-    bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;
+    bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false; // the class of the race, the faster of two
     float FormulaPackL=0.f, FormulaPackR=0.f, FormulaPackTargetL=0.f, FormulaPackTargetR=0.f;
     float FormulaPackRpm=4800.f, FormulaPackRpmTarget=4800.f, FormulaPackPhase=0.f;
     bool bHaveListener=false,bMuted=false,bEnabled=false,bWasAudible=false,bDidPlay=false,bCaptureNoDownshift=false;

@@ -26,6 +26,9 @@ struct FTowerRow
 	bool bFocus = false;
 	int32 PosDelta = 0;  // places gained (+) or lost (-) in the last five seconds
 	bool bClose = false; // within a second of the car ahead on the same lap
+	int32 Ahead = INDEX_NONE;      // the car that Interval is measured to
+	int32 Class = INDEX_NONE;      // with two classes: ERaceClass
+	int32 ClassPos = 0;            // and the place in it
 };
 
 /** One line of the series standings. */
@@ -51,15 +54,27 @@ struct FHudModel
 	bool bTowerExpanded = false;
 	int32 ShownRow = INDEX_NONE;
 	static constexpr int32 TopRows = 10;
-	bool RowVisible(int32 I) const
+	// Two classes in the race: every row carries its class, and the tower can show one of them alone.
+	bool bTwoClasses = false;
+	int32 OnlyClass = INDEX_NONE;
+	bool RowListed(int32 I) const { return I >= 0 && I < NumRows && (OnlyClass == INDEX_NONE || Rows[I].Class == OnlyClass); }
+	// The row's place among the listed ones, from 0.
+	int32 RowRank(int32 I) const { return OnlyClass == INDEX_NONE ? I : Rows[I].ClassPos - 1; }
+	bool RankVisible(int32 Rank) const
 	{
-		return I >= 0 && I < NumRows
-			&& (bTowerExpanded || I < TopRows || (ShownRow >= 0 && FMath::Abs(I - ShownRow) <= 1));
+		return bTowerExpanded || Rank < TopRows || (RowListed(ShownRow) && FMath::Abs(Rank - RowRank(ShownRow)) <= 1);
 	}
+	bool RowVisible(int32 I) const { return RowListed(I) && RankVisible(RowRank(I)); }
 	// True on the first row of the window below the top ten when cars are left out above it.
 	bool GapAbove(int32 I) const
 	{
-		return !bTowerExpanded && I > TopRows && RowVisible(I) && !RowVisible(I - 1);
+		return !bTowerExpanded && RowVisible(I) && RowRank(I) > TopRows && !RankVisible(RowRank(I) - 1);
+	}
+	int32 NumListed() const
+	{
+		int32 N = 0;
+		for (int32 I = 0; I < NumRows; ++I) { N += RowListed(I); }
+		return N;
 	}
 
 	// The series standings, before and after a race; an empty title hides them.
@@ -129,6 +144,7 @@ struct FHudActions
 	TFunction<void()> ToggleHelp;
 	TFunction<void()> ToggleBoard;
 	TFunction<void()> ToggleTower; // compact / all cars
+	TFunction<void()> NextClass;   // both classes / one / the other
     TFunction<void()> ToggleSettings;
     TFunction<void()> OpenStartMenu;
 	TFunction<void(FIntPoint, bool)> DisplayResolution;
@@ -181,6 +197,9 @@ public:
 
 private:
 	TSharedRef<SWidget> MakeTower();
+	TAttribute<EVisibility> TwoClasses() const;
+	TSharedRef<SWidget> MakeClassChip(int32 Row);
+	TSharedRef<SWidget> MakeClassBar();
 	TSharedRef<SWidget> MakeBar();
 	TSharedRef<SWidget> MakeHelp();
 	TSharedRef<SWidget> MakeStandings();

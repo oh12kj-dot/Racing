@@ -60,6 +60,7 @@ public:
 	FString CountDust();
 	uint64 PoseHash() const;
 	bool PreparePitCrew(const FString& PitJson);
+	bool BuildPitCrew(FPitCrewPlayback& Crew, ERaceClass Class, const FString& PitJson);
 	void ShowOnlyCar(int32 Slot);
 
 	FBrakeLockSmoke BrakeLockSmoke;

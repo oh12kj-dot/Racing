@@ -172,7 +172,7 @@ void FRaceCabinView::RestInCabin()
 /** The head moves with the car (GT3 only). */
 void FRaceCabinView::FollowCabinMotion(int32 Car)
 {
-    if(Host.Run.bFormulaRace || Host.Run.bRoadRace || !Host.Playback.Recording || CabinMotionStrength<=.001f) return;
+    if(Host.Run.ClassOf(Car)!=ERaceClass::GT3 || !Host.Playback.Recording || CabinMotionStrength<=.001f) return;
     CabinMotionNow=Host.Field.GT3Cockpit.PassengerMotion(*Host.Playback.Recording,Host.Playback.PlaySeconds,Car,CabinMotionAngle)*CabinMotionStrength;
     CabinMotionAngle=CabinMotionAngle*CabinMotionStrength;
 }
