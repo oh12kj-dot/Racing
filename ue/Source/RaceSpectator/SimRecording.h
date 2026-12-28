@@ -7,6 +7,8 @@ THIRD_PARTY_INCLUDES_START
 #include "sim_ffi.h"
 THIRD_PARTY_INCLUDES_END
 
+#include "RacePenaltyTimeline.h"
+
 /** Upper bound on cars per frame (sim-race grid is 24). */
 constexpr int32 SimMaxCars = 24;
 /** Simulation tick rate: one recorded frame per `sim_race_step(race, 1)` (SIM_DT = 1/60 s). */
@@ -95,11 +97,25 @@ public:
 	/** Writer only. Returns the slot for the next frame, or nullptr when full. Not visible to readers until Publish(). */
 	FSimFrame* BeginAppend();
 	/** Writer only. Makes the frame returned by the last BeginAppend() visible. */
-	void Publish();
+	bool Publish();
+
+    /** Writer setup only, before frame 0. OFF retains the original fixed path. */
+    bool EnablePenaltyRecording(uint32 Cars);
+    /** Writer preflight BEFORE sim_race_step (and before frame 0). No publication on failure. */
+    bool ReservePenaltyFrame(RacePenalty::Reservation Bound);
+    /** Cancel an unadvanced preflight, e.g. a failed sim step. */
+    void CancelPenaltyFrame();
+    /** After the step, reduce exactly the newly observed data into the pending frame. */
+    bool RecordPenaltyFrame(FSimFrame& Frame,const SimIncidentView* Views,size_t NumViews,const SimPenaltyEvent* Penalties,size_t NumPenalties,const SimPenaltyStatus& Status,const SimOfficialRow* Official,size_t NumOfficial);
+    /** Read only through an already acquired frame cursor; no query to the live simulation. */
+    const RacePenalty::Timeline* PenaltyTimeline() const {return bPenaltyEnabled.load(std::memory_order_acquire)?PenaltyState:nullptr;}
+    bool PenaltyRecordingFailed() const {return bPenaltyFailed.load(std::memory_order_acquire);}
+    /** Cursor of that exact frame, available only after the matching frame release-store. */
+    const RacePenalty::Cursor* GetPenaltyCursor(int64 Index) const;
 
 	/** Any thread. Number of frames that are complete and safe to read. */
 	int64 NumPublished() const { return Published.load(std::memory_order_acquire); }
-	int64 MaxFrames() const { return Capacity; }
+	int64 MaxFrames() const { return FMath::Max(Capacity,ExtendedCapacity.load(std::memory_order_acquire)); }
 
 	/** Any thread. Index must be < NumPublished(). */
 	const FSimFrame& Get(int64 Index) const;
@@ -109,4 +125,13 @@ private:
 	int64 Written = 0; // writer-private
 	TArray<FSimFrame*> Chunks; // sized once; entries written by the writer before the count that covers them is published
 	std::atomic<int64> Published{0};
+    // Allocated only for opt-in new ABI races; pointer lifetimes equal Recording.
+    RacePenalty::ChunkStore<FSimFrame,FramesPerChunk>* ExtendedFrames=nullptr;
+    RacePenalty::ChunkStore<RacePenalty::Cursor,FramesPerChunk>* PenaltyCursors=nullptr;
+    RacePenalty::Timeline* PenaltyState=nullptr;
+    std::atomic<bool> bPenaltyEnabled{false}, bPenaltyFailed{false};
+    std::atomic<int64> ExtendedCapacity{0};
+    bool bPenaltyReserved=false;
+    FSimFrame* PendingPenaltyFrame=nullptr;
+    RacePenalty::Cursor PendingCursor{};
 };

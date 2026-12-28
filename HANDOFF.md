@@ -1,3 +1,7 @@
+## 接触とペナルティ 第4段 非重複基盤（21:11 KJ承認）
+
+非重複のみの実装許可で、新規 RacePenaltyTimeline.h / RacePenaltyAbi.h / standalone fixture と SimRecording.h/.cpp のON専用拡張を実装。OFF frameサイズを保持、時系列cursor・容量前予約・再試行・旧参照固定、実CSV80view/3警告/8確定の再生テストPASS、独立再監査APPROVED WITH NOTES。共有personality/F1のHUD/Startup/SimWorkerとRust FFI/sessionは未編集。Rust post-step Vec確保とofficial statusの無割当対策、worker/UI/旧DLL・画面確認は接続前の必須TODO、製品Stage4未完。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。依存解消と追加承認前に共有部・master/push/配布・第5段を進めない。
+
 ## 接触とペナルティ 第3段：KJ判定確認待ち (2026-12-28)
 
 20:26のKJ承認で審判/公式結果/FFIを追加。現master `a2289e55` を作業枝に merge `096808d8`（snapshot incident ONは明示fail-closed、OFFの従来wireを保持）。独立監査 APPROVED WITH NOTES、最終関連純粋12件、FFI1件、snapshot拒否1件合格。既存CSV4本再裁定、GT3 seed42短走1本の実判定/その再裁定/前段CSV再裁定が完全一致。重複除く24裁定、警告4、無処分20、5/10秒0、既定値変更なし。判定一覧 `target/penalty-20261228/rulings/KJ-stage3-review.md` / `.csv`、[第3段報告](docs/penalty/2026-12-28/03-rulings-report.md)。全seed・固定7digests等は未確認。KJの判定一覧確認で必ず停止する契約のため第4段/本体merge/push/配布は禁止、承認を待つ。
