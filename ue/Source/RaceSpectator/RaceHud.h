@@ -52,6 +52,7 @@ struct FHudModel
     FRaceSubtitleText Subtitle;
     FRaceSubtitleText PenaltyBanner, PenaltyReplaySubtitle;
     bool bShowPenaltyColumn=false;
+    FString PenaltyColumnTitle;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
 	// The compact tower shows the top ten and the cars around the one on screen.

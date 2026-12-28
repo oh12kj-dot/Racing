@@ -67,6 +67,8 @@ SIMAPP_SWITCH(bNoInstantReplay, "SimAppNoInstantReplay", Product, "2026-12-12", 
 SIMAPP_SWITCH(bNoPip, "SimAppNoPip", Product, "2026-12-13", "", "子画面（バトル・ピット）を切る")
 SIMAPP_SWITCH(bNoRaceAudio, "SimAppNoRaceAudio", Product, "2026-12-12", "", "レース音を全部切る")
 SIMAPP_SWITCH(bNoRearView, "SimAppNoRearView", Product, "2026-12-12", "", "運転席のバックミラー映像を切る")
+SIMAPP_SWITCH(bPenalties, "SimAppPenalties", Product, "2026-12-28", "", "接触記録・審判・公式結果を有効にする（既定は切、ABI9のレース構成による観戦のみ）")
+SIMAPP_SWITCH(bNoPenalties, "SimAppNoPenalties", Off, "2026-12-28", "", "SimAppPenalties使用時に審議・警告・秒加算の表示と実況だけを隠す（記録・公式順位・得点は維持）")
 SIMAPP_SWITCH(bPersona, "SimAppPersona", Product, "2026-12-28", "", "ドライバーの個性を走りに入れて、型の名前を出す")
 SIMAPP_SWITCH(bNoPersona, "SimAppNoPersona", Off, "2026-12-28", "", "個性の型の名前を出さない（走りは変えない）")
 SIMAPP_SWITCH(bNoRoster, "SimAppNoRoster", Product, "2026-12-13", "", "選手名を使わず車番だけにする")

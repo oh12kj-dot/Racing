@@ -30,9 +30,9 @@ inline void Reason(uint32 rule,bool accumulated,const TCHAR*& En,const TCHAR*& J
 inline void Fill(FHudModel& M,const FSimRecording* Recording,int64 Frame,bool bDisplay,
                  bool en,bool ja,bool bReplayInvestigation,bool bWorkerOfficialComplete)
 {
+    if (M.bShowPenaltyColumn) for (auto& Row:M.Rows) {Row.Penalty.Reset();Row.OriginalResult.Reset();}
     M.bShowPenaltyColumn=false;
-    M.PenaltyBanner={};M.PenaltyReplaySubtitle={};
-    for (auto& Row:M.Rows) {Row.Penalty.Reset();Row.OriginalResult.Reset();}
+    M.PenaltyColumnTitle.Reset();M.PenaltyBanner={};M.PenaltyReplaySubtitle={};
     if (!Recording || Frame<0 || Frame>=Recording->NumPublished()) return;
     const auto* Timeline=Recording->PenaltyTimeline();
     const auto* Cursor=Recording->GetPenaltyCursor(Frame);
@@ -43,7 +43,12 @@ inline void Fill(FHudModel& M,const FSimRecording* Recording,int64 Frame,bool bD
     // Official standings are shown even if the optional marks are hidden.
     // Never sort on the live track; use validated official rows only when Final.
     const bool bSealed=RacePenalty::CanSealOfficial(State,bWorkerOfficialComplete,Frame,Recording->NumPublished());
-    if (!bSealed && M.Header==TEXT("FINAL RESULT")) M.Header=Words(en||!ja,ja,TEXT("RESULT PENDING"),TEXT("結果確認中"));
+    if (!bSealed && M.Header==TEXT("FINAL RESULT"))
+    {
+        M.Header=Words(en||!ja,ja,TEXT("RESULT PENDING"),TEXT("結果確認中"));
+        for(int32 i=0;i<M.NumRows;++i) if(M.Rows[i].Gap==TEXT("WINNER")) M.Rows[i].Gap.Reset();
+        if(M.RacePhase.Contains(TEXT("FINAL RESULT"))) M.RacePhase=M.Header;
+    }
     if (bSealed && State->CarCount==uint32(M.NumRows))
     {
         for (uint32 i=0;i<State->CarCount;++i)
@@ -71,13 +76,14 @@ inline void Fill(FHudModel& M,const FSimRecording* Recording,int64 Frame,bool bD
     }
     if (!bDisplay) return;
     M.bShowPenaltyColumn=true;
+    M.PenaltyColumnTitle=Words(en||!ja,ja,TEXT("PENALTY"),TEXT("審判"));
     for (int32 i=0;i<M.NumRows;++i)
     {
         auto& Row=M.Rows[i];if (Row.Car<0) continue;
         const auto Marks=RacePenalty::MarksAt(*State,uint32(Row.Car),VideoFrame.SimTick);
         if (Marks.Seconds) Row.Penalty=FString::Printf(TEXT("+%us"),Marks.Seconds);
-        if (Marks.Investigation) {if(!Row.Penalty.IsEmpty())Row.Penalty+=TEXT(" ");Row.Penalty+=Words(en,ja,TEXT("INV"),TEXT("審議"));}
-        else if (Marks.WarningVisible){if(!Row.Penalty.IsEmpty())Row.Penalty+=TEXT(" ");Row.Penalty+=Words(en,ja,TEXT("WARN"),TEXT("警告"));}
+        if (Marks.Investigation) {if(!Row.Penalty.IsEmpty())Row.Penalty+=TEXT(" ");Row.Penalty+=Words(en||!ja,ja,TEXT("INV"),TEXT("審議"));}
+        else if (Marks.WarningVisible){if(!Row.Penalty.IsEmpty())Row.Penalty+=TEXT(" ");Row.Penalty+=Words(en||!ja,ja,TEXT("WARN"),TEXT("警告"));}
     }
     if (const auto* Timed=Timeline->BannerAt(*Cursor,VideoFrame.SimTick))
     {

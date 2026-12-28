@@ -1,3 +1,7 @@
+## 接触とペナルティ 第4段 全ソース配線（2026-12-28 22:16 KJ承認）
+
+専用枝に限り残るF1重複4箇所のStartup/HUD/option/docsを接続。既定OFFの -SimAppPenalties（ABI9構成観戦のみ）、NoPenalties表示のみ、個性同時ON、時系列HUD/Replayと正常終了seal公式順位/シリーズ点、容量不足・結果未確定。UE5.8既存PCH読み取りだけの /Zs 実9翻訳単位PASS、映像時刻統一2対象・文言修正1対象PASS、standalone launch境界・実CSV80/3/8と生成option表221/0 PASS。独立監査APPROVED WITH NOTES。F1 5cd26421 / DefaultEngine.ini dirty不変、master/origin cfa4851c不変、push/配布なし。第4段ソース完成、実機のUEリンク/起動・EN/JP画像/seek/HUD負荷と後段公式全7digestsは未確認。Stage5実況未着手。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。
+
 ## 接触とペナルティ 第4段 個性統合後の非F1接続（2026-12-28 21:57 KJ承認）
 
 master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9で合体。suffix直copy、無割当status/固定公式行、同一solver観測の保持、snapshot incident拒否維持。workerのstep前容量予約/停止、公式終了seal、実接触note/replay、シリーズ公式点、HUD独立formatter/受け皿まで実装。F1枝のRaceStartup・RaceHudDesk・SimAppOptionTable・docsの4重複は未接続/未編集。合体FFI1件、wrench+persona parity1件、snapshot2件、MSVC suffix/seek/遅延閾値/正常sealと実CSV80/3/8 PASS。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。実UE build・画像・seek・負荷、旧DLL起動、7product digest、全周比較は未確認。Stage4製品完了ではない。依存解消・承認までmaster/push/配布・第5段禁止。

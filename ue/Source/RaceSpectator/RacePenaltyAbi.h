@@ -34,6 +34,15 @@ struct Api
     bool Complete()const{return Create&&Incidents&&Views&&IncidentStatus&&Penalties&&Official&&PenaltyStatus;}
 };
 
+// Selecting the new path is explicit; missing symbols must never silently
+// turn a requested steward race into an unpenalized race.
+enum class LaunchDecision{Legacy,Enabled,Unsupported,Incompatible};
+inline LaunchDecision DecideLaunch(Api::Mode mode,bool requested,bool setupSpectator){
+    if(mode==Api::Mode::Incompatible)return LaunchDecision::Incompatible;
+    if(!requested)return LaunchDecision::Legacy;
+    return mode==Api::Mode::Ready&&setupSpectator?LaunchDecision::Enabled:LaunchDecision::Unsupported;
+}
+
 template<class T> class PrefixBuffer
 {
     T* Data=nullptr; size_t Allocated=0;

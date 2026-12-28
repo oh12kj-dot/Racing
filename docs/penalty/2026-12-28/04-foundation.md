@@ -42,3 +42,16 @@ KJが「個性を統合・push後、ペナルティ接続」を承認。master/o
 - 既存Stage2重点6/6とStage3実GT3/三者CSVは過去証拠として保持、合体ABI9の全7product digest・全周・正式+1%中央値などは新たに測っていない。製品版Stage4の完了・配布は宣言しない。
 
 片付け: 今回作成のstandalone EXE 346112 bytes、OBJ 695583 bytesのみ削除、計1041695 bytes。fixture-abi9.log・以前のCSV/報告・共有キャッシュは保持。no UBT/no desktop/no push。
+
+## 22:16 KJ承認後の残る接続（第4段ソース完成、製品実機ゲート未確認）
+
+KJが「推奨：専用ブランチで残りも進める」を選択。前段 d923cddd cleanから、F1との重複4箇所 RaceStartup.cpp/RaceHudDesk.cpp/SimAppOptionTable.inl/docs/simapp-options.md を専用枝に限り接続した。F1枝は作業前後5cd26421、DefaultEngine.ini未コミットもそのまま。master/origin cfa4851c 一致、他枝には書込みなし。後でF1を取り込む時、この4箇所と各独自変更を両方保持すること。
+
+- 起動: `-SimAppPenalties` 明示ONのみ新録画・審判（既定OFF）、レース構成の観戦（開始メニューまたは `-SimAppRaceSetup=`）に限定。ABI7/8は通常の従来動作、要求ONで未対応ABI/garage/test drive/旧式setupなら明示拒否。ABI9の部分exportは要求OFFでも不適合としてfail-closed。同時personality要求は旧lineupと同じseed/設定/型の完全exportが必須、失敗時は個性を勝手に落とさない。ONは既存FieldFinish tailと審議の正常sealまで継続。
+- `-SimAppNoPenalties` は画面表示のみ隠して記録・正式順位・シリーズ得点は残す。第5段の審議/決定音声は未実装で、その接続時に必ず同flagで抑制する。生成option表（221件、2設定画面項目、0 mistakes）更新・--check PASS。
+- HUD: 実表示のUpdateHudからタイムラインのFillを呼び、英/日字幕の設定を渡す。通常の順位/車両テレメトリはもともとのlive frame、リプレイ中のペナルティ印・帯・審議字幕は映像時刻のcursor（BroadcastPictureFrameを実映像と共用）に限る。両方の時刻の差による未来漏えい防止を優先。TV画面で分かりやすいかは実機未確認。正式順位/元ゴール順/秒加算・シリーズ得点/正式勝者は正常seal最終公開frameのみ。一時Final・過去frameにRESULT PENDING、WINNERラベルを抑制。固定幅Penalty欄と見出しを揃え、元の結果行を必要な時だけ出す。OFFは従来幅と経路を保持。会場画面は本来の1Hz撮影時刻に従い、取れた公式frameだけ正式順位を表示する。capacity待ちの先頭未公開またはlive edgeでは「RECORDING CAPACITY - RESULTS PENDING／録画容量不足・結果未確定」を明示、同tickで待つ。HUD非表示/画面の小さい時の視認性・実待機動作は実機未確認。
+- 実ヘッダ/実cppの構文: UE5.8既存のpersonality側RSPとEngine/生成ヘッダ/PCHを読み取りのみ利用した。専用枝target/penalty-20261228/stage4-pure/check-ue-syntax.pyでrelative includeをEngine/Source絶対へ、project includeを自枝へ置換、外部PCHは /Yu /Fp 読み取りのみ、出力Fo/Fd/log/depを除いて /Zs /errorReport:none、TEMP/TMP/cwdは専用枝内部、応答ファイルは毎回削除。CL exit0: RaceHudDesk、RaceStartup、RaceHud、SimWorker、SimRecording、RaceIncidentLog、RaceReplayDesk、BroadcastReplay、RaceSeriesDesk 計9/9。共通時刻関数へ統一後、RaceHudDesk/RaceReplayDeskの2件再check PASS。容量文言変更後RaceHudDeskだけ再check PASS。*.syntax.logを保存。**UBT・リンク・パッケージ・実機起動・画面視認は行っていない**。
+- C++ standalone: ABI7/8/9/部分symbolに加えてLaunchDecision6境界（既定OFF、旧ABIの明示ON不可、ABI9対応setup ONだけ、非対応setup拒否、部分ABI常時拒否）。既存時間/seek/遅延threshold/normal seal・GT3実CSV80/3/8 PASS。fixture-final-launch.log。以前の合体FFI/physics parity/snapshot2件・実CSVの証拠は再利用。追加全周や全7product digest再走なし。
+- 最終独立監査 APPROVED WITH NOTES（ソース接続、表示/時刻境界、NoPenalties、容量待ちの未確定文言まで反映）。第4段ソース実装・対象構文/純粋fixture終了、ただし元段末の実機確認は未実施：UEビルド/リンク、ABI7/8実起動、ABI9表示/ON-OFF実動作、実レースの確認、EN/JP/同時字幕画像、seekのスクリーンと文字重なり・サイズ、5/10秒のUI fixture、HUD p95 +0.1ms（replay view逆走査とタイムライン表示）、最終7 digest ON/OFF・正式perfは後段。5/10秒の実裁定0なので実seedを作為変更しない。KJに実機ゲートの方法/承認を求め、Stage5音声はまだ行わない。master/push/配布なし。
+
+片付け: 自作standalone fixture EXE 346112 bytes/OBJ 695790 bytes、合計1041902 bytes解放。syntax RSP各回自動削除（object出力なし）、試験ログ・再現スクリプト・既存測定は保持。

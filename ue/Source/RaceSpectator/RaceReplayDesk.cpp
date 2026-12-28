@@ -176,7 +176,7 @@ bool FRaceReplayDesk::ShownContactInvestigation() const
     if (!Timeline || Recording.NumPublished()==0) return false;
     // Use the replay picture, not the current live clock. Thresholds/decisions
     // after this picture do not appear in its subtitle, including rewind.
-    const int64 Frame=FMath::Clamp<int64>(FMath::FloorToInt64(Clip->Video*SimFrameHz),0,Recording.NumPublished()-1);
+    const int64 Frame=BroadcastPictureFrame(Clip->Video,SimFrameHz,Recording.NumPublished());
     const auto* Cursor=Recording.GetPenaltyCursor(Frame);
     return Cursor && Timeline->InvestigationAt(*Cursor,Clip->IncidentId,Recording.Get(Frame).SimTick);
 }

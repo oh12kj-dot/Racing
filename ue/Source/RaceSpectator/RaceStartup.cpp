@@ -428,7 +428,7 @@ bool FRaceStartup::LoadSimulation()
 		return false;
 	}
 	const uint32 Abi = sim_ffi_abi_version();
-	// ABI 7 is the immediate pre-personality ABI, with all existing race/setup exports.
+	// ABI7 is legacy, ABI8 is persona-only, and ABI9 adds combined steward capture.
 	if (!RacePersonaPolicy::AcceptAbi(Abi, SIM_FFI_ABI_VERSION))
 	{
 		Host.Fail(FString::Printf(TEXT("%s is of another version (%u, not %u)"), *SimLibrary::Path(), sim_ffi_abi_version(), SIM_FFI_ABI_VERSION), 3);
@@ -449,8 +449,25 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     Inputs.bWet = Host.Run.bRaceRain;
     Inputs.bStopAtFieldFinish = (Host.Run.RunSeconds <= 0.0 && !Host.Run.bScripted) ||
 		FSimAppOptions::Get().bStopAtFinish;
-	if (!(Host.Setup.InUse() ? FillFromSetup(Plan, Inputs) : FillFromOptions(Plan, Inputs))) return false;
-	Host.Run.TotalLaps = Plan.Laps;
+    if (!(Host.Setup.InUse() ? FillFromSetup(Plan, Inputs) : FillFromOptions(Plan, Inputs))) return false;
+    const auto Mode=Inputs.PenaltyApi.Load(sim_ffi_abi_version(),[this](const char* Name)->void* {
+        return FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,UTF8_TO_TCHAR(Name));
+    });
+    const auto Decision=RacePenalty::DecideLaunch(Mode,FSimAppOptions::Get().bPenalties,
+        Inputs.bFromSetup && !Inputs.bPlayerDrive && !Host.Run.bGarage);
+    if (Decision==RacePenalty::LaunchDecision::Incompatible)
+    {
+        Host.Fail(TEXT("Incompatible steward exports in simulation DLL (ABI9 required in full)"),3);
+        return false;
+    }
+    if (Decision==RacePenalty::LaunchDecision::Unsupported)
+    {
+        Host.Fail(TEXT("SimAppPenalties requires an ABI9 DLL and a configured spectator race (menu or -SimAppRaceSetup=; no garage/test drive)"),3);
+        return false;
+    }
+    Inputs.bPenaltyRecording=Decision==RacePenalty::LaunchDecision::Enabled;
+    if (Inputs.bPenaltyRecording) Inputs.bStopAtFieldFinish=true;
+    Host.Run.TotalLaps = Plan.Laps;
 	return true;
 }
 
@@ -599,6 +616,11 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     Inputs.bPersona = bRequested && Inputs.PersonaApi.Ready();
     if (bRequested && !Inputs.bPersona)
     {
+        if (Inputs.bPenaltyRecording)
+        {
+            Host.Fail(TEXT("Combined steward/personality mode lacks the complete personality exports"),3);
+            return false;
+        }
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP personality exports unavailable: using the original lineup and driving"));
     }
     const uint64 RosterSeed = Host.SeriesDesk.BeginSeriesRace(Inputs.bPersona);

@@ -137,6 +137,12 @@ static void AbiTest(){
     Api api;assert(api.Load(7,Resolve)==Api::Mode::Legacy&&!api.Complete());assert(api.Load(6,Resolve)==Api::Mode::Incompatible);
     assert(api.Load(9,[](const char* n){return std::strcmp(n,"sim_race_penalty_status")==0?nullptr:Resolve(n);})==Api::Mode::Incompatible);
     assert(api.Load(8,Resolve)==Api::Mode::Legacy);assert(api.Load(9,Resolve)==Api::Mode::Ready&&api.Complete());
+    assert(DecideLaunch(Api::Mode::Legacy,false,true)==LaunchDecision::Legacy);
+    assert(DecideLaunch(Api::Mode::Legacy,true,true)==LaunchDecision::Unsupported);
+    assert(DecideLaunch(Api::Mode::Ready,false,true)==LaunchDecision::Legacy);
+    assert(DecideLaunch(Api::Mode::Ready,true,false)==LaunchDecision::Unsupported);
+    assert(DecideLaunch(Api::Mode::Ready,true,true)==LaunchDecision::Enabled);
+    assert(DecideLaunch(Api::Mode::Incompatible,false,true)==LaunchDecision::Incompatible);
     mock_incident.capture=1;mock_penalty.status=Pending;const SimRace* race=reinterpret_cast<const SimRace*>(&mock_penalty);
     Readback read(api,2);Reservation r{};Timeline timeline(2);assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));Readback::Batch b{};assert(read.ReadAfter(race,b));Cursor c{};assert(timeline.Record(0,b.Views,b.NumViews,b.Penalties,b.NumPenalties,b.Status,b.Official,b.NumOfficial,c));assert(read.Commit());timeline.Publish();
     assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));auto e=Event(1,0);mock_views[0]={0,Open,e};mock_incident.views=1;mock_incident.pending_contacts=1;mock_penalty.pending_contacts=1;

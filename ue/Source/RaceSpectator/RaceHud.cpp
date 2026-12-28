@@ -48,6 +48,7 @@ namespace
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
 	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 72.f, 57.f};
 	constexpr float LastLapGutter = 14.f;
+    constexpr float PenaltyW=100.f;
 	constexpr float ClassW = 30.f; // the place in the class, only in a race of two classes
 	constexpr float NameW = 122.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
 
@@ -527,6 +528,12 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 11)]
+            + SHorizontalBox::Slot().AutoWidth()
+            [
+                SNew(SBox).WidthOverride(PenaltyW)
+                .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+                [SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Dim).Text_Lambda([M=Model](){return FText::FromString(M->PenaltyColumnTitle);})]
+            ]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 11)];
@@ -646,14 +653,15 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			]
             + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
             [
-                SNew(SBox).WidthOverride(84.f)
+                SNew(SBox).WidthOverride(PenaltyW)
                 .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
                 [
                     SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight()
-                    [SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(FLinearColor(1.f,.73f,.25f)).Text(Field(&FTowerRow::Penalty))]
+                    [SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(FLinearColor(1.f,.73f,.25f)).Text(Field(&FTowerRow::Penalty)).WrapTextAt(PenaltyW)]
                     + SVerticalBox::Slot().AutoHeight()
-                    [SNew(STextBlock).Font(Font(10)).ColorAndOpacity(TextColor).Text(Field(&FTowerRow::OriginalResult))]
+                    [SNew(STextBlock).Font(Font(10)).ColorAndOpacity(TextColor).Text(Field(&FTowerRow::OriginalResult))
+                        .Visibility_Lambda([M=Model,I](){return M->Rows[I].OriginalResult.IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;})]
                 ]
             ]
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]

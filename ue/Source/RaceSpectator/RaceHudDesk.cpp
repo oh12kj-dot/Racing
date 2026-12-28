@@ -1,4 +1,5 @@
 #include "RaceHudDesk.h"
+#include "RacePenaltyPresentation.h"
 #include "Algo/StableSort.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
@@ -280,8 +281,12 @@ void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)
 	const int64 FrameIdx = FMath::Clamp<int64>(Second * SimFrameHz, 0, Published - 1);
 	const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
 	FHudModel Tower;
-	const int32 Rows = FillTower(FrameIdx, Tower);
-	const bool bGreen = F.GreenTick != TNumericLimits<uint64>::Max() && F.SimTick >= F.GreenTick;
+    const int32 Rows = FillTower(FrameIdx, Tower);
+    Tower.NumRows=Rows;
+    if (Host.Playback.Recording->PenaltyTimeline())
+        RacePenaltyPresentation::Fill(Tower,Host.Playback.Recording.Get(),FrameIdx,false,true,false,false,
+            Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete());
+    const bool bGreen = F.GreenTick != TNumericLimits<uint64>::Max() && F.SimTick >= F.GreenTick;
 	FVenueScreenModel Picture;
 	Picture.Header = bGreen ? Tower.Header : FString(TEXT("STARTING GRID"));
 	for (int32 I = 0; I < Rows && I < FVenueScreenModel::MaxRows; ++I)
@@ -336,10 +341,11 @@ void FRaceHudDesk::UpdateHud()
 		M.bPanelVisible = false;
 		M.TickerText.Reset();
 		M.bMapVisible = false;
-		M.Yellow.Reset();
-		return;
-	}
-	const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
+        M.Yellow.Reset();
+        RacePenaltyPresentation::Fill(M,nullptr,-1,false,false,false,false,false);
+        return;
+    }
+    const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
 	M.Banner = F.SimTick <= Host.Playback.BannerUntilTick ? Host.Playback.BannerText : FString();
 	if (Host.Replay.InstantReplay.OnAir().IsSet()) M.Banner = ReplayBanner();
 	const bool bFinal = Host.Facts.LeaderFinishFrame >= 0 && FrameIdx >= Host.Facts.LeaderFinishFrame;
@@ -371,12 +377,24 @@ void FRaceHudDesk::UpdateHud()
 	M.TickerText.Reset();
 	FillMap(M, F);
 	FillTicker(M);
-	FillPanel(M, F, FrameIdx);
-	M.ShownRow = INDEX_NONE;
-	for (int32 I = 0; I < M.NumRows; ++I)
-	{
-		if (M.Rows[I].Car == M.MapFocusCar) { M.ShownRow = I; break; }
-	}
+    M.ShownRow=INDEX_NONE;
+    const auto& Clip=Host.Replay.InstantReplay.OnAir();
+    const bool bReplay=Clip.IsSet();
+    const int64 PenaltyFrame=bReplay?BroadcastPictureFrame(Clip->Video,SimFrameHz,Host.Playback.Recording->NumPublished()):FrameIdx;
+    const bool bShowPenalty=!FSimAppOptions::Get().bNoPenalties;
+    const bool bEnglish=Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English);
+    const bool bJapanese=Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
+    RacePenaltyPresentation::Fill(M,Host.Playback.Recording.Get(),PenaltyFrame,bShowPenalty,bEnglish,bJapanese,
+        bReplay && Host.Replay.ShownContactInvestigation(),
+        !bReplay && Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete());
+    FillPanel(M,F,FrameIdx);
+    for (int32 I=0;I<M.NumRows;++I)
+        if (M.Rows[I].Car==M.MapFocusCar) {M.ShownRow=I;break;}
+    if (!bReplay && Host.Playback.Worker && Host.Playback.Worker->IsPenaltyCapacityPending()
+        && FrameIdx>=Host.Playback.Recording->NumPublished()-1)
+    {
+        M.StateText=RacePenaltyPresentation::Words(bEnglish||!bJapanese,bJapanese,TEXT("RECORDING CAPACITY - RESULTS PENDING"),TEXT("録画容量不足・結果未確定"));
+    }
 }
 
 /** The state of the app itself: what is switched on, the clock, the seek bar. */
@@ -416,7 +434,11 @@ void FRaceHudDesk::FillControls(FHudModel& M) const
 		: Host.Playback.bPaused ? FString(TEXT("PAUSED"))
 		: Host.Playback.bWaiting ? FString(TEXT("WAITING"))
 		: M.bAtLive ? FString(TEXT("LIVE"))
-		: FString::Printf(TEXT("x%g"), Host.Playback.Speed);
+        : FString::Printf(TEXT("x%g"), Host.Playback.Speed);
+    if (Host.Playback.Worker && Host.Playback.Worker->IsPenaltyCapacityPending()
+        && Host.Playback.Recording && Host.Playback.Recording->NumPublished()==0)
+        M.StateText=RacePenaltyPresentation::Words(Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English)||!Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
+            Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),TEXT("RECORDING CAPACITY - RESULTS PENDING"),TEXT("録画容量不足・結果未確定"));
 }
 
 FString FRaceHudDesk::ReplayBanner() const
