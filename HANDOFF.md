@@ -2,7 +2,7 @@
 
 ## レースの構成の画面（2026-12-28、ブランチ `race-setup-20261227`、第4段の計算まで、push・統合・配布なし）
 - 作業ツリーは `build/wt-race-setup-20261227`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15〜17 章）、最新の報告は [07-stage4-report.md](docs/race-setup/2026-12-27/07-stage4-report.md)。
-- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は基準のうち 3 つが不合格で、**基準をどうするか KJ の決定待ち**。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）。`sim-driver` を変える前に KJ の「はい」を待つ。
+- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は、KJ が決めた新しい基準でも待ち時間とコースの外が不合格で、**KJ の決定待ち**（07 の追記）。第5段は未着手。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）。`sim-driver` を変える前に KJ の「はい」を待つ。
 - パッケージを作ると UAT が `ue/Config/DefaultEngine.ini` に `SecurityToken` の行を足す。コミットせず `git checkout -- ue/Config/DefaultEngine.ini` で戻す。
 - master の前に残る確認: 速さ（`check_budget.py`、HUD の p95、Rust の 1 ステップ）、`run_checks.py` の build・digest-s1・visual-quick（土台のパッケージの記録が無く未実行）。
 - master に入ったら、ドライバーの個性の作業にコミットを知らせる。
