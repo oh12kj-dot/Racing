@@ -273,7 +273,16 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		Wrong(RunRaceSetupSelfTest(FPaths::GetPath(Report)));
 		Setup = FRaceSetup();
 		break;
-	case 1: Picture(TEXT("menu")); break;
+	case 1:
+		if (!Host.Screen.StartMenu->RunFeatureInputCheck()) Wrong(TEXT("independent feature controls"));
+		{
+			FRaceSetupFile Saved;
+			if (Saved.Read(Report+TEXT(".json"),false)!=FRaceSetupFile::ERead::Whole
+				|| Saved.Last.DriverPersonality!=Setup.DriverPersonality || Saved.Last.Penalties!=Setup.Penalties
+				|| !Saved.Last.DriverPersonality.IsSet() || !Saved.Last.Penalties.IsSet()
+				|| Saved.Last.PersonaRequested(true) || !Saved.Last.PenaltiesRequested(false)) Wrong(TEXT("feature choices persist immediately"));
+		}
+		Picture(TEXT("menu")); break;
 	case 2:
 	{
 		const double Before = FPlatformTime::Seconds();

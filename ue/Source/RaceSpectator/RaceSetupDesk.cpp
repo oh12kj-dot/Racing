@@ -93,6 +93,19 @@ void FRaceSetupDesk::Remember()
 	Save();
 }
 
+bool FRaceSetupDesk::FeatureRequested(bool bPersonality) const
+{
+	const FSimAppOptions& Options = FSimAppOptions::Get();
+	return bPersonality ? Chosen.PersonaRequested(Options.bPersona) : Chosen.PenaltiesRequested(Options.bPenalties);
+}
+
+void FRaceSetupDesk::SetFeature(bool bPersonality, bool bOn)
+{
+	if (bPersonality) { Chosen.DriverPersonality = File.Last.DriverPersonality = bOn; }
+	else { Chosen.Penalties = File.Last.Penalties = bOn; }
+	Save();
+}
+
 void FRaceSetupDesk::Save()
 {
 	if (Path.IsEmpty()) { return; }
@@ -107,7 +120,13 @@ void FRaceSetupDesk::KeepAs(int32 Slot, const FString& Name)
 
 void FRaceSetupDesk::TakeFrom(int32 Slot)
 {
-	if (File.Slots[Slot]) { Chosen = File.Slots[Slot]->Setup; }
+	if (File.Slots[Slot])
+	{
+		const auto Persona = Chosen.DriverPersonality, Penalty = Chosen.Penalties;
+		Chosen = File.Slots[Slot]->Setup;
+		if (!Chosen.DriverPersonality.IsSet()) { Chosen.DriverPersonality = Persona; }
+		if (!Chosen.Penalties.IsSet()) { Chosen.Penalties = Penalty; }
+	}
 }
 
 void FRaceSetupDesk::Rename(int32 Slot, const FString& Name)

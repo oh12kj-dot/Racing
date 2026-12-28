@@ -363,6 +363,8 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 {
 	FRaceStartActions Actions;
 	Actions.Setup = &Host.Setup.Chosen;
+	Actions.FeatureRequested = [this](bool bPersonality) { return Host.Setup.FeatureRequested(bPersonality); };
+	Actions.SetFeature = [this](bool bPersonality, bool bOn) { if (!PendingMenuLaps) Host.Setup.SetFeature(bPersonality,bOn); };
 	Actions.Start = [this]() { StartChosen(); };
 	Actions.Garage = [this]()
 	{
@@ -549,8 +551,7 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < FMath::Min<int32>(5, GridFrame.ClassCount); ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P]),
-						Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese)));
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

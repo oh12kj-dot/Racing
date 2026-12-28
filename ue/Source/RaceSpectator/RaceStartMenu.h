@@ -13,6 +13,8 @@ struct FRaceStartActions
 	FRaceSetup* Setup = nullptr;                  // the race the menu shows and changes; it outlives the menu
 	TFunction<void()> Start;
 	TFunction<void()> Garage;                     // free 360-degree viewer for the cars of the chosen class
+	TFunction<bool(bool)> FeatureRequested;
+	TFunction<void(bool, bool)> SetFeature;
 	TFunction<void()> EditSetup;                  // the screen with every choice
 	TFunction<FString()> Notice;                  // something about the saved setup the viewer has to know
 	TFunction<void()> Exit;
@@ -68,6 +70,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, double Now, float Delta) override;
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
+	bool RunFeatureInputCheck();
 	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
 
 private:
@@ -80,9 +83,10 @@ private:
     uint32 Reason = 0;
     FString ReasonText, PitText, SummaryText;
     void Refresh();
+    TSharedRef<SWidget> MakeFeaturePanel();
     FString WarningText() const;
 
-    TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice;
+    TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice, PersonaChoice, PenaltyChoice;
     TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice, SetupChoice;
     FReply SetClass(uint32 Class);
     FReply SetLaps(uint32 Laps);

@@ -92,7 +92,7 @@ void FRaceAudio::GiveEngines(const TArray<int32>& Styles)
     }
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad,bool bPenalties)
 {
     const FSimAppOptions& Options=FSimAppOptions::Get();
     bSingleSeater=bFormula;
@@ -104,7 +104,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     SeriesBefore=nullptr; SeriesNow=nullptr; bSeriesTraced=false;
     if(!Owner || !bEnabled)
     {
-        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed);
+        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed,bPenalties);
         return;
     }
     Geometry=Track.Stations.Num()>1 ? &Track : nullptr;
@@ -152,7 +152,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadSettings();
     bReferenceCabinContacts=Options.bAudioReferenceCabinContacts;
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
-    LoadVoiceCast(Assets,RaceSeed);
+    LoadVoiceCast(Assets,RaceSeed,bPenalties);
     LatestSpeechFrame=-1;
     ResetRadioFactHistory();
 

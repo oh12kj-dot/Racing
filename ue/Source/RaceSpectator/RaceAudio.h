@@ -68,7 +68,7 @@ public:
     void DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& Lock) const;
     void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story);
     void TraceHitch(int64 Frame,int32 Span);
-    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false,bool bPenalties=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
@@ -242,7 +242,7 @@ private:
     static bool CombinesLines(int32 Cue);
     int32 CrewFor(int32 Cue) const;
     bool HasCue(ECall Kind,uint8 Mask) const;
-    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
+    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties);
     uint8 RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const;
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;

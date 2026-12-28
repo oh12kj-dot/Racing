@@ -453,7 +453,7 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     const auto Mode=Inputs.PenaltyApi.Load(sim_ffi_abi_version(),[this](const char* Name)->void* {
         return FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,UTF8_TO_TCHAR(Name));
     });
-    const bool bRequested=RacePenalty::RequestedForRace(FSimAppOptions::Get().bPenalties,
+    const bool bRequested=RacePenalty::RequestedForRace(Inputs.bFromSetup ? Host.Setup.FeatureRequested(false) : FSimAppOptions::Get().bPenalties,
         Host.Run.bGarage,Inputs.bPlayerDrive);
     const auto Decision=RacePenalty::DecideLaunch(Mode,bRequested,
         Inputs.bFromSetup && !Inputs.bPlayerDrive && !Host.Run.bGarage);
@@ -468,6 +468,7 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
         return false;
     }
     Inputs.bPenaltyRecording=Decision==RacePenalty::LaunchDecision::Enabled;
+    Host.Run.bRacePenalties=Inputs.bPenaltyRecording;
     if (Inputs.bPenaltyRecording) Inputs.bStopAtFieldFinish=true;
     Host.Run.TotalLaps = Plan.Laps;
 	return true;
@@ -614,9 +615,10 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
     Inputs.PersonaApi = FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle);
-    const bool bRequested = RacePenalty::RequestedForRace(FSimAppOptions::Get().bPersona,
+    const bool bRequested = RacePenalty::RequestedForRace(Inputs.bFromSetup ? Host.Setup.FeatureRequested(true) : FSimAppOptions::Get().bPersona,
         Host.Run.bGarage, Inputs.bPlayerDrive);
     Inputs.bPersona = bRequested && Inputs.PersonaApi.Ready();
+    Host.Run.bRacePersona = Inputs.bPersona;
     if (bRequested && !Inputs.bPersona)
     {
         if (Inputs.bPenaltyRecording)
@@ -658,7 +660,7 @@ void FRaceStartup::StartRaceAudio()
         const ERaceClass Class=Host.Run.ClassOf(C);
         SoundStyles.Add(Class==ERaceClass::Road ? RoadSportRoster::FamilyBySlot(C) : Class==ERaceClass::Formula ? (C/2)%5 : Host.Field.GT3Cockpit.BodyStyle(C));
     }
-    Host.RaceAudio.Init(&Host,Host.Venue.Track,SimAssetsDir(),SoundStyles,Host.Run.Seed,Host.Run.bFormulaRace,Host.Run.bRoadRace);
+    Host.RaceAudio.Init(&Host,Host.Venue.Track,SimAssetsDir(),SoundStyles,Host.Run.Seed,Host.Run.bFormulaRace,Host.Run.bRoadRace,Host.Run.bRacePenalties);
     Host.RaceAudio.SetRaceFormat(Host.Run.TotalLaps,!Host.Run.bPitStops,Host.Run.bMustStop);
     Host.Facts.PitComparison.Reset();
     Host.Facts.PitCompareView={};
@@ -706,6 +708,8 @@ void FRaceStartup::SaveLastRaceSetup(const FRacePlan& Plan) const
             // The value is a whole file for -SimAppRaceSetup=.
             FRaceSetup Again = Host.Setup.Chosen;
             Again.Seed = Host.Run.Seed;
+            Again.DriverPersonality = Host.Run.bRacePersona;
+            Again.Penalties = Host.Run.bRacePenalties;
             Reproduction += TEXT("setup=") + FRaceSetupFile::OneLine(Again) + TEXT("\n");
         }
         if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))

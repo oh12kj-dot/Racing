@@ -212,6 +212,36 @@ namespace
     }
 }
 
+namespace
+{
+    TSharedRef<SButton> FeatureToggle(const TCHAR* Label, TFunction<bool()> On, TFunction<void()> Toggle)
+    {
+        return SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+            .ContentPadding(FMargin(14,9)).OnClicked_Lambda([Toggle=MoveTemp(Toggle)](){ Toggle(); return FReply::Handled(); })
+            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",15))
+                .ColorAndOpacity_Lambda([On]() -> FSlateColor { return On() ? Lime : Muted; })
+                .Text_Lambda([Label, On](){ return FText::FromString(FString::Printf(TEXT("%s: %s"),Label,On()?TEXT("ON"):TEXT("OFF"))); })];
+    }
+}
+
+TSharedRef<SWidget> SRaceStartMenu::MakeFeaturePanel()
+{
+    PersonaChoice = FeatureToggle(TEXT("Driver Personality"), [this](){ return Actions.FeatureRequested(true); },
+        [this](){ Actions.SetFeature(true,!Actions.FeatureRequested(true)); });
+    PenaltyChoice = FeatureToggle(TEXT("Penalties"), [this](){ return Actions.FeatureRequested(false); },
+        [this](){ Actions.SetFeature(false,!Actions.FeatureRequested(false)); });
+    PersonaChoice->SetToolTipText(FText::FromString(TEXT("Individual driving styles, ability and risk preferences. Spectator mode only.")));
+    PenaltyChoice->SetToolTipText(FText::FromString(TEXT("Incident reviews, penalties and official race results. Spectator mode only.")));
+    return Panel(SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("04  /  SIMULATION FEATURES"),12,Muted,true)]
+        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)
+        [SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,6,0)[PersonaChoice.ToSharedRef()]
+            + SHorizontalBox::Slot().FillWidth(1.f)[PenaltyChoice.ToSharedRef()]]
+        + SVerticalBox::Slot().AutoHeight()
+        [Text(TEXT("Saved for next time  /  garage and test drive use neither feature"),12,Muted)], FMargin(16.f));
+}
+
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
     Actions = MoveTemp(InActions);
@@ -240,7 +270,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
         ];
     DamageChoice->SetToolTipText(FText::FromString(TEXT("Strong car-to-car impacts can reduce power when enabled. Contact forces are always active.")));
     GarageChoice = Command(TEXT("GARAGE  [V]"),[this](){ return OpenGarage(); });
-    GarageChoice->SetToolTipText(FText::FromString(TEXT("View each car of the selected class in 360 degrees.")));
+    GarageChoice->SetToolTipText(FText::FromString(TEXT("View each car in 360 degrees. Press Enter in the garage to test drive.")));
     StartChoice = SNew(SButton).ButtonStyle(&Tile()).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
         .ContentPadding(FMargin(18,12)).OnClicked_Lambda([this](){ return StartSelected(); })
         [
@@ -271,11 +301,11 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                 SNew(SBox).WidthOverride(1000.f)
                 [
                     SNew(SVerticalBox)
-                    + SVerticalBox::Slot().AutoHeight()[Text(TEXT("LIVE RACE SERIES  /  AOYAMA RING"),13,Red,true)]
+                    + SVerticalBox::Slot().AutoHeight()[Text(TEXT("LIVE RACE BROADCAST  /  AOYAMA RING"),13,Red,true)]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,1,0,19)[Text(TEXT("Race Spectator"),48,Paper,true)]
                     + SVerticalBox::Slot().AutoHeight()
                     [Panel(SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("01  /  CLASS"),12,Muted,true)]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("01  /  RACE CLASS"),12,Muted,true)]
                         + SVerticalBox::Slot().AutoHeight()
                         [SNew(SHorizontalBox)
                             + SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,6,0)[GT3Choice.ToSharedRef()]
@@ -283,17 +313,17 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                             + SHorizontalBox::Slot().FillWidth(1.f)[RoadChoice.ToSharedRef()]]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)
                         [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
-                            .Text_Lambda([this](){ return FText::FromString(
+                            .Text_Lambda([this](){ return FText::FromString(RaceSetupRules::CarsTitle(Setup().Cars)+TEXT("  /  ")+(
                                 IsClass(FRaceSetup::Road)
                                 ? FString::Printf(TEXT("%d street models  /  fastest cars start at the back"),RoadSportRoster::FamilyCount)
-                                : FString(IsClass(FRaceSetup::Mixed) ? TEXT("Two classes in one race, chosen in the race setup") : IsClass(FRaceSetup::Formula) ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars")));
+                                : FString(IsClass(FRaceSetup::Mixed) ? TEXT("Two classes in one race, chosen in the race setup") : IsClass(FRaceSetup::Formula) ? TEXT("Open-wheel single-seaters") : TEXT("Purpose-built GT race cars"))));
                             })], FMargin(16.f))]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,5,0)
                         [Panel(SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("02  /  DISTANCE"),12,Muted,true)]
+                            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("02  /  DISTANCE & PIT STOPS"),12,Muted,true)]
                             + SVerticalBox::Slot().AutoHeight()
                             [SNew(SHorizontalBox)
                                 + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[SprintChoice.ToSharedRef()]
@@ -303,7 +333,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 .Text_Lambda([this](){ return FText::FromString(PitText); })], FMargin(16.f))]
                         + SHorizontalBox::Slot().FillWidth(1.f).Padding(5,0,0,0)
                         [Panel(SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("03  /  WEATHER  [R]"),12,Muted,true)]
+                            + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("03  /  WEATHER & DAMAGE  [R / D]"),12,Muted,true)]
                             + SVerticalBox::Slot().AutoHeight()
                             [SNew(SHorizontalBox)
                                 + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[ClearChoice]
@@ -318,8 +348,10 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                     : (Setup().Weather ? TEXT("Wet surface  /  rain tyres") : TEXT("Dry surface  /  slick tyres"))); })], FMargin(16.f))]
                     ]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
+                    [MakeFeaturePanel()]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                     [Panel(SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("04  /  SERIES  [S]"),12,Muted,true)]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)[Text(TEXT("05  /  RACE MODE  [S]"),12,Muted,true)]
                         + SVerticalBox::Slot().AutoHeight()
                         [SNew(SHorizontalBox)
                             + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[SingleChoice]
@@ -491,6 +523,28 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	else if (Key == EKeys::F10) Actions.CycleWindowMode();
 	else return FReply::Unhandled();
 	return FReply::Handled();
+}
+
+bool SRaceStartMenu::RunFeatureInputCheck()
+{
+    const auto Click = [](const TSharedPtr<SButton>& Button)
+    {
+        const FGeometry& G=Button->GetCachedGeometry();
+        const FVector2D Point=G.LocalToAbsolute(G.GetLocalSize()*.5f);
+        const TSet<FKey> Buttons{EKeys::LeftMouseButton};
+        return Button->OnMouseButtonDown(G,FPointerEvent(0,Point,Point,Buttons,EKeys::LeftMouseButton,0.f,FModifierKeysState())).IsEventHandled();
+    };
+    const bool Persona=Actions.FeatureRequested(true), Penalty=Actions.FeatureRequested(false);
+    const bool bEveryCombination=Click(PersonaChoice) && Actions.FeatureRequested(true)!=Persona && Actions.FeatureRequested(false)==Penalty
+        && Click(PenaltyChoice) && Actions.FeatureRequested(true)!=Persona && Actions.FeatureRequested(false)!=Penalty
+        && Click(PersonaChoice) && Actions.FeatureRequested(true)==Persona && Actions.FeatureRequested(false)!=Penalty
+        && Click(PenaltyChoice) && Actions.FeatureRequested(true)==Persona && Actions.FeatureRequested(false)==Penalty;
+    // Leave a deliberately mixed selection in the isolated QA file, including
+    // explicit OFF despite a true CLI default on the next open.
+    return bEveryCombination
+        && (!Actions.FeatureRequested(true) || Click(PersonaChoice))
+        && (Actions.FeatureRequested(false) || Click(PenaltyChoice))
+        && !Actions.FeatureRequested(true) && Actions.FeatureRequested(false);
 }
 
 bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula, bool bRoad)

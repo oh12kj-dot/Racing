@@ -65,6 +65,19 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 
 	FRaceSetupFile File;
 	Expect(File.Read(Path, true) == ERead::Missing && File.Last == Usual, TEXT("no file"));
+	Expect(Usual.PersonaRequested(true) && Usual.PenaltiesRequested(true) && !Usual.PersonaRequested(false) && !Usual.PenaltiesRequested(false), TEXT("old setup uses launch defaults"));
+	for (int32 Bits=0; Bits<4; ++Bits)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.DriverPersonality=(Bits&1)!=0; Flags.Penalties=(Bits&2)!=0;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags
+			&& Read.PersonaRequested(true)==((Bits&1)!=0) && Read.PenaltiesRequested(true)==((Bits&2)!=0)
+			&& Read.PersonaRequested(false)==((Bits&1)!=0) && Read.PenaltiesRequested(false)==((Bits&2)!=0), TEXT("independent explicit flags over launch defaults"));
+	}
+	auto Invalid=Usual.ToJson(); Invalid->SetStringField(TEXT("penalties"),TEXT("false"));
+	FRaceSetup Unusable;
+	Expect(!FRaceSetup::FromJson(Invalid,Unusable),TEXT("invalid optional flag"));
+	Own.DriverPersonality=false; Own.Penalties=true;
 	File.Last = Own;
 	File.Slots[1] = FRaceSetupFile::FSlot{TEXT("Two"), Two};
 	File.Slots[2] = FRaceSetupFile::FSlot{TEXT("Évening 夜"), Usual};

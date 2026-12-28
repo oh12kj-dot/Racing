@@ -29,6 +29,10 @@ struct FRaceSetup
 	uint32 Time = 0;        // row of Times()
 	uint32 Damage = 0;
 	uint32 Series = 0;
+	// Missing in an older v1 setup: use the launch default; explicit false wins.
+	TOptional<bool> DriverPersonality, Penalties;
+	bool PersonaRequested(bool LaunchDefault) const { return DriverPersonality.IsSet() ? DriverPersonality.GetValue() : LaunchDefault; }
+	bool PenaltiesRequested(bool LaunchDefault) const { return Penalties.IsSet() ? Penalties.GetValue() : LaunchDefault; }
 	uint64 Seed = 0;        // 0: another race every time
 	uint8 GT3Counts[GT3Models] = {};
 	uint8 RoadCounts[RoadModels] = {};
