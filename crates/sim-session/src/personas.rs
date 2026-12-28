@@ -1,8 +1,8 @@
 //! Driver personalities (ADR-0019, docs/personality/2026-12-27/DESIGN-CONTRACT.md).
 //!
 //! A person is an entry of the 64-name pool in `ue/Source/RaceSpectator/RaceRoster.h`: the person's
-//! type and abilities are fixed, and do not depend on the race, the class or the seed. Nothing here
-//! is used by a race yet; no race changes until a configuration asks for personas.
+//! type and abilities are fixed, and do not depend on the race, the class or the seed. A race uses
+//! them only when its configuration asks for personas (`Pb2Config::personas`).
 
 use sim_core::DriverModel;
 use sim_math::Rng;
@@ -179,6 +179,36 @@ pub fn draw(roster_seed: u64) -> [usize; SEATS] {
         pool_of[car] = perm[at];
     }
     pool_of
+}
+
+/// The people of a race in grid order, as `(pool index, abilities for this race)`.
+///
+/// `roster_seed` draws who starts (car `i` of the draw, for the first `n` cars) and, in
+/// `seeded` races, the order they qualify in; the form of the day comes from the race `seed`.
+/// With equal seeds this is `seeded_field` applied to the drawn people.
+pub(crate) fn seated(
+    n: usize,
+    seed: u64,
+    roster_seed: u64,
+    seeded: bool,
+) -> Vec<(usize, DriverModel)> {
+    let people = people();
+    let drawn = draw(roster_seed);
+    let entrants = drawn.iter().take(n).map(|&p| (p, people[p].clone()));
+    if !seeded {
+        return entrants.collect();
+    }
+    let mut form = Rng::from_seed(seed).derive("field");
+    let mut order = Rng::from_seed(roster_seed).derive("field");
+    let mut scored: Vec<(f64, (usize, DriverModel))> = entrants
+        .map(|(p, m)| {
+            let (today, _) = crate::day_form(&mut form, m.clone());
+            let (_, quali) = crate::day_form(&mut order, m);
+            (quali, (p, today))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().map(|(_, who)| who).collect()
 }
 
 #[cfg(test)]
