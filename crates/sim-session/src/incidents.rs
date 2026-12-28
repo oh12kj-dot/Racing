@@ -101,6 +101,7 @@ pub(crate) enum ContactLogError {
 }
 
 /// Completed episodes are published in start-tick, then pair order.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct IncidentLog {
     car_count: usize,
     max_pairs: usize,
@@ -1212,3 +1213,9 @@ mod tests {
         assert_eq!(log.active().next().unwrap().peak_force_n, 2.0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+#[path = "incidents_checkpoint.rs"]
+mod checkpoint_schema;
+#[cfg(feature = "snapshot-tools")]
+pub(crate) use checkpoint_schema::IncidentLogCheckpointCodec;

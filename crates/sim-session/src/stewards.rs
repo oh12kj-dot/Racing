@@ -396,6 +396,7 @@ pub struct PenaltyEvent {
     pub reason: Outcome,
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct StewardBook {
     threshold: Thresholds,
     warnings: Vec<WarningCount>,
@@ -1071,6 +1072,22 @@ mod tests {
                 event: e,
             });
             b.observe(&all);
+            #[cfg(feature = "snapshot-tools")]
+            {
+                use sim_snapshot::{Decoder, Encoder, OwnerCodec};
+                let mut raw = Vec::new();
+                StewardBookCheckpointCodec::write(&b, &mut Encoder::new(&mut raw)).unwrap();
+                let mut d = Decoder::new(&raw);
+                let restored = StewardBookCheckpointCodec::read(&mut d).unwrap();
+                d.finish().unwrap();
+                restored.snapshot_validate(2, &all).unwrap();
+                let mut again = Vec::new();
+                StewardBookCheckpointCodec::write(&restored, &mut Encoder::new(&mut again))
+                    .unwrap();
+                assert_eq!(raw, again);
+                b = restored;
+            }
+
             assert_eq!(b.pending_investigations(), 1);
             assert_eq!(b.rulings().len(), i as usize);
             all.push(IncidentView {
@@ -1316,3 +1333,9 @@ mod tests {
         );
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+#[path = "stewards_checkpoint.rs"]
+mod checkpoint_schema;
+#[cfg(feature = "snapshot-tools")]
+pub(crate) use checkpoint_schema::StewardBookCheckpointCodec;
