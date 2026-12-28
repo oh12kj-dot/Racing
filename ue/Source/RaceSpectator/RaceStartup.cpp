@@ -453,7 +453,9 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     const auto Mode=Inputs.PenaltyApi.Load(sim_ffi_abi_version(),[this](const char* Name)->void* {
         return FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,UTF8_TO_TCHAR(Name));
     });
-    const auto Decision=RacePenalty::DecideLaunch(Mode,FSimAppOptions::Get().bPenalties,
+    const bool bRequested=RacePenalty::RequestedForRace(FSimAppOptions::Get().bPenalties,
+        Host.Run.bGarage,Inputs.bPlayerDrive);
+    const auto Decision=RacePenalty::DecideLaunch(Mode,bRequested,
         Inputs.bFromSetup && !Inputs.bPlayerDrive && !Host.Run.bGarage);
     if (Decision==RacePenalty::LaunchDecision::Incompatible)
     {
@@ -612,7 +614,8 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
     Inputs.PersonaApi = FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle);
-    const bool bRequested = FSimAppOptions::Get().bPersona && !Inputs.bPlayerDrive;
+    const bool bRequested = RacePenalty::RequestedForRace(FSimAppOptions::Get().bPersona,
+        Host.Run.bGarage, Inputs.bPlayerDrive);
     Inputs.bPersona = bRequested && Inputs.PersonaApi.Ready();
     if (bRequested && !Inputs.bPersona)
     {

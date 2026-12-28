@@ -37,6 +37,11 @@ struct Api
 // Selecting the new path is explicit; missing symbols must never silently
 // turn a requested steward race into an unpenalized race.
 enum class LaunchDecision{Legacy,Enabled,Unsupported,Incompatible};
+// The desktop can request features globally; garage and player-drive sessions
+// are not spectator races. Derive the effective request per fresh session.
+inline bool RequestedForRace(bool requested,bool garage,bool playerDrive){
+    return requested&&!garage&&!playerDrive;
+}
 inline LaunchDecision DecideLaunch(Api::Mode mode,bool requested,bool setupSpectator){
     if(mode==Api::Mode::Incompatible)return LaunchDecision::Incompatible;
     if(!requested)return LaunchDecision::Legacy;

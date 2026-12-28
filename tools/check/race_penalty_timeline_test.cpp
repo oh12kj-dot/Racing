@@ -187,6 +187,18 @@ static void AbiTest(){
     assert(DecideLaunch(Api::Mode::Ready,true,false)==LaunchDecision::Unsupported);
     assert(DecideLaunch(Api::Mode::Ready,true,true)==LaunchDecision::Enabled);
     assert(DecideLaunch(Api::Mode::Incompatible,false,true)==LaunchDecision::Incompatible);
+    // Same desktop flags, independent mode transitions. Legacy direct spectator
+    // remains unsupported; a garage/test drive does not request either feature.
+    const bool requested=true;
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,false,false),true)==LaunchDecision::Enabled);
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,true,false),false)==LaunchDecision::Legacy);
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,true,true),false)==LaunchDecision::Legacy);
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,false,true),false)==LaunchDecision::Legacy);
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,false,false),true)==LaunchDecision::Enabled);
+    assert(DecideLaunch(Api::Mode::Legacy,RequestedForRace(requested,false,false),true)==LaunchDecision::Unsupported);
+    assert(DecideLaunch(Api::Mode::Ready,RequestedForRace(requested,false,false),false)==LaunchDecision::Unsupported);
+    assert(DecideLaunch(Api::Mode::Incompatible,RequestedForRace(requested,false,false),true)==LaunchDecision::Incompatible);
+    assert(!RequestedForRace(false,false,false));
     mock_incident.capture=1;mock_penalty.status=Pending;const SimRace* race=reinterpret_cast<const SimRace*>(&mock_penalty);
     Readback read(api,2);Reservation r{};Timeline timeline(2);assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));Readback::Batch b{};assert(read.ReadAfter(race,b));Cursor c{};assert(timeline.Record(0,b.Views,b.NumViews,b.Penalties,b.NumPenalties,b.Status,b.Official,b.NumOfficial,c));assert(read.Commit());timeline.Publish();
     assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));auto e=Event(1,0);mock_views[0]={0,Open,e};mock_incident.views=1;mock_incident.pending_contacts=1;mock_penalty.pending_contacts=1;
