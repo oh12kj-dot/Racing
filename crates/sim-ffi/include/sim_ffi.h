@@ -70,14 +70,15 @@
  * 混走（`SimRaceSetupV2::mix`・`sim_race_class_positions`）を足して 7。
  * ドライバーの個性（`sim_persona_*`・`sim_race_create_with_personas`・
  * `sim_race_create_from_setup_with_personas`）を足して 8。
+ * Combined persona and incident capture exports, version 9.
  */
-/* ABI 9 combines the persona and steward options and adds suffix copies. */
 #define SIM_FFI_ABI_VERSION 9
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
  */
 #define SIM_ERR_PIT -9
+
 #define SIM_ERR_INCIDENT -10
 
 /**
@@ -691,6 +692,80 @@ typedef struct SimRaceSetupFacts {
 } SimRaceSetupFacts;
 
 /**
+ * Unknown u64 fields are UINT64_MAX, unknown car/opponent/substep is -1, unknown floats NaN.
+ */
+typedef struct SimIncidentEvent {
+    uint64_t incident_id;
+    uint64_t start_tick;
+    uint64_t earliest_start_tick;
+    uint64_t end_tick;
+    uint64_t latest_end_tick;
+    uint64_t threshold_tick;
+    uint64_t peak_tick;
+    uint64_t fastest_tick;
+    uint32_t kind;
+    uint32_t uncertain;
+    int32_t car;
+    int32_t opponent;
+    int32_t initial_substep;
+    int32_t peak_substep;
+    int32_t fastest_substep;
+    double peak_force_n;
+    double max_closing_mps;
+} SimIncidentEvent;
+
+typedef struct SimIncidentView {
+    uint64_t observed_tick;
+    uint32_t phase;
+    struct SimIncidentEvent event;
+} SimIncidentView;
+
+/**
+ * Warning/time sanctions (not the underlying race order).
+ */
+typedef struct SimPenaltyEvent {
+    uint64_t decision_tick;
+    uint64_t incident_id;
+    uint32_t car;
+    uint32_t opponent;
+    uint32_t kind;
+    uint32_t seconds;
+    uint32_t rule;
+    uint32_t reason;
+} SimPenaltyEvent;
+
+typedef struct SimIncidentStatus {
+    uint32_t capture;
+    uint64_t records;
+    uint64_t views;
+    uint64_t pending_contacts;
+    uint64_t pending_vehicle_incidents;
+    uint64_t pending_ordered_incidents;
+} SimIncidentStatus;
+
+/**
+ * Final row only when status=2. Unknown checker tick is UINT64_MAX and fraction NaN.
+ */
+typedef struct SimOfficialRow {
+    uint64_t checker_tick;
+    double within_tick;
+    uint32_t car;
+    uint32_t original_position;
+    uint32_t position;
+    uint32_t laps;
+    uint32_t penalty_seconds;
+    uint32_t remaining_warnings;
+} SimOfficialRow;
+
+typedef struct SimPenaltyStatus {
+    uint32_t status;
+    uint64_t penalties;
+    uint64_t rulings;
+    uint64_t investigations;
+    uint64_t pending_contacts;
+} SimPenaltyStatus;
+
+/**
  * 完了した追い抜き 1 件（`RaceSession::passes()` の 1 行）。
  */
 typedef struct SimPassEvent {
@@ -1136,6 +1211,121 @@ int32_t sim_race_create_from_setup(const char *track_json,
                                    struct SimRace **out);
 
 /**
+ * Create a race using the unchanged setup structure, with optional incident logging.
+ * `stewards` (0 or 1) requires incident_log=1.
+ * # Safety
+ * As sim_race_create_from_setup, with an additional boolean flag (0 or 1).
+ */
+
+int32_t sim_race_create_from_setup_with_incidents(const char *track_json,
+                                                  const char *vehicle_spec_json,
+                                                  const char *pit_json,
+                                                  const struct SimRaceSetupV2 *setup,
+                                                  uint32_t incident_log,
+                                                  uint32_t stewards,
+                                                  struct SimRace **out);
+
+/**
+ * ABI 9: exact same resolved setup and roster seed as the persona lineup API,
+ * with independent opt-in incident logging and stewards.
+ * # Safety
+ * Same pointers as sim_race_create_from_setup; boolean flags must be 0 or 1.
+ */
+
+int32_t sim_race_create_from_setup_with_options(const char *track_json,
+                                                const char *vehicle_spec_json,
+                                                const char *pit_json,
+                                                const struct SimRaceSetupV2 *setup,
+                                                uint32_t persona,
+                                                uint64_t roster_seed,
+                                                uint32_t incident_log,
+                                                uint32_t stewards,
+                                                struct SimRace **out);
+
+/**
+ * Copy incident views starting at the caller's committed prefix length.
+ * # Safety
+ * Same handle/buffers as sim_race_incident_views.
+ */
+
+int32_t sim_race_incident_views_from(const struct SimRace *race,
+                                     uint64_t offset,
+                                     struct SimIncidentView *out,
+                                     uint32_t cap,
+                                     uint32_t *written);
+
+/**
+ * Copy sanctions starting at the caller's committed prefix length.
+ * # Safety
+ * Same handle/buffers as sim_race_penalties.
+ */
+
+int32_t sim_race_penalties_from(const struct SimRace *race,
+                                uint64_t offset,
+                                struct SimPenaltyEvent *out,
+                                uint32_t cap,
+                                uint32_t *written);
+
+/**
+ * Current published records. Follows the existing copied-count buffer contract.
+ * # Safety
+ * Same buffer and handle requirements as sim_race_passes.
+ */
+
+int32_t sim_race_incidents(const struct SimRace *race,
+                           struct SimIncidentEvent *out,
+                           uint32_t cap,
+                           uint32_t *written);
+
+/**
+ * Append-only updates in observed-time order. Follow the same buffer contract.
+ * # Safety
+ * Same buffer and handle requirements as sim_race_passes.
+ */
+
+int32_t sim_race_incident_views(const struct SimRace *race,
+                                struct SimIncidentView *out,
+                                uint32_t cap,
+                                uint32_t *written);
+
+/**
+ * Capture values: 0 disabled, 1 healthy, 2 failed; no official adjudication yet.
+ * # Safety
+ * A valid live race handle and writable status pointer.
+ */
+ int32_t sim_race_incident_status(const struct SimRace *race, struct SimIncidentStatus *out);
+
+/**
+ * All recorded penalty events, copied with the existing buffer contract.
+ * # Safety
+ * Same handle and buffers as sim_race_passes.
+ */
+
+int32_t sim_race_penalties(const struct SimRace *race,
+                           struct SimPenaltyEvent *out,
+                           uint32_t cap,
+                           uint32_t *written);
+
+/**
+ * Separate official classification; status=0 disabled,1 pending,2 final.
+ * # Safety
+ * Same handle/buffer requirements as sim_race_passes. status if non-null is writable.
+ */
+
+int32_t sim_race_official_classification(const struct SimRace *race,
+                                         struct SimOfficialRow *out,
+                                         uint32_t cap,
+                                         uint32_t *written,
+                                         uint32_t *status);
+
+/**
+ * Pending investigations and result status (separate from the capture status).
+ * # Safety
+ * Valid live handle and writable status pointer.
+ */
+ int32_t sim_race_penalty_status(const struct SimRace *race, struct SimPenaltyStatus *out);
+
+/**
  * The number of persona types (`sim_session::personas::TYPES`). The app's table of their
  * names must have as many.
  */
@@ -1218,35 +1408,6 @@ int32_t sim_race_create_from_setup_with_personas(const char *track_json,
  * `race` は有効なハンドル。`out` は `cap` 個分の `SimPassEvent` を書き込める領域
  * （`cap > 0` の場合）。`written` は null でなければ `u32` 1 個分の書き込み可能領域。
  */
-
-int32_t sim_race_create_from_setup_with_incidents(const char *track_json,
- const char *vehicle_spec_json, const char *pit_json, const struct SimRaceSetupV2 *setup,
- uint32_t incident_log, uint32_t stewards, struct SimRace **out);
-
-int32_t sim_race_create_from_setup_with_options(const char *track_json,
- const char *vehicle_spec_json, const char *pit_json, const struct SimRaceSetupV2 *setup,
- uint32_t persona, uint64_t roster_seed, uint32_t incident_log, uint32_t stewards, struct SimRace **out);
-
-typedef struct SimIncidentEvent {
- uint64_t incident_id, start_tick, earliest_start_tick, end_tick, latest_end_tick, threshold_tick, peak_tick, fastest_tick;
- uint32_t kind, uncertain;
- int32_t car, opponent, initial_substep, peak_substep, fastest_substep;
- double peak_force_n, max_closing_mps;
-} SimIncidentEvent;
-typedef struct SimIncidentView {uint64_t observed_tick; uint32_t phase; struct SimIncidentEvent event;} SimIncidentView;
-typedef struct SimIncidentStatus {uint32_t capture; uint64_t records, views, pending_contacts, pending_vehicle_incidents, pending_ordered_incidents;} SimIncidentStatus;
-int32_t sim_race_incidents(const struct SimRace *race, struct SimIncidentEvent *out, uint32_t cap, uint32_t *written);
-int32_t sim_race_incident_views(const struct SimRace *race, struct SimIncidentView *out, uint32_t cap, uint32_t *written);
-int32_t sim_race_incident_status(const struct SimRace *race, struct SimIncidentStatus *out);
-
-typedef struct SimPenaltyEvent { uint64_t decision_tick, incident_id; uint32_t car, opponent, kind, seconds, rule, reason; } SimPenaltyEvent;
-typedef struct SimOfficialRow { uint64_t checker_tick; double within_tick; uint32_t car, original_position, position, laps, penalty_seconds, remaining_warnings; } SimOfficialRow;
-typedef struct SimPenaltyStatus { uint32_t status; uint64_t penalties, rulings, investigations, pending_contacts; } SimPenaltyStatus;
-int32_t sim_race_incident_views_from(const struct SimRace *race, uint64_t offset, struct SimIncidentView *out, uint32_t cap, uint32_t *written);
-int32_t sim_race_penalties_from(const struct SimRace *race, uint64_t offset, struct SimPenaltyEvent *out, uint32_t cap, uint32_t *written);
-int32_t sim_race_penalties(const struct SimRace *race, struct SimPenaltyEvent *out, uint32_t cap, uint32_t *written);
-int32_t sim_race_official_classification(const struct SimRace *race, struct SimOfficialRow *out, uint32_t cap, uint32_t *written, uint32_t *status);
-int32_t sim_race_penalty_status(const struct SimRace *race, struct SimPenaltyStatus *out);
 
 int32_t sim_race_passes(const struct SimRace *race,
                         struct SimPassEvent *out,
