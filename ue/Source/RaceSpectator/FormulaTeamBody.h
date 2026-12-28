@@ -429,13 +429,13 @@ namespace FormulaTeam
         for(double S:{-1.,1.}) M.Rod({R.X-7.-B.AirRake,5.4*S,R.Base+1.5},{R.X-5.,1.6*S,R.Top-1.5},.5,Carbon,10,.6);
         // On-board camera on its stalk.
         const double Top=R.Top;
-        M.Loft({{R.X-24.,1.4,Top-2.,Top+6.6},{R.X-18.,2.3,Top-2.,Top+7.2},{R.X-11.,1.5,Top-2.,Top+7.}},B.Finish[Dark],.7,20);
+        M.Loft({{R.X-23.,1.4,Top-2.,Top+8.},{R.X-15.,2.6,Top-2.,Top+8.4},{R.X-6.5,1.6,Top-2.5,Top+8.}},B.Finish[Dark],.7,20);
         M.Skin(9,16,[&](int32 J,double A)
         {
             const double Y=(J-4)*3.45, C=FMath::Cos(A);
-            return FVector(R.X-15.-.045*Y*Y*.5+(C>0. ? 5.5 : 7.5)*C,Y,Top+9.4+1.5*FMath::Sin(A));
+            return FVector(R.X-13.-.045*Y*Y*.5+(C>0. ? 5.5 : 7.5)*C,Y,Top+9.4+1.5*FMath::Sin(A));
         },B.Finish[Dark]);
-        for(double Y:{-5.5,0.,5.5}) M.Loft({{R.X-20.,.35,Top+10.,Top+12.,Y},{R.X-16.,.55,Top+10.,Top+13.4,Y}},B.Finish[Dark],.7,10);
+        for(double Y:{-5.5,0.,5.5}) M.Loft({{R.X-18.,.35,Top+10.,Top+12.,Y},{R.X-14.,.55,Top+10.,Top+13.4,Y}},B.Finish[Dark],.7,10);
     }
 
     inline void BuildPods(FMesh& M,const FTeamBody& B,const TFunctionRef<void(EPart,int32)>& Finish)
