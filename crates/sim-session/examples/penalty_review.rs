@@ -12,8 +12,10 @@ use std::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args().collect();
-    if !(6..=8).contains(&a.len()) {
-        return Err("penalty_review TAG MODE SEED TICKS off|on [raw] [green120|full]".into());
+    if !(6..=9).contains(&a.len()) {
+        return Err(
+            "penalty_review TAG MODE SEED TICKS off|on [raw] [green120|full] [judge]".into(),
+        );
     }
     let tag = &a[1];
     if tag.is_empty()
@@ -33,12 +35,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let raw = a[6..].iter().any(|x| x == "raw");
     let green120 = a[6..].iter().any(|x| x == "green120");
     let full = a[6..].iter().any(|x| x == "full");
+    let judge = a[6..].iter().any(|x| x == "judge");
+    if judge && !log {
+        return Err("judge requires on".into());
+    }
     if green120 && full {
         return Err("green120 and full are exclusive".into());
     }
     if a[6..]
         .iter()
-        .any(|x| x != "raw" && x != "green120" && x != "full")
+        .any(|x| x != "raw" && x != "green120" && x != "full" && x != "judge")
     {
         return Err("unknown option".into());
     }
@@ -91,6 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cfg = cfg.with_desktop_pits();
     }
     cfg.incident_log = log;
+    cfg.stewards = judge;
     if wet || product.is_some_and(|x| x.ends_with("rain")) {
         cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
@@ -198,6 +205,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let writer = |file: &str| File::create_new(out.join(file)).map(BufWriter::new);
         r.write_incidents(writer("incidents.csv")?)?;
         r.write_incident_views(writer("views.csv")?)?;
+        if judge {
+            r.write_rulings(writer("rulings.csv")?)?;
+            r.write_penalties(writer("penalties.csv")?)?;
+            use std::io::Write;
+            let mut official = writer("official.csv")?;
+            let final_result = r.official_classification();
+            writeln!(official,"status,car,original_position,position,laps,checker_tick,within_tick,penalty_seconds,remaining_warnings")?;
+            for row in final_result.rows {
+                writeln!(
+                    official,
+                    "{:?},{},{},{},{},{},{},{},{}",
+                    final_result.status,
+                    row.car,
+                    row.original_position,
+                    row.position,
+                    row.laps,
+                    row.checker_tick.map_or(String::new(), |x| x.to_string()),
+                    row.within_tick.map_or(String::new(), |x| x.to_string()),
+                    row.penalty_seconds,
+                    row.remaining_warnings
+                )?;
+            }
+            println!(
+                "stewards rulings {} penalties {} investigations {} official {:?}",
+                r.rulings().len(),
+                r.penalties().len(),
+                r.pending_investigation_count(),
+                final_result.status
+            );
+        }
         if raw {
             r.write_contact_observations(writer("contacts.csv")?)?;
             r.write_vehicle_observations(writer("vehicles.csv")?)?;

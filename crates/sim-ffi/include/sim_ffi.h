@@ -1165,6 +1165,13 @@ int32_t sim_race_incidents(const struct SimRace *race, struct SimIncidentEvent *
 int32_t sim_race_incident_views(const struct SimRace *race, struct SimIncidentView *out, uint32_t cap, uint32_t *written);
 int32_t sim_race_incident_status(const struct SimRace *race, struct SimIncidentStatus *out);
 
+typedef struct SimPenaltyEvent { uint64_t decision_tick, incident_id; uint32_t car, opponent, kind, seconds, rule, reason; } SimPenaltyEvent;
+typedef struct SimOfficialRow { uint64_t checker_tick; double within_tick; uint32_t car, original_position, position, laps, penalty_seconds, remaining_warnings; } SimOfficialRow;
+typedef struct SimPenaltyStatus { uint32_t status; uint64_t penalties, rulings, investigations, pending_contacts; } SimPenaltyStatus;
+int32_t sim_race_penalties(const struct SimRace *race, struct SimPenaltyEvent *out, uint32_t cap, uint32_t *written);
+int32_t sim_race_official_classification(const struct SimRace *race, struct SimOfficialRow *out, uint32_t cap, uint32_t *written, uint32_t *status);
+int32_t sim_race_penalty_status(const struct SimRace *race, struct SimPenaltyStatus *out);
+
 int32_t sim_race_passes(const struct SimRace *race,
                         struct SimPassEvent *out,
                         uint32_t cap,

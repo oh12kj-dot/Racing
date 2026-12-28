@@ -107,6 +107,7 @@ milestone、test成功、commit、Opus audit完了、HANDOFF更新、TODO完了�
    ラップ処理は `wrap_s` / `signed_delta_s` / `detect_lap_crossing` に一本化する。
 7. 順位は `(laps_completed, s)` の辞書順のみで決める。ここでの `s` は S/F ラインからの前進距離
    （`distance_from_start_finish`。S/F が 0 のコースでは弧長 `s` と同じ）。ワールド距離で並べない。
+   チェッカーのあとは、これとは別に、ペナルティの秒を足した正式な結果（周回数が多い順、同じ周回ならゴールのタイム＋加算の秒が短い順）を出してよい。走っている間の順位はこの規則のまま。
 8. `VehicleState` を `Vehicle::step()` 以外から書き換えない。
 
 これらに関わる bug fix でも、グローバルの evidence-first debugging を省略しない。

@@ -1,3 +1,7 @@
+## 接触とペナルティ 第3段：KJ判定確認待ち (2026-12-28)
+
+20:26のKJ承認で審判/公式結果/FFIを追加。現master `a2289e55` を作業枝に merge `096808d8`（snapshot incident ONは明示fail-closed、OFFの従来wireを保持）。独立監査 APPROVED WITH NOTES、最終関連純粋12件、FFI1件、snapshot拒否1件合格。既存CSV4本再裁定、GT3 seed42短走1本の実判定/その再裁定/前段CSV再裁定が完全一致。重複除く24裁定、警告4、無処分20、5/10秒0、既定値変更なし。判定一覧 `target/penalty-20261228/rulings/KJ-stage3-review.md` / `.csv`、[第3段報告](docs/penalty/2026-12-28/03-rulings-report.md)。全seed・固定7digests等は未確認。KJの判定一覧確認で必ず停止する契約のため第4段/本体merge/push/配布は禁止、承認を待つ。
+
 ## 接触とペナルティ 第2段 Dot 引継ぎ (2026-12-28 19:40以降)
 
 作業ブランチだけに現master `f3a92896` をmerge (`89ad3a69`) 済み。共通record/view・期間・特徴量・初期化・ABI8の観測API・CLIを実装し対象fixtureと静的確認を進めている。独立監査 APPROVED WITH NOTES、最終指摘修正後の対象fixture43件とCLI静的check合格。KJ承認の重点短走6/6も一致（全3クラスON/OFF、実接触CSV・時系列の独立照合）。代表全周R5C42 ON 1/1もPASS（24/24、DNF0、pending全0、226.4秒）。第2段の承認範囲の検証完了、次段開始のKJ判断待ち。物理演算や候補順、master・他worktree・配布は変えない。裁定/正式分類・録画・UE、同条件OFF全周、正式性能中央値、7 product digest、他seed全周は未確認/未接続。詳細は [第2段経過](docs/penalty/2026-12-28/02-progress.md)。旧記録を消さず以下を履歴として保持。

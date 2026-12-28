@@ -56,6 +56,8 @@ use std::sync::Arc;
 
 pub mod mixed;
 mod incidents;
+pub mod stewards;
+pub use stewards::{Ruling,PenaltyEvent,PenaltyKind,Rule,Outcome,OfficialClassification,OfficialRow,OfficialStatus};
 pub use incidents::{ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase};
 mod pass_watch;
 pub mod player;
@@ -1282,8 +1284,8 @@ pub enum IncidentCaptureError {
     AlreadyStarted,
     /// No explicit first-corner definition exists for this track.
     UnsupportedTrack,
-    /// Stage 2 records evidence only; adjudication is not yet available.
-    StewardsUnavailable,
+    /// Existing capture configuration cannot be changed after initialization.
+    AlreadyConfigured,
     /// Stewards require the common incident log.
     StewardsNeedLog,
 }
@@ -1295,6 +1297,7 @@ struct IncidentCapture {
     ranks: Vec<VehicleId>,
     first_corner: Vec<incidents::FirstCorner>,
     failure: Option<IncidentCaptureError>,
+    book: Option<stewards::StewardBook>,
 }
 
 impl IncidentCapture {
@@ -1315,7 +1318,7 @@ impl IncidentCapture {
                 && a.curvature==b.curvature && a.banking==b.banking && a.camber==b.camber
         })
     }
-    fn new(world: &World) -> Result<Self, IncidentCaptureError> {
+    fn new(world: &World, enabled:bool) -> Result<Self, IncidentCaptureError> {
         let track=world.track();
         // Aoyama Ring is the contract's explicitly defined track region.
         // A different layout must supply its own contract before capture starts.
@@ -1326,7 +1329,7 @@ impl IncidentCapture {
         let mut first_corner=Vec::new();
         first_corner.try_reserve_exact(n).map_err(|_|IncidentCaptureError::Capacity)?;
         first_corner.resize(n,incidents::FirstCorner::default());
-        Ok(Self{log,contacts:Vec::new(),vehicles:Vec::new(),ranks:Vec::new(),first_corner,failure:None})
+        Ok(Self{log,contacts:Vec::new(),vehicles:Vec::new(),ranks:Vec::new(),first_corner,failure:None,book:if enabled{Some(stewards::StewardBook::new(n,stewards::Thresholds::default())?)}else{None}})
     }
 }
 
@@ -1545,8 +1548,8 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
-        if config.stewards {
-            return Err(SessionError::IncidentCapture(if config.incident_log {IncidentCaptureError::StewardsUnavailable} else {IncidentCaptureError::StewardsNeedLog}));
+        if config.stewards && !config.incident_log {
+            return Err(SessionError::IncidentCapture(IncidentCaptureError::StewardsNeedLog));
         }
         if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
             return Self::build_mixed(track_json, pit_json, seed, race);
@@ -1964,7 +1967,7 @@ impl RaceSession {
             )
         });
 
-        let incident_capture=if config.incident_log {Some(IncidentCapture::new(&world).map_err(SessionError::IncidentCapture)?)}else{None};
+        let incident_capture=if config.incident_log {Some(IncidentCapture::new(&world,config.stewards).map_err(SessionError::IncidentCapture)?)}else{None};
         Ok(RaceSession {
             world,
             incident_capture,
@@ -2066,10 +2069,15 @@ impl RaceSession {
 
     /// Enable raw contact observation before the first tick. Product presets remain off.
     pub fn enable_contact_observation(&mut self) -> Result<(), IncidentCaptureError> {
-        if self.world.sim_tick() != 0 { return Err(IncidentCaptureError::AlreadyStarted); }
-        if self.incident_capture.is_none() {
-            self.incident_capture = Some(IncidentCapture::new(&self.world)?);
-        }
+        self.enable_incident_logging(false)
+    }
+
+    /// Enable the common log and optionally stewards, only before the first tick.
+    pub fn enable_incident_logging(&mut self,stewards:bool)->Result<(),IncidentCaptureError>{
+        if self.world.sim_tick()!=0{return Err(IncidentCaptureError::AlreadyStarted);}
+        if let Some(c)=&self.incident_capture {
+            if c.book.is_some()!=stewards{return Err(IncidentCaptureError::AlreadyConfigured);}
+        }else{self.incident_capture=Some(IncidentCapture::new(&self.world,stewards)?);}
         Ok(())
     }
 
@@ -2139,6 +2147,35 @@ impl RaceSession {
         incidents::incident_csv::write_incident_views(out,&c.log)
     }
 
+    /// All completed contact rulings, in decision time order (including weaker/unassigned episodes).
+    pub fn rulings(&self)->&[Ruling] {self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(&[],|b|b.rulings())}
+    /// Time additions and warnings, never applied to driving controls.
+    pub fn penalties(&self)->&[PenaltyEvent] {self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(&[],|b|b.penalties())}
+    /// Cumulative warnings not yet consumed by a three-warning addition.
+    pub fn penalty_warnings(&self,car:usize)->Option<u8>{let c=self.incident_capture.as_ref()?;let b=c.book.as_ref()?;(car<self.cars()).then(||b.warnings(car))}
+    /// The separate official classification. Before completion rows are provisional and retain raw order.
+    pub fn official_classification(&self)->OfficialClassification {
+        let capture=self.incident_capture.as_ref();let book=capture.and_then(|c|c.book.as_ref());
+        let original=self.classification();
+        let all_final=original.iter().all(|&i|self.results.seen[i]||self.physical_dnf_reason(i)!=DNF_NONE);
+        let status=match book{None=>OfficialStatus::Disabled,Some(_) if all_final && self.results.started && capture.is_some_and(|c|c.failure.is_none()&&c.log.pending_contact_count()==0)=>OfficialStatus::Final,_=>OfficialStatus::Pending};
+        let mut rows:Vec<_>=original.into_iter().enumerate().map(|(rank,car)| {
+            let result=self.results.order[car]; let seconds=book.map_or(0,|b|b.seconds(car));
+            OfficialRow{car,original_position:rank as u32+1,position:rank as u32+1,laps:result.map_or(self.world.vehicles()[car].laps_completed,|f|f.laps),
+                checker_tick:result.map(|f|f.tick),within_tick:result.map(|f|f.within_tick),penalty_seconds:seconds,remaining_warnings:book.map_or(0,|b|b.warnings(car))}
+        }).collect();
+        if status==OfficialStatus::Final {stewards::sort_official(&mut rows);}
+        OfficialClassification{status,rows}
+    }
+    /// Whether stewards are enabled for this session.
+    pub fn stewards_enabled(&self)->bool{self.incident_capture.as_ref().is_some_and(|c|c.book.is_some())}
+    /// Number of entered investigations not yet completed.
+    pub fn pending_investigation_count(&self)->usize{self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(0,|b|b.pending_investigations())}
+    /// Stable ruling CSV for offline comparison.
+    pub fn write_rulings(&self,out:impl std::io::Write)->std::io::Result<()> {stewards::write_rulings(out,self.rulings())}
+    /// Stable sanction CSV for offline comparison.
+    pub fn write_penalties(&self,out:impl std::io::Write)->std::io::Result<()> {stewards::write_penalties(out,self.penalties())}
+
     fn step_one(&mut self) {
         let tick = self.world.sim_tick();
         if let Some(c) = self.incident_capture.as_mut() {
@@ -2149,7 +2186,8 @@ impl RaceSession {
                 && self.world.prepare_contact_capture().is_ok()
                 && c.contacts.try_reserve(max.saturating_sub(c.contacts.len())).is_ok()
                 && c.vehicles.try_reserve(n.saturating_sub(c.vehicles.len())).is_ok()
-                && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok());
+                && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok()
+                && c.book.as_mut().is_none_or(|b|b.reserve(c.log.pending_contact_count()).is_ok()));
             if !ok { c.failure = Some(IncidentCaptureError::Capacity); return; }
         }
         // Race control, authority, delivery (production orchestration).
@@ -2387,6 +2425,7 @@ impl RaceSession {
                 capture.failure = Some(IncidentCaptureError::InvalidEvidence);
                 return;
             }
+            if let Some(book)=capture.book.as_mut(){book.observe(capture.log.incident_views());}
         } else {
             self.world.step_sim_tick_with_overrides(&overrides);
         }

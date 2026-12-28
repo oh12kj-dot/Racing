@@ -2341,7 +2341,7 @@ pub mod ffi {
     }
 
     /// Create a race using the unchanged setup structure, with optional incident logging.
-    /// `stewards` is reserved for the later adjudication stage; nonzero is rejected now.
+    /// `stewards` (0 or 1) requires incident_log=1.
     /// # Safety
     /// As sim_race_create_from_setup, with an additional boolean flag (0 or 1).
     #[no_mangle]
@@ -2351,13 +2351,13 @@ pub mod ffi {
     ) -> i32 {
         if out.is_null() {set_last_error(FfiError::NullPointer);return SIM_ERR_NULL_OUTPUT;}
         unsafe {ptr::write(out, ptr::null_mut())};
-        if incident_log > 1 || stewards != 0 {set_last_error("invalid/unsupported incident setup");return SIM_ERR_INVALID_ARGUMENT;}
+        if incident_log > 1 || stewards > 1 || (stewards==1 && incident_log==0) {set_last_error("invalid incident/stewards setup");return SIM_ERR_INVALID_ARGUMENT;}
         guarded(|| {
             // SAFETY: same contract as the existing setup constructor.
             let rc=unsafe {sim_race_create_from_setup(track_json,vehicle_spec_json,pit_json,setup,out)};
             if rc != SIM_OK || incident_log == 0 {return rc;}
             let session=unsafe {&mut **out};
-            if let Err(e)=session.inner.enable_contact_observation(){
+            if let Err(e)=session.inner.enable_incident_logging(stewards==1){
                 unsafe {sim_race_destroy(*out); ptr::write(out,ptr::null_mut())};
                 set_last_error(format!("incident capture: {e:?}"));return SIM_ERR_INCIDENT;
             }
@@ -2421,6 +2421,48 @@ pub mod ffi {
         guarded(||{let r=&unsafe{&*race}.inner;
             let capture=match r.contact_observation_status(){Ok(())=>1,Err(sim_session::IncidentCaptureError::Disabled)=>0,Err(_)=>2};
             unsafe{ptr::write(out,SimIncidentStatus{capture,records:r.incidents().len() as u64,views:r.incident_views().len() as u64,pending_contacts:r.pending_contact_count() as u64,pending_vehicle_incidents:r.pending_vehicle_incident_count() as u64,pending_ordered_incidents:r.pending_ordered_incident_count() as u64})};SIM_OK})
+    }
+
+    /// Warning/time sanctions (not the underlying race order).
+    #[repr(C)]
+    #[derive(Clone,Copy,Debug)]
+    pub struct SimPenaltyEvent {pub decision_tick:u64,pub incident_id:u64,pub car:u32,pub opponent:u32,pub kind:u32,pub seconds:u32,pub rule:u32,pub reason:u32}
+    impl From<sim_session::PenaltyEvent> for SimPenaltyEvent {fn from(e:sim_session::PenaltyEvent)->Self{Self{decision_tick:e.decision_tick,incident_id:e.incident_id,car:e.car as u32,opponent:e.opponent as u32,kind:e.kind as u32,seconds:e.seconds,rule:e.rule as u32,reason:e.reason as u32}}}
+    /// Final row only when status=2. Unknown checker tick is UINT64_MAX and fraction NaN.
+    #[repr(C)]
+    #[derive(Clone,Copy,Debug)]
+    pub struct SimOfficialRow {pub checker_tick:u64,pub within_tick:f64,pub car:u32,pub original_position:u32,pub position:u32,pub laps:u32,pub penalty_seconds:u32,pub remaining_warnings:u32}
+    impl From<sim_session::OfficialRow> for SimOfficialRow {fn from(r:sim_session::OfficialRow)->Self{Self{checker_tick:r.checker_tick.unwrap_or(u64::MAX),within_tick:r.within_tick.unwrap_or(f64::NAN),car:r.car as u32,original_position:r.original_position,position:r.position,laps:r.laps,penalty_seconds:r.penalty_seconds,remaining_warnings:r.remaining_warnings as u32}}}
+    #[repr(C)]
+    #[derive(Clone,Copy,Debug)]
+    pub struct SimPenaltyStatus {pub status:u32,pub penalties:u64,pub rulings:u64,pub investigations:u64,pub pending_contacts:u64}
+    /// All recorded penalty events, copied with the existing buffer contract.
+    /// # Safety
+    /// Same handle and buffers as sim_race_passes.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_penalties(race:*const SimRace,out:*mut SimPenaltyEvent,cap:u32,written:*mut u32)->i32{
+        if race.is_null(){set_last_error(FfiError::NullPointer);return SIM_ERR_NULL_HANDLE;}
+        guarded(||copy_to_buffer(unsafe{&*race}.inner.penalties().iter().copied().take(cap as usize).collect(),out,cap,written))
+    }
+    /// Separate official classification; status=0 disabled,1 pending,2 final.
+    /// # Safety
+    /// Same handle/buffer requirements as sim_race_passes. status if non-null is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_official_classification(race:*const SimRace,out:*mut SimOfficialRow,cap:u32,written:*mut u32,status:*mut u32)->i32{
+        if race.is_null(){set_last_error(FfiError::NullPointer);return SIM_ERR_NULL_HANDLE;}
+        guarded(||{let r=unsafe{&*race}.inner.official_classification();
+            let rc=copy_to_buffer(r.rows,out,cap,written);
+            if rc==SIM_OK&&!status.is_null(){unsafe{ptr::write(status,r.status as u32)}}rc})
+    }
+    /// Pending investigations and result status (separate from the capture status).
+    /// # Safety
+    /// Valid live handle and writable status pointer.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_penalty_status(race:*const SimRace,out:*mut SimPenaltyStatus)->i32{
+        if race.is_null(){set_last_error(FfiError::NullPointer);return SIM_ERR_NULL_HANDLE;}
+        if out.is_null(){set_last_error(FfiError::NullPointer);return SIM_ERR_NULL_OUTPUT;}
+        guarded(||{let r=&unsafe{&*race}.inner;let status=r.official_classification().status as u32;
+            unsafe{ptr::write(out,SimPenaltyStatus{status,penalties:r.penalties().len() as u64,rulings:r.rulings().len() as u64,investigations:r.pending_investigation_count() as u64,pending_contacts:r.pending_contact_count() as u64})};SIM_OK})
     }
 
     /// Install the optional static venue before the first race tick.
@@ -3860,6 +3902,22 @@ mod race_tests {
             assert_eq!(first.event.incident_id,1);
             assert_eq!(first.phase,1);
             assert_eq!(first.event.end_tick,u64::MAX);
+            sim_race_destroy(race);
+        }
+    }
+
+    #[test]
+    fn steward_ffi_creation_and_provisional_result_contract(){
+        let(t,s,p)=cstrings();let mut setup=setup_v2(0,5,42);setup.field_size=2;let mut race=ptr::null_mut();
+        unsafe{
+            assert_eq!(sim_race_create_from_setup_with_incidents(t.as_ptr(),s.as_ptr(),p.as_ptr(),&setup,1,1,&mut race),SIM_OK,"{}",last_error());
+            let mut status=0;let mut written=99;
+            assert_eq!(sim_race_official_classification(race,ptr::null_mut(),0,&mut written,&mut status),SIM_OK);assert_eq!((status,written),(1,0));
+            assert_eq!(sim_race_official_classification(race,ptr::null_mut(),1,&mut written,&mut status),SIM_ERR_NULL_OUTPUT);
+            let mut row=std::mem::MaybeUninit::<SimOfficialRow>::uninit();assert_eq!(sim_race_official_classification(race,row.as_mut_ptr(),1,&mut written,&mut status),SIM_OK);assert_eq!(written,1);
+            let r=row.assume_init();assert_eq!(r.position,r.original_position);assert_eq!(r.checker_tick,u64::MAX);
+            assert_eq!(sim_race_penalties(race,ptr::null_mut(),0,&mut written),SIM_OK);assert_eq!(written,0);
+            assert_eq!(sim_race_penalties(ptr::null(),ptr::null_mut(),0,&mut written),SIM_ERR_NULL_HANDLE);
             sim_race_destroy(race);
         }
     }
