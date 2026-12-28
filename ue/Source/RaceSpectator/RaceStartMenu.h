@@ -4,28 +4,25 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "RaceSetup.h"
 
 class SButton;
 
 struct FRaceStartActions
 {
-	TFunction<void(uint32)> Start;
-	TFunction<void(uint32)> Formula;
-	TFunction<void(uint32)> Road;
-	TFunction<void(int32)> Garage; // 0 GT3, 1 Formula AX-26, 2 Road Sport: free 360-degree car viewer
-	TFunction<void(bool)> Weather;
-	TFunction<void(bool)> ContactDamage;
+	FRaceSetup* Setup = nullptr;                  // the race the menu shows and changes; it outlives the menu
+	TFunction<void()> Start;
+	TFunction<void()> Garage;                     // free 360-degree viewer for the cars of the chosen class
+	TFunction<void()> EditSetup;                  // the screen with every choice
+	TFunction<FString()> Notice;                  // something about the saved setup the viewer has to know
 	TFunction<void()> Exit;
 	TFunction<void()> Settings;
 	TFunction<void()> CycleResolution;
 	TFunction<void()> CycleWindowMode;
-	TFunction<void(FIntPoint, bool)> SelectResolution;
-	TFunction<void(EWindowMode::Type)> SelectWindowMode;
 	TFunction<FText()> DisplayStatus;
-	TFunction<void(bool)> Series;                 // races on their own, or a series of five
 	TFunction<void()> NewSeries;                  // forget the saved results
 	TFunction<int32(FString&)> SeriesProgress;    // races done, and a line about them
-	bool bSeries = false;
+	TFunction<bool()> SeriesNeedsRestart;         // the series under way has other cars
 };
 
 class SRaceMenuReturnPrompt : public SCompoundWidget
@@ -68,30 +65,35 @@ public:
 	void Construct(const FArguments&, FRaceStartActions InActions);
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override;
+	virtual void Tick(const FGeometry& Geometry, double Now, float Delta) override;
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
 	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
 
 private:
-    enum class ERaceClass : uint8 { GT3, Formula, Road };
     FRaceStartActions Actions;
-    ERaceClass SelectedClass = ERaceClass::GT3;
-    uint32 SelectedLaps = 5;
-    bool bRainSelected = false;
-    bool bDamageSelected = false;
+    FRaceSetup& Setup() const { return *Actions.Setup; }
+    bool IsClass(uint32 Class) const { return Setup().Class==Class; }
+
+    // What follows from the setup, worked out when it changes.
+    FRaceSetup Shown;
+    uint32 Reason = 0;
+    FString ReasonText, PitText, SummaryText;
+    void Refresh();
+    FString WarningText() const;
 
     TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice;
-    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice;
-    FReply SetClass(ERaceClass RaceClass);
+    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice, SetupChoice;
+    FReply SetClass(uint32 Class);
     FReply SetLaps(uint32 Laps);
     FReply SetWeather(bool bRain);
     FReply ToggleDamage();
-    bool bSeriesSelected = false, bConfirmNewSeries = false;
+    bool bConfirmNewSeries = false, bSeriesNeedsRestart = false, bConfirmRestart = false;
     int32 SeriesRaces = 0;
     FString SeriesText;
     FReply SetSeries(bool bOn);
     FReply StartNewSeries();
-    void ReadSeries();
     FReply StartSelected();
     FReply OpenGarage();
+    FReply OpenSetup();
 };

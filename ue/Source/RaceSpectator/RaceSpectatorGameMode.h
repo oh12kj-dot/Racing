@@ -6,6 +6,7 @@
 #include "RaceRunConfig.h"
 #include "RaceReports.h"
 #include "RaceScreen.h"
+#include "RaceSetupDesk.h"
 #include "RacePlayback.h"
 #include "RaceVenueStage.h"
 #include "RaceField.h"
@@ -78,6 +79,7 @@ public:
 	FRaceRunConfig Run{*this};
 	FRaceReports Reports{*this};
 	FRaceScreen Screen{*this};
+	FRaceSetupDesk Setup{*this};
 	FRacePlayback Playback{*this};
 	FRaceVenueStage Venue{*this};
 	FRaceField Field{*this};

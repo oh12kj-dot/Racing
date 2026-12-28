@@ -44,6 +44,8 @@
 #include "CourseLook.h"
 #include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
+#include "RaceSetupScreen.h"
+#include "RaceSetupSelfTest.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
 #include "RaceRoster.h"
@@ -161,6 +163,7 @@ bool FRaceSpectatorQa::RunSettingsSelfTests()
 bool FRaceSpectatorQa::ReadMenuTests()
 {
     FSimAppOptions::Get().SettingsTest.Read(Host.Run.SettingsTest);
+    FSimAppOptions::Get().RaceSetupTest.Read(RaceSetupReport);
     FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
     FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
 	FString TestChoice;
@@ -252,11 +255,65 @@ void FRaceSpectatorQa::TickSettingsTest(double MenuAge)
     SettingsTestFinishedAt=MenuAge;
 }
 
+void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
+{
+	if (MenuAge < RaceSetupStepAt + .9) return;
+	RaceSetupStepAt = MenuAge;
+	const FString& Report = RaceSetupReport;
+	const auto Picture = [&Report](const TCHAR* Name) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s.%s.png"), *Report, Name), true, false); };
+	const auto Wrong = [this](const FString& What) { if (!What.IsEmpty()) RaceSetupWrong += What + TEXT("\n"); };
+	const auto Press = [this](const FKey& Key)
+	{
+		Host.Screen.StartMenu->OnKeyDown(Host.Screen.StartMenu->GetCachedGeometry(), FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0));
+	};
+	FRaceSetup& Setup = Host.Setup.Chosen;
+	switch (RaceSetupStep++)
+	{
+	case 0:
+		Wrong(RunRaceSetupSelfTest(FPaths::GetPath(Report)));
+		Setup = FRaceSetup();
+		break;
+	case 1: Picture(TEXT("menu")); break;
+	case 2:
+	{
+		const double Before = FPlatformTime::Seconds();
+		Press(EKeys::C);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP setup screen open_ms=%.1f"), (FPlatformTime::Seconds() - Before) * 1000.);
+		if (!Host.Screen.SetupScreen) Wrong(TEXT("C does not open the setup screen"));
+		break;
+	}
+	case 3: Picture(TEXT("setup")); break;
+	case 4:
+		if (Host.Screen.SetupScreen) Wrong(Host.Screen.SetupScreen->RunCheck());
+		Setup = FRaceSetup();
+		Setup.Class = FRaceSetup::Road;
+		Setup.LineUp = FRaceSetup::ByModel;
+		Setup.Laps = 12;
+		Setup.Time = 3;
+		RaceSetupRules::FillCounts(Setup);
+		break;
+	case 5: Picture(TEXT("models")); break;
+	case 6: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
+	case 7: Picture(TEXT("wrong_total")); break;
+	case 8:
+		Host.Menu.CloseSetupScreen(true);
+		Press(EKeys::Enter);
+		if (Host.Menu.PendingMenuLaps) Wrong(TEXT("a race that cannot be run was started"));
+		break;
+	case 9: Picture(TEXT("menu_dark")); break;
+	default:
+		FFileHelper::SaveStringToFile(RaceSetupWrong.IsEmpty() ? FString(TEXT("race_setup=pass\n")) : TEXT("race_setup=fail\n") + RaceSetupWrong, *Report);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP setup test %s"), RaceSetupWrong.IsEmpty() ? TEXT("pass") : *RaceSetupWrong);
+		FPlatformMisc::RequestExitWithStatus(false, RaceSetupWrong.IsEmpty() ? 0 : 4);
+	}
+}
+
 /** Verification: presses what a user would press, once the menu has been open for a moment. */
 void FRaceSpectatorQa::TickMenuTests()
 {
 	const double MenuAge = FPlatformTime::Seconds() - Host.Menu.StartMenuShownAt;
     if(!Host.Run.SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
+	if (!RaceSetupReport.IsEmpty()) { TickRaceSetupTest(MenuAge); return; }
 	if (!Host.Menu.bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
 	{
 		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);

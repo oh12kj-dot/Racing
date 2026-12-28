@@ -438,7 +438,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
     auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadBrightMetal.M_RoadBrightMetal"));
     if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
-    Cars.SetNum(SimMaxCars);
+    Cars.SetNum(RaceLineup::Num());
     const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
     // The cooked trim path quantises to *linear* vertex bytes. The old
     // injection plastic (20 sRGB) was only two steps above actual black;
@@ -633,7 +633,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             BodyFinish::Dump(Wheels[K],Id,*FString::Printf(TEXT("wheel%d"),K));
             BodyFinish::Dump(Calipers[K],Id,*FString::Printf(TEXT("caliper%d"),K));
         }
-        for(int Index=0;Index<SimMaxCars;++Index)
+        for(int Index=0;Index<Cars.Num();++Index)
         {
             if(RoadSportRoster::FamilyBySlot(Index)!=Id) continue;
             auto* Owner=World->SpawnActor<AActor>();
@@ -770,7 +770,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
 
     // Both paths provide their own shell, glazing, lamps and suspension-aligned
     // rolling meshes. They only share the playback mounting and registration.
-    for(int Id=0;Id<RoadSportRoster::FamilyCount;++Id)
+    for(int Id=0;Id<RoadSportRoster::FamilyCount;++Id) if(RaceLineup::Has(Id))
     {
         const FColor BasePaint(255,255,255,74);
         if(Id<3)

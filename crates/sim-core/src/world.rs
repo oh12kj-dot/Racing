@@ -362,6 +362,8 @@ pub struct World {
     /// Sample-and-held dash reading per car (`vehicles`-parallel). Always `None` while
     /// consumables are off.
     dash_held: Vec<Option<DashReading>>,
+    /// The compound every car was spawned on, for its dash.
+    car_compound: Vec<u32>,
     /// Per-spec `ProfileFamily` cache (keyed by `VehicleParams::name`, like `spec_lines`).
     /// Built lazily at spawn, only when consumables are on.
     families: Vec<(String, ProfileFamily)>,
@@ -510,6 +512,7 @@ impl World {
             setup_lead_relative: false,
             consumables: None,
             dash_held: Vec::new(),
+            car_compound: Vec::new(),
             families: Vec::new(),
             car_family: Vec::new(),
             pit_lines: Vec::new(),
@@ -691,6 +694,47 @@ impl World {
         self.attach_reserved_lines(std::slice::from_ref(car), step_m, 0.88)
     }
 
+    /// Lines for a field of several classes. Each entry has the specs of one class and the share of
+    /// the grip its plans use: `None` for the measured limit (GT3), else what
+    /// [`World::attach_road_grid_lines`] and its like reserve. Cars spawned next take theirs from
+    /// [`World::set_planning_grip`].
+    pub fn attach_class_lines(
+        &mut self,
+        classes: &[(&[VehicleParams], Option<f64>)],
+        step_m: f64,
+    ) -> Result<(), String> {
+        let mut all = Vec::new();
+        for (specs, grip) in classes {
+            for spec in *specs {
+                let mut cautious = spec.clone();
+                cautious.tyre.mu0 *= grip.unwrap_or(1.0);
+                all.push(cautious);
+            }
+        }
+        self.attach_baked_route_lines(&all, step_m)
+    }
+
+    /// The share of the grip the plans of the cars spawned after this use, see
+    /// [`World::attach_class_lines`].
+    pub fn set_planning_grip(&mut self, grip: Option<f64>) {
+        self.spectator_planning_grip = grip;
+    }
+
+    /// Runs `f` with only the drivers of `cars` in the World, so that every "for the field" setting
+    /// reaches one class. Before the race only; `f` must not spawn or step.
+    pub fn with_drivers_of(&mut self, cars: std::ops::Range<usize>, f: impl FnOnce(&mut World)) {
+        let mut others: Vec<Option<Driver>> = Vec::with_capacity(self.drivers.len());
+        for (i, d) in self.drivers.iter_mut().enumerate() {
+            others.push(if cars.contains(&i) { None } else { d.take() });
+        }
+        f(self);
+        for (d, other) in self.drivers.iter_mut().zip(others) {
+            if other.is_some() {
+                *d = other;
+            }
+        }
+    }
+
     fn attach_reserved_lines(
         &mut self,
         specs: &[VehicleParams],
@@ -750,6 +794,23 @@ impl World {
     #[inline]
     pub fn consumables(&self) -> Option<&ConsumablesConfig> {
         self.consumables.as_ref()
+    }
+
+    /// Tells the driver of `id` how much grip the tyres lose per lap beyond the usual
+    /// (`extra_per_lap`): a series that fits faster-wearing tyres publishes it. The driver's own
+    /// caution about worn tyres keeps the size it has on the usual tyres.
+    pub fn set_brief_extra_wear(&mut self, id: VehicleId, extra_per_lap: f64) {
+        let Some(p) = self.consumables.and_then(|c| c.compound) else {
+            return;
+        };
+        if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
+            let m = driver.model();
+            // 3.5 is `CAUTION` of `sim_driver::grip_belief`, private there: keep the two equal.
+            let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
+            let mut brief = CompoundBrief::from_series(&p);
+            brief.deg_per_lap_nominal += extra_per_lap / caution;
+            driver.set_compound_brief(Some(brief));
+        }
     }
 
     /// The car's dash reading as the World currently holds it (1 Hz sample-and-hold of the
@@ -1488,6 +1549,14 @@ impl World {
         }
     }
 
+    /// `Driver::set_pit_call_keeps_room` for every car on the grid, after they have spawned.
+    /// Without the call nothing changes (bitwise).
+    pub fn use_road_share_until_pit_entry_for_field(&mut self) {
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_pit_call_keeps_room(true);
+        }
+    }
+
     /// Select brisk tyre-only bay pace after the entire race grid has spawned.
     pub fn use_brisk_pit_service_for_field(&mut self) {
         for d in self.drivers.iter_mut().flatten() {
@@ -1793,6 +1862,8 @@ impl World {
         self.withdrawn.push(false);
         self.tyre_fit.push((0, 0));
         self.dash_held.push(None);
+        self.car_compound
+            .push(self.consumables.map_or(0, |c| c.compound_id));
         self.blue_flags.push(None);
         self.lap_credit.push(0);
         self.lateral_offset_target.push(0.0);
@@ -2075,11 +2146,12 @@ impl World {
         // the Driver phase (a fresh car is sampled at once). Not run while consumables are off.
         if let Some(cfg) = self.consumables {
             let resample = self.sim_tick % DASH_PERIOD_TICKS == 0;
-            for ((entry, held), fit) in self
+            for (((entry, held), fit), compound) in self
                 .vehicles
                 .iter()
                 .zip(self.dash_held.iter_mut())
                 .zip(self.tyre_fit.iter_mut())
+                .zip(&self.car_compound)
             {
                 // Phase 6B: `stint_laps` counts from the last fit. No fit: the 6A value.
                 if entry.vehicle.tyre_fits() != fit.0 {
@@ -2091,7 +2163,7 @@ impl World {
                     entry.laps_completed - fit.1
                 };
                 if resample || held.is_none() {
-                    *held = sense_dash(entry.vehicle.state(), stint_laps, cfg.compound_id);
+                    *held = sense_dash(entry.vehicle.state(), stint_laps, *compound);
                 }
             }
         }

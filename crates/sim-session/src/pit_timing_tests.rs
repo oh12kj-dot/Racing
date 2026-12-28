@@ -208,11 +208,11 @@ fn road_eight_laps_requires_a_tyre_stop_and_the_ninth_raw_crossing() {
     )
     .unwrap();
     assert_eq!(s.results.distance, 9);
-    assert_eq!(s.results.mandatory, Some((3, 5)));
+    assert_eq!(s.results.mandatory[0], Some((3, 5)));
     assert_eq!(s.pit.call_policy, PitCallPolicy::Laps { first: 3, last: 5 });
     assert!(s.pit.team_strategy.is_some());
     assert_eq!(
-        s.pit.fit_temp_c,
+        s.pit.fit_temp_c[0],
         sim_core::ConsumablesConfig::road_summer().start_tyre_temp_c
     );
 }

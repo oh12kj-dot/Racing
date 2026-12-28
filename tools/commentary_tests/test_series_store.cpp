@@ -26,6 +26,17 @@ int main()
     EXPECT(R.Encode()==T);
     EXPECT(!R.Decode("series 1 1\nrace 0 5 1:1:1:0\n") && R.Races==0);
     EXPECT(!R.Decode("nonsense"));
+    EXPECT(T.rfind("series 42 2\n",0)==0 && R.Decode(T.c_str()) && R.Cars==MaxCars);   // 24 cars: the file of before
+    // Fewer cars: they are counted in the first line, and only they are in the rows.
+    static FStore F; F.Reset(7,3);
+    FRace X; X.Laps=10; X.Position[0]=2; X.Position[1]=1; X.Position[2]=3; X.bDnf[2]=true;
+    EXPECT(F.AddRace(X));
+    F.NotePass(1,0);
+    const std::string U=F.Encode();
+    EXPECT(U.rfind("series 7 1 3\nrace 0 10 1:2:0:0 2:1:0:0 3:3:0:1\n",0)==0);
+    EXPECT(R.Decode(U.c_str()) && R.Cars==3 && R.Races==1 && R.Leader()==1 && R.Standing(2)==3 && R.Encode()==U);
+    EXPECT(!R.Decode("series 7 1 25\n") && !R.Decode("series 7 1 0\n") && !R.Decode("series 7 1 x\n"));
+    EXPECT(!R.Decode("series 7 0 3\npair 1 4 1 0 0\n"));
     if(Failures) { std::printf("%d failure(s)\n",Failures); return 1; }
     std::printf("series store: all checks passed\n");
     return 0;

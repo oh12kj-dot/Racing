@@ -1,0 +1,383 @@
+//! Runs one race of a `RaceSetup` and writes what every car did on every lap
+//! (`docs/race-setup/2026-12-27/DESIGN-CONTRACT.md`, chapters 4, 4b and 12).
+//!
+//! `cargo run --release -p sim-session --example setup_probe -- OUT_DIR key=value ...`
+//!
+//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
+//! gt3=a,b,.. road=a,b,.. (cars per model) shuffled=0|1 three=0|1
+//! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
+//! until_leader=N (stops when the first car has finished racing lap N) log=1 (log.csv, 10 Hz, every car)
+//! until_m=M (stops when every running car is M metres past its grid slot)
+//! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
+//! stay=1 (nobody stops, on the tyres of the chosen pit rule)
+//! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
+//! aside=1 (the blue flag of a faster class reaches the driver) race_all=1 (the classes race each other)
+//! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
+//!
+//! OUT_DIR gets setup.txt, laps.csv and summary.txt.
+use sim_core::VehicleId;
+use sim_session::race_setup::*;
+use sim_session::{RaceSession, CARS};
+use sim_track::SurfaceKind;
+use std::fmt::Write as _;
+
+const TRACK: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+const VENUE: &str = include_str!("../../../assets/tracks/aoyama_ring.venue.json");
+const GT: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+const FORMULA: &str = include_str!("../../../assets/vehicles/formula_x.spec.json");
+
+#[derive(Clone, Default)]
+struct Lap {
+    contact_ticks: u32,
+    contacts: u32,
+    off_ticks: u32,
+    offs: u32,
+    recoveries: u32,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let out = std::path::PathBuf::from(&args[0]);
+    std::fs::create_dir_all(&out).unwrap();
+    let get = |key: &str| {
+        args[1..].iter().find_map(|a| {
+            let (k, v) = a.split_once('=').expect("key=value");
+            (k == key).then(|| v.to_string())
+        })
+    };
+    let num = |key: &str| get(key).map(|v| v.parse::<f64>().expect("a number"));
+    let on = |key: &str| num(key).is_some_and(|v| v != 0.0);
+    fn counts<const N: usize>(v: Option<String>) -> Option<[u8; N]> {
+        v.map(|v| {
+            let c: Vec<u8> = v.split(',').map(|x| x.parse().unwrap()).collect();
+            c.try_into().expect("one count per model")
+        })
+    }
+    let mut setup = RaceSetup {
+        class: match get("class").as_deref() {
+            Some("formula") => RaceClass::Formula,
+            Some("road") => RaceClass::Road,
+            Some("gt3+road" | "formula+gt3" | "formula+road") => RaceClass::Mixed,
+            _ => RaceClass::Gt3,
+        },
+        laps: num("laps").unwrap_or(5.0) as u32,
+        pit: match get("pit").as_deref() {
+            Some("none") => PitChoice::None,
+            Some("optional") => PitChoice::Optional,
+            Some("mandatory") => PitChoice::Mandatory,
+            _ => PitChoice::Auto,
+        },
+        field_size: num("n").unwrap_or(CARS as f64) as u32,
+        ..RaceSetup::default()
+    };
+    setup.mix = match get("class").as_deref() {
+        Some("formula+gt3") => MixPair::FormulaGt3,
+        Some("formula+road") => MixPair::FormulaRoad,
+        _ => MixPair::Gt3Road,
+    };
+    setup.conditions.rain = on("rain");
+    if on("shuffled") {
+        setup.grid = GridOrder::Shuffled;
+    }
+    if on("three") {
+        setup.lineup = Lineup::AutoThree;
+    }
+    if let Some(c) = counts(get("gt3")) {
+        (setup.lineup, setup.gt3_counts) = (Lineup::Counts, c);
+    }
+    if let Some(c) = counts(get("road")) {
+        (setup.lineup, setup.road_counts) = (Lineup::Counts, c);
+    }
+    let seed = num("seed").unwrap_or(f64::from(0x6C0A_0051u32)) as u64;
+    let mut race = if on("unscaled") {
+        resolve_without_wear(&setup, seed)
+    } else {
+        resolve(&setup, seed)
+    }
+    .unwrap_or_else(|r| panic!("{}", r.text()));
+    if let Some(w) = num("wear0") {
+        race.start_tyre_wear = w;
+    }
+    race.skill = num("skill");
+    if on("stay") {
+        race.config.pit_call_policy = sim_session::PitCallPolicy::Disabled;
+    }
+    if let Some(kg) = num("fuel") {
+        race.start_fuel_kg.fill(kg);
+    }
+    race.stop_lap = num("stop").map(|v| v as u32);
+    if let Some(load) = get("load") {
+        let less = match load.as_str() {
+            "heavy" => 0.0,
+            "middle" => 0.5,
+            "light" => 1.0,
+            _ => panic!("load=heavy|middle|light"),
+        };
+        race.set_load(setup.laps, less);
+    }
+    let spec = if setup.class == RaceClass::Formula {
+        FORMULA
+    } else {
+        GT
+    };
+    let mut s = RaceSession::new_from_resolved(TRACK, spec, PIT, seed, &race).expect("race");
+    s.configure_venue_walls(VENUE).unwrap();
+    s.set_class_rules(sim_session::mixed::ClassRules {
+        flag_moves_aside: on("aside"),
+        no_racing_between_classes: !on("race_all"),
+    });
+    std::fs::write(
+        out.join("setup.txt"),
+        format!(
+            "{}\nseed {seed}\n{setup:#?}\n{race:#?}\n",
+            args[1..].join(" ")
+        ),
+    )
+    .unwrap();
+
+    let n = s.cars();
+    let until_lap = num("until_lap").map(|v| v as u32);
+    let until_leader = num("until_leader").map(|v| v as u32);
+    let logging = on("log");
+    let mut log = String::from("t,car,laps,s,q,v,state,pit,off,kn,class_flag,yielding\n");
+    // The hardest contact since the last line of the log.
+    let mut hardest = vec![0.0_f64; n];
+    let until_s = num("until_s");
+    let until_m = num("until_m");
+    let length = s.world().track().length();
+    let slot: Vec<f64> = s.world().vehicles().iter().map(|e| e.coord.s).collect();
+    let mut laps = String::from(
+        "car,model,skill,lap,lap_s,position,interval_s,fuel_kg,burn_kg,wear_max,wear_mean,temp_f,temp_r,grip_min,stops,entry_lap,stationary_s,decision_lap,decision,contact_ticks,contacts,off_ticks,offs,recoveries,run_state,dnf\n",
+    );
+    let mut now = vec![Lap::default(); n];
+    let mut total = vec![Lap::default(); n];
+    let (mut touching, mut off, mut episodes) = (vec![0u32; n], vec![false; n], vec![0u32; n]);
+    let (mut last_laps, mut last_fuel) = (vec![0u32; n], vec![f64::NAN; n]);
+    let (mut last_tick, mut dry) = (vec![0u64; n], vec![None; n]);
+    let limit = 60 * 60 * 90;
+    // trace=1: twice a second, every slow car and every car on the pit surface.
+    let mut trace = String::from("t_s,car,laps,s,t,speed,steer,throttle,brake,kn,run_state\n");
+    let tracing = on("trace");
+    loop {
+        s.step(1);
+        let Some(green) = s.green_tick() else {
+            continue;
+        };
+        let t = s.sim_tick() - green;
+        if tracing && t % 30 == 0 {
+            let status = s.car_status();
+            for i in 0..n {
+                let e = &s.world().vehicles()[i];
+                let speed = e.vehicle.state().forward_speed();
+                let pit = s.world().track().surface_at(e.coord) == SurfaceKind::PitLane;
+                if s.world().is_withdrawn(VehicleId(i)) || !(pit || speed < 12.0) {
+                    continue;
+                }
+                let kn = s.world().last_vehicle_contact(VehicleId(i));
+                let c = s.world().last_tick_inputs()[i];
+                writeln!(
+                    trace,
+                    "{:.1},{i},{},{:.2},{:.2},{speed:.2},{:.2},{:.2},{:.2},{:.1},{}",
+                    t as f64 / 60.0,
+                    e.laps_completed,
+                    e.coord.s,
+                    e.coord.t,
+                    c.steer,
+                    c.throttle,
+                    c.brake,
+                    kn.map_or(0.0, |c| c.force.length() / 1000.0),
+                    status[i].run_state,
+                )
+                .unwrap();
+            }
+        }
+        let mut crossed = false;
+        for i in 0..n {
+            let id = VehicleId(i);
+            let e = &s.world().vehicles()[i];
+            let kn = s
+                .world()
+                .last_vehicle_contact(id)
+                .map_or(0.0, |c| c.force.length());
+            hardest[i] = hardest[i].max(kn);
+            let l = &mut now[i];
+            if kn >= 1000.0 {
+                l.contact_ticks += 1;
+                l.contacts += u32::from(touching[i] == 0);
+                touching[i] = 60;
+            } else {
+                touching[i] = touching[i].saturating_sub(1);
+            }
+            let is_off = matches!(
+                s.world().track().surface_at(e.coord),
+                SurfaceKind::Grass | SurfaceKind::Gravel
+            );
+            l.off_ticks += u32::from(is_off);
+            l.offs += u32::from(is_off && !off[i]);
+            off[i] = is_off;
+            let ep = s.world().driver(id).map_or(0, |d| d.rejoin_status().1);
+            l.recoveries += ep - episodes[i];
+            episodes[i] = ep;
+            let c = e.vehicle.state().consumables.expect("consumables");
+            let fuel = c.fuel_kg.unwrap_or(f64::NAN);
+            if fuel <= 0.0 && dry[i].is_none() {
+                dry[i] = Some((e.laps_completed, s.checker_crossing(i).is_some()));
+            }
+            crossed |= e.laps_completed != last_laps[i];
+            if last_fuel[i].is_nan() {
+                last_fuel[i] = fuel;
+            }
+        }
+        if logging && t % 6 == 0 {
+            let status = s.car_status();
+            for i in 0..n {
+                let id = VehicleId(i);
+                let e = &s.world().vehicles()[i];
+                let line = s.world().racing_line_of(id).unwrap().trajectory();
+                let flag = s.class_flags().get(i).copied().flatten();
+                let kn = std::mem::take(&mut hardest[i]);
+                writeln!(
+                    log,
+                    "{:.1},{i},{},{:.1},{:.2},{:.1},{},{},{},{:.2},{},{}",
+                    t as f64 / 60.0,
+                    e.laps_completed,
+                    e.coord.s,
+                    e.coord.t - line.t_at(e.coord.s),
+                    e.vehicle.state().forward_speed(),
+                    status[i].run_state,
+                    status[i].pit_phase,
+                    u8::from(off[i]),
+                    kn / 1000.0,
+                    flag.map_or(-1, |f| i64::from(f.passer)),
+                    u8::from(s.world().driver(id).is_some_and(|d| {
+                        d.blue_flag_status().yielding.state != sim_driver::YieldState::Idle
+                    })),
+                )
+                .unwrap();
+            }
+        }
+        if crossed {
+            let status = s.car_status();
+            let decisions = s.team_pit_decisions();
+            let entry = s.pit_entry_laps();
+            for i in 0..n {
+                let e = &s.world().vehicles()[i];
+                if e.laps_completed == last_laps[i] {
+                    continue;
+                }
+                let c = e.vehicle.state().consumables.unwrap();
+                let fuel = c.fuel_kg.unwrap();
+                let wear = c.tyres.map(|t| t.wear);
+                let m = *s.world().driver(VehicleId(i)).unwrap().model();
+                let (dl, dr) = decisions[i].clone().unwrap_or((0, String::new()));
+                let (l, st) = (&now[i], &status[i]);
+                writeln!(
+                    laps,
+                    "{i},{},{:.3},{},{:.3},{},{:.3},{fuel:.3},{:.4},{:.5},{:.5},{},{},{:.5},{},{},{:.2},{dl},{dr},{},{},{},{},{},{},{}",
+                    race.field[i].model,
+                    0.5 * (m.braking_skill + m.cornering_skill),
+                    e.laps_completed - 1,
+                    (s.sim_tick() - last_tick[i].max(green)) as f64 / 60.0,
+                    st.position,
+                    st.interval_s,
+                    last_fuel[i] - fuel,
+                    wear.iter().copied().fold(0.0, f64::max),
+                    wear.iter().sum::<f64>() / 4.0,
+                    st.tyre_temp_front_c,
+                    st.tyre_temp_rear_c,
+                    c.tyres.iter().map(|t| t.grip_factor).fold(9.0, f64::min),
+                    st.stops,
+                    entry[i],
+                    s.pit_stationary_s(i),
+                    l.contact_ticks,
+                    l.contacts,
+                    l.off_ticks,
+                    l.offs,
+                    l.recoveries,
+                    st.run_state,
+                    st.dnf_reason,
+                )
+                .unwrap();
+                let tot = &mut total[i];
+                tot.contact_ticks += l.contact_ticks;
+                tot.contacts += l.contacts;
+                tot.off_ticks += l.off_ticks;
+                tot.offs += l.offs;
+                tot.recoveries += l.recoveries;
+                now[i] = Lap::default();
+                (last_laps[i], last_fuel[i], last_tick[i]) = (e.laps_completed, fuel, s.sim_tick());
+            }
+        }
+        let status_running =
+            |i: usize| !s.world().is_withdrawn(VehicleId(i)) && s.car_status()[i].run_state == 0;
+        let far = |i: usize| {
+            let e = &s.world().vehicles()[i];
+            let d = (e.coord.s - slot[i]).rem_euclid(length);
+            e.laps_completed > 0 && d < 0.8 * length && d >= until_m.unwrap()
+        };
+        let done = t >= limit
+            || until_leader.is_some_and(|u| last_laps.iter().any(|&l| l > u))
+            || until_s.is_some_and(|u| t as f64 >= u * 60.0)
+            || (t % 60 == 0 && {
+                if let Some(u) = until_lap {
+                    (0..n).all(|i| last_laps[i] > u || !status_running(i))
+                } else if until_m.is_some() {
+                    (0..n).all(|i| far(i) || !status_running(i))
+                } else {
+                    until_s.is_none()
+                        && (0..n).all(|i| s.checker_crossing(i).is_some() || !status_running(i))
+                }
+            });
+        if done {
+            break;
+        }
+    }
+    let status = s.car_status();
+    let entry = s.pit_entry_laps();
+    let mut sum = String::new();
+    writeln!(
+        sum,
+        "sim_s {:.1}",
+        (s.sim_tick() - s.green_tick().unwrap()) as f64 / 60.0
+    )
+    .unwrap();
+    writeln!(sum, "passes {}", s.passes().len()).unwrap();
+    writeln!(sum, "car model laps finish_s stops entry_lap stationary_s start_fuel fuel contacts contact_ticks offs off_ticks recoveries state dnf out_of_fuel(lap,after_flag)").unwrap();
+    for i in 0..n {
+        let (st, l, k) = (&status[i], &now[i], &total[i]);
+        writeln!(
+            sum,
+            "{i} {} {} {} {} {} {:.2} {:.1} {:.1} {} {} {} {} {} {} {} {}",
+            race.field[i].model,
+            st.laps,
+            s.checker_crossing(i).map_or("-".into(), |(_, t)| format!(
+                "{:.2}",
+                (t - s.green_tick().unwrap()) as f64 / 60.0
+            )),
+            st.stops,
+            entry[i],
+            s.pit_stationary_s(i),
+            race.start_fuel_kg[i],
+            st.fuel_kg,
+            k.contacts + l.contacts,
+            k.contact_ticks + l.contact_ticks,
+            k.offs + l.offs,
+            k.off_ticks + l.off_ticks,
+            k.recoveries + l.recoveries,
+            st.run_state,
+            st.dnf_reason,
+            dry[i].map_or("-".into(), |(l, f)| format!("{l},{f}")),
+        )
+        .unwrap();
+    }
+    if logging {
+        std::fs::write(out.join("log.csv"), log).unwrap();
+    }
+    if tracing {
+        std::fs::write(out.join("trace.csv"), trace).unwrap();
+    }
+    std::fs::write(out.join("laps.csv"), laps).unwrap();
+    std::fs::write(out.join("summary.txt"), &sum).unwrap();
+    println!("{sum}");
+}

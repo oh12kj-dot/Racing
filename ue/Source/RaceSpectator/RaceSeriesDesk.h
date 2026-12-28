@@ -4,6 +4,8 @@
 #include "RaceHud.h"
 #include "SeriesStore.h"
 
+struct FRaceSetup;
+
 /** Points of a series and the file that keeps them. */
 class FRaceSeriesDesk : public FRacePart
 {
@@ -18,11 +20,11 @@ public:
 		bool bFinished = false, bTopTen = false, bAll = false, bSaved = false;
 	};
 
-	bool SeriesChosen() const;
-	void ChooseSeries(bool bOn);
 	void RestartSeries();
+	/** A series is under way with other cars than Next has. */
+	bool NeedsRestart(const FRaceSetup& Next) const;
 	int32 SeriesProgress(FString& Text) const; // races done in the saved series
-	uint64 BeginSeriesRace(bool bFromMenu);
+	uint64 BeginSeriesRace();
 	void ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool& bTopTen, bool& bAll) const;
 	void UpdateSeries();
 	void LeaveSeries();

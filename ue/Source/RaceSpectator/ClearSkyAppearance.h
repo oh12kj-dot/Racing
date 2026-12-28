@@ -104,12 +104,7 @@ namespace RaceClearSky
             return;
         }
 
-        // Process time-of-day sun preset from command line
-        FString SunPath;
-        if (FSimAppOptions::Get().SunPath.Read(SunPath) && !SunPath.IsEmpty())
-        {
-            ApplySunPreset(World, SunPath);
-        }
+        if (!CourseLook::Sun.IsEmpty()) { ApplySunPreset(World, CourseLook::Sun); }
 
         // Daylight as a camera balanced for daylight records it. The map's sun carries a colour temperature
         // of its own, and the noon preset multiplied a second one into it, which turned grey asphalt brown.
@@ -197,5 +192,45 @@ namespace RaceClearSky
                         Material->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), bDay ? .011f : .008f);
                     }
                 }
+    }
+
+    // The map's own sun. Everything else Apply sets outright, so only the sun has to be put back before other light.
+    struct FMapSun
+    {
+        TWeakObjectPtr<UDirectionalLightComponent> Light;
+        FRotator Rotation;
+        FLinearColor Color;
+        float Intensity=0.f, CloudShadow=0.f;
+        bool bTemperature=false;
+    };
+    inline TArray<FMapSun> MapSuns;
+
+    // The light of a time of day: -SimAppSunPath= if it was given, otherwise Name (empty: the usual light).
+    // bNewWorld: the map has just been loaded.
+    inline void Light(UWorld* World, FString Name, bool bNewWorld)
+    {
+        if (!World) return;
+        FSimAppOptions::Get().SunPath.Read(Name);
+        if (bNewWorld)
+        {
+            MapSuns.Reset();
+            for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+                if (auto* Sun = It->FindComponentByClass<UDirectionalLightComponent>())
+                    MapSuns.Add({Sun, Sun->GetRelativeRotation(), Sun->GetLightColor(), Sun->Intensity, Sun->CloudShadowStrength, bool(Sun->bUseTemperature)});
+        }
+        else if (Name == CourseLook::Sun) return;
+        else
+            for (const FMapSun& Was : MapSuns)
+                if (auto* Sun = Was.Light.Get())
+                {
+                    Sun->SetRelativeRotation(Was.Rotation);
+                    Sun->SetLightColor(Was.Color);
+                    Sun->SetIntensity(Was.Intensity);
+                    Sun->SetUseTemperature(Was.bTemperature);
+                    Sun->CloudShadowStrength = Was.CloudShadow;
+                    Sun->MarkRenderStateDirty();
+                }
+        CourseLook::SetSun(Name);
+        Apply(World);
     }
 }

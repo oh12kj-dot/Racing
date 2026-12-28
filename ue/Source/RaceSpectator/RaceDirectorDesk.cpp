@@ -596,7 +596,7 @@ void FRaceDirectorDesk::TrackPassVisibility()
 
 void FRaceDirectorDesk::SelectCar(int32 Car)
 {
-	if (Car < 0 || Car >= SimMaxCars || !Host.Run.bUseDirector || Host.FreeCam.bFreeCam)
+	if (Car < 0 || Car >= RaceLineup::Num() || !Host.Run.bUseDirector || Host.FreeCam.bFreeCam)
 	{
 		return;
 	}

@@ -9,6 +9,7 @@ class SRaceHud;
 class SRaceLoadingOverlay;
 class SRaceMenuReturnPrompt;
 class SRaceSettings;
+class SRaceSetupScreen;
 class SRaceStartMenu;
 
 /** The widgets on the screen and the values the race screen shows. */
@@ -20,6 +21,7 @@ public:
 	TSharedPtr<SRaceBroadcastIntro> BroadcastIntro;
 	TSharedPtr<SRaceSettings> SettingsPanel;
 	TSharedPtr<SRaceStartMenu> StartMenu;
+	TSharedPtr<SRaceSetupScreen> SetupScreen;
 	TSharedPtr<SRaceMenuReturnPrompt> StartMenuPrompt;
 	TSharedRef<FHudModel> HudModel = MakeShared<FHudModel>();
 	TSharedPtr<SRaceHud> Hud;

@@ -1,0 +1,97 @@
+#include "RaceSetupSelfTest.h"
+#include "RaceSetup.h"
+
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+FString RunRaceSetupSelfTest(const FString& Folder)
+{
+	using ERead = FRaceSetupFile::ERead;
+	FString Wrong;
+	const auto Expect = [&Wrong](bool bOk, const TCHAR* What) { if (!bOk) { Wrong += What; Wrong += TEXT("; "); } };
+	const FString Dir = FPaths::Combine(Folder, TEXT("race_setup_test")), Path = FPaths::Combine(Dir, TEXT("RaceSetup.json"));
+	IFileManager& Files = IFileManager::Get();
+	Files.DeleteDirectory(*Dir, false, true);
+	const auto Put = [&Path](const FString& Text) { FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); };
+	const auto Text = [](const FString& From) { FString Out; FFileHelper::LoadFileToString(Out, *From, FFileHelper::EHashOptions::None, FILEREAD_Silent); return Out; };
+	const auto Has = [&Files](const FString& Name) { return Files.FileExists(*Name); };
+
+	const FRaceSetup Usual;
+	Expect(RaceSetupRules::Reason(Usual) == 0 && RaceSetupRules::Summary(Usual) == TEXT("GT3  /  5 LAPS  /  CLEAR"), TEXT("usual race"));
+	Expect(RaceSetupRules::PitWords(Usual) == TEXT("Sprint  /  no pit stops"), TEXT("usual pit words"));
+	FRaceSetup Eight = Usual;
+	Eight.Laps = 8;
+	Expect(RaceSetupRules::PitWords(Eight) == TEXT("One required stop  /  laps 3-5"), TEXT("eight laps pit words"));
+	Expect(RaceSetupRules::PitTitle(Eight) == TEXT("MANDATORY STOP   /   LAPS 3–5"), TEXT("eight laps pit title"));
+	Expect(RaceSetupRules::Grid(Usual, 1).Num() == 24, TEXT("usual grid"));
+
+	// Everything different from the usual race, with the largest seed.
+	FRaceSetup Own;
+	Own.Class = FRaceSetup::Road;
+	Own.Cars = 3;
+	Own.LineUp = FRaceSetup::ByModel;
+	Own.RoadCounts[RoadSportRoster::Zr1] = 1;
+	Own.RoadCounts[RoadSportRoster::Charger] = 2;
+	Own.Order = 1;
+	Own.Laps = 15;
+	Own.Pit = FRaceSetup::OptionalStops;
+	Own.Weather = Own.Damage = Own.Series = 1;
+	Own.Time = 3;
+	Own.Seed = MAX_uint64;
+	Expect(RaceSetupRules::Reason(Own) == 0, TEXT("own race can be run"));
+	TArray<int32> Grid = RaceSetupRules::Grid(Own, 7);
+	Grid.Sort();
+	Expect(Grid == TArray<int32>{RoadSportRoster::Zr1, RoadSportRoster::Charger, RoadSportRoster::Charger}, TEXT("own grid"));
+
+	FRaceSetupFile File;
+	Expect(File.Read(Path, true) == ERead::Missing && File.Last == Usual, TEXT("no file"));
+	File.Last = Own;
+	File.Slots[2] = FRaceSetupFile::FSlot{TEXT("Évening 夜"), Usual};
+	Expect(File.Write(Path), TEXT("write"));
+	FRaceSetupFile Again;
+	Expect(Again.Read(Path, true) == ERead::Whole && Again.Last == Own && !Again.Slots[0] && Again.Slots[2] && Again.Slots[2]->Name == TEXT("Évening 夜")
+		&& Again.Slots[2]->Setup == Usual && Again.Notice.IsEmpty(), TEXT("read back"));
+	const FString Good = Text(Path);
+	Expect(!Has(Path + TEXT(".tmp")) && !Has(Path + TEXT(".bad")), TEXT("no leftovers"));
+
+	// Keys of later versions of the app go through this one.
+	Put(Good.Replace(TEXT("\"conditions.weather_plan\""), TEXT("\"conditions.fog\": 3, \"conditions.weather_plan\"")).Replace(TEXT("\"field_size\": 3"), TEXT("\"field_size\": 3, \"drivers\": [1, 2]")));
+	Expect(Again.Read(Path, true) == ERead::Whole && Again.Last == Own, TEXT("unknown keys are read over"));
+	Again.Write(Path);
+	Expect(Text(Path).Contains(TEXT("conditions.fog")) && Text(Path).Contains(TEXT("\"drivers\"")), TEXT("unknown keys are kept"));
+
+	// A file cut short, one of a newer version, and one with a model that is gone.
+	const FString Cut = Good.Left(Good.Len() / 2);
+	Put(Cut);
+	Expect(Again.Read(Path, true) == ERead::Unreadable && Again.Last == Usual && !Again.Notice.IsEmpty() && Text(Path + TEXT(".bad")) == Cut, TEXT("cut file"));
+	Again.Read(Path, true);
+	Expect(!Has(Path + TEXT(".bad2")), TEXT("the same file is kept aside once"));
+	const FString Newer = Good.Replace(TEXT("\"version\": 1"), TEXT("\"version\": 2"));
+	Put(Newer);
+	Expect(Again.Read(Path, true) == ERead::Unreadable && Again.Notice.Contains(TEXT("newer")) && Text(Path + TEXT(".bad2")) == Newer
+		&& Text(Path + TEXT(".bad")) == Cut, TEXT("newer file"));
+	Put(Good.Replace(TEXT("road_charger70"), TEXT("road_gone")));
+	Expect(Again.Read(Path, false) == ERead::Partly && Again.Last == Usual && Again.Slots[2] && !Has(Path + TEXT(".bad3")), TEXT("a gone model costs only its own race"));
+	Put(Good.Replace(TEXT("\"laps\": 15"), TEXT("\"laps\": 31")));
+	Expect(Again.Read(Path, false) == ERead::Partly && Again.Last == Usual, TEXT("laps out of range"));
+
+	// Held by another program: neither read nor copied, so it must not be written over.
+	Put(Good);
+	{
+		const TUniquePtr<IFileHandle> Held(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path, true, false));
+		Expect(Held && Again.Read(Path, true) == ERead::Unreadable && Again.bOnlyCopy && Again.Last == Usual, TEXT("a file that cannot be opened"));
+	}
+	Expect(Again.Read(Path, true) == ERead::Whole && !Again.bOnlyCopy, TEXT("and is whole afterwards"));
+
+	uint64 Seed = 5;
+	Expect(!FRaceSetup::SeedFromText(TEXT("18446744073709551616"), Seed) && !FRaceSetup::SeedFromText(TEXT("-1"), Seed) && !FRaceSetup::SeedFromText(TEXT("007"), Seed)
+		&& Seed == 5 && FRaceSetup::SeedFromText(TEXT("18446744073709551615"), Seed) && Seed == MAX_uint64, TEXT("seed text"));
+	// The line of LastRaceSetup.txt is itself a setup file.
+	Put(FRaceSetupFile::OneLine(Own));
+	Expect(Again.Read(Path, false) == ERead::Whole && Again.Last == Own, TEXT("one line"));
+	if (Wrong.IsEmpty()) { Files.DeleteDirectory(*Dir, false, true); } // otherwise the files show what happened
+	return Wrong;
+}

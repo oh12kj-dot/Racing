@@ -31,7 +31,8 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
         }
         for(int32 C=0;C<Cars;++C)
         {
-            const int32 Id=RoadSportRoster::FamilyBySlot(C);
+            // A box without a car keeps its lift: any family's measures will do.
+            const int32 Id=C<RaceLineup::Num() ? RoadSportRoster::FamilyBySlot(C) : 0;
             if(!RoadSportRoster::IsFamily(Id)) return false;
             RoadDimensions[C]=Family[Id];
         }
