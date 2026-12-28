@@ -32,7 +32,7 @@ namespace FormulaRoster
             {TEXT("Haas"),TEXT("Haas VF-26"),FColor(230,231,234),true},
             {TEXT("Audi"),TEXT("Audi R26"),FColor(168,170,172),true},
             {TEXT("Alpine"),TEXT("Alpine A526"),FColor(244,146,198),true},
-            {TEXT("Cadillac"),TEXT("Cadillac MAC-26"),FColor::White,false}
+            {TEXT("Cadillac"),TEXT("Cadillac MAC-26"),FColor(230,231,234),true}
         };
         static_assert(UE_ARRAY_COUNT(Teams)==TeamCount);
         const int32 Team=Slot/2;
