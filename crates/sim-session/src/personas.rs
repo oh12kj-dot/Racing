@@ -76,12 +76,12 @@ const fn kind(
 /// spatial.
 #[rustfmt::skip]
 pub const TYPES: &[PersonaType] = &[
-    kind("attacker", 0.90, 0.85, 0.95, 0.25, 0.50, 0.65, 0.12, 0.30, None),
-    kind("wall", 0.35, 0.35, 0.30, 0.95, 0.80, 0.82, 0.06, 0.55, None),
-    kind("metronome", 0.25, 0.20, 0.50, 0.55, 0.60, 0.98, 0.01, 0.60, None),
-    kind("tyre_whisperer", 0.30, 0.30, 0.50, 0.50, 0.60, 0.80, 0.05, 0.95, None),
-    kind("tactician", 0.55, 0.50, 0.80, 0.70, 0.95, 0.80, 0.05, 0.60, Some(0.90)),
-    kind("wildcard", 0.80, 0.90, 0.60, 0.45, 0.20, 0.50, 0.20, 0.25, None),
+    kind("attacker", 0.90, 0.85, 0.95, 0.25, 0.50, 0.65, 0.12, 0.43, None),
+    kind("wall", 0.35, 0.35, 0.30, 0.95, 0.80, 0.82, 0.06, 0.54, None),
+    kind("metronome", 0.25, 0.20, 0.50, 0.55, 0.60, 0.98, 0.01, 0.54, None),
+    kind("tyre_whisperer", 0.30, 0.30, 0.50, 0.50, 0.60, 0.80, 0.05, 0.65, None),
+    kind("tactician", 0.55, 0.50, 0.80, 0.70, 0.95, 0.80, 0.05, 0.54, Some(0.90)),
+    kind("wildcard", 0.80, 0.90, 0.60, 0.45, 0.20, 0.50, 0.20, 0.43, None),
 ];
 
 /// The type of each pool entry, in pool order. Hand-kept: the four of one nation all differ, and
