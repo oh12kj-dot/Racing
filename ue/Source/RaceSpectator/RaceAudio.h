@@ -349,7 +349,7 @@ private:
         int32 BioWording=0; bool bNoCallout=false;
         bool bGridBio=false, bGridLead=false;   // before the race: the car's story without the analyst, with or without the lead-in
         bool bNameInTurn=false;   // no name when the line before this one opened with a name
-        bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
+        bool bYield=false, bTerminalOfficial=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
     enum ETopic : int32 { TopicNone=0, TopicGapDown, TopicGapUp, TopicRecall, TopicTally, TopicCorner, TopicCraft, TopicTyres, TopicTrack, TopicCount };
@@ -468,6 +468,7 @@ private:
     FRaceAudioOnAir ShotAt(int64 Frame) const;
     static constexpr int32 SettleFrames=24, AskDelay=15;
     bool Settled(int64 Frame,int32 Car) const;
+    bool SpeechOffAir(ECall Kind,int64 Frame,int32 Car,int32 R1,int32 R2) const;
     enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third, Steward };
     struct FWant { EWant Source=EWant::Pass; int32 Car=INDEX_NONE, Car2=INDEX_NONE, Score=0; bool bUrgent=false; int64 First=0, Expiry=0, Deadline=0; };
     TArray<FWant,TInlineAllocator<8>> Wants;

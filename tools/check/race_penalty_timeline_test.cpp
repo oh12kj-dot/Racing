@@ -78,6 +78,11 @@ static void StewardSpeechPolicy(){
     for(int i=0;i<7;++i)assert(!final.Ready(true,true,false,true,.2)); // camera off
     assert(!final.Ready(true,true,true,true,.2)); // actual shot needs settling
     assert(final.Ready(true,true,true,true,.2)); // same final tick, visible now
+    assert(final.PresentationReady(true,true,true,true));
+    assert(!final.PresentationReady(false,true,true,true));
+    assert(!final.PresentationReady(true,false,true,true));
+    assert(!final.PresentationReady(true,true,false,true));
+    assert(!final.PresentationReady(true,true,true,false));
     final.Said=true;assert(!final.Ready(true,true,true,true,.2)); // not repeated
     RaceStewardSpeech::CameraIntent camera;
     Candidate future{1,100,99,0,1,RaceStewardSpeech::Review,0};

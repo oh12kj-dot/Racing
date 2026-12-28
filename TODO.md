@@ -7,10 +7,10 @@
 
 - [x] ペナルティONのsnapshot owner状態を保存/完全復元（別担当 d9ef273c 独立重点確認、専用枝0de68d15へ統合済、masterは承認待ち）。
 - [x] 専用Shipping packageで実際の審議・seek・英日字幕・正常seal正式順位/シリーズ点保存（KJ今回のみUE標準log/cache許可、アルファベットworktree。UE自動生成SecurityToken 1行のため-dirty検証限定）。
-- [ ] 裁定専用実況と公式勝者発話の実機肯定例、NoPenalties/旧DLL/OFF実起動、容量待機の実機表示（fixtureはPass）。
+- [ ] 公式勝者発話の修正後実機肯定例、審議・5/10秒専用音声の実機正例（警告Said1確認済）、NoPenalties/旧DLL/OFF実起動、容量待機の実機表示（fixtureはPass）。
 - [x] 旧3500+新Kokoro30の完全音声bank組立・Shipping同梱・全参照確認。
-- [ ] 新Chatterboxの重み準備と発声、実機裁定発話の聴取（今回Said0で画面不適格）。
-- [ ] 性能同条件交互反復の中央値+1%/HUD p95+0.1ms（重点検証では未確認）、必要な全seed/最新OFF7・WASM/nativeの検証範囲はKJ判断。
+- [ ] 新Chatterboxの重み準備と発声、実機裁定発話の聴取（警告の実音声は確認済、その他専用cue未確認）。
+- [ ] 短交互3ペア実測約+2%（契約+1%未達）/HUD p95+0.1ms（未確認）、実製品FPS、必要な全seed/最新OFF7・WASM/nativeの検証範囲はKJ判断。
 - [ ] 製品既定ON・desktop配布はKJの承認後。公式ON7は全一致済、詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。
 
 # NEXT SONNET TASK — なし（APP1 は M5 まで合格。次のフェーズはユーザーが決める）

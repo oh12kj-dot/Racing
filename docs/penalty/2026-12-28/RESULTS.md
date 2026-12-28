@@ -63,3 +63,21 @@ KJが今回のみUE標準ログ・キャッシュのプロジェクト外書込�
 発話窓4500..5640のon-air切替は #21 → #21/#19 → #12/#10 → #23/#20、ObjectIdなし。接触審議対象集合 #6/#7/#9/#14/#15/#16/#22/#24 とは交差0。警告公開 ID26 tick5217 #7、ID28 5514 #9、ID30 5587 #16 もすべてoffscreen。普通の実況4 clipsのbusy区間4515–4762, 4811–4964, 5251–5459, 5611–5775は一部重なるが、そもそも画面必要条件が成立していない。最終のframe26134では勝者#1が映るが未seal、frame28309ではsealとLIVE保持5秒を確認したが映像は#3で#1は映らず。eligibleな裁定・公式勝者発話は今回発生していない。契約の画面制限と一致し、無根拠の発話無し。実声の正例は未確認。手動selectはIsManualにより放送モードOFFなので検証代替にできない。今後自動directorの該当車選択場面またはDirectorAsksの画面要求改善が候補。追加実行は行っていない。
 
 実機負荷の参考値：voice_vis の音声中update dt 584件、中央値10.325ms/p95 14.81ms（通常updateを含む値でHUD単体ではない）。audio_generate 2258件、中央値0.3936ms/p95 0.7007ms。OFF同条件対照なし、HUD p95 +0.1ms・tickrate +1%の正式合否は未確認。
+
+## 追記：KJ承認の裁定実況カメラ連携（2026-12-28 23:57以降）
+
+KJ「推奨：カメラと裁定実況を連携」承認。前回実機証拠の3docsは456cfb00に固定。表示対象と裁定対象の交差0という根本原因に、既存DirectorAsksに公開済み事件だけの非urgent自然cut要求を接続（40891b0b、独立監査APPROVED WITH NOTES）。同事件phase一度/最大8要求/12秒期限/元の45秒以内、通常の接触・追い抜き・旗・ピット優先と映像一致、通常裁定NoPenalties/seek/manual/replay抑制を維持。公式終端のみ正規seal・同frame・実mixer空きに限定した正しい勝者カメラを要求し、走行tickを進めない。pure CameraIntent/FinalOffer、実CSV80 views/3警告/8完了と公開前/表示外/素材なし/同事件再要求負例、voice checker、UE構文7件+監査修正2件、構造275 filesエラー0警告0（既存waiver1）PASS。
+
+### 同一実機1本だけ（再buildもこの1回のみ）
+
+ASCII warm worktreeは旧自動SecurityToken1行を復元してclean 40891b0b/tree eb101313から増分Shipping build/package 183.18秒成功。新package 1,119,749,379 bytes、3530全素材・Rust DLL既ビルドSHA4b6f6e81...d69d2一致。UE自動生成のtoken1行でpackage markerは-dirtyのため検証限定。既存canonical素材は1234 files/0差分、旧音声manifest SHA不変。元token値は非公開・commitせず実機終了後ASCII tracked sourceも復元clean。
+
+同一GT3 seed42/24台/5周/penalties/contact damage ON/series、短1x 75〜110s＋同一録画の終端確認を1回のみ（204.36秒 exit0）。新しい全seed/長走反復なし。実voice traceで3 camera intents、ID30警告を実際に発話（cue203 tick6435 car16 air16, known5587/fact5586、呼出しcall:12）。当該cueの実画面visibility trace 248/248 #16表示1、真の声と日英字幕を実画面 m3_decision_108.png で目視。追加優先割り込みをしないため87.5sの既存追い抜き画面が保たれ、108sには責任車カメラと「A warning has now been recorded. / 警告が記録されました。」が実際に出た。実音声mixを31.70〜34.95秒の3.25秒のみ切り出したwarning-actual-excerpt.wavは実機音声であり合成単独素材ではない。実trace validate_stewards PASS。series保存は旧検証と同一公式順#4 2→3（5秒）、#5 3→2、全24順位一意/DNF0。画像・音声抜粋個人Libraryへ送付済み。
+
+終端frame28309は#3から公式#1へ実cutされ、m3_official_voice.pngに#1実映像・正式結果・series点。だが公式勝者Said0、trace reason8 (voice_drop mode=2 kind=96 tick=28309 car=1): 画面外ではなく、通常PlaySpeechの過去24 simulation ticksのSettledが最終静止frameで進まないことが追加根因。封印済み終端CastWinnerのみ、既存FinalOfferの実表示0.4秒/実quiet1.2秒・同frame/ライブ/実R1画面を private FParts で内部SpeechOffAirへ明示し再確認する最小修正。未seal/画面外/他cue/通常履歴は従来拒否、最終Saidの一回制を維持。新しいビルド/実機再走はKJ指示により実施しない。pure negative/実CSV fixture PASS、修正対象SpeechPlay/SpeechRace /Zs PASS、構造275/0/0、最終独立監査APPROVED WITH NOTES。修正後公式勝者の実発話は未確認、次の製品配布用buildの確認項目。審議実声・5/10秒実声の正例も今回は未確認（警告のみ実Said1）。
+
+### 短い独立負荷比較（別担当、同一ABI9 DLL）
+
+GT3 60sim秒をON/OFF交互3ペア（6/6、約2分）、全24台走行状態完全一致。処理時間OFF中央値17.79秒、ON18.14秒（約+1.97%）；CPU時間17.77→18.06秒（約+1.63%）、最大メモリ66.8→85.7MB（+18.9MB）。契約+1%基準には届いていない短期結果。正式な多数試行やHUD描画/FPSは未測定で、ONの無負荷を主張しない。正式性能や資格検証の追加実行はせずユーザー判断へ。
+
+整理：今回のstandalone exe/obj 1,090,695 bytes論理削除、元失敗と成功runの画像・音声/trace/series/manifest/log・パッケージ保全、>1GB中間cache/アーカイブは無断で消さない。ASCII worktree自動SecurityToken1行のみ復元（非公開、元source clean、既生成packageの-dirty provenanceは維持）。master/origin/既存desktop未変更、製品既定OFF。追加実行無し。

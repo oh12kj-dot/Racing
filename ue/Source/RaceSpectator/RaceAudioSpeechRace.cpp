@@ -968,6 +968,8 @@ bool FRaceAudio::SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSim
        State->OfficialRows[0].checker_tick==RacePenalty::Missing) return false;
     const int32 Winner=int32(State->OfficialRows[0].car);
     FParts Parts;Parts.bForceCallout=true;
+    Parts.bTerminalOfficial=bTerminal && I==LastFrame &&
+        OfficialWinner.PresentationReady(true,Speech==ESpeech::Broadcast,OnAir.Shows(Winner),Clip<0 && !QueuedVoice);
     if(!OnAir.Shows(Winner)||!PlayComposed(ECall::CastWinner,3,I,Winner,Parts))return false;
     OfficialWinner.Said=true;
     if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()){

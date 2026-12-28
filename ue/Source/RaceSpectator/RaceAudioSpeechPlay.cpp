@@ -559,14 +559,10 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         BioLine=BioPresenter.IsValidIndex(Car) && !BioPresenter[Car].PCM.IsEmpty() ? &BioPresenter[Car] : nullptr;
         bMissingPart|=!BioLine;
     }
-    // Screen match: a line about a car waits until the director has held that car for 0.4 s.
-    // The flag call is on the finish shot and is never delayed.
     int32 R1=INDEX_NONE, R2=INDEX_NONE;
     if(bCast) RequiredCars(Kind,Car,PendingParts.Car2!=INDEX_NONE ? PendingParts.Car2 : Car2,PendingParts.TailCar,PendingParts.bSlotOnly,R1,R2);
     if(bInsert) R1=InsertCar;
-    const bool bFlag=Kind==ECall::RaceFinish || Kind==ECall::RaceFinishClose || Kind==ECall::RaceFinishHot;
-    // Before the race the grid camera, not the director, holds the car.
-    bLastOffAir=R1!=INDEX_NONE && !bFlag && !(Frame<0 ? R1==GridCar && R2==INDEX_NONE : Settled(Frame,R1) && Settled(Frame,R2));
+    bLastOffAir=SpeechOffAir(Kind,Frame,Car,R1,R2);
     const int32 Drop=Choice.PCM.IsEmpty() || bMissingPart ? 1
         : (bNoCut ? (Busy(Frame) && !bMayCut) : (Busy(Frame) && Priority<=ClipPriority)) ? 2
         : (bCast && Priority<=1 && !PendingParts.bYield && PendingPass.bValid) ? 5
@@ -848,4 +844,16 @@ bool FRaceAudio::PlayNumber(ECall Prefix,int32 Slot,int64 Frame,int32 Car,int32 
     const bool bPlayed=PlaySpeech(Prefix,1,Frame,Car,RepeatSec);
     PendingNumber=INDEX_NONE;
     return bPlayed;
+}
+
+bool FRaceAudio::SpeechOffAir(ECall Kind,int64 Frame,int32 Car,int32 R1,int32 R2) const
+{
+    // The flag is on its cut already; other named lines require the car
+    // to be on the director's picture for 0.4 seconds.
+    const bool bFlag=Kind==ECall::RaceFinish || Kind==ECall::RaceFinishClose || Kind==ECall::RaceFinishHot;
+    const bool bTerminalSettled=PendingParts.bTerminalOfficial && Kind==ECall::CastWinner && Frame==LastFrame &&
+        !ReplayVoice.bActive && R1==Car && R2==INDEX_NONE &&
+        OfficialWinner.PresentationReady(true,Speech==ESpeech::Broadcast,OnAir.Shows(R1),Clip<0 && !QueuedVoice);
+    return R1!=INDEX_NONE && !bFlag && !(Frame<0 ? R1==GridCar && R2==INDEX_NONE :
+        bTerminalSettled || (Settled(Frame,R1) && Settled(Frame,R2)));
 }

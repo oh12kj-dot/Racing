@@ -12,11 +12,14 @@ inline constexpr uint64_t ContactRest=30*60, IncidentRest=12*60, DecisionWindow=
 struct FinalOffer {
     double Quiet=0.,VisibleQuiet=0.;
     bool Said=false;
+    bool PresentationReady(bool sealed,bool live,bool visible,bool silent)const{
+        return sealed && live && visible && silent && !Said && Quiet>=1.2 && VisibleQuiet>=.4;
+    }
     bool Ready(bool sealed,bool live,bool visible,bool silent,double dt){
         if(!sealed || !live || !silent){Quiet=VisibleQuiet=0.;return false;}
         Quiet=std::min(1.2,Quiet+std::clamp(dt,0.,.2));
         VisibleQuiet=visible?std::min(.4,VisibleQuiet+std::clamp(dt,0.,.2)):0.;
-        return !Said && Quiet>=1.2 && VisibleQuiet>=.4;
+        return PresentationReady(sealed,live,visible,silent);
     }
 };
 // A distinct public event/phase gets one bounded camera opportunity; never a

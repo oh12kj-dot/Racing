@@ -1,3 +1,7 @@
+## 裁定実況カメラ連携（KJ 23:57承認、2026-12-29）
+
+40891b0bで公開裁定→自然な自動画面要求（厳格on-air/期限/重複防止）、warm Shipping 183.18秒、実機同一5周1本204.36秒。ID30警告実Said1（#16/cue203/air16 tick6435、実visibility248/248・日英字幕・実mix抜粋）、正式勝者#1カメラへ実切替。公式勝者音声reason8の具体的根因は静止終端で旧24tick Settledが進まないこと。封印済み終端CastWinnerだけwall-time settleを内部へ渡す小修正、独立監査/対象fixture/構文/構造PASS、修正後実勝者音声は未確認。追加build/全周は行わない。短独立負荷 17.79→18.14秒約+2%、最大メモリ66.8→85.7MB、全走行状態一致、HUD/FPS未測定。詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。製品既定OFF、master/desktop承認待ち。
+
 ## 接触とペナルティ 実機重点確認（2026-12-28 23:34〜23:54）
 
 snapshot strict ON復元 d9ef273c（独立重点gate済）を専用枝0de68d15へ統合、ASCII専用worktreeでShipping package6分45秒成功。正規RaceSetupのGT3 seed42 5周を205.30秒で実機完走、実画像でINV/rewind/結果Pending→正式結果、#4 +5秒で順位P2→P3/シリーズ点保存を確認。3530全音声素材同梱・通常英語実況/日英字幕/録音/実裁定facts29・checker合格。ただし専用裁定・正式勝者発話はSaid0、短場面では実声未確認。UEがAndroidFileServer SecurityToken1行自動生成しpackage provenanceは-dirty（Shipping非該当）：検証限定、製品配布不可。性能中央値/HUD p95、現OFF全7実走等は未確認。詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。master/desktop・既定OFF未変更。
