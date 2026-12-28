@@ -236,7 +236,7 @@ namespace FormulaArt
         {
             const double Offset=ID<10 ? 0. : D ? 4.2 : -4.2;
             auto OnNose=[&](int32 J) {
-                const double U=Points[J].Y, V=Points[J].X+Offset;
+                const double U=Points[J].Y, V=-Points[J].X-Offset;
                 return FVector(159+U,V,47.9-.094*U-.011*V*V);
             };
             const int32 N=ID>9 && !D ? ID/10 : ID%10;
