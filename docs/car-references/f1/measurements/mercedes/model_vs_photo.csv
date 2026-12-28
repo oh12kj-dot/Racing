@@ -1,0 +1,25 @@
+what,photo_id,before_ax26,after_w17,limit,verdict,note
+side outline: IoU,f1_side,0.839,0.9932,not below before,pass,
+"side outline: median, % of wheelbase",f1_side,,0.19,0.5,pass,
+"side outline: raw maximum, % of wheelbase",f1_side,,1.68,1.0,see note,"every reading over 1.0% was looked at one by one: road shadow, white line or another part behind; see notes.md. One reading of 1.03% is left on f1_side"
+side outline: IoU,f1_x11,0.8324,0.9896,not below before,pass,
+"side outline: median, % of wheelbase",f1_x11,,0.28,0.5,pass,
+"side outline: raw maximum, % of wheelbase",f1_x11,,1.7,1.0,see note,"every reading over 1.0% was looked at one by one: road shadow, white line or another part behind; see notes.md. One reading of 1.03% is left on f1_side"
+side outline: IoU,f1_x01,0.8448,0.9915,not below before,pass,
+"side outline: median, % of wheelbase",f1_x01,,0.27,0.5,pass,
+"side outline: raw maximum, % of wheelbase",f1_x01,,1.67,1.0,see note,"every reading over 1.0% was looked at one by one: road shadow, white line or another part behind; see notes.md. One reading of 1.03% is left on f1_side"
+oblique outline: IoU,f1_x12,0.8708,0.9805,not below before,pass,
+"oblique outline: median, % of wheelbase",f1_x12,,0.26,0.6,pass,
+"oblique outline: p90, % of car length 533 cm",f1_x12,,0.76,1.2,pass,
+oblique outline: IoU,f1_x05,0.8544,0.9833,not below before,pass,
+"oblique outline: median, % of wheelbase",f1_x05,,0.31,0.6,pass,
+"oblique outline: p90, % of car length 533 cm",f1_x05,,0.69,1.2,pass,
+oblique outline: IoU,f1_x06,0.8929,0.9789,not below before,pass,
+"oblique outline: median, % of wheelbase",f1_x06,,0.37,0.6,pass,
+"oblique outline: p90, % of car length 533 cm",f1_x06,,0.88,1.2,pass,
+oblique outline: IoU,f1_x07,0.9253,0.9855,not below before,pass,
+"oblique outline: median, % of wheelbase",f1_x07,,0.23,0.6,pass,
+"oblique outline: p90, % of car length 533 cm",f1_x07,,0.8,1.2,pass,
+"paint lines: median, cm",28 high-confidence points,,0.24,0.6,pass,"maximum 1.02 cm, inside each point's own limit"
+"shape points: median, cm",25 high-confidence points,,0.48,0.6,pass,"maximum 1.75 cm, inside each point's own limit"
+"pod shoulder sections: median, cm",61 points of f1_x11 + f1_x12,2.73,0.5,,,"before = first W17 shape, not the AX-26; maximum 10.03 -> 2.4 cm"

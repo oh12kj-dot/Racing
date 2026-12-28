@@ -103,3 +103,7 @@ Older banks still play. Contract: `docs/commentary/design-contract.md`; steps on
 Render with `--reuse` from the 3000 bank, copy the Chatterbox `_takes` of `bank-3000-cb` into the new output, run
 `render_broadcast_intonation.py` (only the new broadcast lines are generated) and `master_broadcast.py`. Count repeats in a
 trace with `voice_repeat_report.py`.
+
+## Real team names for the Formula class (December 28, 2026)
+
+The driver introduction names the real team of Formula cars 1 to 22: 11 teams in a male and a female voice, 22 more clips (the bank is 3522). The invented team names stay for GT3, Road and Formula cars 23 and 24. The team order must match `FormulaRoster.h`. A bank without these clips still loads.
