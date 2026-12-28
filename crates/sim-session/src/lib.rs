@@ -1520,7 +1520,10 @@ impl RaceSession {
         } else {
             arm
         };
-        let session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        let mut session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        if config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,
@@ -1544,7 +1547,7 @@ impl RaceSession {
         seed: u64,
         race: &Resolved,
     ) -> Result<RaceSession, SessionError> {
-        let session = Self::build(
+        let mut session = Self::build(
             track_json,
             spec_json,
             pit_json,
@@ -1553,6 +1556,9 @@ impl RaceSession {
             &race.config,
             Some(race),
         )?;
+        if race.config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,

@@ -1428,6 +1428,14 @@ impl World {
         self.set_racecraft_parts(if on { u32::MAX } else { 0 });
     }
 
+    /// Enable the personalized battle policy for the completed grid. Called by the session
+    /// only after all drivers are spawned; it changes neither their models nor the physical state.
+    pub fn enable_persona_battle_for_grid(&mut self) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.set_persona_battle(true);
+        }
+    }
+
     /// Car `id` has taken the chequered flag. Only racecraft v2 reads it (it stops racing).
     pub fn note_race_over(&mut self, id: VehicleId) {
         if let Some(Some(d)) = self.drivers.get_mut(id.0) {

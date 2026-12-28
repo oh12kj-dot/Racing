@@ -584,3 +584,7 @@ Scope: local, remote and the existing desktop source marker agreed on d13c63e9 (
 
 - 低追抜型との実比較: 同一個人・同一20秒指紋の候補下でGT3攻撃型33.367秒#3→精密33.967秒#5、Road攻撃型21.983秒→鉄壁22.083秒、F1攻撃型20.700秒#6→精密21.700秒#4。全焦点車4substep接触0。F1精密の#21/#24 176.834kNは既存実走の27.183秒同pairの最終substep122.22kNと一致（旧全4substepは未測定）。攻撃の発現は3クラス確認。
 - 中盤cover調査 F1 #8: 104〜121秒、同一指紋93648e2e32ddaab5、lap2でopening以外。鉄壁/攻撃型とも171比較・合法cover0、並走/自身攻撃/区間外の既存拒否。全車接触0、#7が抜き返す119.0/120.6秒、P7→P8双方。自身の攻撃差であり鉄壁の防御力の証明に使わない。GT3 178.7秒のpass記録には合法coverの根拠がないため別長尺再走せず。製品は未配線、攻撃以外の差と全体安全は未確認。
+
+- 製品配線の重点検査: 個性offの既定公式7digest（app5, GT3晴5/雨5/8, legacy, Road晴/雨）全一致。全seat on（旧policy対新policy、各クラスseed1 green後60秒、6走行のみ）の実pair-substepはF1 141→0（最大176.834→0kN）、GT3 92→0（118.882→0）、Road 510→247（239.968→43.032）。100kN超samplesは6/1/8→全0、総衝撃9858/1781/18058→0/0/504Ns。全24台×3の到達100km/h tick一致、20秒以後5km/h未満停止0→0、TrafficSafety保全。1Hzで見た60km/h未満はF1 3→3、GT3 0→2、Road 2→8 car-second、3台以上の近接同列低速連鎖は両政策0。攻撃の実挙動/安全の短時間対照であり、全周安全/追抜増加/低速解消の証明ではない。鉄壁cover/精密の独走精度は未実証。snapshot新body schema2、Driver policyのowner stateとroster seed identity、GT3/混走resume/codec試験PASS。詳細 `docs/personality/2026-12-28/05-battle-investigation.md`。製品反映未承認、既存旧snapshotは新ビルドで非互換（旧実行版を保存して厳密再開）。
+
+- 低速増加の既存CSV対照: Road新policyの8サンプルは前方/近接車あり（TrafficSafety5、FollowingGap3）。#24 52秒 s1468.84 は22が8.20m縦/1.27m横先、40.99km/hから53秒59.76へ。#18 51秒s1470.18はTrafficSafety #21が縦2.29m/横3.91m、brake0.511。#17 60秒は同レーン#8が縦14.31m/横0.63mだがsafe_peer23は横4.58m。1Hz真位置のみで予測の正当性は証明不可。全8点を必要な制動とも不要な制動とも断定しない。正式pass・全周・雨・混走・守備・精密独走未証明。独立最終APPROVED WITH NOTES（ローカル配線コミット可）、製品配布は未承認。

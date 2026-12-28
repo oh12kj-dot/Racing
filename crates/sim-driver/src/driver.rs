@@ -3407,6 +3407,11 @@ impl Driver {
         self.persona_battle = on;
     }
 
+    /// Effective policy used for legal pass candidates.
+    pub fn persona_battle_enabled(&self) -> bool {
+        self.persona_battle
+    }
+
     /// Only the tactical values are replaced, leaving perception history, RNG, physical
     /// state, strategy, pace, mistakes and tyres unchanged at the comparison tick.
     #[cfg(feature = "persona-battle-diagnostics")]

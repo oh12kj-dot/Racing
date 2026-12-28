@@ -15,6 +15,128 @@ fn tactical(m: DriverModel) -> [f64; 5] {
     ]
 }
 
+/// Compare the actual all-seat production wiring with the historical battle costs.
+fn field_run(
+    mut race: RaceSession,
+    candidate: bool,
+    duration: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let n = race.cars();
+    if !candidate {
+        for id in 0..n {
+            race.set_battle_policy_for_tests(id, false);
+        }
+    }
+    assert!((0..n).all(|i| race
+        .world()
+        .driver(VehicleId(i))
+        .unwrap()
+        .persona_battle_enabled()
+        == candidate));
+    race.capture_battle_contacts_for_tests();
+    while race.green_tick().is_none() {
+        race.step(1);
+    }
+    let green = race.green_tick().unwrap();
+    let mut launch = vec![None; n];
+    let mut stopped = vec![0_u64; n];
+    let mut max_stopped = vec![0_u64; n];
+    let mut stopped_ticks = 0_u64;
+    let mut guard = std::collections::BTreeMap::<String, u64>::new();
+    let mut choices = [0_u64; 4];
+    let mut contact_samples = 0_u64;
+    let mut peak = 0_f64;
+    let mut impulse = 0_f64;
+    let mut peak_pair = (0, 0, 0);
+    let mut w = BufWriter::new(io::stdout().lock());
+    writeln!(
+        w,
+        "tick,car,rank,s,t,v,th,br,steer,kind,rival,restrict,safe_peer"
+    )?;
+    while race.sim_tick() - green < duration {
+        race.step(1);
+        let tick = race.sim_tick() - green;
+        let world = race.world();
+        for &(substep, a, b, force) in world.battle_contacts_for_tests() {
+            contact_samples += 1;
+            impulse += force / 240.;
+            if force > peak {
+                peak = force;
+                peak_pair = (tick, a + 1, b + 1);
+            }
+            let va = &world.vehicles()[a];
+            let vb = &world.vehicles()[b];
+            eprintln!("contact tick={tick} raw_physics_tick={substep} pair={}/{} force_kn={:.6} end_tick_s={:.3}/{:.3} end_tick_v={:.3}/{:.3}",
+                a+1,b+1,force/1000.,va.coord.s,vb.coord.s,va.vehicle.state().forward_speed(),vb.vehicle.state().forward_speed());
+        }
+        let sample = tick % 60 == 0 || tick == 1 || tick == duration;
+        let ranks = if sample {
+            race.classification()
+        } else {
+            Vec::new()
+        };
+        for (i, v) in world.vehicles().iter().enumerate() {
+            let speed = v.vehicle.state().forward_speed();
+            let d = world.driver(VehicleId(i)).unwrap();
+            let restriction = format!("{:?}", d.target_restriction());
+            *guard.entry(restriction.clone()).or_default() += 1;
+            if launch[i].is_none() && speed >= 100. / 3.6 {
+                launch[i] = Some(tick);
+            }
+            if tick > 20 * 60 && speed.abs() < 5. / 3.6 {
+                stopped[i] += 1;
+                stopped_ticks += 1;
+                max_stopped[i] = max_stopped[i].max(stopped[i]);
+            } else {
+                stopped[i] = 0;
+            }
+            if sample {
+                let input = world.last_tick_inputs()[i];
+                let t = d.racecraft_trace();
+                writeln!(
+                    w,
+                    "{tick},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{},{},{}",
+                    i + 1,
+                    ranks.iter().position(|&x| x == i).unwrap() + 1,
+                    v.coord.s,
+                    v.coord.t,
+                    speed,
+                    input.throttle,
+                    input.brake,
+                    input.steer,
+                    t.kind,
+                    t.rival,
+                    restriction,
+                    d.safe_bound().1.map_or(0, |id| id + 1)
+                )?;
+            }
+        }
+    }
+    for i in 0..n {
+        for (total, val) in choices.iter_mut().zip(
+            race.world()
+                .driver(VehicleId(i))
+                .unwrap()
+                .racecraft_counters()
+                .chosen,
+        ) {
+            *total += u64::from(val);
+        }
+    }
+    eprintln!("FIELD policy={} ticks={} samples={} peak_kn={:.6} peak_tick={} peak_pair={}/{} total_impulse_ns={:.6} launch_ticks={:?} stopped_ticks_after_20s={} longest_stopped_ticks={:?} chosen={:?} restrictions={:?} order={:?} passes={}",
+        if candidate {"new"} else {"old"},duration,contact_samples,peak/1000.,peak_pair.0,peak_pair.1,peak_pair.2,
+        impulse,launch,stopped_ticks,max_stopped,choices,guard,race.classification(),race.passes().len());
+    for p in race.passes() {
+        eprintln!(
+            "pass {:.3} {} {}",
+            (p.tick.saturating_sub(green)) as f64 / 60.,
+            p.car + 1,
+            p.opponent.map_or(0, |id| id + 1)
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<String> = std::env::args().collect();
     if !(8..=9).contains(&a.len()) {
@@ -47,6 +169,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     race.configure_venue_walls(&read("tracks/aoyama_ring.venue.json")?)?;
     race.configure_contact_consequence(false);
+    if let Some(mode) = a
+        .get(8)
+        .map(String::as_str)
+        .filter(|m| matches!(*m, "field-old" | "field-new"))
+    {
+        assert_eq!(start, 0);
+        return field_run(race, mode == "field-new", end);
+    }
+    // Construct the real named field, but use the historical policy before the branch.
+    for id in 0..race.cars() {
+        race.set_battle_policy_for_tests(id, false);
+    }
     let mut w = BufWriter::new(io::stdout().lock());
     writeln!(w, "tick,s,t,v,peer_s,peer_t,peer_v,evals,kind,rival,why,chosen_r,chosen_l,asked_r,asked_l,options,road_refused,path_refused,other_refused,keep_time,keep_score,line_time,best_score,best_kind,hit,meets,gained,pay_need,pay_gain,pay_side,pay_share,th,br,steer,restrict,force,mode,field_peak_kn,pair_a,pair_b,rank,peer_rank,body_margin,heading,safe_peer,lap_credit,cover_gate,cover_score")?;
     // Independent replays must agree on every preceding field pose/velocity and input bit.

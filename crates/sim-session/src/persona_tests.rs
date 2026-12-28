@@ -12,6 +12,15 @@ fn models_of(s: &RaceSession) -> Vec<DriverModel> {
         .collect()
 }
 
+fn assert_policy(s: &RaceSession, on: bool) {
+    assert!((0..s.cars()).all(|i| s
+        .world()
+        .driver(VehicleId(i))
+        .unwrap()
+        .persona_battle_enabled()
+        == on));
+}
+
 fn of_seats(seats: Vec<Seat>) -> Vec<DriverModel> {
     seats.into_iter().map(|s| s.model).collect()
 }
@@ -44,6 +53,27 @@ fn a_roster_seed_keeps_people_in_their_cars_while_form_follows_the_race() {
 #[test]
 fn personas_off_has_no_lineup() {
     assert_eq!(persona_lineup(&Pb2Config::app(false, 5), None, 1), None);
+    for (config, spec) in [
+        (Pb2Config::app(false, 5), FORMULA),
+        (Pb2Config::app_gt3(true, 5), GT3),
+        (Pb2Config::app_road_laps(5), GT3),
+    ] {
+        let s =
+            RaceSession::new_with_config(TRACK, spec, PIT, 5, StrategyArm::All, &config).unwrap();
+        assert_policy(&s, false);
+    }
+    let race = resolve(
+        &RaceSetup {
+            class: RaceClass::Mixed,
+            ..RaceSetup::default()
+        },
+        5,
+    )
+    .unwrap();
+    assert_policy(
+        &RaceSession::new_from_resolved(TRACK, GT3, PIT, 5, &race).unwrap(),
+        false,
+    );
 }
 
 #[test]
@@ -60,6 +90,7 @@ fn the_lineup_is_what_the_cars_of_a_preset_race_are_given() {
         let seats = persona_lineup(&config, None, 5).unwrap();
         let mut who: Vec<usize> = seats.iter().map(|s| s.pool).collect();
         assert_eq!(models_of(&s), of_seats(seats), "road {road}");
+        assert_policy(&s, true);
         who.sort_unstable();
         let mut drawn = personas::draw(31).to_vec();
         drawn.sort_unstable();
@@ -85,5 +116,6 @@ fn the_lineup_is_what_the_cars_of_a_chosen_race_are_given() {
         let seats = persona_lineup(&race.config, Some(&race), 5).unwrap();
         assert_eq!(seats.len(), field_size as usize, "{class:?}");
         assert_eq!(models_of(&s), of_seats(seats), "{class:?}");
+        assert_policy(&s, true);
     }
 }

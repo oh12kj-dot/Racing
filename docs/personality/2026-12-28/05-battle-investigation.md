@@ -82,3 +82,58 @@ GT3 #21→#22 178.7秒は既存ログに通過順位だけあり、狭い守備�
 1. 最新masterを取り込み、Stage3の系列・ABI互換とsnapshot側のowner codecを整合。Driverのpersona_battle boolはdefault falseで、当該RaceSessionの全ドライバーに個性有効時だけ明示。全台spawn後に設定するため、Worldに重複boolを保持しない。復元時にDriver owner codecへ新fieldを追加し、新しい有効configのpersona roster seed・boolもResumeInputsのidentityへ入れる。旧snapshotの扱いは既存版番号規約に従う（違うidentityを無理に読まない）。
 2. F1/GT3/Road/混走各1の配線・off同等性を確認：offで旧汎用費用に戻る、onで全席のみ有効、内部bit/実ペダル/進行を同じseedで短時間比較。既存7製品digestは統合時に1回だけ必須、繰返さない。
 3. 上で証明した2短ウィンドウとF1の固定実場面で、最新コードの型off/onとcandidateの差を再確認、実pair全4substep・物理拒否・順位・リスクを測る。GT3他車ピーク増加等を、現在のmasterで対照なしに安全合格としない。単独の3クラス速度差±0.2%およびタイヤ・荒削りは既存証拠を再利用できる範囲を判断し、必要な限定seedだけ。合格後に独立監査とユーザー承認。守備・策士・精密機械の未測定改善は別段に記録する。
+
+## 専用枝での製品配線候補（まだmaster/デスクトップに未反映）
+
+画面だけの統合境界は `234927b2`、独立した攻撃実験と原因台帳は `453b2b4f`。snapshot master a2289e55 を専用枝のmerge `5f35d08c` に取り込んだ。ADR-0019/0020、両feature、双方のテストを保全。既存製品の個性offは引き続き既定。実験の候補をRaceSession構築後、personas Someの場合の全既存Driverにのみ有効化（全台spawn後に設定、Worldの重複設定なし）。
+- Driverのpolicy boolはowner codec tag105、Pb2Configのpersonas roster seedはtag36でrequested/effective/resolved construction identityを構成（既存照合をそのまま利用）。診断のtest-hooks fieldはWorldのtag77と手動copy、Traceの診断2フィールドはcfg付きtag23/24に保存。過去IDを再利用しない。
+- ファイルbody schema2。既存厳密復元はrevision, dirty, executable, code, assets, build_config, settings, construction等を全一致要求し、carry_overでも許されるのは現状provenance-only相違まで（snapshot_file.rs）。そのため異なる版の旧schema1を無条件にoff扱いで復元してはいけない。旧保存は元の実行ファイル/コードで厳密復元、今回の新ビルドでは旧保存を復元できないことを配布時に明示する。新旧schema変換は未承認で実装しない。
+- 全features+全targets release check合格。persona_tests 5/5（F1、GT3、Road、混走全席on/offと人物モデル一致）・abilities pin 1/1・新snapshot integration test 1/1（GT3/混走のroster seed相違・off/on拒否、12tick継続、一致するcanonical bytes、off Road復元）。追加のcanonical wire decodeと製品7digestを実行予定。
+
+### 製品配線候補の最後の重点確認
+
+- ワイヤーのpersona-on GT3、180tick保存→canonical bytes→decode→resume→全席policy有効→12tick後canonical bytes完全一致 1/1 PASS (4.22秒)。
+- 公式product_digest（feature off、元のツール/期待値/時刻そのまま、4並列以内・1回のみ、共通590秒上限）7/7完全一致。バッチ約370秒、再走無し。
+
+| case | tick | digest（期待値=実測） |
+|---|---:|---|
+| app5 |30000|5f5cc0c2b0dd4b36|
+| gt3_5 |30000|4a4eba39f26b7bcc|
+| gt3_5_rain |30000|2d7ef968ea1da21b|
+| gt3_8 |48000|130f260a9f708cb8|
+| legacy |9000|de2849f867ef4b10|
+| road |30000|83f69e2f3cd1e5c3|
+| road_rain |30000|38708450a70f5cc7|
+
+### 個性onの全席の相互作用: 3クラス seed1・green後60秒（6本のみ）
+
+旧policyと新policyを全24人に適用。全員の同じperson/roster/seed/車・クラス・物理設定で、レース開始前のpolicyフラグだけを変更。実装された全席onを検証し、場面限定の1人切替とは区別する。生 `target/personality-20261227/battle-20261228/product-{F5,G5,R5}-seed1-{field-old,field-new}.csv/.log`。2並列で約90秒、各1回、再走なし。全車4substep正の力pairごとのサンプル/力/時刻/同じsim tick終了時の座標を保持。
+
+| 指標 (旧→新) | F1 | GT3 | Road |
+|---|---:|---:|---:|
+| pair-substep接触サンプル |141→0|92→0|510→247|
+| 最大力 kN |176.834→0|118.882→0|239.968→43.032|
+| 100kN超pairサンプル |6→0|1→0|8→0|
+| 力の総積分 Ns |9857.81→0|1780.73→0|18057.95→504.20|
+| 20秒以後の5km/h未満 car-tick |0→0|0→0|0→0|
+| TrafficSafety car-ticks |23388→22463|17967→18147|25394→24051|
+| Beside / BesideNext 選択数 |166/44→148/50|87/30→93/45|68/29→67/32|
+| 20秒以後の1Hzサンプル60km/h未満 car-second |3→3|0→2|2→8|
+| 3台以上の同列低速連鎖（1Hz、縦差≤15m/横差≤3mの連続3台合計） |0→0|0→0|0→0|
+
+0–100km/hの到達tickは3クラス各24台すべて旧新完全一致。実順位・走行線は変化したが、開始60秒までの正式PassEventは各0→0。低速のサンプルがGT3/Roadで増えたことは事実なので、渋滞解消とは言わない。Roadの最強接触は旧48.88秒 #20/#22（同tick終端s1443/1439m）から新36.37秒 #22/#24（s947/943m）へ。F1旧最大は27.18秒 #21/#24、GT3旧最大38.95秒 #14/#15。新の焦点は合法的な攻撃判断の差であり、接触ゼロを目的に安全距離やブレーキを変更した結果ではない。3クラス各1 seed / 60秒の結果にすぎず、レース全周、事故率一般、雨、混走走行、鉄壁のcover、精密機械のばらつきや策士の守備の証明は未実施。全周合格/配布済みとも報告しない。
+
+この枝は未push、master未変更・既存デスクトップ未変更。統合の際に最新masterと車体/ピット/ペナルティの別枝との順序を確認する。Stage3だけは `234927b2` が独立しており、攻撃候補と製品配線に依存しない。
+
+
+### 低速増加の既存CSV切り分け（追加走行なし）
+
+Road新policyの20秒以後の8点（1Hz参考量）は、全て実車が前方または近接している状態。制限内訳はTrafficSafety 5点、FollowingGap 3点。例: 49秒 #14（s1456.55、54.47km/h）は#12が縦10.86m・横0.80m先、61.85km/hで進み、throttle0.535・brake0。52秒 #24（s1468.84、40.99km/h）は#22が縦8.20m・横1.27m先で59.70km/h、TrafficSafety、throttle0.262・brake0。53秒には同#24は59.76km/hへ加速した。唯一この8点でブレーキが大きいのは51秒 #18（s1470.18、57.27km/h、brake0.511、TrafficSafety #21）。#21は縦2.29m・横3.91m、他に同進路付近の#20は縦15.06m・横2.55m。60秒 #17（s1833.30、57.41km/h）はFollowingGap、実同レーン#8が縦14.31m・横0.63m・59.49km/hだがsafe_peerは横4.58mの#23。7点ではアクセル非ゼロ、1点はブレーキ。列の相手が観測されている一方、1Hzの真位置サンプルだけから横方向の予測やブレーキの必要性を全部証明できない。前が明らかに無人という再現はこの8点にはないが、横差のある車を安全制限に使ったことが正当かは未判定。速度低下が別の場所に移っている可能性を明記しておく。
+
+最終独立監査 **APPROVED WITH NOTES（ローカル製品配線コミット可）**。個性の攻め方の違いは3クラスで実場面・反実仮想・全席の短期対照を通った。全周・雨・混走実走や正式追抜完遂、鉄壁cover・精密型の独走精度は未証明で、製品を全面解決したとはしない。既存デスクトップでの個性offが既定のままという仕様は維持。master/push/UEパッケージ/ショートカットの反映なし。
+
+検証実行物の識別（最後の全席診断と7製品digest）:
+- persona_battle.exe SHA-256 963B585D8A2565DA919A9DC91F416CE73F04985B40D57F683DB7156600B0DF4F
+- product_digest.exe SHA-256 2655F1E6FCA9ABD9821CF061AA60202665C9B08C2696381A6A27E217CFACA665
+
+片付け: この作業の直接生成・不要になった個別Rust試験exe/PDB/depの9ファイル（22,172,672 bytes）を削除。shared cargo cache、診断実行物、測定ログ・CSV・報告書、既存UE画像などを維持。Racing外にファイルを作成・削除する操作を行っていない。
