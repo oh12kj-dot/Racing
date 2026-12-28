@@ -9,7 +9,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"RACESNAP";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 // Schema 3 adds complete incident/stewards history, observation buffers and
 // effective incident mode identity. Earlier bodies stay with their old executable.
 const BODY_SCHEMA: u32 = 3;

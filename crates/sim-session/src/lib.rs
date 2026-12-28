@@ -68,6 +68,7 @@ mod pass_watch;
 pub mod personas;
 pub mod player;
 pub mod race_setup;
+pub mod strategy_tyres;
 mod team_pit;
 pub use player::{
     PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
@@ -871,6 +872,8 @@ pub enum SessionError {
     /// The given vehicle spec is not the one of the class of the race setup.
     ClassMismatch,
     IncidentCapture(IncidentCaptureError),
+    /// Invalid initial strategy compound recipe.
+    StrategyTyre(String),
 }
 
 impl core::fmt::Display for SessionError {
@@ -888,6 +891,7 @@ impl core::fmt::Display for SessionError {
                 "rain requires a GT3, Formula AX-26 or Road Sport spectator field"
             ),
             SessionError::IncidentCapture(e) => write!(f, "incident observation: {e:?}"),
+            SessionError::StrategyTyre(e) => write!(f, "strategy tyre: {e}"),
             SessionError::ClassMismatch => {
                 write!(
                     f,
@@ -1056,6 +1060,8 @@ pub struct Pb2Config {
     /// Drivers with personalities (ADR-0019): the seed that draws who starts and where they sit
     /// (the app's roster seed). `None`: the drivers of the cars, as before.
     pub personas: Option<u64>,
+    /// Opt-in strategy compound/pace/pit rules; product defaults remain off.
+    pub strategy_v2: bool,
 }
 
 impl Default for Pb2Config {
@@ -1099,6 +1105,7 @@ impl Default for Pb2Config {
             team_pits: true,
             length_rules: LengthRules::Product58,
             personas: None,
+            strategy_v2: false,
         }
     }
 }
@@ -1149,6 +1156,7 @@ impl Pb2Config {
             team_pits: true,
             length_rules: LengthRules::Product58,
             personas: None,
+            strategy_v2: false,
         }
     }
 
@@ -1351,6 +1359,7 @@ pub struct RaceSession {
     /// Race result only. These never feed RaceControl, driver signals, or the physics.
     results: CheckerResults,
     compound_id: u32,
+    strategy_v2: bool,
     /// Inspection only (Engineering View `?retire=`): `(car, sim tick)` race-control retirements
     /// scheduled from outside, e.g. to look at the DNF display. Empty in every accepted race.
     scheduled_retire: Vec<(usize, u64)>,
@@ -1703,6 +1712,11 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
+        if let Some(race) = race {
+            race.check_initial_compounds().map_err(SessionError::StrategyTyre)?;
+        } else if config.strategy_v2 {
+            return Err(SessionError::StrategyTyre("strategy_v2 requires resolved setup".into()));
+        }
         if config.stewards && !config.incident_log {
             return Err(SessionError::IncidentCapture(
                 IncidentCaptureError::StewardsNeedLog,
@@ -1928,8 +1942,11 @@ impl RaceSession {
             } else {
                 params.clone()
             };
+            let mut ratio = 1.0;
             if let Some(r) = race {
-                let mut compound = consumables.compound;
+                let (base, r_k) = if config.strategy_v2 { r.initial_tyre(i, consumables).map_err(SessionError::StrategyTyre)? } else { (consumables, 1.0) };
+                ratio = r_k;
+                let mut compound = base.compound;
                 if let (Some(w), Some(c)) = (&r.wear, compound.as_mut()) {
                     c.k_wear_per_j *= w.tyre_scale[i];
                     car_params.fuel.thermal_efficiency /= w.burn_scale[i];
@@ -1939,7 +1956,7 @@ impl RaceSession {
                     compound,
                     start_fuel_kg: Some(r.start_fuel_kg[i]),
                     start_tyre_wear: r.start_tyre_wear,
-                    ..consumables
+                    ..base
                 }));
             }
             let got = world
@@ -1949,7 +1966,10 @@ impl RaceSession {
                 got, vid,
                 "spawn_with_driver must assign VehicleId in call order"
             );
-            if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
+            if config.strategy_v2 {
+                let extra = race.and_then(|r| r.wear.as_ref()).map_or(0.0, |w| w.brief_extra[i]);
+                world.set_initial_compound_brief(vid, ratio, extra);
+            } else if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
                 world.set_brief_extra_wear(vid, w.brief_extra[i]);
             }
         }
@@ -2135,6 +2155,7 @@ impl RaceSession {
             cross: vec![Vec::new(); n],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
             compound_id: consumables.compound_id,
+            strategy_v2: config.strategy_v2,
             scheduled_retire: Vec::new(),
             hazard_decided: vec![false; n],
             hazard_latched: vec![false; n],
@@ -3315,7 +3336,7 @@ impl RaceSession {
                     speed_mps: e.vehicle.state().forward_speed(),
                     pit_phase: self.pit_phase(i),
                     stops: self.pit.ctl.stops(i),
-                    compound_id: dash.map_or(self.compound_id, |d| d.compound_id),
+                    compound_id: if self.strategy_v2 { self.world.car_compound_id(VehicleId(i)).unwrap_or(0) } else { dash.map_or(self.compound_id, |d| d.compound_id) },
                     stint_laps: dash.map_or(0, |d| d.stint_laps),
                     fuel_kg: dash.map_or(f64::NAN, |d| d.fuel_kg),
                     tyre_temp_front_c: dash.map_or(f64::NAN, |d| d.tyre_temp_c[0]),

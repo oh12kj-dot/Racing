@@ -208,6 +208,8 @@ pub struct Resolved {
     /// Tests only: every car stops on this lap, whatever its team thinks.
     #[doc(hidden)]
     pub stop_lap: Option<u32>,
+    /// Explicit initial tyres, only on the strategy_v2 path.
+    pub initial_compounds: Option<Vec<crate::strategy_tyres::InitialCompound>>,
 }
 
 /// The tyre and fuel scale of a race (contract, chapter 4b), per car.
@@ -670,6 +672,7 @@ pub(crate) fn resolve_class(
         start_tyre_wear: 0.0,
         skill: None,
         stop_lap: None,
+        initial_compounds: None,
     };
     plan_tyres_and_fuel(
         &mut race,

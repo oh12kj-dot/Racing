@@ -344,7 +344,8 @@ impl RaceSession {
                 };
                 let vid = VehicleId(i);
                 let mut car = specs[k][race.field[i].model].clone();
-                let mut compound = own.compound;
+                let (base, ratio) = if race.config.strategy_v2 { race.initial_tyre(i, own).map_err(SessionError::StrategyTyre)? } else { (own, 1.0) };
+                let mut compound = base.compound;
                 if let (Some(w), Some(c)) = (&race.wear, compound.as_mut()) {
                     c.k_wear_per_j *= w.tyre_scale[i];
                     car.fuel.thermal_efficiency /= w.burn_scale[i];
@@ -354,14 +355,17 @@ impl RaceSession {
                     compound,
                     start_fuel_kg: Some(race.start_fuel_kg[i]),
                     start_tyre_wear: race.start_tyre_wear,
-                    ..own
+                    ..base
                 }));
                 let rng = sim_core::rng::driver_rng(&race_rng, vid);
                 let got = world
                     .spawn_with_driver(car, coord.s, coord.t, models[i], rng)
                     .map_err(SessionError::World)?;
                 assert_eq!(got, vid, "cars spawn in grid order");
-                if let Some(w) = &race.wear {
+                if race.config.strategy_v2 {
+                    let extra = race.wear.as_ref().map_or(0.0, |w| w.brief_extra[i]);
+                    world.set_initial_compound_brief(vid, ratio, extra);
+                } else if let Some(w) = &race.wear {
                     world.set_brief_extra_wear(vid, w.brief_extra[i]);
                 }
             }
@@ -466,6 +470,7 @@ impl RaceSession {
             cross: vec![Vec::new(); n],
             results,
             compound_id: consumables(race.parts[0].class, rain).compound_id,
+            strategy_v2: race.config.strategy_v2,
             scheduled_retire: Vec::new(),
             hazard_decided: vec![false; n],
             hazard_latched: vec![false; n],

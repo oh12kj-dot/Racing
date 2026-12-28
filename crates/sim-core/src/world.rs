@@ -910,6 +910,24 @@ impl World {
         }
     }
 
+    /// The opt-in strategy recipe's published wear estimate at initial spawn.
+    /// The tyre is already fitted by the existing per-car consumables spawn path.
+    pub fn set_initial_compound_brief(&mut self, id: VehicleId, ratio: f64, extra_per_lap: f64) {
+        let Some(p) = self.vehicles.get(id.0).and_then(|e| e.vehicle.compound()).copied() else { return; };
+        if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
+            let m = driver.model();
+            let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
+            let mut brief = CompoundBrief::from_series(&p);
+            brief.deg_per_lap_nominal = brief.deg_per_lap_nominal * ratio + extra_per_lap * ratio / caution;
+            driver.set_compound_brief(Some(brief));
+        }
+    }
+
+    /// The fitted compound's identifier, including before the first dash sample.
+    pub fn car_compound_id(&self, id: VehicleId) -> Option<u32> {
+        self.car_compound.get(id.0).copied()
+    }
+
     /// The car's dash reading as the World currently holds it (1 Hz sample-and-hold of the
     /// sensor model; before the Driver's perception delay). `None` while consumables are off
     /// or before the first sample. Read-only telemetry.
