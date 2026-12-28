@@ -12,8 +12,8 @@ use std::{
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args().collect();
-    if !(6..=7).contains(&a.len()) {
-        return Err("penalty_review TAG MODE SEED TICKS off|on [raw]".into());
+    if !(6..=8).contains(&a.len()) {
+        return Err("penalty_review TAG MODE SEED TICKS off|on [raw] [green120]".into());
     }
     let tag = &a[1];
     if tag.is_empty()
@@ -30,7 +30,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "on" => true,
         _ => return Err("expected off|on".into()),
     };
-    let raw = a.get(6).is_some_and(|x| x == "raw");
+    let raw = a[6..].iter().any(|x| x == "raw");
+    let green120 = a[6..].iter().any(|x| x == "green120");
+    if a[6..].iter().any(|x| x != "raw" && x != "green120") {
+        return Err("unknown option".into());
+    }
     let (mode, damage) = a[2]
         .strip_suffix('C')
         .map_or((a[2].as_str(), false), |s| (s, true));
@@ -50,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "road" | "road_rain" => Pb2Config::app_road(),
                 _ => return Err("unknown product case".into()),
             };
-            if seed != 0x6C0A_0051 || ticks % 300 != 0 || wet || damage {
+            if seed != 0x6C0A_0051 || ticks % 300 != 0 || wet || damage || green120 {
                 return Err(
                     "product case requires original seed, no modifiers and exact 300-tick boundary"
                         .into(),
@@ -103,9 +107,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Record the same product-facing data for on/off; fixtures independently
     // compare contact samples and the actual physical state. Hashing and CSV
     // I/O are excluded from elapsed tickrate.
-    let mut done = 0;
-    while done < ticks {
-        let n = (ticks - done).min(300);
+    let mut done = 0u32;
+    let mut end = ticks;
+    while done < end {
+        // Inspect the start boundary exactly; then use fixed batches until
+        // the earlier of the user-provided hard tick cap or green+120 seconds.
+        let n = if green120 && r.green_tick().is_none() {
+            1
+        } else {
+            (end - done).min(300)
+        };
         let t = Instant::now();
         if log {
             r.try_step_with_contact_observation(n)
@@ -115,6 +126,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         elapsed += t.elapsed().as_secs_f64();
         done += n;
+        if green120 {
+            if let Some(green) = r.green_tick() {
+                end = end.min(green.saturating_add(7200) as u32);
+            }
+        }
+        if done % 300 != 0 && done != end {
+            continue;
+        }
         let car_status = format!("{:?}", r.car_status());
         car_status.hash(&mut h);
         car_status.hash(&mut product_hash);
@@ -131,7 +150,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         r.pending_vehicle_incident_count(),
         r.pending_ordered_incident_count()
     );
-    println!("mode {} seed {seed} ticks {ticks} log {log} digest {:016x} elapsed_s {elapsed:.6} ticks_per_s {:.3} passes {} records {} views {} pending_contacts {}",a[2],h.finish(),ticks as f64/elapsed,r.passes().len(),r.incidents().len(),r.incident_views().len(),r.pending_contact_count());
+    println!("mode {} seed {seed} ticks {done} log {log} digest {:016x} elapsed_s {elapsed:.6} ticks_per_s {:.3} passes {} records {} views {} pending_contacts {}",a[2],h.finish(),done as f64/elapsed,r.passes().len(),r.incidents().len(),r.incident_views().len(),r.pending_contact_count());
+    println!(
+        "green_tick {:?} terminal_tick {}",
+        r.green_tick(),
+        r.world().sim_tick()
+    );
     if log {
         let out = Path::new("target/penalty-20261228").join(tag);
         fs::create_dir_all(&out)?;

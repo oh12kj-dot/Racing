@@ -1,6 +1,6 @@
 ## 接触とペナルティ 第2段 Dot 引継ぎ (2026-12-28 19:40以降)
 
-作業ブランチだけに現master `f3a92896` をmerge (`89ad3a69`) 済み。共通record/view・期間・特徴量・初期化・ABI8の観測API・CLIを実装し対象fixtureと静的確認を進めている。独立監査 APPROVED WITH NOTES、最終指摘修正後の対象fixture43件とCLI静的check合格。物理演算や候補順、master・他worktree・配布は変えない。裁定/正式分類・録画・UE・実レース・性能・7 product digestは未完了。詳細は [第2段経過](docs/penalty/2026-12-28/02-progress.md)。旧記録を消さず以下を履歴として保持。
+作業ブランチだけに現master `f3a92896` をmerge (`89ad3a69`) 済み。共通record/view・期間・特徴量・初期化・ABI8の観測API・CLIを実装し対象fixtureと静的確認を進めている。独立監査 APPROVED WITH NOTES、最終指摘修正後の対象fixture43件とCLI静的check合格。KJ承認の重点短走6/6も一致（全3class種ON/OFF、実接触CSV・時系列の独立照合）。物理演算や候補順、master・他worktree・配布は変えない。裁定/正式分類・録画・UE・代表全周・正式性能中央値・7 product digestは未完了。詳細は [第2段経過](docs/penalty/2026-12-28/02-progress.md)。旧記録を消さず以下を履歴として保持。
 
 ## 接触とペナルティ — 第0段（2026-12-28）
 
