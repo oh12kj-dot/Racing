@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,redbull/side.jpg,1,53703,236mm/36mmx8192,10,11
+s2,redbull/s2.jpg,1,76231,335mm/36mmx8192,25,14
+f2,redbull/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,redbull/f4.jpg,1,91022,400mm/36mmx8192,75,5
+b1,redbull/b1.jpg,1,45957,180mm/23.5mmx6000,0,6
