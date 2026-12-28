@@ -6,6 +6,7 @@ use crate::lap_timer::{LapTime, LapTimer};
 ///
 /// 車両の識別は生成時の挿入順インデックス（`usize`）で行う。`sim-core` の
 /// `VehicleId` を知らない（依存方向は `sim-race -> sim-track/sim-math` のみ）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct RaceTiming {
     timers: Vec<LapTimer>,
     fastest: Option<(usize, LapTime)>,

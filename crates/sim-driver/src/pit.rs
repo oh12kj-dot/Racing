@@ -482,6 +482,7 @@ impl BayAim {
     }
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct PitMachine {
     pub(crate) brisk_service: bool,
     phase: Option<PitPhase>,

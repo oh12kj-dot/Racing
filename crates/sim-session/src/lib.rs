@@ -25,6 +25,11 @@
 
 #![warn(missing_docs)]
 
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint;
+#[cfg(feature = "snapshot-tools")]
+pub use checkpoint::{SessionState, SnapshotError};
+
 use mixed::ClassRules;
 pub use race_setup::LengthRules;
 use race_setup::{short_race_rules, RaceClass, Resolved};
@@ -400,6 +405,7 @@ impl StrategyArm {
 // ---------------------------------------------------------------------------------------
 
 /// Orchestration wiring of Stage C (`blue_flag_stage_c/wiring.rs`).
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct StageCWiring {
     timing: RaceTiming,
     authority: BlueFlagAuthority,
@@ -487,6 +493,7 @@ impl StageCWiring {
 }
 
 /// Translates race control's pit decisions into World calls (`phase6b/mod.rs::PitWiring`).
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
@@ -667,6 +674,7 @@ impl PitWiring {
 
 /// Connects the strategists to the timing they may see and the calls they may make
 /// (`phase6b/mod.rs::StrategyWiring`).
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct StrategyWiring {
     ai: StrategyAi,
     mode: Vec<PaceMode>,
@@ -1249,6 +1257,7 @@ struct CheckerFinish {
     within_tick: f64,
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct CheckerResults {
     distance: u32,
     /// Per car: the classes of a race have their own windows.

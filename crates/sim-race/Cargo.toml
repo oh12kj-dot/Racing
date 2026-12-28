@@ -12,3 +12,6 @@ description = "Race timing authority: lap/sector confirmation from track-local p
 [dependencies]
 sim-math = { path = "../sim-math" }
 sim-track = { path = "../sim-track", default-features = false }
+
+[features]
+snapshot-tools = []

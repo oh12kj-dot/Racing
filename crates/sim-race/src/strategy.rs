@@ -170,6 +170,7 @@ struct Car {
 }
 
 /// The strategists of a field.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct StrategyAi {
     cfg: StrategyConfig,
     rules: PitRules,

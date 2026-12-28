@@ -112,6 +112,7 @@ pub(crate) struct G1Counts {
 
 /// The obligations a driver holds as a defender.
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct RoomTracker {
     entries: Vec<Entry>,
     /// Overtaking v2 6.21 M: room only while the attacker's front axle is at the defender's mirror.

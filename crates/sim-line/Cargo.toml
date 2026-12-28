@@ -15,6 +15,7 @@ sim-track = { path = "../sim-track", default-features = false }
 sim-vehicle = { path = "../sim-vehicle", default-features = false }
 
 [features]
+snapshot-tools = []
 # 既定で serde を有効化し、下流（sim-core）が JSON ローダを使えるようにする。
 # --no-default-features で依存が sim-math 相当まで軽くなる（WASM / FFI 向け）。
 default = ["serde"]

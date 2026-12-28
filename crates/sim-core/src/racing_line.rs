@@ -12,6 +12,7 @@ use sim_vehicle::VehicleParams;
 /// 走行計画一式。`Track` と `VehicleParams` から決定的に導出される（乱数なし）。
 ///
 /// **不変**。`&mut self` を取る公開メソッドは無い。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct RacingLine {
     corridor: Corridor,
     trajectory: Trajectory,

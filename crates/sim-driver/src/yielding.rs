@@ -585,6 +585,7 @@ struct Latch {
 }
 
 /// The state machine. One per Driver.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct YieldMachine {
     state: YieldState,
     note: Option<YieldReason>,

@@ -13,6 +13,7 @@ use sim_track::{Track, TrackCoord};
 ///
 /// Driver AI の基準線は `limits` の内側で最適化し（縁石を使ってよい）、
 /// 通常の防御・追い抜きは `white` を使う、といった使い分けを想定する。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Corridor {
     stations: Stations,
     closed: bool,

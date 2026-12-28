@@ -20,6 +20,7 @@ sim-driver = { path = "../sim-driver", default-features = false }
 # TASK-3-4: sim-race::Grid はテストのみが使う（sim-core の本体コードは sim-race を
 # 知らない。依存は crates/sim-core/tests/** に閉じる）。
 [features]
+snapshot-tools = ["sim-driver/snapshot-tools", "sim-line/snapshot-tools", "sim-track/snapshot-tools", "sim-vehicle/snapshot-tools"]
 # Test-only: World::driver_mut_for_tests. Off by default; enabled only through the
 # self dev-dependency below (like sim-driver's `grip-belief-override`).
 test-hooks = []

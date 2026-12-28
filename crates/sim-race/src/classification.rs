@@ -68,6 +68,7 @@ pub struct ClassificationEntry {
 /// 1 台ぶんの走行履歴（`(tick, total_s)` の tick 昇順列）。`total_s` は
 /// `Classification::total_s`（S/F原点の積算距離）——周回をまたいでも単調に増える
 /// 「積算距離」で、これを使って基準車の履歴を逆引きする。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct History {
     samples: VecDeque<(u64, f64)>,
 }
@@ -157,6 +158,7 @@ impl History {
 /// 乱数・時刻依存・グローバル状態は一切持たない。`update` は呼び出しごとに
 /// 単調増加する `tick` と、その tick の車ごとのスナップショットだけを読む
 /// 読み出し専用の計算であり、`World` / `VehicleState` を書き換える経路を持たない。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Classification {
     track_length: f64,
     /// S/Fラインの弧長。積算距離はここを原点にする（監査 A1-1-26:

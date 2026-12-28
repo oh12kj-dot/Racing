@@ -81,6 +81,7 @@ fn section_at(
 ///
 /// [`TrackDefinition`] から構築し、以降のレースロジックはすべて
 /// この上のトラック局所座標（[`TrackCoord`]）で行う。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Track {
     name: String,
     closed: bool,

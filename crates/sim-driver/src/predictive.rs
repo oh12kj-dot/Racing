@@ -286,6 +286,7 @@ pub(crate) struct UpdateCtx<'a> {
 }
 
 /// Pace estimates and anomaly flags of the observed cars (keyed by car id).
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct LeadModel {
     cars: Vec<Option<CarState>>,
     onsets: u32,

@@ -16,3 +16,9 @@ sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-core = { path = "../sim-core" }
 sim-race = { path = "../sim-race" }
+
+[features]
+snapshot-tools = ["sim-core/snapshot-tools", "sim-race/snapshot-tools"]
+
+[dev-dependencies]
+sim-snapshot = { path = "../sim-snapshot" }

@@ -155,6 +155,7 @@ fn worth_a_stop(o: OptionalStop) -> bool {
 
 /// Per-entrant planning state. Decisions do not read each other, and can
 /// coincide when the public information and own constraints justify it.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct TeamPit {
     def: PitLaneDef,
     first: u32,

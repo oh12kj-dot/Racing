@@ -58,6 +58,7 @@ impl Default for BlueFlagStatus {
     }
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct BlueFlagTransport {
     delay: usize,
     queue: VecDeque<BlueFlagSignal>,

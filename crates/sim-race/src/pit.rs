@@ -217,6 +217,7 @@ impl PitCallPolicy {
 }
 
 /// Pit race control of a field.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct PitControl {
     def: PitLaneDef,
     rules: PitRules,

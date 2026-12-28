@@ -222,6 +222,7 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
 /// later first-gear hairpin must not re-arm a grid launch.
 /// A grid engine observation only. Does not arm launch assist, stage the car,
 /// change grip, steering, clutch/gear law, or decide whether to pass.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct GridTorqueProbe {
     curve: Vec<[f64; 2]>,
     idle: f64,
@@ -241,6 +242,7 @@ fn peak_through_rpm(curve: &[[f64; 2]], rpm: f64) -> f64 {
         .fold(at, f64::max)
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct StandingStart {
     torque_curve: Vec<[f64; 2]>,
     idle_rpm: f64,
@@ -269,6 +271,7 @@ impl StandingStart {
 }
 
 /// Controller 層の状態。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Controller {
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
     /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.

@@ -369,6 +369,7 @@ impl PerformanceEnvelope {
 
 /// 弧長 `s` ごとの限界速度 [m/s]。コーナリング限界・ブレーキング・トラクション/パワーを
 /// 合成した結果。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct SpeedProfile {
     stations: Stations,
     closed: bool,

@@ -950,6 +950,7 @@ pub(crate) struct ScenarioSetupHandoff {
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct EngagementMachine {
     /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
     /// A2-2: a dive-window commit does not need the run to reach the overlap before the braking point (G2 decides).

@@ -8,6 +8,9 @@
 //!   zero-order hold）。`Driver::update` を物理 tick ごとに呼ぶと実時間あたりの
 //!   操舵レートが 4 倍になり T-AI-02 の構造的保証が壊れる（TASK-2-3 契約 Part B）。
 
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint;
+
 use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
@@ -82,6 +85,7 @@ pub struct VehicleId(pub usize);
 
 /// One spec's pit line (Phase 6B, `docs/phase-6b-pits.md` section 3): equal to its racing line
 /// outside the road, and the profiles carry the lane limiter.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct PitLine {
     corridor: Corridor,
     trajectory: Trajectory,
@@ -93,6 +97,7 @@ struct PitLine {
 ///
 /// Driver AI はここに入れない（`VehicleEntry` は物理の記録であって AI ではない。
 /// また `&self.vehicles` を読みつつ `&mut driver` を取るために借用を分ける必要がある）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct VehicleEntry {
     /// 車両本体。状態を変えるのは [`Vehicle::step`] だけ。
     pub vehicle: Vehicle,

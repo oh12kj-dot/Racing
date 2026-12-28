@@ -71,6 +71,7 @@ pub(crate) fn ease_throttle(perceived_spin: f64, sideslip: f64, throttle: f64) -
 }
 
 /// Delay line (ring buffer) + release rule. Deterministic, no RNG.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct LockRelease {
     /// `ring[head]` is the newest sample, `ring[(head + N - k) % N]` the one pushed `k`
     /// ticks ago; zero-initialised so no release fires before history exists.

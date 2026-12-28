@@ -537,6 +537,7 @@ pub(crate) fn time_gap(model: &DriverModel) -> f64 {
 }
 
 /// Decision 層の状態機械。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Decision {
     mode: DriverMode,
     ticks_in_mode: u64,

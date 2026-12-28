@@ -114,6 +114,7 @@ fn allowed(from: RaceState, to: RaceState) -> bool {
 /// レース状態機械（1 レースぶん）。`ControlInput` を知らない・乱数を持たない
 /// （`reaction_time` は呼び出し側が `World::driver(id).model().reaction_time` から
 /// 集めて [`RaceControl::new`] へ渡す。ここでは乱数を一切消費しない）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct RaceControl {
     state: RaceState,
     cfg: RaceConfig,

@@ -368,6 +368,7 @@ impl PedalRestrictions {
 }
 
 /// Driver AI 本体。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Driver {
     blue_flag: BlueFlagTransport,
     model: DriverModel,

@@ -424,6 +424,7 @@ dependencies = [
  "sim-line",
  "sim-math",
  "sim-race",
+ "sim-snapshot",
  "sim-track",
  "sim-vehicle",
 ]

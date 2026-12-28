@@ -25,6 +25,7 @@ struct Release {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct History {
     samples: Vec<Sample>,
     prior_samples: Vec<Sample>,
