@@ -13,6 +13,8 @@
 pub(crate) mod incident_csv;
 #[path = "incident_vehicle.rs"]
 mod incident_vehicle;
+#[path = "incident_events.rs"]
+mod incident_events;
 
 pub(crate) use incident_vehicle::{
     BlueYieldObservation, Evidence, VehicleEvidence, VehicleObservation,
@@ -584,6 +586,46 @@ mod tests {
             .nth(1)
             .unwrap()
             .starts_with("0,0,1,0,10,1,0.1,"));
+    }
+
+    #[test]
+    fn event_candidates_export_in_tick_kind_and_car_order() {
+        let mut log = IncidentLog::new(2).unwrap();
+        log.prepare_vehicle_tick(0).unwrap();
+        log.observe_with_vehicles(0, &[], &[vehicle(0,0), vehicle(0,1)]).unwrap();
+        let mut a=vehicle(1,0);
+        let mut b=vehicle(1,1);
+        a.heading_error=Some(std::f64::consts::FRAC_PI_2);
+        b.heading_error=Some(-std::f64::consts::FRAC_PI_2);
+        a.retired=Some(true);
+        log.prepare_vehicle_tick(1).unwrap();
+        log.observe_with_vehicles(1, &[], &[a,b]).unwrap();
+        let mut out=Vec::new();
+        incident_csv::write_vehicle_event_candidates(&mut out,&log).unwrap();
+        let csv=String::from_utf8(out).unwrap();
+        let rows:Vec<_>=csv.lines().skip(1).collect();
+        assert_eq!(rows, vec!["1,0,spin,1,certain","1,1,spin,1,certain","1,0,retired,1,certain"]);
+    }
+
+    #[test]
+    fn event_csv_keeps_unknown_start_and_propagates_write_failures() {
+        let mut log=IncidentLog::new(1).unwrap();
+        let mut v=vehicle(0,0);
+        v.heading_error=Some(std::f64::consts::FRAC_PI_2);
+        log.prepare_vehicle_tick(0).unwrap();
+        log.observe_with_vehicles(0,&[],&[v]).unwrap();
+        let mut out=Vec::new();
+        incident_csv::write_vehicle_event_candidates(&mut out,&log).unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("0,0,spin,,possible"));
+        struct Limited(usize);
+        impl std::io::Write for Limited {
+            fn write(&mut self, bytes:&[u8])->std::io::Result<usize> {
+                if self.0==0 { return Err(std::io::Error::other("full")); }
+                let n=bytes.len().min(self.0); self.0-=n; Ok(n)
+            }
+            fn flush(&mut self)->std::io::Result<()> { Ok(()) }
+        }
+        assert!(incident_csv::write_vehicle_event_candidates(Limited(60),&log).is_err());
     }
 
     #[test]

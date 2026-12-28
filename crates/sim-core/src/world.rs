@@ -2522,6 +2522,24 @@ impl World {
         });
         ids
     }
+
+    /// Fill a pre-reserved buffer with the same live order as `standings`.
+    /// Returns false without changing the buffer when its capacity is too small.
+    pub fn standings_into(&self, ids: &mut Vec<VehicleId>) -> bool {
+        if ids.capacity() < self.vehicles.len() { return false; }
+        let (sf, length) = (self.track.start_finish_s(), self.track.length());
+        ids.clear();
+        ids.extend((0..self.vehicles.len()).map(VehicleId));
+        ids.sort_unstable_by(|&VehicleId(a), &VehicleId(b)| {
+            let ea=&self.vehicles[a]; let eb=&self.vehicles[b];
+            eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {
+                let sa=distance_from_start_finish(ea.coord.s,sf,length);
+                let sb=distance_from_start_finish(eb.coord.s,sf,length);
+                crate::contact::nan_last(sa,sb,|| sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal))
+            }).then(a.cmp(&b))
+        });
+        true
+    }
 }
 
 /// The cars as driver `ego` measures them. A driver takes the distance between two CGs and subtracts
@@ -2576,6 +2594,11 @@ mod observer_tests {
             };
             let mut off = make();
             let mut on = make();
+            let mut too_small = Vec::new();
+            assert!(!on.standings_into(&mut too_small));
+            let mut order = Vec::with_capacity(2);
+            assert!(on.standings_into(&mut order));
+            assert_eq!(order, on.standings());
             off.step_sim_tick_with_overrides(&[]);
             on.try_step_sim_tick_with_contact_capture(&[]).unwrap();
             let samples = on.last_contact_substeps();
@@ -2629,6 +2652,25 @@ mod observer_tests {
         w.step(&[]);
         w.step_sim_tick_with_overrides(&[]);
         assert_eq!((w.tick(), w.sim_tick(), w.vehicles[0].vehicle.state().position), before);
+    }
+
+    #[test]
+    fn standings_into_matches_existing_order_for_ties_and_nan() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params=VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let mut w=World::new(sim_track::load_track(path).unwrap());
+        for _ in 0..4 { w.spawn(params.clone(),100.0,0.0).unwrap(); }
+        w.vehicles[1].coord.s=f64::NAN;
+        w.vehicles[2].coord.s=f64::NAN;
+        w.vehicles[3].laps_completed=1;
+        let mut ids=Vec::with_capacity(4);
+        assert!(w.standings_into(&mut ids));
+        assert_eq!(ids,w.standings());
+        w.vehicles[1].coord.s=100.0;
+        w.vehicles[2].coord.s=100.0;
+        assert!(w.standings_into(&mut ids));
+        assert_eq!(ids,w.standings());
     }
 
     /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the

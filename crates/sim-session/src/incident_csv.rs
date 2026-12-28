@@ -1,6 +1,7 @@
 //! Export the raw, same-tick evidence; this is not an incident decision CSV.
 use super::{BlueYieldObservation, ContactSample, IncidentLog, VehicleObservation};
 use std::io::{self, Write};
+use super::incident_events::{self, Certainty, EventKind};
 
 fn optional<T: std::fmt::Display>(value: Option<T>) -> String {
     value.map(|v| v.to_string()).unwrap_or_default()
@@ -80,6 +81,24 @@ pub(crate) fn write_vehicles(mut out: impl Write, log: &IncidentLog) -> io::Resu
             optional(contact_this_tick),
             optional(retired)
         )?;
+    }
+    Ok(())
+}
+
+/// Export observed start candidates, preserving uncertain onset intervals.
+pub(crate) fn write_vehicle_event_candidates(mut out: impl Write, log: &IncidentLog) -> io::Result<()> {
+    let mut starts = Vec::new();
+    for car in 0..log.car_count {
+        starts.extend(incident_events::extract(log.vehicle_evidence(), car)
+            .map_err(|_| io::Error::other("invalid event evidence order"))?);
+    }
+    let kind_key = |kind| match kind { EventKind::Spin => 0, EventKind::FourWheelsOff => 1, EventKind::Stopped => 2, EventKind::Retired => 3 };
+    starts.sort_by_key(|e| (e.latest, kind_key(e.kind), e.car));
+    writeln!(out, "detected_tick,car,kind,earliest_tick,certainty")?;
+    for e in starts {
+        let kind = match e.kind { EventKind::Spin => "spin", EventKind::FourWheelsOff => "four_wheels_off", EventKind::Stopped => "stopped", EventKind::Retired => "retired" };
+        let certainty = match e.certainty { Certainty::Certain => "certain", Certainty::Possible => "possible" };
+        writeln!(out, "{},{},{},{},{}", e.latest, e.car, kind, optional(e.earliest), certainty)?;
     }
     Ok(())
 }

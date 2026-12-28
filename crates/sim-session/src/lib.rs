@@ -1261,6 +1261,7 @@ struct IncidentCapture {
     log: incidents::IncidentLog,
     contacts: Vec<incidents::ContactSample>,
     vehicles: Vec<incidents::VehicleObservation>,
+    ranks: Vec<VehicleId>,
     failure: Option<IncidentCaptureError>,
 }
 
@@ -1962,7 +1963,7 @@ impl RaceSession {
         if self.world.sim_tick() != 0 { return Err(IncidentCaptureError::AlreadyStarted); }
         if self.incident_capture.is_none() {
             let log = incidents::IncidentLog::new(self.cars()).map_err(|_| IncidentCaptureError::Capacity)?;
-            self.incident_capture = Some(IncidentCapture { log, contacts: Vec::new(), vehicles: Vec::new(), failure: None });
+            self.incident_capture = Some(IncidentCapture { log, contacts: Vec::new(), vehicles: Vec::new(), ranks: Vec::new(), failure: None });
         }
         Ok(())
     }
@@ -1995,6 +1996,13 @@ impl RaceSession {
         incidents::incident_csv::write_vehicles(out, &capture.log)
     }
 
+    /// Export vehicle-event start candidates, including ambiguous starts.
+    /// Candidates are not final incidents or stewards' decisions.
+    pub fn write_vehicle_event_candidates(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_vehicle_event_candidates(out, &capture.log)
+    }
+
     fn step_one(&mut self) {
         let tick = self.world.sim_tick();
         if let Some(c) = self.incident_capture.as_mut() {
@@ -2004,7 +2012,8 @@ impl RaceSession {
             let ok = capacity.is_some_and(|max| c.log.prepare_vehicle_tick(tick).is_ok()
                 && self.world.prepare_contact_capture().is_ok()
                 && c.contacts.try_reserve(max.saturating_sub(c.contacts.len())).is_ok()
-                && c.vehicles.try_reserve(n.saturating_sub(c.vehicles.len())).is_ok());
+                && c.vehicles.try_reserve(n.saturating_sub(c.vehicles.len())).is_ok()
+                && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok());
             if !ok { c.failure = Some(IncidentCaptureError::Capacity); return; }
         }
         // Race control, authority, delivery (production orchestration).
@@ -2145,6 +2154,26 @@ impl RaceSession {
             })
             .collect();
         if let Some(capture) = self.incident_capture.as_mut() {
+            if !self.world.standings_into(&mut capture.ranks) {
+                capture.failure = Some(IncidentCaptureError::Capacity);
+                return;
+            }
+            // Stable in-place insertion passes reproduce `classification` without
+            // allocating after the tick's preflight.
+            for i in 1..capture.ranks.len() {
+                let mut j=i;
+                while j>0 && self.rc.is_retired(capture.ranks[j-1].0) && !self.rc.is_retired(capture.ranks[j].0) {
+                    capture.ranks.swap(j-1,j); j-=1;
+                }
+            }
+            if self.results.started {
+                for i in 1..capture.ranks.len() {
+                    let mut j=i;
+                    while j>0 && self.results.compare(capture.ranks[j].0,capture.ranks[j-1].0).is_lt() {
+                        capture.ranks.swap(j-1,j); j-=1;
+                    }
+                }
+            }
             capture.vehicles.clear();
             for (car, entry) in self.world.vehicles().iter().enumerate() {
                 let state = entry.vehicle.state();
@@ -2167,6 +2196,22 @@ impl RaceSession {
                     let road = track.frame_at(center.s);
                     center.t >= -road.width_right && center.t <= road.width_left
                 });
+                let blue_yield = self.world.driver(VehicleId(car)).map_or(
+                    incidents::BlueYieldObservation::Unknown,
+                    |driver| {
+                        let status = driver.blue_flag_status().yielding;
+                        match status.state {
+                            sim_core::YieldState::Outward | sim_core::YieldState::Hold | sim_core::YieldState::Return
+                            | sim_core::YieldState::Interrupted | sim_core::YieldState::Settling => {
+                                match status.passer.map(|id| id as usize) {
+                                    Some(id) if id < self.world.vehicles().len() && id != car => incidents::BlueYieldObservation::YieldingTo(id),
+                                    _ => incidents::BlueYieldObservation::Unknown,
+                                }
+                            }
+                            sim_core::YieldState::Idle | sim_core::YieldState::Pending(_) | sim_core::YieldState::Deferred(_) => incidents::BlueYieldObservation::NotYielding,
+                        }
+                    },
+                );
                 capture.vehicles.push(incidents::VehicleObservation {
                     tick, car, s: Some(entry.coord.s), t: Some(entry.coord.t),
                     lap: entry.laps_completed, speed_mps: Some(state.velocity.length()),
@@ -2174,7 +2219,7 @@ impl RaceSession {
                     heading_error: Some(heading), yaw_rate: Some(state.angular_velocity.y), wheel_inside,
                     center_on_track,
                     rejoin_active: self.world.driver(VehicleId(car)).map(|d| d.rejoin_status().0),
-                    blue_yield: incidents::BlueYieldObservation::Unknown, rank: None,
+                    blue_yield, rank: capture.ranks.iter().position(|id| id.0==car).map(|rank| rank as u32 + 1),
                     first_corner: None, contact_this_tick: None, retired: Some(self.rc.is_retired(car)),
                 });
             }
@@ -2780,7 +2825,9 @@ mod tests {
         assert_eq!(off.try_step_with_contact_observation(1), Err(IncidentCaptureError::Disabled));
         assert_eq!(off.world.sim_tick(), 0);
         assert!(off.write_contact_observations(Vec::new()).is_err());
+        assert!(off.write_vehicle_event_candidates(Vec::new()).is_err());
         on.enable_contact_observation().unwrap();
+        let initial_order=off.classification();
         off.step(3);
         on.try_step_with_contact_observation(3).unwrap();
         assert_eq!(on.world.sim_tick(), off.world.sim_tick());
@@ -2790,6 +2837,9 @@ mod tests {
         assert!(log.vehicle_evidence().iter().all(|e| e.observation.contact_this_tick.is_some()));
         assert!(log.vehicle_evidence().iter().all(|e| e.observation.heading_error.is_some() && e.observation.yaw_rate.is_some()));
         assert!(log.vehicle_evidence()[..on.cars()].iter().all(|e| e.observation.wheel_inside == [None; 4]));
+        for (rank, &car) in initial_order.iter().enumerate() {
+            assert_eq!(log.vehicle_evidence()[car].observation.rank, Some(rank as u32+1));
+        }
         let mut csv = Vec::new();
         on.write_vehicle_observations(&mut csv).unwrap();
         assert_eq!(String::from_utf8(csv).unwrap().lines().count(), on.cars() * 3 + 1);
@@ -2801,6 +2851,7 @@ mod tests {
         on.incident_capture.as_mut().unwrap().failure = Some(IncidentCaptureError::InvalidEvidence);
         assert_eq!(on.contact_observation_status(), Err(IncidentCaptureError::InvalidEvidence));
         assert!(on.write_contact_observations(Vec::new()).is_ok());
+        assert!(on.write_vehicle_event_candidates(Vec::new()).is_ok());
         let mut saved = Vec::new();
         on.write_vehicle_observations(&mut saved).unwrap();
         assert_eq!(String::from_utf8(saved).unwrap().lines().count(), on.cars() * 3 + 1);
