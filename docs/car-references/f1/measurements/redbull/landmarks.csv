@@ -201,3 +201,9 @@ redbull,,f4,centre.hoop_top,4462.0,2044.5,4.0
 redbull,,side,cbull_fore,4426.6,1503.9,4.0
 redbull,,s2,cbull_fore,3565.0,1107.0,4.0
 redbull,,b1,cbull_fore,4102.0,1926.8,4.0
+redbull,,s2,tyre.far_front.left,857.6,0,1.5
+redbull,,f2,tyre.far_front.left,2286.8,0,1.5
+redbull,,f4,tyre.far_front.left,3172.4,0,1.5
+redbull,,side,rw_top_rear@far,6136.9,1136.8,1.5
+redbull,,s2,ep_top_rear@far,826.8,1466.4,1.5
+redbull,,f2,ep_top_rear@far,2574.2,3472.0,1.5
