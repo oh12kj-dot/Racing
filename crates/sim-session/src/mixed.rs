@@ -451,6 +451,7 @@ impl RaceSession {
 
         Ok(RaceSession {
             world,
+            incident_capture: None,
             rc,
             wiring,
             pit,

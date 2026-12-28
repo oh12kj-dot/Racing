@@ -10,7 +10,7 @@
 //! and the rest of the responsibility features are still supplied later.
 
 #[path = "incident_csv.rs"]
-mod incident_csv;
+pub(crate) mod incident_csv;
 #[path = "incident_vehicle.rs"]
 mod incident_vehicle;
 

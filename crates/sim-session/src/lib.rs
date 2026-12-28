@@ -48,6 +48,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 pub mod mixed;
+mod incidents;
 mod pass_watch;
 pub mod player;
 pub mod race_setup;
@@ -1192,6 +1193,7 @@ pub struct PassEvent {
 /// `pb2_scratch` race (`docs/phase-6d-viewer-wiring.md`).
 pub struct RaceSession {
     world: World,
+    incident_capture: Option<IncidentCapture>,
     rc: RaceControl,
     wiring: StageCWiring,
     pit: PitWiring,
@@ -1240,6 +1242,26 @@ pub struct RaceSession {
     spectator_stall_review: bool,
     /// Test drive: the one human-driven car and its input assists (docs/test-drive.md).
     player: Option<(usize, PlayerAssist)>,
+}
+
+/// Observation failure; results must remain pending after an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IncidentCaptureError {
+    /// Observation is not enabled.
+    Disabled,
+    /// Insufficient capacity, or overflow while calculating required capacity.
+    Capacity,
+    /// Captured data disagreed with physical forces or was invalid.
+    InvalidEvidence,
+    /// Capture must be enabled before the first simulation tick.
+    AlreadyStarted,
+}
+
+struct IncidentCapture {
+    log: incidents::IncidentLog,
+    contacts: Vec<incidents::ContactSample>,
+    vehicles: Vec<incidents::VehicleObservation>,
+    failure: Option<IncidentCaptureError>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1848,6 +1870,7 @@ impl RaceSession {
 
         Ok(RaceSession {
             world,
+            incident_capture: None,
             rc,
             wiring,
             pit,
@@ -1930,11 +1953,60 @@ impl RaceSession {
     pub fn step(&mut self, n: u32) {
         for _ in 0..n {
             self.step_one();
+            if self.incident_capture.as_ref().is_some_and(|c| c.failure.is_some()) { break; }
         }
+    }
+
+    /// Enable raw contact observation before the first tick. Product presets remain off.
+    pub fn enable_contact_observation(&mut self) -> Result<(), IncidentCaptureError> {
+        if self.world.sim_tick() != 0 { return Err(IncidentCaptureError::AlreadyStarted); }
+        if self.incident_capture.is_none() {
+            let log = incidents::IncidentLog::new(self.cars()).map_err(|_| IncidentCaptureError::Capacity)?;
+            self.incident_capture = Some(IncidentCapture { log, contacts: Vec::new(), vehicles: Vec::new(), failure: None });
+        }
+        Ok(())
+    }
+
+    /// Advance ticks or return the persistent observation failure.
+    pub fn try_step_with_contact_observation(&mut self, n: u32) -> Result<(), IncidentCaptureError> {
+        if self.incident_capture.is_none() { return Err(IncidentCaptureError::Disabled); }
+        self.step(n);
+        match self.incident_capture.as_ref().and_then(|c| c.failure) { Some(e) => Err(e), None => Ok(()) }
+    }
+
+    /// Return the persistent capture status; failed captures remain incomplete.
+    pub fn contact_observation_status(&self) -> Result<(), IncidentCaptureError> {
+        match self.incident_capture.as_ref() {
+            None => Err(IncidentCaptureError::Disabled),
+            Some(capture) => capture.failure.map_or(Ok(()), Err),
+        }
+    }
+
+    /// Export available raw samples, including those saved before a failure.
+    /// Check `contact_observation_status` to determine whether they are complete.
+    pub fn write_contact_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_contacts(out, &capture.log)
+    }
+
+    /// Export available raw vehicle samples; check status for completeness.
+    pub fn write_vehicle_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_vehicles(out, &capture.log)
     }
 
     fn step_one(&mut self) {
         let tick = self.world.sim_tick();
+        if let Some(c) = self.incident_capture.as_mut() {
+            if c.failure.is_some() { return; }
+            let n = self.world.vehicles().len();
+            let capacity = n.checked_mul(n.saturating_sub(1)).and_then(|v| v.checked_div(2)).and_then(|v| v.checked_mul(4));
+            let ok = capacity.is_some_and(|max| c.log.prepare_vehicle_tick(tick).is_ok()
+                && self.world.prepare_contact_capture().is_ok()
+                && c.contacts.try_reserve(max.saturating_sub(c.contacts.len())).is_ok()
+                && c.vehicles.try_reserve(n.saturating_sub(c.vehicles.len())).is_ok());
+            if !ok { c.failure = Some(IncidentCaptureError::Capacity); return; }
+        }
         // Race control, authority, delivery (production orchestration).
         let snapshots: Vec<CarSnapshot> = self
             .world
@@ -2072,7 +2144,71 @@ impl RaceSession {
                     })
             })
             .collect();
-        self.world.step_sim_tick_with_overrides(&overrides);
+        if let Some(capture) = self.incident_capture.as_mut() {
+            capture.vehicles.clear();
+            for (car, entry) in self.world.vehicles().iter().enumerate() {
+                let state = entry.vehicle.state();
+                let track = self.world.track();
+                let (center, center_valid, _) = track.world_to_track_checked(state.position, Some(entry.coord.s));
+                let frame = track.frame_at(entry.coord.s);
+                let heading = (state.yaw() - (-frame.tangent.z).datan2(frame.tangent.x) + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                let mut wheel_inside = [None; 4];
+                for wheel in sim_vehicle::WheelIndex::ALL {
+                    if let Some(hit) = entry.vehicle.last_wheel_ground(wheel) {
+                        let (coord, valid, _) = track.world_to_track_checked(hit.point, Some(entry.coord.s));
+                        if valid {
+                            let road = track.frame_at(coord.s);
+                            wheel_inside[wheel as usize] = Some(coord.t >= -road.width_right && coord.t <= road.width_left);
+                        }
+                    }
+                }
+                let center_on_track = center_valid.then(|| {
+                    let road = track.frame_at(center.s);
+                    center.t >= -road.width_right && center.t <= road.width_left
+                });
+                capture.vehicles.push(incidents::VehicleObservation {
+                    tick, car, s: Some(entry.coord.s), t: Some(entry.coord.t),
+                    lap: entry.laps_completed, speed_mps: Some(state.velocity.length()),
+                    forward_speed_mps: Some(state.forward_speed()),
+                    heading_error: Some(heading), yaw_rate: Some(state.angular_velocity.y), wheel_inside,
+                    center_on_track,
+                    rejoin_active: self.world.driver(VehicleId(car)).map(|d| d.rejoin_status().0),
+                    blue_yield: incidents::BlueYieldObservation::Unknown, rank: None,
+                    first_corner: None, contact_this_tick: None, retired: Some(self.rc.is_retired(car)),
+                });
+            }
+            if let Err(error) = self.world.try_step_sim_tick_with_contact_capture(&overrides) {
+                capture.failure = Some(match error {
+                    sim_core::PairObservationError::Capacity => IncidentCaptureError::Capacity,
+                    sim_core::PairObservationError::WrenchMismatch => IncidentCaptureError::InvalidEvidence,
+                });
+                return;
+            }
+            capture.contacts.clear();
+            for item in self.world.last_contact_substeps() {
+                let p = item.pair;
+                capture.contacts.push(incidents::ContactSample {
+                    a: p.a, b: p.b, substep: item.substep, force_n: p.force_n,
+                    closing_mps: p.closing_mps, depth_m: p.depth_m,
+                    point: [p.point.x,p.point.y,p.point.z], normal: [p.normal.x,p.normal.y,p.normal.z],
+                    force_a: [p.wrench_a.force.x,p.wrench_a.force.y,p.wrench_a.force.z],
+                    force_b: [p.wrench_b.force.x,p.wrench_b.force.y,p.wrench_b.force.z],
+                    local_x_a: p.local_x_a, local_x_b: p.local_x_b, length_a: p.length_a,
+                    length_b: p.length_b, signed_delta_s: p.signed_delta_s,
+                });
+            }
+            capture.contacts.sort_unstable_by_key(|s| (s.a, s.b, s.substep));
+            for observation in &mut capture.vehicles {
+                observation.contact_this_tick = Some(capture.contacts.iter().any(|s| s.a == observation.car || s.b == observation.car));
+            }
+            if capture.log.observe_with_vehicles(tick, &capture.contacts, &capture.vehicles).is_err() {
+                capture.failure = Some(IncidentCaptureError::InvalidEvidence);
+                return;
+            }
+        } else {
+            self.world.step_sim_tick_with_overrides(&overrides);
+        }
 
         // Read-only observation: S/F crossings (for gaps and lap times).
         let now = self.world.sim_tick();
@@ -2635,6 +2771,42 @@ mod tests {
             st.position.z.to_bits(),
             st.velocity.x.to_bits(),
         ]
+    }
+
+    #[test]
+    fn contact_capture_is_opt_in_and_records_each_tick() {
+        let mut off = session(StrategyArm::None);
+        let mut on = session(StrategyArm::None);
+        assert_eq!(off.try_step_with_contact_observation(1), Err(IncidentCaptureError::Disabled));
+        assert_eq!(off.world.sim_tick(), 0);
+        assert!(off.write_contact_observations(Vec::new()).is_err());
+        on.enable_contact_observation().unwrap();
+        off.step(3);
+        on.try_step_with_contact_observation(3).unwrap();
+        assert_eq!(on.world.sim_tick(), off.world.sim_tick());
+        let log = &on.incident_capture.as_ref().unwrap().log;
+        assert_eq!(log.vehicle_evidence().len(), on.cars() * 3);
+        assert!(log.samples().iter().all(|s| s.sample.substep < 4));
+        assert!(log.vehicle_evidence().iter().all(|e| e.observation.contact_this_tick.is_some()));
+        assert!(log.vehicle_evidence().iter().all(|e| e.observation.heading_error.is_some() && e.observation.yaw_rate.is_some()));
+        assert!(log.vehicle_evidence()[..on.cars()].iter().all(|e| e.observation.wheel_inside == [None; 4]));
+        let mut csv = Vec::new();
+        on.write_vehicle_observations(&mut csv).unwrap();
+        assert_eq!(String::from_utf8(csv).unwrap().lines().count(), on.cars() * 3 + 1);
+        for (a, b) in off.world.vehicles().iter().zip(on.world.vehicles()) {
+            assert_eq!(a.vehicle.state().position.x.to_bits(), b.vehicle.state().position.x.to_bits());
+            assert_eq!(a.vehicle.state().velocity.x.to_bits(), b.vehicle.state().velocity.x.to_bits());
+        }
+        assert_eq!(off.enable_contact_observation(), Err(IncidentCaptureError::AlreadyStarted));
+        on.incident_capture.as_mut().unwrap().failure = Some(IncidentCaptureError::InvalidEvidence);
+        assert_eq!(on.contact_observation_status(), Err(IncidentCaptureError::InvalidEvidence));
+        assert!(on.write_contact_observations(Vec::new()).is_ok());
+        let mut saved = Vec::new();
+        on.write_vehicle_observations(&mut saved).unwrap();
+        assert_eq!(String::from_utf8(saved).unwrap().lines().count(), on.cars() * 3 + 1);
+        let tick = on.world.sim_tick();
+        assert_eq!(on.try_step_with_contact_observation(1), Err(IncidentCaptureError::InvalidEvidence));
+        assert_eq!(on.world.sim_tick(), tick);
     }
 
     fn full_throttle() -> PlayerRaw {
