@@ -43,7 +43,7 @@ def read(path, end):
                                          # docs/commentary/design-contract-2.md
                                          "voice_intensity", "voice_grid", "voice_grid_cut",
                                          "voice_series", "voice_series_state", "voice_series_past", "voice_series_pair", "voice_series_order",
-                                         "voice_steward", "voice_steward_fact", "voice_steward_contact", "voice_steward_config", "voice_steward_seal", "voice_steward_result"}:
+                                         "voice_steward", "voice_steward_fact", "voice_steward_contact", "voice_steward_config", "voice_steward_seal", "voice_steward_result", "voice_steward_camera"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -325,11 +325,25 @@ def validate_stewards(data, indices):
     decisions = data.get("voice_steward", [])
     facts = data.get("voice_steward_fact", [])
     contacts = data.get("voice_steward_contact", [])
+    cameras = data.get("voice_steward_camera", [])
     casts = [e for e in data.get("voice_cast", []) if e["cue"] in {indices[n] for n in STEWARD_CUES.values()}]
     replay = [e for e in data.get("replay_cast", []) if e["cue"] in {indices[n] for n in STEWARD_CUES.values()}]
     assert not replay, "steward speech during replay"
     if config and (not config[-1]["enabled"] or config[-1]["hide"]):
-        assert not decisions and not casts, "steward speech with display/voice disabled"
+        assert not decisions and not casts and not cameras, "steward speech/camera with display/voice disabled"
+    requested=set()
+    for e in cameras:
+        assert e["known"]<=e["sim_tick"]<e["until"]<=e["known"]+45*60 and e["until"]<=e["sim_tick"]+12*60
+        key=(e["id"],e["kind"]==1)
+        assert key not in requested, "same steward camera request repeated"
+        requested.add(key)
+        eligible=[f for f in facts if f["id"]==e["id"] and f["known"]<=e["sim_tick"]]
+        if e["kind"]==1:
+            assert any(f["phase"]==2 and f["known"]==e["known"] and e["car"] in (f["car"],f["opp"]) for f in eligible)
+            assert not any(f["phase"]==4 for f in eligible)
+        else:
+            assert any(f["phase"]==0 and f["known"]==e["known"] and f["kind"]==e["kind"] and f["car"]==e["car"] for f in eligible)
+    assert len(cameras)<=8
     assert len(casts) == len(decisions), "missing steward decision trace"
     spoken = set()
     review_count=decision_count=0
@@ -966,6 +980,10 @@ def self_test(indices):
         except AssertionError: return True
         return False
     assert steward_reject(voice_steward_fact=[dict(fact,known=661)]), "future sanction accepted"
+    cam=dict(id=fact["id"],kind=fact["kind"],car=fact["car"],known=fact["known"],sim_tick=660,until=700)
+    valid_cam=collections.defaultdict(list,good);valid_cam["voice_steward_camera"]=[cam];validate_stewards(valid_cam,indices)
+    assert steward_reject(voice_steward_camera=[dict(cam,known=661)]), "future camera request accepted"
+    assert steward_reject(voice_steward_camera=[cam,cam]), "duplicate camera accepted"
     assert steward_reject(voice_steward=[dict(said,air=0)]), "off-air sanction accepted"
     assert steward_reject(voice_steward=[dict(said,kind=4)]), "wrong sanction accepted"
     assert steward_reject(voice_steward_config=[dict(enabled=1,hide=1)]), "hidden sanction accepted"

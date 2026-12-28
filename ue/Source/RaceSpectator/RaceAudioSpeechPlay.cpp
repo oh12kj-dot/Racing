@@ -363,6 +363,11 @@ void FRaceAudio::ResolveRequest(int64 Frame)
 void FRaceAudio::DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& OutLock) const
 {
     if(Speech!=ESpeech::Broadcast) return;
+    // The recording clock has stopped. Only a sealed, live, exact-frame
+    // result request made after the mixer drained may bypass the tick delay.
+    if(OfficialShotFrame==Frame && OfficialShotCar!=INDEX_NONE && !ReplayVoice.bActive && !OfficialWinner.Said){
+        Request={OfficialShotCar,INDEX_NONE,INDEX_NONE,80.,false,0,true};return;
+    }
     // Delayed both ways, so it does not matter whether audio or director ran first within a tick.
     for(int32 N=Asks.Num()-1;N>=0;--N)
         if(Frame>=Asks[N].Post+AskDelay && (Asks[N].End==MAX_int64 || Frame<Asks[N].End+AskDelay)) { Request=Asks[N].Call; break; }

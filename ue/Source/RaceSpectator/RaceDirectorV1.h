@@ -77,6 +77,8 @@ public:
 	TArray<FCandidate> BuildCandidates(const FDirectorInput& In) const;
 	/** Update with given candidates (the self-test's seam; Update calls it). */
 	bool UpdateWith(const FDirectorInput& In, const TArray<FCandidate>& Cands);
+    bool TryOfficialFinalCut(const FDirectorInput& In,const TArray<FCandidate>& Cands,bool bLocked);
+    bool StartFresh(const FDirectorInput& In,const FCandidate* Best,double BestScore);
 
 private:
 	double Scored(const FCandidate& C, double T, bool bOnAir) const;

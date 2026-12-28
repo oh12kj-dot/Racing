@@ -354,7 +354,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         const auto& B=Rec.Get(I);
         OnAir=ShotAt(I);
         if(Rec.PenaltyTimeline()){PenaltyTalk.Observe(B.SimTick);TraceStewardFacts(Rec,I,B);}
-        ON_SCOPE_EXIT { if(Speech==ESpeech::Broadcast) ResolveRequest(I); };
+        ON_SCOPE_EXIT { if(Speech==ESpeech::Broadcast){RefreshStewardCamera(I,B);ResolveRequest(I);} };
         FLapNews News;
         if(I>HistoryTo) { News=TrackFrame(A,B,I); HistoryTo=I; }
         const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
@@ -987,6 +987,14 @@ void FRaceAudio::RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,
     const bool bSealed=RacePenalty::CanSealOfficial(State,Rec.IsOfficialSealed(),I,Rec.NumPublished()) &&
         State->CarCount && State->OfficialRows[0].checker_tick!=RacePenalty::Missing;
     const bool bVisible=bSealed && OnAir.Shows(int32(State->OfficialRows[0].car));
+    const bool bHadOfficialShot=OfficialShotFrame==I && OfficialShotCar!=INDEX_NONE;
+    OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
+    if(bSealed && bLive && !bVisible &&
+       Clip<0 && !QueuedVoice && HasCue(ECall::CastWinner,BroadcastMask)){
+        OfficialShotFrame=I;OfficialShotCar=int32(State->OfficialRows[0].car);
+        if(!bHadOfficialShot && (!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()))
+            VoiceTrace+=FString::Printf(TEXT("voice_steward_seal tick=%lld sim_tick=%llu car=%d\n"),I,B.SimTick,OfficialShotCar+1);
+    }
     if(!OfficialWinner.Ready(bSealed,bLive,bVisible,Clip<0 && !QueuedVoice,Dt))return;
     // The sim clock is stopped. Only a completed physical mixer and elapsed quiet time
     // release its stale recording-clock end; never advance the displayed evidence tick.

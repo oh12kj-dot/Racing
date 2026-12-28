@@ -24,6 +24,7 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
     if(Busy(Frame)) { EndSilence(); return; }
     if(Lead==INDEX_NONE) return;
     if(SilenceFrom<0) SilenceFrom=Frame;
+    if(TryQuietSteward(Frame,B)){EndSilence();return;}
     const bool bUrgent=Wants.ContainsByPredicate([Frame](const FWant& W){ return W.bUrgent && Frame<=W.Expiry && Frame<=W.Deadline; });
     const int64 SinceGreen=int64(B.SimTick-B.GreenTick);
     // Phase 5: the topic inventory may speak 2.5 s (2 s in the closing laps) after the last clip, from 20 s after green; the older fills
@@ -314,7 +315,7 @@ void FRaceAudio::JudgePrediction(int64 Frame,const FSimFrame& B)
     Prediction.Reset();
 }
 
-RaceStewardSpeech::Candidate FRaceAudio::StewardCandidate(int64 Frame,const FSimFrame& B) const
+RaceStewardSpeech::Candidate FRaceAudio::StewardCandidate(int64 Frame,const FSimFrame& B,bool bOnScreen,uint64_t OnlyId,uint32_t OnlyCue) const
 {
     if (FSimAppOptions::Get().bNoPenalties || !Recording || ReplayVoice.bActive || Speech!=ESpeech::Broadcast
         || Frame-LastIncidentAt<12*SimFrameHz) return {};
@@ -323,11 +324,11 @@ RaceStewardSpeech::Candidate FRaceAudio::StewardCandidate(int64 Frame,const FSim
     if (!Timeline || !Cursor) return {};
     uint32 Visible=0, Available=0;
     for(int32 Car=0;Car<int32(B.CarCount)&&Car<MaxCars;++Car)
-        if(OnAir.Shows(Car)&&Settled(Frame,Car)) Visible|=1u<<Car;
+        if(!bOnScreen || (OnAir.Shows(Car)&&Settled(Frame,Car))) Visible|=1u<<Car;
     static constexpr ECall Cues[]={ECall::Count,ECall::CastStewardReview,ECall::CastStewardWarning,ECall::CastStewardFive,ECall::CastStewardTen};
     for(uint32 K=1;K<UE_ARRAY_COUNT(Cues);++K) if(HasCue(Cues[K],BroadcastMask)) Available|=1u<<K;
     if(!Visible||!Available) return {};
-    return PenaltyTalk.Pick(*Timeline,*Cursor,B.SimTick,Visible,Available);
+    return PenaltyTalk.Pick(*Timeline,*Cursor,B.SimTick,Visible,Available,OnlyId,OnlyCue);
 }
 
 bool FRaceAudio::SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B)
@@ -342,6 +343,7 @@ bool FRaceAudio::SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,
     check(Accepted);
     if(!Accepted)return false;
     LastIncidentAt=LastFillAt=Frame;
+    CancelStewardCamera();
     if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty())
         VoiceTrace+=FString::Printf(TEXT("voice_steward tick=%lld sim_tick=%llu id=%llu kind=%u car=%u opp=%u fact=%llu known=%llu rule=%u air=%d cue=%d\n"),
             Frame,B.SimTick,C.Id,C.Cue,C.Car+1,C.Other+1,C.Fact,C.Known,C.Rule,int32(OnAir.Shows(C.Car)),int32(Cues[C.Cue]));
@@ -995,4 +997,43 @@ bool FRaceAudio::SpeakScoredTopic(ECall Cue,int32 T,int32 Car,FParts Parts,int32
             VoiceTrace+=FString::Printf(TEXT("voice_topic tick=%lld topic=%d corner=%d air_car=%d air_s=%.1f value=%.2f\n"),
                 Frame,T,Corner,OnAir.Car+1,OnAir.Car>=0 && OnAir.Car<Cars ? B.Status[OnAir.Car].s : -1.,Value);
         return true;
+}
+
+void FRaceAudio::CancelStewardCamera()
+{
+    StewardCamera.Cancel();
+    Wants.RemoveAll([](const FWant& W){return W.Source==EWant::Steward;});
+}
+
+void FRaceAudio::RefreshStewardCamera(int64 Frame,const FSimFrame& B)
+{
+    if(!Recording || !Recording->PenaltyTimeline())return;
+    if(FSimAppOptions::Get().bNoPenalties || Speech!=ESpeech::Broadcast || ReplayVoice.bActive){
+        CancelStewardCamera();return;
+    }
+    const auto Active=StewardCamera.Active;
+    if(Active.Id && !StewardCamera.Keep(StewardCandidate(Frame,B,false,Active.Id,Active.Cue),B.SimTick))
+        Wants.RemoveAll([](const FWant& W){return W.Source==EWant::Steward;});
+    if(!StewardCamera.Active.Id && !StewardCandidate(Frame,B).Id){
+        const auto C=StewardCandidate(Frame,B,false);
+        if(StewardCamera.Start(C,B.SimTick) && (!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()))
+            VoiceTrace+=FString::Printf(TEXT("voice_steward_camera tick=%lld sim_tick=%llu id=%llu kind=%u car=%u known=%llu until=%llu\n"),
+                Frame,B.SimTick,C.Id,C.Cue,C.Car+1,C.Known,StewardCamera.Until);
+    }
+    const auto& C=StewardCamera.Active;
+    if(!C.Id)return;
+    // Lower than passes and urgent scenes: the existing director may redirect
+    // only a natural cut. Keep the shot while waiting for the actual line.
+    Want(EWant::Steward,int32(C.Car),INDEX_NONE,C.Cue==RaceStewardSpeech::Review?68:72,false,Frame,0,
+        Frame+int64(StewardCamera.Until-B.SimTick));
+}
+
+bool FRaceAudio::TryQuietSteward(int64 Frame,const FSimFrame& B)
+{
+    const auto& C=StewardCamera.Active;
+    if(!C.Id || Busy(Frame) || Frame-ClipEndedAt<2.5*SimFrameHz ||
+       PendingPass.bValid || PendingIncident.bValid || PendingFastest!=INDEX_NONE || PitCar!=INDEX_NONE ||
+       Wants.ContainsByPredicate([Frame](const FWant& W){return W.bUrgent&&Frame<=W.Expiry&&Frame<=W.Deadline;}))return false;
+    const auto OnScreen=StewardCandidate(Frame,B,true,C.Id,C.Cue);
+    return OnScreen.Id && SpeakSteward(OnScreen,Frame,B);
 }

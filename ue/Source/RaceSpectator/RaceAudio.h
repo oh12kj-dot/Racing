@@ -468,7 +468,7 @@ private:
     FRaceAudioOnAir ShotAt(int64 Frame) const;
     static constexpr int32 SettleFrames=24, AskDelay=15;
     bool Settled(int64 Frame,int32 Car) const;
-    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third };
+    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third, Steward };
     struct FWant { EWant Source=EWant::Pass; int32 Car=INDEX_NONE, Car2=INDEX_NONE, Score=0; bool bUrgent=false; int64 First=0, Expiry=0, Deadline=0; };
     TArray<FWant,TInlineAllocator<8>> Wants;
     void Want(EWant Source,int32 Car,int32 Car2,int32 Score,bool bUrgent,int64 Frame,int32 Hold,int64 Deadline);
@@ -564,7 +564,13 @@ private:
     RaceStewardSpeech::FinalOffer OfficialWinner;
     bool SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal);
     void RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive);
-    RaceStewardSpeech::Candidate StewardCandidate(int64 Frame,const FSimFrame& B) const;
+    RaceStewardSpeech::Candidate StewardCandidate(int64 Frame,const FSimFrame& B,bool bOnScreen=true,uint64_t OnlyId=0,uint32_t OnlyCue=0) const;
+    RaceStewardSpeech::CameraIntent StewardCamera;
+    int64 OfficialShotFrame=-1;
+    int32 OfficialShotCar=INDEX_NONE;
+    void RefreshStewardCamera(int64 Frame,const FSimFrame& B);
+    void CancelStewardCamera();
+    bool TryQuietSteward(int64 Frame,const FSimFrame& B);
     bool SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B);
     void TraceStewardFacts(const FSimRecording& Rec,int64 Frame,const FSimFrame& B);
     void DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B);

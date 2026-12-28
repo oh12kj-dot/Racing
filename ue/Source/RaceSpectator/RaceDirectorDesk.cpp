@@ -477,6 +477,10 @@ void FRaceDirectorDesk::UpdateDirector(float DeltaSeconds, bool bOmitLivePicture
 	{
 		BuildDirectorInput(FrameIdx, In);
 		In.T = static_cast<double>(FrameIdx) / SimFrameHz;
+        if(bStep && !bOmitLivePicture && IsLiveBroadcastView()){
+            Host.RaceAudio.DirectorAsks(FrameIdx,In.Request,In.Lock);
+            if(In.Request.bOfficialFinal){bCut|=Director->Update(In);RecordOnAir(FrameIdx);}
+        }
 	}
 	In.bJumped = bAnyJump;
 	DirectorStepped = bStep ? FrameIdx : -1;

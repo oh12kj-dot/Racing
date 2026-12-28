@@ -10,12 +10,34 @@ struct Candidate {
 };
 inline constexpr uint64_t ContactRest=30*60, IncidentRest=12*60, DecisionWindow=45*60;
 struct FinalOffer {
-    double Quiet=0.;
+    double Quiet=0.,VisibleQuiet=0.;
     bool Said=false;
     bool Ready(bool sealed,bool live,bool visible,bool silent,double dt){
-        if(!sealed || !live || !silent){Quiet=0.;return false;}
+        if(!sealed || !live || !silent){Quiet=VisibleQuiet=0.;return false;}
         Quiet=std::min(1.2,Quiet+std::clamp(dt,0.,.2));
-        return !Said && visible && Quiet>=1.2;
+        VisibleQuiet=visible?std::min(.4,VisibleQuiet+std::clamp(dt,0.,.2)):0.;
+        return !Said && Quiet>=1.2 && VisibleQuiet>=.4;
+    }
+};
+// A distinct public event/phase gets one bounded camera opportunity; never a
+// repeated cut request just because the same candidate is still eligible.
+struct CameraIntent {
+    std::array<Candidate,8> Tried{};
+    size_t Count=0;
+    Candidate Active{};
+    uint64_t Until=0;
+    static bool Same(const Candidate& a,const Candidate& b){return a.Id==b.Id && (a.Cue==Review)==(b.Cue==Review);}
+    void Cancel(){Active={};Until=0;}
+    bool Keep(const Candidate& still,uint64_t tick){
+        if(!Active.Id || !still.Id || !Same(Active,still) || tick>=Until){Cancel();return false;}
+        return true;
+    }
+    bool Start(const Candidate& c,uint64_t tick){
+        if(!c.Id || c.Known>tick || Count>=Tried.size())return false;
+        for(size_t i=0;i<Count;++i)if(Same(c,Tried[i]))return false;
+        const uint64_t deadline=std::min(tick+12*60,c.Known+DecisionWindow);
+        if(deadline<=tick)return false;
+        Tried[Count++]=c;Active=c;Until=deadline;return true;
     }
 };
 class Ledger {
@@ -61,7 +83,7 @@ public:
     // Use only a cursor belonging to the displayed frame. Decisions are recent
     // published facts; a review ceases immediately on its Complete view.
     Candidate Pick(const RacePenalty::Timeline& timeline,const RacePenalty::Cursor& cursor,
-                   uint64_t tick,uint32_t visible,uint32_t available)const{
+                   uint64_t tick,uint32_t visible,uint32_t available,uint64_t onlyId=0,uint32_t onlyCue=0)const{
         if(cursor.FrameTick!=tick||!cursor.Enabled||tick<Seen||Recent(Last,tick,IncidentRest))return {};
         if(Decisions<4)
         {
@@ -77,7 +99,7 @@ public:
                     if(following&&following->Value.incident_id==p.incident_id&&following->Value.kind==RacePenalty::ThreeWarnings)continue;
                 }
                 Candidate c{p.incident_id,row->AvailableFrameTick,p.decision_tick,p.car,p.opponent,cue,p.rule};
-                if(Eligible(c,tick))return c;
+                if((!onlyId||c.Id==onlyId)&&(!onlyCue||c.Cue==onlyCue)&&Eligible(c,tick))return c;
             }
         }
         if(Reviews<2 && (available&(1u<<Review)))
@@ -92,7 +114,7 @@ public:
                 if(!(visible&(1u<<car)))std::swap(car,other);
                 if(!(visible&(1u<<car))||!timeline.InvestigationAt(cursor,e.incident_id,tick))continue;
                 Candidate c{e.incident_id,row->AvailableFrameTick,row->Value.observed_tick,car,other,Review,0};
-                if(Eligible(c,tick))return c;
+                if((!onlyId||c.Id==onlyId)&&(!onlyCue||c.Cue==onlyCue)&&Eligible(c,tick))return c;
             }
         }
         return {};

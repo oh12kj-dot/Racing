@@ -206,7 +206,7 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
-    PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};
+    PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};StewardCamera={};OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
     ResetBroadcastHistory();
     VoiceTrace.Reset();
     if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(FSimAppOptions::Get().bPenalties),int32(FSimAppOptions::Get().bNoPenalties));

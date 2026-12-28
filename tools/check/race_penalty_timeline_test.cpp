@@ -76,8 +76,16 @@ static void StewardSpeechPolicy(){
     assert(!final.Ready(false,true,true,true,10.)); // no future official result
     assert(!final.Ready(true,true,true,false,10.)); // still playing
     for(int i=0;i<7;++i)assert(!final.Ready(true,true,false,true,.2)); // camera off
+    assert(!final.Ready(true,true,true,true,.2)); // actual shot needs settling
     assert(final.Ready(true,true,true,true,.2)); // same final tick, visible now
     final.Said=true;assert(!final.Ready(true,true,true,true,.2)); // not repeated
+    RaceStewardSpeech::CameraIntent camera;
+    Candidate future{1,100,99,0,1,RaceStewardSpeech::Review,0};
+    assert(!camera.Start(future,99));assert(camera.Start(future,100));
+    assert(camera.Keep(future,101));assert(!camera.Keep(future,100+12*60));
+    assert(!camera.Start(future,100+12*60)); // no repeated cut request
+    Candidate decision{1,800,799,0,1,RaceStewardSpeech::Warn,3};
+    assert(camera.Start(decision,800));camera.Cancel();assert(!camera.Start(decision,801));
     Ledger speech;
     Candidate review{1,1,0,0,1,RaceStewardSpeech::Review,0};
     assert(speech.Accept(review,1));
@@ -223,6 +231,14 @@ static void ActualEvidence(const char* viewsPath,const char* penaltiesPath){
         const auto actual=l.Pick(timeline,frames[shown],shown,visible,bank);
         assert(actual.Id==p.incident_id&&actual.Cue==RaceStewardSpeech::Warn&&actual.Car==p.car&&actual.Fact==p.decision_tick);
         assert(!l.Pick(timeline,frames[shown],shown,0,bank).Id);
+        RaceStewardSpeech::CameraIntent camera;
+        const uint32_t all=(1u<<24)-1;
+        const auto request=l.Pick(timeline,frames[shown],shown,all,bank,p.incident_id,RaceStewardSpeech::Warn);
+        assert(request.Id==p.incident_id && request.Car==p.car && camera.Start(request,shown));
+        assert(!l.Pick(timeline,frames[shown-1],shown-1,all,bank,p.incident_id,RaceStewardSpeech::Warn).Id);
+        assert(camera.Keep(request,shown+1));camera.Cancel();
+        assert(!camera.Start(request,shown+1)); // no repeated shot for the same event/phase
+
         assert(!l.Pick(timeline,frames[shown],shown,visible,0).Id);
         l.SkipThrough(shown);assert(!l.Pick(timeline,frames[shown],shown,visible,bank).Id);
     }

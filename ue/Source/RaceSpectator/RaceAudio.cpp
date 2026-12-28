@@ -414,6 +414,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
         if(!bReplayNow) PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);
+        CancelStewardCamera();OfficialShotFrame=-1;
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
         {
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
@@ -751,7 +752,7 @@ void FRaceAudio::UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bRepl
     {
         if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
             VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
-        PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);
+        PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);CancelStewardCamera();OfficialShotFrame=-1;
         ResetRadioFactHistory();
         ResetBroadcastHistory();
         VenuePA.ResetHistory();
