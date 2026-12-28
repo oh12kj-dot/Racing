@@ -59,11 +59,42 @@ static void TimelineTest(){
     }
     // Seeking back after every future update has been published cannot leak them.
     assert(timeline.Read(frames[0],0)->Cars[0].Seconds==0);
+    assert(!timeline.InvestigationAt(frames[0],1,0));assert(timeline.InvestigationAt(frames[1],1,1));
+    assert(timeline.InvestigationAt(frames[600],1,600));assert(!timeline.InvestigationAt(frames[601],1,601));
+    assert(!timeline.InvestigationAt(frames[1001],1,1001));assert(timeline.InvestigationAt(frames[1001],2,1001));
+    assert(!timeline.InvestigationAt(frames[1001],2,1000));
     assert(timeline.ReadPenalty(frames[1601],2,1601)==nullptr);
     assert(timeline.Read(frames[601],601)->Cars[0].Seconds==0);
     assert(timeline.Read(frames[2601],2601)->OfficialStatus==Final);
     assert(timeline.Read(frames[2601],2600)==nullptr);
     assert(timeline.Read(frames[3001],3001)->OfficialStatus==Pending);
+}
+static void SealOfficialAfterNormalEnd(){
+    FrameState final{},pending{};final.OfficialStatus=Final;pending.OfficialStatus=Pending;
+    assert(!CanSealOfficial(&final,false,100,101)); // provisional Final, worker still tailing or interrupted
+    assert(!CanSealOfficial(&final,true,100,102)); // past Final must not save future result
+    assert(!CanSealOfficial(&pending,true,101,102)); // later contact invalidated prior Final
+    assert(!CanSealOfficial(nullptr,true,101,102));
+    assert(CanSealOfficial(&final,true,101,102)); // exactly the sealed current Final
+}
+static void DelayedThresholdReplay(){
+    Timeline timeline(2); Cursor before{},start{},threshold{},done{};
+    Reservation bound{};
+    assert(ReserveBound(2,0,bound));assert(timeline.ReserveTick(bound));
+    assert(timeline.Record(0,nullptr,0,nullptr,0,Status(Pending,0,0,0,0),nullptr,0,before));timeline.Publish();
+    auto e=Event(1,0);SimIncidentView open{0,Open,e};
+    assert(ReserveBound(2,0,bound));assert(timeline.ReserveTick(bound));
+    assert(timeline.Record(1,&open,1,nullptr,0,Status(Pending,0,0,0,1),nullptr,0,start));timeline.Publish();
+    for(uint64_t f=2;f<=20;++f){Cursor c{};assert(ReserveBound(2,1,bound));assert(timeline.ReserveTick(bound));assert(timeline.Record(f,nullptr,0,nullptr,0,Status(Pending,0,0,0,1),nullptr,0,c));timeline.Publish();}
+    e.threshold_tick=20;SimIncidentView late{20,Threshold,e};
+    assert(ReserveBound(2,1,bound));assert(timeline.ReserveTick(bound));
+    assert(timeline.Record(21,&late,1,nullptr,0,Status(Pending,0,0,1,1),nullptr,0,threshold));timeline.Publish();
+    assert(!timeline.InvestigationAt(start,1,1));assert(timeline.InvestigationAt(threshold,1,21));
+    for(uint64_t f=22;f<=81;++f){Cursor c{};assert(ReserveBound(2,1,bound));assert(timeline.ReserveTick(bound));assert(timeline.Record(f,nullptr,0,nullptr,0,Status(Pending,0,0,1,1),nullptr,0,c));timeline.Publish();}
+    e.end_tick=20;SimIncidentView close{81,Closed,e};
+    assert(timeline.ReserveTick(bound));assert(timeline.Record(82,&close,1,nullptr,0,Status(Pending,0,0,1,1),nullptr,0,done));timeline.Publish();
+    assert(timeline.InvestigationAt(done,1,82));
+    assert(!timeline.InvestigationAt(start,1,1)); // late threshold must not appear on early footage
 }
 static int allowed=0;
 static void* FailAllocation(size_t n,size_t s){return allowed-- >0?std::calloc(n,s):nullptr;}
@@ -88,24 +119,24 @@ static void InvalidEvidence(){
     Timeline final(2);assert(final.ReserveTick(r));auto rows=Official();assert(!final.Record(0,nullptr,0,nullptr,0,Status(Final,0,0,0,1),rows.data(),2,c));
 }
 static SimIncidentStatus mock_incident{};static SimPenaltyStatus mock_penalty{};static std::array<SimIncidentView,2> mock_views{};
-static int32_t MockCreate(const char*,const char*,const char*,const SimRaceSetupV2*,uint32_t,uint32_t,SimRace**){return SIM_OK;}
+static int32_t MockCreate(const char*,const char*,const char*,const SimRaceSetupV2*,uint32_t,uint64_t,uint32_t,uint32_t,SimRace**){return SIM_OK;}
 static int32_t MockIncidents(const SimRace*,SimIncidentEvent*,uint32_t,uint32_t* n){*n=0;return SIM_OK;}
-static int32_t MockViews(const SimRace*,SimIncidentView* o,uint32_t cap,uint32_t* n){*n=uint32_t(std::min<uint64_t>(cap,mock_incident.views));std::copy_n(mock_views.data(),*n,o);return SIM_OK;}
+static int32_t MockViews(const SimRace*,uint64_t offset,SimIncidentView* o,uint32_t cap,uint32_t* n){assert(offset<=mock_incident.views);*n=uint32_t(std::min<uint64_t>(cap,mock_incident.views-offset));std::copy_n(mock_views.data()+offset,*n,o);return SIM_OK;}
 static int32_t MockIncidentStatus(const SimRace*,SimIncidentStatus* out){*out=mock_incident;return SIM_OK;}
-static int32_t MockPenalties(const SimRace*,SimPenaltyEvent*,uint32_t,uint32_t* n){*n=0;return SIM_OK;}
+static int32_t MockPenalties(const SimRace*,uint64_t,SimPenaltyEvent*,uint32_t,uint32_t* n){*n=0;return SIM_OK;}
 static int32_t MockOfficial(const SimRace*,SimOfficialRow*,uint32_t,uint32_t* n,uint32_t* s){*n=0;*s=Pending;return SIM_OK;}
 static int32_t MockPenaltyStatus(const SimRace*,SimPenaltyStatus* out){*out=mock_penalty;return SIM_OK;}
 static void* Resolve(const char* name){
 #define RESOLVE(fn, mock) if(std::strcmp(name,#fn)==0)return reinterpret_cast<void*>(&mock);
-    RESOLVE(sim_race_create_from_setup_with_incidents,MockCreate) RESOLVE(sim_race_incidents,MockIncidents) RESOLVE(sim_race_incident_views,MockViews)
-    RESOLVE(sim_race_incident_status,MockIncidentStatus) RESOLVE(sim_race_penalties,MockPenalties) RESOLVE(sim_race_official_classification,MockOfficial) RESOLVE(sim_race_penalty_status,MockPenaltyStatus)
+    RESOLVE(sim_race_create_from_setup_with_options,MockCreate) RESOLVE(sim_race_incidents,MockIncidents) RESOLVE(sim_race_incident_views_from,MockViews)
+    RESOLVE(sim_race_incident_status,MockIncidentStatus) RESOLVE(sim_race_penalties_from,MockPenalties) RESOLVE(sim_race_official_classification,MockOfficial) RESOLVE(sim_race_penalty_status,MockPenaltyStatus)
 #undef RESOLVE
     return nullptr;
 }
 static void AbiTest(){
     Api api;assert(api.Load(7,Resolve)==Api::Mode::Legacy&&!api.Complete());assert(api.Load(6,Resolve)==Api::Mode::Incompatible);
-    assert(api.Load(8,[](const char* n){return std::strcmp(n,"sim_race_penalty_status")==0?nullptr:Resolve(n);})==Api::Mode::Incompatible);
-    assert(api.Load(8,Resolve)==Api::Mode::Ready&&api.Complete());
+    assert(api.Load(9,[](const char* n){return std::strcmp(n,"sim_race_penalty_status")==0?nullptr:Resolve(n);})==Api::Mode::Incompatible);
+    assert(api.Load(8,Resolve)==Api::Mode::Legacy);assert(api.Load(9,Resolve)==Api::Mode::Ready&&api.Complete());
     mock_incident.capture=1;mock_penalty.status=Pending;const SimRace* race=reinterpret_cast<const SimRace*>(&mock_penalty);
     Readback read(api,2);Reservation r{};Timeline timeline(2);assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));Readback::Batch b{};assert(read.ReadAfter(race,b));Cursor c{};assert(timeline.Record(0,b.Views,b.NumViews,b.Penalties,b.NumPenalties,b.Status,b.Official,b.NumOfficial,c));assert(read.Commit());timeline.Publish();
     assert(read.Prepare(race,r)==Readback::Result::Ready);assert(timeline.ReserveTick(r));auto e=Event(1,0);mock_views[0]={0,Open,e};mock_incident.views=1;mock_incident.pending_contacts=1;mock_penalty.pending_contacts=1;
@@ -150,4 +181,4 @@ static void ActualEvidence(const char* viewsPath,const char* penaltiesPath){
     for(const auto& penalty:ps){const auto t=penalty.decision_tick;assert(!MarksAt(*timeline.Read(frames[t],t),penalty.car,t).WarningVisible);assert(MarksAt(*timeline.Read(frames[t+1],t+1),penalty.car,t+1).WarningVisible);assert(!MarksAt(*timeline.Read(frames[t+180],t+180),penalty.car,t+180).WarningVisible);}
     std::puts("PASS 80 actual GT3 views / 3 actual warnings / 8 completions; no future at pre-decision frame");
 }
-int main(int argc,char** argv){TimelineTest();CapacityAndReaders();InvalidEvidence();AbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8 readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}
+int main(int argc,char** argv){TimelineTest();SealOfficialAfterNormalEnd();DelayedThresholdReplay();CapacityAndReaders();InvalidEvidence();AbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8/9 suffix readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}

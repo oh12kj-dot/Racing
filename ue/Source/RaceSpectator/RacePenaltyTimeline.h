@@ -90,6 +90,12 @@ struct FrameState
     std::array<CarMarks,MaxCars> Cars{};
     std::array<SimOfficialRow,MaxCars> OfficialRows{};
 };
+// The writer seals only when its last frame was published successfully and
+// the normal field-finish tail and current adjudications are complete. A
+// historical (temporarily Final) cursor must never commit irreversible points.
+inline bool CanSealOfficial(const FrameState* state,bool workerComplete,int64_t frame,int64_t published){
+    return state&&state->OfficialStatus==Final&&workerComplete&&published>0&&frame==published-1;
+}
 struct MarkDisplay { bool Investigation=false, WarningVisible=false; uint32_t Seconds=0; };
 inline MarkDisplay MarksAt(const FrameState& s,uint32_t car,uint64_t shown){
     if(car>=s.CarCount||shown<s.AvailableFrameTick)return {};
@@ -228,6 +234,17 @@ public:
     const TimedView* ReadView(const Cursor& c,size_t index,uint64_t shown)const{
         if(!c.Enabled||c.FrameTick!=shown||index>=c.Views)return nullptr;
         const auto* v=ViewStore.Read(index);return v&&v->AvailableFrameTick<=shown&&v->Value.observed_tick<=shown?v:nullptr;
+    }
+    bool InvestigationAt(const Cursor& c,uint64_t id,uint64_t shown)const{
+        if(!c.Enabled||c.FrameTick!=shown||id==0)return false;
+        for(uint64_t i=c.Views;i>0;--i){
+            const auto* v=ReadView(c,size_t(i-1),shown);
+            if(!v||v->Value.event.incident_id!=id)continue;
+            if(v->Value.phase==Complete)return false;
+            if(v->Value.phase==Threshold)return true;
+            if(v->Value.phase==Open)return false;
+        }
+        return false;
     }
     const TimedPenalty* ReadPenalty(const Cursor& c,size_t index,uint64_t shown)const{
         if(!c.Enabled||c.FrameTick!=shown||index>=c.Penalties)return nullptr;

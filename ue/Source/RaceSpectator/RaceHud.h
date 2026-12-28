@@ -22,6 +22,8 @@ struct FTowerRow
 	FString Lap;
 	FString LapTime; // last completed lap ("1:23.4") or "-"
 	FString SpeedKmh;
+    FString Penalty; // localized marks; independent of PIT/DNF/FIN
+    FString OriginalResult; // original finish place and seconds, official result only
 	int32 Car = INDEX_NONE;
 	bool bFocus = false;
 	int32 PosDelta = 0;  // places gained (+) or lost (-) in the last five seconds
@@ -48,6 +50,8 @@ struct FHudModel
     FString StoryDrivers;
     FString StoryMetric;
     FRaceSubtitleText Subtitle;
+    FRaceSubtitleText PenaltyBanner, PenaltyReplaySubtitle;
+    bool bShowPenaltyColumn=false;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
 	// The compact tower shows the top ten and the cars around the one on screen.

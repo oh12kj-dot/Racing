@@ -144,8 +144,8 @@ void FRaceReplayDesk::GatherReplayIncidents(int64 Live)
 		// One event within 5 s for the same car is one replay: a contact keeps its moment, and what follows makes it count.
 		FReplayIncident* Same = nullptr;
 		for (int32 N = ReplayIncidents.Num() - 1; N >= 0 && T - ReplayIncidents[N].T <= 5.; --N)
-			if (ReplayIncidents[N].Car == Note.Car || ReplayIncidents[N].Car2 == Note.Car ||
-				(bContact && (ReplayIncidents[N].Car == Note.Car2 || ReplayIncidents[N].Car2 == Note.Car2))) { Same = &ReplayIncidents[N]; break; }
+			if ((!bContact || !Host.IncidentLog.ContactIncidentIds.Contains(ReplayNoteAt)) && (ReplayIncidents[N].Car == Note.Car || ReplayIncidents[N].Car2 == Note.Car ||
+				(bContact && (ReplayIncidents[N].Car == Note.Car2 || ReplayIncidents[N].Car2 == Note.Car2)))) { Same = &ReplayIncidents[N]; break; }
 		if (Same)
 		{
 			if (!bContact && Same->Kind == FReplayIncident::Contact && Same->ReadyT == -2.) Same->ReadyT = T;
@@ -158,10 +158,27 @@ void FRaceReplayDesk::GatherReplayIncidents(int64 Live)
 		const int32 P = Position(Note.Frame, Note.Car), P2 = bContact ? Position(Note.Frame, Note.Car2) : 99;
 		const bool bWorth = FMath::Min(P, P2) <= 10 || (bLivePicture && (Host.View.IsOnScreen(Note.Car) || (bContact && Host.View.IsOnScreen(Note.Car2))));
 		// -1: never shown. -2: a contact that still needs a consequence.
-		const double Ready = !bWorth ? -1. : bContact && FMath::Max(P, P2) > 5 ? -2. : T;
-		ReplayIncidents.Add({T, Ready, Note.Car, bContact ? Note.Car2 : INDEX_NONE,
-			static_cast<uint8>(bContact ? FReplayIncident::Contact : bSpin ? FReplayIncident::Spin : FReplayIncident::Off)});
+		const uint64* ExactId=bContact?Host.IncidentLog.ContactIncidentIds.Find(ReplayNoteAt):nullptr;
+        const int64* ExactFrame=ExactId?Host.IncidentLog.ContactStartFrames.Find(ReplayNoteAt):nullptr;
+        const double Moment=ExactFrame?double(*ExactFrame)/SimFrameHz:T;
+        const double Ready = !bWorth ? -1. : bContact && !ExactId && FMath::Max(P, P2) > 5 ? -2. : T;
+        ReplayIncidents.Add({Moment, Ready, Note.Car, bContact ? Note.Car2 : INDEX_NONE,
+            static_cast<uint8>(bContact ? FReplayIncident::Contact : bSpin ? FReplayIncident::Spin : FReplayIncident::Off), ExactId?*ExactId:0});
 	}
+}
+
+bool FRaceReplayDesk::ShownContactInvestigation() const
+{
+    const auto& Clip=InstantReplay.OnAir();
+    if (!Clip.IsSet() || !Clip->IncidentId || !Host.Playback.Recording) return false;
+    const auto& Recording=*Host.Playback.Recording;
+    const auto* Timeline=Recording.PenaltyTimeline();
+    if (!Timeline || Recording.NumPublished()==0) return false;
+    // Use the replay picture, not the current live clock. Thresholds/decisions
+    // after this picture do not appear in its subtitle, including rewind.
+    const int64 Frame=FMath::Clamp<int64>(FMath::FloorToInt64(Clip->Video*SimFrameHz),0,Recording.NumPublished()-1);
+    const auto* Cursor=Recording.GetPenaltyCursor(Frame);
+    return Cursor && Timeline->InvestigationAt(*Cursor,Clip->IncidentId,Recording.Get(Frame).SimTick);
 }
 
 int32 FRaceReplayDesk::BreaksReplay(const FSimFrame& Frame) const
@@ -195,8 +212,17 @@ bool FRaceReplayDesk::StartFinishReview(int64 FrameIdx)
 		if (S.run_state == SIM_RUN_RUNNING &&
 			(!Host.Facts.FlagFrame.IsValidIndex(S.car) || Host.Facts.FlagFrame[S.car] < 0 || Host.Facts.FlagFrame[S.car] > FrameIdx)) return false;
 	}
-	const auto Order = Host.Facts.FinishOrderAt(FrameIdx);
-	if (Order.IsEmpty()) return false;
+    TArray<uint32> Order;
+    if (const auto* Timeline=Host.Playback.Recording->PenaltyTimeline())
+    {
+        const auto* Cursor=Host.Playback.Recording->GetPenaltyCursor(FrameIdx);
+        const auto* State=Cursor?Timeline->Read(*Cursor,Final.SimTick):nullptr;
+        if (!RacePenalty::CanSealOfficial(State,Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete(),FrameIdx,Host.Playback.Recording->NumPublished())) return false;
+        for (uint32 I=0;I<State->CarCount;++I)
+            if (State->OfficialRows[I].checker_tick!=RacePenalty::Missing) Order.Add(State->OfficialRows[I].car);
+    }
+    else Order=Host.Facts.FinishOrderAt(FrameIdx);
+    if (Order.IsEmpty()) return false;
 
 	const auto& GridFrame = Host.Playback.Recording->Get(0);
 	TMap<uint32,int32> Starts;

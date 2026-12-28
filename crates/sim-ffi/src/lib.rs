@@ -4390,6 +4390,44 @@ mod race_tests {
     }
 
     #[test]
+    fn combined_options_persona_incident_suffix_and_official() {
+        let(t,s,p)=cstrings();let v=setup_v2(0,5,42);
+        let mut race=ptr::null_mut();
+        let(mut pool,mut types,mut count)=([0i32;24],[0i32;24],0);
+        unsafe {
+            assert_eq!(sim_race_create_from_setup_with_options(t.as_ptr(),s.as_ptr(),p.as_ptr(),&v,2,31,1,1,&mut race),SIM_ERR_INVALID_ARGUMENT);
+            assert!(race.is_null());
+            assert_eq!(sim_persona_lineup_from_setup(&v,31,pool.as_mut_ptr(),types.as_mut_ptr(),24,&mut count),SIM_OK);
+            assert_eq!(sim_race_create_from_setup_with_options(t.as_ptr(),s.as_ptr(),p.as_ptr(),&v,1,31,1,1,&mut race),SIM_OK,"{}",last_error());
+            let people=sim_session::personas::people();
+            for (car,&who) in pool.iter().enumerate(){
+                let model=(*race).inner_for_test().world().driver(sim_core::VehicleId(car)).unwrap().model();
+                assert_eq!(model.racecraft,people[who as usize].racecraft);
+            }
+            assert_eq!(sim_race_step(race,180),SIM_OK,"{}",last_error());
+            let mut status=std::mem::MaybeUninit::<SimIncidentStatus>::uninit();
+            assert_eq!(sim_race_incident_status(race,status.as_mut_ptr()),SIM_OK);
+            let status=status.assume_init();
+            assert!(status.views>=2);
+            let mut row=std::mem::MaybeUninit::<SimIncidentView>::uninit();let mut written=99;
+            assert_eq!(sim_race_incident_views_from(race,1,row.as_mut_ptr(),1,&mut written),SIM_OK);
+            assert_eq!(written,1);let second=row.assume_init();
+            assert_eq!(second.event.incident_id,(*race).inner_for_test().incident_views()[1].event.id);
+            assert_eq!(sim_race_incident_views_from(race,status.views,ptr::null_mut(),1,&mut written),SIM_OK);
+            assert_eq!(written,0);
+            assert_eq!(sim_race_incident_views_from(race,status.views+1,ptr::null_mut(),0,&mut written),SIM_ERR_INVALID_ARGUMENT);
+            let expected=(*race).inner_for_test().official_classification();
+            let mut rows=[std::mem::MaybeUninit::<SimOfficialRow>::uninit();24]; let mut state=99;
+            assert_eq!(sim_race_official_classification(race,rows.as_mut_ptr().cast(),24,&mut written,&mut state),SIM_OK);
+            assert_eq!(written,24);assert_eq!(state,expected.status as u32);
+            for (row,want) in rows.iter().zip(expected.rows){let row=row.assume_init();assert_eq!(row.car,want.car as u32);assert_eq!(row.original_position,want.original_position);assert_eq!(row.position,want.position);}
+            assert_eq!(sim_race_penalties_from(race,0,ptr::null_mut(),0,&mut written),SIM_OK);
+            assert_eq!(written,0);
+            sim_race_destroy(race);
+        }
+    }
+
+    #[test]
     fn setup_v2_check_and_errors() {
         let words = |r| unsafe { std::ffi::CStr::from_ptr(sim_race_setup_reason(r)) }.to_str();
         let check = |s: &SimRaceSetupV2, bytes| {

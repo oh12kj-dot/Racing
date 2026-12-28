@@ -22,3 +22,23 @@
 5. **製品確認**: 現worktreeにはUE Content/Intermediate/Binariesなし。personality側には既存UBT RSP/PCHがあるが他枝所有物で、約2.58GB PCHを読む実UE直接compileを今回追加していない。Stage4結線後に現在の同一ABIの対象UE object/ビルド、英日スクリーン、seek、HUD負荷、旧DLL fallbackを検証。現時点でUE本体コンパイル/packaging/デスクトップ実行なし。判定5秒以上は0のため作為的に作らず、警告実例と決定性fixture、必要なら明示UI fixtureで5/10秒表示。元契約の段末STOPまで第5段、master/push、配布しない。
 
 片付け: このタスクが作成したstandalone fixture exe（333,824 bytes）とobj（676,627 bytes）だけを削除し、計1,010,451 bytes解放。`fixture.log`と既存測定CSV・報告は保持。他作業・未コミット変更には触れない。
+
+## 21:57 KJ承認後の個性統合・第4段接続（非F1部分）
+
+KJが「個性を統合・push後、ペナルティ接続」を承認。master/origin cfa4851c（personality統合済み、ABI8）をペナルティ専用枝に通常merge b9517497。8競合を双方保全して解消。F1作業枝 5cd26421 はABI5・DefaultEngine.ini未コミット。RaceStartup.cpp、RaceHudDesk.cpp、SimAppOptionTable.inl、docs/simapp-options.mdにはペナルティ独自の編集なし。F1やmaster・他の作業枝・配布は変更しない。
+
+- ABI9: 旧ABI7は旧推測、配布予定のpersonality-only ABI8は個性を維持してペナルティなし、ABI9は全必要export確認時のみ新記録。旧API/構造体を保持し、combined createで同じsetup+roster seedに個性とincident/stewardsを独立ON/OFF。lineupは既存persona_lineup_from_setupと同じ解決。FFI prefixは直接slice copy、append-only offset suffix2を追加し、毎tickの全prefix再取得を廃止。official statusはallocなし、行は固定24配列と順位比較・安定partitionで同一旧分類を再構成する。公式比較の最終ソートは一意car/元順位比較を持つためunstableでも同じ。既存物理・ドライバー判断は変更しない。2観測経路は同じsolver内のwrenchから取得、snapshot field77 battle診断とconfig field36 personaを保全。incident enabled snapshot拒否を維持。
+- Worker: 新mode入力フラグは起動側未接続。ONではcreateのcombined API、frame0前に録画拡張、各step前にReadbackと録画を双方予約。UE側preflight容量不足は1秒待機、旧frameを保持し同tick再試行、解除後の予約成功のみ進行。Rust内のcapture容量失敗・wrench不一致・取得/公開不一致はlatch/SetError、同tickを再実行せず未確定停止。OFFのrecording fullは旧正常終了。FieldFinish末尾と現在のFinalを両方満たすまで延長。新接触でPending化しても続く。最終FW公開release→ReadPasses成功→正常seal release。正常seal acquire・最終公開frame・Final以外ではシリーズ点の不可逆保存と勝者/最大浮上の正式発表をしない。途中退出や一時Final、容量待ちは点数保存しない。
+- IncidentLog/Replay: legacy近接・Scuff推測は元のまま、ONは各公開frame cursorから実Thresholdの2台ID/時刻を受領し、軽い接触は記録だけ。表示/実況で利用するnote.Frameは観測可能frame、リプレイの実接触発生frameとIDは別保持し、異なる実接触の重複潰しを避ける。clipにもIDを保持、replay Videoのcursorを逆引きして当該IDがその過去frameで審議中かを判定。後から閾値を超えた接触の初期映像に審議を出さない。既存黄旗は維持。逆走査はreplay clipの間だけだが履歴量によるHUD p95負荷は実機確認対象。
+- HUD: RacePenaltyPresentation.hの独立FillとRaceHud model/widget用受け皿。警告・審議・加算欄はPIT/DNF/FINと独立、帯・録画字幕は日英個別/同時。worker正常sealと最終公開frameのFinalのみ正式順位/ OFFICIAL RESULTへ、元順位と加算秒。途中の暫定Finalや未確定はRESULT PENDING（RaceHudDeskの既存FINAL RESULTを置換する）。Fill呼出にworker IsOfficialComplete()を渡す。NoPenalties相当の明示boolで印・帯・字幕を隠しても記録/正式順位/シリーズ採点は維持する。実際のStartupでflag/export設定、RaceHudDeskでFill呼出（表示frame、言語、replay判定、容量待ち文言）、起動optionとdocs更新はF1重複が解消するまで保留。配布既定ONにはしない。実機Slate/UHT/UBT、スクリーン、旧DLL実起動、HUD性能、英日日本語フォントや幅、5/10秒表示、UE臨時停止/再開の実動作未確認。第5段実況音声未着手。
+
+### 対象証拠（全周再走なし）
+
+- `cargo check -p sim-ffi` PASS、`cargo check -p sim-session --features snapshot-tools,persona-battle-diagnostics` PASS。最初のsnapshot checkはmerge解決に重複contact_captureパターンがあり、一方だけ残して再check PASS。同一対象の不要な再検証なし。
+- `combined_options_persona_incident_suffix_and_official` 1/1 PASS（release compile 34.45s、試験3.93s）。24人の実driverとlineup、無効mode、実CSV由来ではなく実生成のsuffix/offset/末尾/null、公式行が旧alloc版と同じ。
+- `contact_capture_records_four_substeps_without_changing_world` 1/1 PASS（release compile31.82s、試験0.08s）。2車の4substep力/wrench・座標・速度の既存bit照合に、個性のtest-only pair/time/forceもON/OFF完全一致を追加。
+- MSVC standalone 実装ヘッダ: ABI7/8 legacy・9 suffix、invalid・事前容量再試行・同時reader、時系列/seek/Final再Pending、SealOfficialAfterNormalEnd（正常sealなし/過去Final/後発Pending拒否）、DelayedThresholdReplay（閾値が20tick後・初期映像には表示なし）、実GT3 80 views/警告3/確定8 PASS。遅延fixture初回は連続tickを飛ばしていたため不合格。欠けた中間tickを補い再実行PASS、実仕様を緩めていない。証拠 `target/penalty-20261228/stage4-pure/fixture-abi9.log`。
+- snapshotのincident enabled拒否・persona通常snapshot往復2/2 PASS（両機能feature同時、release compile 68秒、試験4.09秒）。
+- 既存Stage2重点6/6とStage3実GT3/三者CSVは過去証拠として保持、合体ABI9の全7product digest・全周・正式+1%中央値などは新たに測っていない。製品版Stage4の完了・配布は宣言しない。
+
+片付け: 今回作成のstandalone EXE 346112 bytes、OBJ 695583 bytesのみ削除、計1041695 bytes。fixture-abi9.log・以前のCSV/報告・共有キャッシュは保持。no UBT/no desktop/no push。

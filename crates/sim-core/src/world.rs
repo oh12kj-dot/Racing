@@ -2661,6 +2661,8 @@ mod observer_tests {
             };
             let mut off = make();
             let mut on = make();
+            off.capture_battle_contacts_for_tests();
+            on.capture_battle_contacts_for_tests();
             let mut too_small = Vec::new();
             assert!(!on.standings_into(&mut too_small));
             let mut order = Vec::with_capacity(2);
@@ -2669,6 +2671,12 @@ mod observer_tests {
             off.step_sim_tick_with_overrides(&[]);
             on.try_step_sim_tick_with_contact_capture(&[]).unwrap();
             let samples = on.last_contact_substeps();
+            assert_eq!(off.battle_contacts_for_tests(),on.battle_contacts_for_tests());
+            assert_eq!(samples.len(),on.battle_contacts_for_tests().len());
+            for (sample,battle) in samples.iter().zip(on.battle_contacts_for_tests()){
+                assert_eq!((sample.pair.a,sample.pair.b),(battle.1,battle.2));
+                assert_eq!(sample.pair.force_n.to_bits(),battle.3.to_bits());
+            }
             assert!(!samples.is_empty());
             assert!(samples.iter().all(|s| s.substep < 4 && s.pair.a == 0 && s.pair.b == 1));
             assert!(samples.windows(2).all(|s| s[0].substep < s[1].substep));

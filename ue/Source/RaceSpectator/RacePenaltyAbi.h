@@ -3,29 +3,29 @@
 
 namespace RacePenalty
 {
-// All ABI-8 functions are optional dynamic exports in the UE loader. No direct
-// import of these symbols: an ABI-7 DLL keeps the existing path. An incomplete
-// ABI-8 DLL is an error, not a silent loss of incident recording.
+// All ABI-9 functions are optional dynamic exports in the UE loader. No direct
+// import of these symbols: ABI7 and deployed persona-only ABI8 keep the old path. An incomplete
+// ABI-9 DLL is an error, not a silent loss of incident recording.
 struct Api
 {
-    decltype(&sim_race_create_from_setup_with_incidents) Create=nullptr;
+    decltype(&sim_race_create_from_setup_with_options) Create=nullptr;
     decltype(&sim_race_incidents) Incidents=nullptr;
-    decltype(&sim_race_incident_views) Views=nullptr;
+    decltype(&sim_race_incident_views_from) Views=nullptr;
     decltype(&sim_race_incident_status) IncidentStatus=nullptr;
-    decltype(&sim_race_penalties) Penalties=nullptr;
+    decltype(&sim_race_penalties_from) Penalties=nullptr;
     decltype(&sim_race_official_classification) Official=nullptr;
     decltype(&sim_race_penalty_status) PenaltyStatus=nullptr;
     enum class Mode{Legacy,Ready,Incompatible};
     template<class Resolve> Mode Load(uint32_t abi,Resolve get){
         *this={};
-        if(abi==7)return Mode::Legacy;
-        if(abi!=SIM_FFI_ABI_VERSION||abi!=8)return Mode::Incompatible;
+        if(abi==7||abi==8)return Mode::Legacy;
+        if(abi!=SIM_FFI_ABI_VERSION||abi!=9)return Mode::Incompatible;
 #define RACE_PENALTY_SYMBOL(field,fn) field=reinterpret_cast<decltype(field)>(get(#fn));
-        RACE_PENALTY_SYMBOL(Create,sim_race_create_from_setup_with_incidents)
+        RACE_PENALTY_SYMBOL(Create,sim_race_create_from_setup_with_options)
         RACE_PENALTY_SYMBOL(Incidents,sim_race_incidents)
-        RACE_PENALTY_SYMBOL(Views,sim_race_incident_views)
+        RACE_PENALTY_SYMBOL(Views,sim_race_incident_views_from)
         RACE_PENALTY_SYMBOL(IncidentStatus,sim_race_incident_status)
-        RACE_PENALTY_SYMBOL(Penalties,sim_race_penalties)
+        RACE_PENALTY_SYMBOL(Penalties,sim_race_penalties_from)
         RACE_PENALTY_SYMBOL(Official,sim_race_official_classification)
         RACE_PENALTY_SYMBOL(PenaltyStatus,sim_race_penalty_status)
 #undef RACE_PENALTY_SYMBOL
@@ -53,8 +53,7 @@ public:
 };
 
 // Adapter owns only transient copied FFI buffers. Recording owns the immutable
-// deltas and per-frame cursor. The existing FFI buffer API returns a prefix, so
-// poll counts, reread only when a count changed, and append only the new suffix.
+// deltas and per-frame cursor. ABI9 reads only the newly appended suffix, never the old prefix.
 class Readback
 {
     const Api& Functions;
@@ -82,22 +81,22 @@ public:
         if(bFailed||Prepared||!Functions.Complete()||!race||!ReadStatus(race,Before,BeforePenalty)||Before.views!=OldViews||BeforePenalty.penalties!=OldPenalties){bFailed=true;return Result::Invalid;}
         if(!ReserveBound(Cars,Before.pending_contacts,bound))return Result::Capacity;
         if(OldViews>std::numeric_limits<uint64_t>::max()-bound.Views||OldPenalties>std::numeric_limits<uint64_t>::max()-bound.Penalties)return Result::Capacity;
-        if(!ViewBuffer.Reserve(OldViews+bound.Views)||!PenaltyBuffer.Reserve(OldPenalties+bound.Penalties))return Result::Capacity;
+        if(!ViewBuffer.Reserve(bound.Views)||!PenaltyBuffer.Reserve(bound.Penalties))return Result::Capacity;
         Limits=bound;Prepared=true;HaveAfter=false;return Result::Ready;
     }
     void Cancel(){Prepared=false;HaveAfter=false;}
     // Only call after step (or frame 0), with all buffer and recording capacity
     // already reserved. No allocations or recovery by dropping event rows.
     bool ReadAfter(const SimRace* race,Batch& batch){
-        if(bFailed||!Prepared||HaveAfter||!ReadStatus(race,After,AfterPenalty)||After.views<OldViews||AfterPenalty.penalties<OldPenalties||After.views>ViewBuffer.Capacity()||AfterPenalty.penalties>PenaltyBuffer.Capacity()||After.views-OldViews>Limits.Views||AfterPenalty.penalties-OldPenalties>Limits.Penalties){bFailed=true;return false;}
+        if(bFailed||!Prepared||HaveAfter||!ReadStatus(race,After,AfterPenalty)||After.views<OldViews||AfterPenalty.penalties<OldPenalties||After.views-OldViews>ViewBuffer.Capacity()||AfterPenalty.penalties-OldPenalties>PenaltyBuffer.Capacity()||After.views-OldViews>Limits.Views||AfterPenalty.penalties-OldPenalties>Limits.Penalties){bFailed=true;return false;}
         uint32_t written=0;
-        if(After.views!=OldViews&&(Functions.Views(race,ViewBuffer.Get(),uint32_t(After.views),&written)!=SIM_OK||written!=After.views)){bFailed=true;return false;}
+        if(After.views!=OldViews&&(Functions.Views(race,OldViews,ViewBuffer.Get(),uint32_t(After.views-OldViews),&written)!=SIM_OK||written!=After.views-OldViews)){bFailed=true;return false;}
         written=0;
-        if(AfterPenalty.penalties!=OldPenalties&&(Functions.Penalties(race,PenaltyBuffer.Get(),uint32_t(AfterPenalty.penalties),&written)!=SIM_OK||written!=AfterPenalty.penalties)){bFailed=true;return false;}
+        if(AfterPenalty.penalties!=OldPenalties&&(Functions.Penalties(race,OldPenalties,PenaltyBuffer.Get(),uint32_t(AfterPenalty.penalties-OldPenalties),&written)!=SIM_OK||written!=AfterPenalty.penalties-OldPenalties)){bFailed=true;return false;}
         RowCount=0;
         if(AfterPenalty.status==Final&&(!HasCommitted||BeforePenalty.status!=Final)){uint32_t status=Disabled;if(Functions.Official(race,Rows.data(),Cars,&RowCount,&status)!=SIM_OK||status!=Final||RowCount!=Cars){bFailed=true;return false;}}
-        batch={After.views==OldViews?nullptr:ViewBuffer.Get()+size_t(OldViews),size_t(After.views-OldViews),
-            AfterPenalty.penalties==OldPenalties?nullptr:PenaltyBuffer.Get()+size_t(OldPenalties),size_t(AfterPenalty.penalties-OldPenalties),
+        batch={After.views==OldViews?nullptr:ViewBuffer.Get(),size_t(After.views-OldViews),
+            AfterPenalty.penalties==OldPenalties?nullptr:PenaltyBuffer.Get(),size_t(AfterPenalty.penalties-OldPenalties),
             AfterPenalty,RowCount?Rows.data():nullptr,RowCount};HaveAfter=true;return true;
     }
     // Commit only after the recording successfully reduces the batch.

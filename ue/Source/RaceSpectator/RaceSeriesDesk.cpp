@@ -308,6 +308,23 @@ void FRaceSeriesDesk::ReadSeriesOrder(int64 Frame, RaceSeries::FRace& Out, bool&
         if (GridFrame.Classification[I] < uint32(RaceSeries::MaxCars)) { Out.Grid[GridFrame.Classification[I]] = int32(I) + 1; }
     bAll = Running == 0;
     bTopTen = bAll || Flagged.Num() >= FMath::Min<int32>(10, F.CarCount);
+    if (const auto* Timeline=Host.Playback.Recording->PenaltyTimeline())
+    {
+        const auto* Cursor=Host.Playback.Recording->GetPenaltyCursor(Frame);
+        const auto* State=Cursor?Timeline->Read(*Cursor,F.SimTick):nullptr;
+        // No series points/early save from provisional flag order.
+        bAll=bTopTen=false;
+        if (RacePenalty::CanSealOfficial(State,Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete(),Frame,Host.Playback.Recording->NumPublished())
+            && State->CarCount==F.CarCount)
+        {
+            for (uint32 I=0;I<State->CarCount;++I)
+            {
+                const auto& Row=State->OfficialRows[I];
+                if (Row.car<uint32(RaceSeries::MaxCars)) Out.Position[Row.car]=int32(Row.position);
+            }
+            bAll=bTopTen=true;
+        }
+    }
 }
 
 // Every frame, after the flags have been scanned and before the commentary and the HUD.

@@ -9,6 +9,7 @@
 #include "SimRecording.h"
 #include "FieldFinish.h"
 #include "RacePersonaPolicy.h"
+#include "RacePenaltyAbi.h"
 #include <atomic>
 #include <string>
 
@@ -25,7 +26,7 @@ struct FSimPersonaApi
 
     static FSimPersonaApi Resolve(void* Handle)
     {
-        if (!Handle || sim_ffi_abi_version() != SIM_FFI_ABI_VERSION) { return {}; }
+        if (!Handle || sim_ffi_abi_version() < 8 || !RacePersonaPolicy::AcceptAbi(sim_ffi_abi_version(),SIM_FFI_ABI_VERSION)) { return {}; }
         static const FSimPersonaApi Api = {
             reinterpret_cast<decltype(Count)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_count"))),
             reinterpret_cast<decltype(Lineup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_lineup"))),
@@ -58,6 +59,8 @@ struct FSimRaceInputs
 	// Driver personalities: the drawn people drive with their own abilities (-SimAppPersona).
 	bool bPersona = false;
 	FSimPersonaApi PersonaApi;
+    RacePenalty::Api PenaltyApi;
+    bool bPenaltyRecording=false;
 	uint64 RosterSeed = 0;
 	bool bWet = false;
 	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
@@ -91,7 +94,9 @@ public:
 	void StopAndJoin();
 
 	bool HasFailed() const { return bFailed.load(std::memory_order_acquire); }
-	bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
+	bool IsOfficialComplete() const { return bOfficialComplete.load(std::memory_order_acquire); }
+    bool IsPenaltyCapacityPending() const { return bPenaltyCapacityPending.load(std::memory_order_acquire); }
+    bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
 	/** Valid once HasFailed() or IsFinished() is true. */
 	FString GetError() const;
 	/** Wall seconds the worker spent from first step to the last frame (valid once finished). */
@@ -111,7 +116,8 @@ public:
 
 private:
 	int32 CreateRace(SimRace*& Race);
-	bool RecordFrame(SimRace* Race);
+	bool RecordFrame(SimRace* Race, RacePenalty::Readback* Penalty=nullptr);
+    bool PreparePenaltyFrame(SimRace* Race,RacePenalty::Readback& Penalty);
 	bool ReadPasses(SimRace* Race);
     bool RecordTyres(SimRace* Race, FSimFrame& F);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
@@ -136,6 +142,8 @@ private:
 	std::atomic<bool> bStopRequested{false};
 	std::atomic<bool> bFailed{false};
 	std::atomic<bool> bFinished{false};
+    std::atomic<bool> bPenaltyCapacityPending{false};
+    std::atomic<bool> bOfficialComplete{false};
 	FString Error; // written by the worker before bFailed/bFinished is released
 	double ComputeSeconds = 0.0;
 	uint32 Abi = 0;

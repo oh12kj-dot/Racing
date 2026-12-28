@@ -359,6 +359,12 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                 ]
             ]
         ]
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f,136.f,0.f,0.f)
+        [
+            SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                return M->bShowRaceHud ? M->PenaltyBanner : FRaceSubtitleText{};
+            })
+        ]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(TAttribute<FMargin>::CreateLambda([M=Model](){return FMargin(0.f,0.f,28.f,M->bShowControls ? 119.f : 27.f);}))
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(14.f,8.f))
@@ -384,9 +390,19 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f,0.f,0.f,115.f)
         [
-            SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
-                return M->bShowRaceHud ? M->Subtitle : FRaceSubtitleText{};
-            })
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                    return M->bShowRaceHud ? M->PenaltyReplaySubtitle : FRaceSubtitleText{};
+                })
+            ]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                    return M->bShowRaceHud ? M->Subtitle : FRaceSubtitleText{};
+                })
+            ]
         ]
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 20.f)
 		[
@@ -628,6 +644,18 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 					]
 				]
 			]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+            [
+                SNew(SBox).WidthOverride(84.f)
+                .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+                [
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight()
+                    [SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(FLinearColor(1.f,.73f,.25f)).Text(Field(&FTowerRow::Penalty))]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [SNew(STextBlock).Font(Font(10)).ColorAndOpacity(TextColor).Text(Field(&FTowerRow::OriginalResult))]
+                ]
+            ]
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[SNew(SBox).Visibility(FullOnly)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 13)]]

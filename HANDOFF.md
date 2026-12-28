@@ -1,3 +1,7 @@
+## 接触とペナルティ 第4段 個性統合後の非F1接続（2026-12-28 21:57 KJ承認）
+
+master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9で合体。suffix直copy、無割当status/固定公式行、同一solver観測の保持、snapshot incident拒否維持。workerのstep前容量予約/停止、公式終了seal、実接触note/replay、シリーズ公式点、HUD独立formatter/受け皿まで実装。F1枝のRaceStartup・RaceHudDesk・SimAppOptionTable・docsの4重複は未接続/未編集。合体FFI1件、wrench+persona parity1件、snapshot2件、MSVC suffix/seek/遅延閾値/正常sealと実CSV80/3/8 PASS。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。実UE build・画像・seek・負荷、旧DLL起動、7product digest、全周比較は未確認。Stage4製品完了ではない。依存解消・承認までmaster/push/配布・第5段禁止。
+
 ## 接触とペナルティ 第4段 非重複基盤（21:11 KJ承認）
 
 非重複のみの実装許可で、新規 RacePenaltyTimeline.h / RacePenaltyAbi.h / standalone fixture と SimRecording.h/.cpp のON専用拡張を実装。OFF frameサイズを保持、時系列cursor・容量前予約・再試行・旧参照固定、実CSV80view/3警告/8確定の再生テストPASS、独立再監査APPROVED WITH NOTES。共有personality/F1のHUD/Startup/SimWorkerとRust FFI/sessionは未編集。Rust post-step Vec確保とofficial statusの無割当対策、worker/UI/旧DLL・画面確認は接続前の必須TODO、製品Stage4未完。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。依存解消と追加承認前に共有部・master/push/配布・第5段を進めない。
