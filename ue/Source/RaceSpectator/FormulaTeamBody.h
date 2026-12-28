@@ -551,7 +551,7 @@ namespace FormulaTeam
             const auto Take=[&](const TArray<FVector2D>& L){ return FVector2D(Curve(N,Index,[&](int32 K){return L[K].X;},U),Curve(N,Index,[&](int32 K){return L[K].Y;},U)); };
             const FVector2D F=Take(B.PillarFront), R=Take(B.PillarBack);
             const double C=.5+.5*FMesh::Round(FMath::Cos(A),.9), T=double(J)/16.;
-            const double Half=B.PillarHalf*(1.+1.9*FMath::Pow(T,5.)+.45*FMath::Pow(1.-T,4.));
+            const double Half=B.PillarHalf*(1.+3.*FMath::Pow(T,5.)+.45*FMath::Pow(1.-T,4.));
             return FVector(R.X+(F.X-R.X)*C,Half*FMath::Sin(A)*(.75+.5*(1.-C)),R.Y+(F.Y-R.Y)*C);
         },B.Finish[Dark]);
     }
