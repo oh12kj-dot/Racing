@@ -254,7 +254,7 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
 	const bool bDrive = Inputs.bPlayerDrive;
-	DrawNames();
+	if (!DrawNames(Inputs)) return;
 	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
@@ -427,7 +427,9 @@ bool FRaceStartup::LoadSimulation()
 		Host.Fail(FString::Printf(TEXT("cannot load %s"), *SimLibrary::Path()), 3);
 		return false;
 	}
-	if (sim_ffi_abi_version() != SIM_FFI_ABI_VERSION)
+	const uint32 Abi = sim_ffi_abi_version();
+	// ABI 7 is the immediate pre-personality ABI, with all existing race/setup exports.
+	if (!RacePersonaPolicy::AcceptAbi(Abi, SIM_FFI_ABI_VERSION))
 	{
 		Host.Fail(FString::Printf(TEXT("%s is of another version (%u, not %u)"), *SimLibrary::Path(), sim_ffi_abi_version(), SIM_FFI_ABI_VERSION), 3);
 		return false;
@@ -587,12 +589,40 @@ void FRaceStartup::ResetViews()
 	}
 }
 
-void FRaceStartup::DrawNames()
+bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
 {
     // This race's drivers are drawn from the common-name pool by the race seed (display only;
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
-    RaceRoster::SetSeed(Host.SeriesDesk.BeginSeriesRace());
+    Inputs.PersonaApi = FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle);
+    const bool bRequested = FSimAppOptions::Get().bPersona && !Inputs.bPlayerDrive;
+    Inputs.bPersona = bRequested && Inputs.PersonaApi.Ready();
+    if (bRequested && !Inputs.bPersona)
+    {
+        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP personality exports unavailable: using the original lineup and driving"));
+    }
+    const uint64 RosterSeed = Host.SeriesDesk.BeginSeriesRace(Inputs.bPersona);
+    RaceRoster::SetSeed(RosterSeed);
+    if (!Inputs.bPersona) return true;
+    // Personalities: the same seating as the race the worker is about to create, asked before it starts.
+    Inputs.RosterSeed = RosterSeed;
+    int32 Person[24], Type[24];
+    uint32 Cars = 0;
+    Inputs.Chosen.conditions = &Inputs.Conditions;
+    const int32 Rc = Inputs.bFromSetup
+        ? Inputs.PersonaApi.LineupFromSetup(&Inputs.Chosen, RosterSeed, Person, Type, 24, &Cars)
+        : Inputs.PersonaApi.Lineup(&Inputs.Setup, RosterSeed, Person, Type, 24, &Cars);
+    if (Rc != SIM_OK)
+    {
+        Host.Fail(FString::Printf(TEXT("cannot seat the drivers (%d)"), Rc), 3);
+        return false;
+    }
+    RaceRoster::Seat(Person, Type, static_cast<int32>(Cars));
+    for (uint32 Car = 0; Car < Cars; ++Car)
+    {
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP persona car=%u pool=%d type=%d"), Car + 1, Person[Car], Type[Car]);
+    }
+    return true;
 }
 
 void FRaceStartup::StartRaceAudio()

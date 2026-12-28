@@ -306,6 +306,8 @@ pub struct World {
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     last_vehicle_contact: Vec<Option<sim_vehicle::ContactWrench>>,
     contact_capture: Option<ContactCapture>,
+    #[cfg(feature = "test-hooks")]
+    battle_contact_samples: Option<Vec<(u64, usize, usize, f64)>>,
     // None keeps the unmodified contact/drive path; Some stores reused per-tick scratch.
     contact_consequence: Option<Vec<f64>>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
@@ -476,6 +478,18 @@ impl World {
         &self.input_buf
     }
     /// Strongest observed car-to-car solver contact for the last physics tick.
+    #[cfg(feature = "test-hooks")]
+    pub fn capture_battle_contacts_for_tests(&mut self) {
+        self.battle_contact_samples = Some(Vec::new());
+    }
+
+    /// Actual pair forces at each of the preceding four physics ticks (diagnostics only).
+    #[cfg(feature = "test-hooks")]
+    pub fn battle_contacts_for_tests(&self) -> &[(u64, usize, usize, f64)] {
+        self.battle_contact_samples.as_deref().unwrap_or(&[])
+    }
+
+    /// Largest contact force on this car in the last physics tick (not all four).
     pub fn last_vehicle_contact(&self, id: VehicleId) -> Option<sim_vehicle::ContactWrench> {
         self.last_vehicle_contact.get(id.0).copied().flatten()
     }
@@ -539,6 +553,8 @@ impl World {
             last_aero_wakes: Vec::new(),
             last_vehicle_contact: Vec::new(),
             contact_capture: None,
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples: None,
             contact_consequence: None,
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
@@ -1458,6 +1474,14 @@ impl World {
         self.set_racecraft_parts(if on { u32::MAX } else { 0 });
     }
 
+    /// Enable the personalized battle policy for the completed grid. Called by the session
+    /// only after all drivers are spawned; it changes neither their models nor the physical state.
+    pub fn enable_persona_battle_for_grid(&mut self) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.set_persona_battle(true);
+        }
+    }
+
     /// Car `id` has taken the chequered flag. Only racecraft v2 reads it (it stops racing).
     pub fn note_race_over(&mut self, id: VehicleId) {
         if let Some(Some(d)) = self.drivers.get_mut(id.0) {
@@ -1969,6 +1993,8 @@ impl World {
             last_aero_wakes,
             last_vehicle_contact,
             contact_capture,
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples,
             contact_consequence,
             tick,
             withdrawn,
@@ -1986,15 +2012,23 @@ impl World {
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
+        let observe_pair = |a, b, force| {
+            #[cfg(feature = "test-hooks")]
+            if let Some(samples) = battle_contact_samples.as_mut() {
+                samples.push((*tick, a, b, force));
+            }
+            #[cfg(not(feature = "test-hooks"))]
+            let _ = (a, b, force);
+        };
         let external_forces = crate::prof::time(crate::prof::Slot::Contact, || {
             if let Some(loss) = contact_consequence.as_mut() {
                 loss.resize(vehicles.len(), 0.0);
                 loss.fill(0.0);
                 let forces = if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
-                    crate::contact::compute_external_forces_with_pairs(track, vehicles, withdrawn, Some(loss), &mut capture.scratch)
+                    crate::contact::compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, Some(loss), &mut capture.scratch, observe_pair)
                         .expect("contact capacity reserved before simulation tick")
                 } else {
-                    crate::contact::compute_external_forces_observed(track, vehicles, withdrawn, Some(loss))
+                    crate::contact::compute_external_forces_pairs(track, vehicles, withdrawn, Some(loss), observe_pair)
                 };
                 for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
                     if target > 0.0 {
@@ -2004,10 +2038,10 @@ impl World {
                 forces
             } else {
                 if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
-                    crate::contact::compute_external_forces_with_pairs(track, vehicles, withdrawn, None, &mut capture.scratch)
+                    crate::contact::compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, None, &mut capture.scratch, observe_pair)
                         .expect("contact capacity reserved before simulation tick")
                 } else {
-                    crate::contact::compute_external_forces(track, vehicles, withdrawn)
+                    crate::contact::compute_external_forces_pairs(track, vehicles, withdrawn, None, observe_pair)
                 }
             }
         });
@@ -2476,6 +2510,10 @@ impl World {
             }
         }
 
+        #[cfg(feature = "test-hooks")]
+        if let Some(samples) = self.battle_contact_samples.as_mut() {
+            samples.clear();
+        }
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
@@ -2549,9 +2587,16 @@ impl World {
     /// Returns false without changing the buffer when its capacity is too small.
     pub fn standings_into(&self, ids: &mut Vec<VehicleId>) -> bool {
         if ids.capacity() < self.vehicles.len() { return false; }
-        let (sf, length) = (self.track.start_finish_s(), self.track.length());
         ids.clear();
         ids.extend((0..self.vehicles.len()).map(VehicleId));
+        self.standings_slice(ids)
+    }
+
+    /// Allocation-free standings for caller-owned fixed buffers.
+    pub fn standings_slice(&self, ids: &mut [VehicleId]) -> bool {
+        if ids.len()!=self.vehicles.len(){return false;}
+        for (i,id) in ids.iter_mut().enumerate(){*id=VehicleId(i);}
+        let (sf, length) = (self.track.start_finish_s(), self.track.length());
         ids.sort_unstable_by(|&VehicleId(a), &VehicleId(b)| {
             let ea=&self.vehicles[a]; let eb=&self.vehicles[b];
             eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {

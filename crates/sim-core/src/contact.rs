@@ -195,7 +195,7 @@ pub(crate) fn compute_external_forces_observed(
     withdrawn: &[bool],
     loss: Option<&mut [f64]>,
 ) -> Vec<Vec<ContactWrench>> {
-    compute_external_forces_inner(track, vehicles, withdrawn, loss, None)
+    compute_external_forces_inner(track, vehicles, withdrawn, loss, None, |_, _, _| {})
 }
 
 /// Failure to reserve observation storage before advancing the world.
@@ -236,18 +236,24 @@ pub(crate) fn prepare_pair_storage(
 
 /// Observe pairs without feeding any observation back into force calculation.
 /// The caller must reserve enough pair storage before advancing the tick.
-pub(crate) fn compute_external_forces_with_pairs(
+#[cfg(test)]
+pub(crate) fn compute_external_forces_with_pairs(track: &Track, vehicles: &[VehicleEntry], withdrawn: &[bool], loss: Option<&mut [f64]>, pairs: &mut Vec<ContactPair>) -> Result<Vec<Vec<ContactWrench>>, PairObservationError> {
+    compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, loss, pairs, |_, _, _| {})
+}
+
+pub(crate) fn compute_external_forces_with_pairs_observed<F: FnMut(usize, usize, f64)>(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
     loss: Option<&mut [f64]>,
     pairs: &mut Vec<ContactPair>,
+    observe: F,
 ) -> Result<Vec<Vec<ContactWrench>>, PairObservationError> {
     if pairs.capacity() < maximum_pairs(vehicles.len())? {
         return Err(PairObservationError::Capacity);
     }
     pairs.clear();
-    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut *pairs));
+    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut *pairs), observe);
     // This is an observation after the solver has finished, not an input to it.
     for pair in pairs {
         pair.force_n = pair.wrench_a.force.length();
@@ -255,12 +261,17 @@ pub(crate) fn compute_external_forces_with_pairs(
     Ok(forces)
 }
 
-fn compute_external_forces_inner(
+pub(crate) fn compute_external_forces_pairs<F: FnMut(usize, usize, f64)>(track: &Track, vehicles: &[VehicleEntry], withdrawn: &[bool], loss: Option<&mut [f64]>, pair: F) -> Vec<Vec<ContactWrench>> {
+    compute_external_forces_inner(track, vehicles, withdrawn, loss, None, pair)
+}
+
+fn compute_external_forces_inner<F: FnMut(usize, usize, f64)>(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
     mut loss: Option<&mut [f64]>,
     mut pairs: Option<&mut Vec<ContactPair>>,
+    mut pair: F,
 ) -> Vec<Vec<ContactWrench>> {
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
@@ -395,6 +406,7 @@ fn compute_external_forces_inner(
         }
         let force_on_j = normal * force_mag;
         let force_on_i = -force_on_j;
+        pair(i, j, force_on_j.to_xz().length());
 
         out[i].push(ContactWrench {
             force: force_on_i.to_xz(),

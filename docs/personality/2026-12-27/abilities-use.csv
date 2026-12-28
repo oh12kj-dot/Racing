@@ -1,0 +1,15 @@
+field,file_function,decision,when_it_acts_on_master,driving_v2_branch_unmerged
+pace,sim-driver/planner.rs pace_scale; sim-session/lib.rs seeded_field (grid order); driver.rs set_pace_bias,corner target speed scale and grid order,all presets (set_pace_bias only with strategist),unchanged role
+braking_skill,planner.rs plan_skill/update_with_family; controller.rs trail braking; ownership.rs sample/target; driver.rs corner_mistake_step and grip-belief TyreSkill read,braking deceleration used; size of a corner mistake; how well grip is read,all presets,also in racecraft v2
+cornering_skill,planner.rs corner_margin; controller.rs sideslip limit; model.rs precision; driver.rs TyreSkill read,corner margin; countersteer limit; steering precision; grip read,all presets,also sets line wander (racecraft set_line)
+racecraft,decision.rs time_gap (weight 0.5),normal following gap only,all presets,also change_cost (with overtaking_skill)
+aggression,decision.rs time_gap; interaction.rs pressure_time_gap; risk.rs risk_appetite; engagement.rs attack_dwell_ticks,following and pressing gap; risk appetite (pair gap; late braking; side room); wait before attacking,all presets; Road multiplies by 0.80,also risk_weight of racecraft comparison
+consistency,controller.rs steering noise and precision; driver.rs maybe_make_mistake and corner_mistake_step,steering noise; mistake size and probability,all presets,unchanged role
+overtaking_skill,look.rs step (a_mag),how sharply the tactical look moves sideways,only tow_look != 0: GT3 and Road; NOT Formula,also change_cost
+defending_skill,(range check only in model.rs),none,NEVER,DEFEND part: how far back a threat is seen and the worth of covering
+wet_skill,(range check only in model.rs),none,NEVER,no use found
+tyre_management,driver.rs update -> planner/controller set_tyre_save,eases braking/throttle when tyres are hotter than optimum + margin,all presets but only while tyres are that hot,unchanged role
+risk_tolerance,decision.rs time_gap; risk.rs risk_appetite,following gap; risk appetite,all presets; Road multiplies by 0.75,also risk_weight
+reaction_time,perception.rs preview delay; planner.rs; decision.rs; yielding.rs; look.rs; RaceControl start,delay of everything seen and done; start reaction,all presets,unchanged role
+spatial_awareness,perception.rs Perception::new,size of perception noise,all presets,unchanged role
+error_rate,driver.rs maybe_make_mistake and corner_mistake_step,probability of control and corner mistakes,all presets; Road multiplies by 0.30,unchanged role

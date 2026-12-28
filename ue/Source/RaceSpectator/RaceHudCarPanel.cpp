@@ -135,6 +135,11 @@ namespace
 						[Text(D->Position, PositionSize, true, Yellow)]
 						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Text(D->Driver, 14, false, Dim)]
 					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBox).Visibility_Lambda([Keep = Model, P = D]() { return P->Persona.Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+						[Text(D->Persona, 14, true, Yellow)]
+					]
 				];
 		}
 

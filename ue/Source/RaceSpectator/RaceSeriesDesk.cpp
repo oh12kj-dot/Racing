@@ -128,16 +128,68 @@ namespace
     }
     // The cars of the series: what every one of its races must have in common.
     FString GridFile() { return FPaths::ChangeExtension(SeriesFile(), TEXT("setup.json")); }
-    void WriteGrid(const FRaceSetup& Setup)
+    template<typename Race>
+    uint32 ClassMask(const Race& Setup)
     {
-        TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
+        uint32 Mask = 0;
+        for (ERaceClass Class : {ERaceClass::GT3, ERaceClass::Formula, ERaceClass::Road})
+            if (Setup.Has(Class)) { Mask |= 1u << static_cast<uint32>(Class); }
+        return Mask;
+    }
+
+    bool GridMatchesPoints(const TSharedPtr<FJsonObject>& Json, const RaceSeries::FStore& Store)
+    {
+        if (!Json) { return true; } // unreadable existing file is rejected by PersonalityChanged
+        const bool bTagged = Json->HasField(TEXT("persona")) || Json->HasField(TEXT("persona_classes")) || Json->HasField(TEXT("points_fingerprint"));
+        // Partial new metadata must never be mistaken for a historical off-only grid.
+        if (!bTagged) { return true; }
+        bool bSaved = false;
+        double Classes = 0;
+        FString Fingerprint;
+        if (!Json->TryGetBoolField(TEXT("persona"), bSaved)
+            || !Json->TryGetNumberField(TEXT("persona_classes"), Classes)
+            || !FMath::IsFinite(Classes) || Classes < 1 || Classes > 7 || Classes != static_cast<uint32>(Classes)
+            || !Json->TryGetStringField(TEXT("points_fingerprint"), Fingerprint)) { return false; }
+        return RaceSeries::PairFingerprintMatches(true, TCHAR_TO_ANSI(*Fingerprint), Store.Encode());
+    }
+
+    bool PersonalityChanged(const TSharedPtr<FJsonObject>& Json, bool bExists, bool bNext, uint32 NextClasses)
+    {
+        bool bSaved = false;
+        double SavedClasses = 0;
+        if (Json)
+        {
+            // Older sidecars have neither key. Malformed new metadata is not safe to continue.
+            if (Json->HasField(TEXT("persona")) && !Json->TryGetBoolField(TEXT("persona"), bSaved)) { return true; }
+            if (bSaved && (!Json->TryGetNumberField(TEXT("persona_classes"), SavedClasses)
+                || !FMath::IsFinite(SavedClasses) || SavedClasses < 1 || SavedClasses > 7 || SavedClasses != static_cast<uint32>(SavedClasses))) { return true; }
+        }
+        return RaceSeries::PersonalityNeedsRestart(bSaved, uint32(SavedClasses), bNext, NextClasses, !bExists || Json.IsValid());
+    }
+
+    bool WriteGrid(const FRaceSetup* Setup, bool bPersona, uint32 Classes, bool bFresh, const RaceSeries::FStore& Store)
+    {
+        // Legacy direct launch without a grid/identity file may still continue as before.
+        // Any existing identity must be refreshed with the new points fingerprint.
+        if (!Setup && !bPersona && !bFresh && !IFileManager::Get().FileExists(*GridFile())) { return true; }
+        TSharedPtr<FJsonObject> Json = bFresh ? nullptr : FRaceSetupFile::ObjectIn(GridFile());
         if (!Json) { Json = MakeShared<FJsonObject>(); }
         // Only these keys are ours; others keep what they had.
-        const TSharedRef<FJsonObject> All = Setup.ToJson();
-        for (const TCHAR* Key : {TEXT("class"), TEXT("field_size"), TEXT("lineup"), TEXT("counts"), TEXT("grid")}) { Json->SetField(Key, All->TryGetField(Key)); }
+        if (Setup)
+        {
+            const TSharedRef<FJsonObject> All = Setup->ToJson();
+            for (const TCHAR* Key : {TEXT("class"), TEXT("field_size"), TEXT("lineup"), TEXT("counts"), TEXT("grid")}) { Json->SetField(Key, All->TryGetField(Key)); }
+            // Mixed grids also need the pair of classes for SameGrid to be stable on the next round.
+            if (Setup->Class == FRaceSetup::Mixed) { Json->SetField(TEXT("mix"), All->TryGetField(TEXT("mix"))); }
+            else { Json->RemoveField(TEXT("mix")); }
+        }
+        Json->SetBoolField(TEXT("persona"), bPersona);
+        Json->SetNumberField(TEXT("persona_classes"), Classes);
+        const std::string Fingerprint = RaceSeries::PointsFingerprint(Store.Encode());
+        Json->SetStringField(TEXT("points_fingerprint"), ANSI_TO_TCHAR(Fingerprint.c_str()));
         FString Text;
         FJsonSerializer::Serialize(Json.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
-        FRaceSetupFile::Replace(GridFile(), Text);
+        return FRaceSetupFile::Replace(GridFile(), Text);
     }
     // False when there is no file or it cannot be read; Store is then empty.
     bool LoadSeries(RaceSeries::FStore& Store)
@@ -146,9 +198,9 @@ namespace
         if (!FFileHelper::LoadFileToString(Text, *SeriesFile())) { Store.Reset(0); return false; }
         return Store.Decode(TCHAR_TO_ANSI(*Text));
     }
-    void WriteSeries(const RaceSeries::FStore& Store)
+    bool WriteSeries(const RaceSeries::FStore& Store)
     {
-        FRaceSetupFile::Replace(SeriesFile(), FString(ANSI_TO_TCHAR(Store.Encode().c_str())));
+        return FRaceSetupFile::Replace(SeriesFile(), FString(ANSI_TO_TCHAR(Store.Encode().c_str())));
     }
 }
 
@@ -164,10 +216,13 @@ bool FRaceSeriesDesk::NeedsRestart(const FRaceSetup& Next) const
     LoadSeries(*Store);
     if (Store->Races == 0 || Store->Complete()) { return false; }
     if (Store->Cars != int32(Next.Cars)) { return true; }
-    // A series from before setups, or one of scripts, has no file about its cars: any class may join it, as it could then.
-    if (!IFileManager::Get().FileExists(*GridFile())) { return false; }
-    FRaceSetup Under;
     const TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
+    if (!GridMatchesPoints(Json, *Store) || PersonalityChanged(Json, IFileManager::Get().FileExists(*GridFile()),
+        FSimAppOptions::Get().bPersona && FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle).Ready(), ClassMask(Next))) { return true; }
+    // A series from before setups, or a direct launch with only the persona identity,
+    // has no full grid record: preserve the existing rule for the remaining grid checks.
+    if (!IFileManager::Get().FileExists(*GridFile()) || (Json && Json->HasField(TEXT("persona")) && !Json->HasField(TEXT("class")))) { return false; }
+    FRaceSetup Under;
     // One that cannot be read says nothing either, but it did name cars: do not add to their points.
     return !Json || !FRaceSetup::FromJson(Json, Under) || !Under.SameGrid(Next);
 }
@@ -187,7 +242,7 @@ int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
 }
 
 // Called by StartRace before the drivers are drawn. Returns the seed for the draw.
-uint64 FRaceSeriesDesk::BeginSeriesRace()
+uint64 FRaceSeriesDesk::BeginSeriesRace(bool bPersona)
 {
     Series.Reset();
     FString Forced;
@@ -196,19 +251,21 @@ uint64 FRaceSeriesDesk::BeginSeriesRace()
         return Host.Run.Seed;
     }
     Series = MakeUnique<FSeriesRace>();
+    Series->bPersona = bPersona;
     RaceSeries::FStore& Store = Series->Before;
-    if (!LoadSeries(Store) && IFileManager::Get().FileExists(*SeriesFile()))
-    {
-        // Not readable: keep it aside and start again rather than count from wrong numbers.
-        IFileManager::Get().Move(*(SeriesFile() + TEXT(".bad")), *SeriesFile(), true, true);
-        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series file not readable, kept as .bad"));
-    }
+    const bool bInvalidStore = !LoadSeries(Store) && IFileManager::Get().FileExists(*SeriesFile());
     const bool bUnderWay = Store.Races > 0 && !Store.Complete();
-    const bool bOtherCars = bUnderWay && (Store.Cars != RaceLineup::Num() || (Host.Setup.InUse() && NeedsRestart(Host.Setup.Chosen)));
-    if (bOtherCars)
+    const TSharedPtr<FJsonObject> Grid = FRaceSetupFile::ObjectIn(GridFile());
+    const bool bOtherCars = bUnderWay && (Store.Cars != RaceLineup::Num()
+        || !GridMatchesPoints(Grid, Store)
+        || PersonalityChanged(Grid, IFileManager::Get().FileExists(*GridFile()), bPersona, ClassMask(Host.Run))
+        || (Host.Setup.InUse() && NeedsRestart(Host.Setup.Chosen)));
+    if (bOtherCars || bInvalidStore)
     {
         // The menu asks before it comes to this; a race from a file cannot. The points are kept beside the new ones.
-        if (!FRaceSetupFile::KeepAside(SeriesFile()) || (IFileManager::Get().FileExists(*GridFile()) && !FRaceSetupFile::KeepAside(GridFile())))
+        if (!RaceSeries::ArchiveForRestart(
+            [] { return FRaceSetupFile::KeepAside(SeriesFile()); },
+            [] { return !IFileManager::Get().FileExists(*GridFile()) || FRaceSetupFile::KeepAside(GridFile()); }))
         {
             UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series has other cars and could not be kept aside: this race does not count"));
             Series.Reset();
@@ -216,10 +273,10 @@ uint64 FRaceSeriesDesk::BeginSeriesRace()
         }
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series has other cars: kept as .bad, a new one starts"));
     }
-    if (!bUnderWay || bOtherCars)
+    if (!bUnderWay || bOtherCars || bInvalidStore)
     {
         Store.Reset(Host.Run.Seed, RaceLineup::Num());
-        IFileManager::Get().Delete(*GridFile(), false, false, true);
+        Series->bFresh = true; // Keep the old sidecar intact until a result is actually saved.
     }
     Series->After = Store;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series seed=%llu round=%d of %d leader=%d"), Store.Seed, Store.Races + 1, RaceSeries::Length, Store.Leader() + 1);
@@ -281,8 +338,8 @@ void FRaceSeriesDesk::LeaveSeries()
 
 void FRaceSeriesDesk::SaveSeries(int64 Frame)
 {
-    if (Series->bSaved) { return; }
-    Series->bSaved = true;
+    if (Series->bSaveAttempted) { return; }
+    Series->bSaveAttempted = true;
     RaceSeries::FStore& Store = Series->After;
     Store.AddRace(Series->Now);
     const uint64 Tick0 = Host.Playback.Recording->Get(0).SimTick;
@@ -290,8 +347,29 @@ void FRaceSeriesDesk::SaveSeries(int64 Frame)
         if (int64(P.tick - Tick0) <= Frame) { Store.NotePass(int32(P.car), int32(P.opponent)); }
     for (const FRaceIncidentNote& Note : Host.IncidentLog.IncidentNotes)
         if (Note.Kind == FRaceIncidentNote::Contact && Note.Frame <= Frame) { Store.NoteContact(Note.Car, Note.Car2); }
-    if (Host.Setup.InUse()) { WriteGrid(Host.Setup.Chosen); }
-    WriteSeries(Store);
+    const bool bHadGrid = IFileManager::Get().FileExists(*GridFile());
+    FString PreviousGrid;
+    if (bHadGrid && !FFileHelper::LoadFileToString(PreviousGrid, *GridFile()))
+    {
+        Store = Series->Before;
+        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP previous series setup could not be read: this race does not count"));
+        return;
+    }
+    const auto Result = RaceSeries::SavePair(
+        [&] { return WriteGrid(Host.Setup.InUse() ? &Host.Setup.Chosen : nullptr,
+            Series->bPersona, ClassMask(Host.Run), Series->bFresh, Store); },
+        [&] { return WriteSeries(Store); },
+        [&] { return bHadGrid ? FRaceSetupFile::Replace(GridFile(), PreviousGrid)
+            : !IFileManager::Get().FileExists(*GridFile()) || IFileManager::Get().Delete(*GridFile(), false, false, true); });
+    if (Result != RaceSeries::EPairSave::Saved)
+    {
+        Store = Series->Before;
+        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP series save failed (%d): this race does not count"), int32(Result));
+        if (Result == RaceSeries::EPairSave::RollbackFailed)
+            UE_LOG(LogRaceSpectator, Error, TEXT("SIMAPP series sidecar rollback failed: use the .bad backup"));
+        return;
+    }
+    Series->bSaved = true;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP series saved round=%d frame=%lld leader=%d points=%d"), Store.Races, Frame, Store.Leader() + 1, Store.Points(Store.Leader()));
 }
 

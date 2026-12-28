@@ -60,6 +60,7 @@ pub mod stewards;
 pub use stewards::{Ruling,PenaltyEvent,PenaltyKind,Rule,Outcome,OfficialClassification,OfficialRow,OfficialStatus};
 pub use incidents::{ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase};
 mod pass_watch;
+pub mod personas;
 pub mod player;
 pub mod race_setup;
 mod team_pit;
@@ -328,19 +329,119 @@ fn seeded_field(race: &Rng, models: Vec<DriverModel>) -> Vec<DriverModel> {
     let mut g = race.derive("field");
     let mut scored: Vec<(f64, DriverModel)> = models
         .into_iter()
-        .map(|mut m| {
-            let mut jit = |v: f64, sd: f64, lo: f64, hi: f64| (v + g.normal(0.0, sd)).clamp(lo, hi);
-            m.pace = jit(m.pace, 0.03, 0.4, 0.9);
-            m.aggression = jit(m.aggression, 0.06, 0.1, 0.9);
-            m.risk_tolerance = jit(m.risk_tolerance, 0.06, 0.1, 0.9);
-            m.consistency = jit(m.consistency, 0.04, 0.5, 1.0);
-            m.error_rate = jit(m.error_rate, 0.02, 0.0, 0.2);
-            let quali = m.pace + g.normal(0.0, QUALI_NOISE);
+        .map(|m| {
+            let (m, quali) = day_form(&mut g, m);
             (quali, m)
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().map(|(_, m)| m).collect()
+}
+
+/// One driver's form of the day, and the qualifying score it gives.
+fn day_form(g: &mut Rng, mut m: DriverModel) -> (DriverModel, f64) {
+    let mut jit = |v: f64, sd: f64, lo: f64, hi: f64| (v + g.normal(0.0, sd)).clamp(lo, hi);
+    m.pace = jit(m.pace, 0.03, 0.4, 0.9);
+    m.aggression = jit(m.aggression, 0.06, 0.1, 0.9);
+    m.risk_tolerance = jit(m.risk_tolerance, 0.06, 0.1, 0.9);
+    m.consistency = jit(m.consistency, 0.04, 0.5, 1.0);
+    m.error_rate = jit(m.error_rate, 0.02, 0.0, 0.2);
+    let quali = m.pace + g.normal(0.0, QUALI_NOISE);
+    (m, quali)
+}
+
+/// Nobody: the pool index of a car of a race without personas.
+const NO_PERSON: usize = usize::MAX;
+
+/// The drivers of a race in grid order, as `(pool index or [`NO_PERSON`], abilities)`: what the
+/// cars are spawned with, apart from a measurement's fixed `skill`. `mixed` is the resolved race
+/// of two classes.
+fn race_drivers(
+    config: &Pb2Config,
+    seed: u64,
+    n: usize,
+    mixed: Option<&Resolved>,
+) -> Vec<(usize, DriverModel)> {
+    let race_rng = Rng::from_seed(seed);
+    let seeded = config.seeded_field || mixed.is_some();
+    let mut drivers: Vec<(usize, DriverModel)> = match config.personas {
+        Some(roster_seed) => personas::seated(n, seed, roster_seed, seeded),
+        None => {
+            let mut models = abilities();
+            models.truncate(n);
+            if seeded {
+                models = seeded_field(&race_rng, models);
+            }
+            models.into_iter().map(|m| (NO_PERSON, m)).collect()
+        }
+    };
+    // Who sits where is drawn with the race, or with the roster when people keep their seats.
+    let seats = Rng::from_seed(config.personas.unwrap_or(seed));
+    match mixed {
+        Some(race) => {
+            drivers = mixed::share_drivers(&drivers, race.parts[0].cars.end);
+            for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
+                let part = &mut drivers[p.cars.clone()];
+                road_seats(&seats, part);
+                road_manners(part);
+            }
+        }
+        None if config.spectator_road => {
+            if config.seeded_field {
+                road_seats(&seats, &mut drivers);
+            }
+            road_manners(&mut drivers);
+        }
+        None => {}
+    }
+    drivers
+}
+
+/// The road grid is set by car pace, not driver qualifying: seats are drawn independently,
+/// preserving every driver's actual attributes.
+fn road_seats(race: &Rng, drivers: &mut [(usize, DriverModel)]) {
+    let mut seating = race.derive("road_seats");
+    for i in (1..drivers.len()).rev() {
+        drivers.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
+    }
+}
+
+/// Nobody drives a road car at the limit.
+fn road_manners(drivers: &mut [(usize, DriverModel)]) {
+    for (_, driver) in drivers {
+        driver.aggression *= 0.80;
+        driver.risk_tolerance *= 0.75;
+        driver.error_rate *= 0.30;
+    }
+}
+
+/// The driver a car gets in a race with personas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seat {
+    /// Index of the person in the name pool.
+    pub pool: usize,
+    /// The person's type, an index of [`personas::TYPES`].
+    pub persona: usize,
+    /// The abilities the car is spawned with.
+    pub model: DriverModel,
+}
+
+/// Who sits in each car (index = car id) of the race `config` describes, without building it.
+/// `race` is the resolved setup, for races built by [`RaceSession::new_from_resolved`]. `None`
+/// when the configuration has personas off.
+pub fn persona_lineup(config: &Pb2Config, race: Option<&Resolved>, seed: u64) -> Option<Vec<Seat>> {
+    config.personas?;
+    let n = race.map_or(CARS, |r| r.field.len());
+    let mixed = race.filter(|r| r.class == RaceClass::Mixed);
+    let seats = race_drivers(config, seed, n, mixed)
+        .into_iter()
+        .map(|(pool, model)| Seat {
+            pool,
+            persona: usize::from(personas::ASSIGNMENT[pool]),
+            model,
+        })
+        .collect();
+    Some(seats)
 }
 
 /// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
@@ -947,6 +1048,9 @@ pub struct Pb2Config {
     /// How the rules written for 5 and 8 laps read the race length. The presets keep
     /// [`LengthRules::Product58`]; only [`race_setup::resolve`] chooses the other.
     pub length_rules: LengthRules,
+    /// Drivers with personalities (ADR-0019): the seed that draws who starts and where they sit
+    /// (the app's roster seed). `None`: the drivers of the cars, as before.
+    pub personas: Option<u64>,
 }
 
 impl Default for Pb2Config {
@@ -989,6 +1093,7 @@ impl Default for Pb2Config {
             brisk_pit: true,
             team_pits: true,
             length_rules: LengthRules::Product58,
+            personas: None,
         }
     }
 }
@@ -1038,6 +1143,7 @@ impl Pb2Config {
             brisk_pit: true,
             team_pits: true,
             length_rules: LengthRules::Product58,
+            personas: None,
         }
     }
 
@@ -1482,6 +1588,7 @@ impl RaceSession {
                 racecraft_v2: config.racecraft_v2,
                 incident_log: config.incident_log,
                 stewards: config.stewards,
+                personas: config.personas,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -1492,7 +1599,10 @@ impl RaceSession {
         } else {
             arm
         };
-        let session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        let mut session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        if config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,
@@ -1516,7 +1626,7 @@ impl RaceSession {
         seed: u64,
         race: &Resolved,
     ) -> Result<RaceSession, SessionError> {
-        let session = Self::build(
+        let mut session = Self::build(
             track_json,
             spec_json,
             pit_json,
@@ -1525,6 +1635,9 @@ impl RaceSession {
             &race.config,
             Some(race),
         )?;
+        if race.config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,
@@ -1744,27 +1857,11 @@ impl RaceSession {
                 .map_err(SessionError::Grid)?
             }
         };
-        let mut models = abilities();
-        models.truncate(n);
         let race_rng = Rng::from_seed(seed);
-        if config.seeded_field {
-            models = seeded_field(&race_rng, models);
-        }
-        if config.spectator_road && config.seeded_field {
-            // The road grid is set by car pace, not driver qualifying. Draw
-            // seats independently, preserving every driver's actual attributes.
-            let mut seating = race_rng.derive("road_seats");
-            for i in (1..models.len()).rev() {
-                models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
-            }
-        }
-        if config.spectator_road {
-            for driver in &mut models {
-                driver.aggression *= 0.80;
-                driver.risk_tolerance *= 0.75;
-                driver.error_rate *= 0.30;
-            }
-        }
+        let mut models: Vec<DriverModel> = race_drivers(config, seed, n, None)
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
         if let Some(skill) = race.and_then(|r| r.skill) {
             for m in &mut models {
                 (m.braking_skill, m.cornering_skill) = (skill, skill);
@@ -2153,12 +2250,22 @@ impl RaceSession {
     pub fn penalties(&self)->&[PenaltyEvent] {self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(&[],|b|b.penalties())}
     /// Cumulative warnings not yet consumed by a three-warning addition.
     pub fn penalty_warnings(&self,car:usize)->Option<u8>{let c=self.incident_capture.as_ref()?;let b=c.book.as_ref()?;(car<self.cars()).then(||b.warnings(car))}
+    /// Determine result availability without sorting, allocating, or materializing rows.
+    pub fn official_status(&self)->OfficialStatus {
+        let capture=self.incident_capture.as_ref();
+        let book=capture.and_then(|c|c.book.as_ref());
+        match book {
+            None=>OfficialStatus::Disabled,
+            Some(_) if self.results.started && capture.is_some_and(|c|c.failure.is_none()&&c.log.pending_contact_count()==0)
+                && (0..self.cars()).all(|i|self.results.seen[i]||self.physical_dnf_reason(i)!=DNF_NONE)=>OfficialStatus::Final,
+            _=>OfficialStatus::Pending
+        }
+    }
     /// The separate official classification. Before completion rows are provisional and retain raw order.
     pub fn official_classification(&self)->OfficialClassification {
         let capture=self.incident_capture.as_ref();let book=capture.and_then(|c|c.book.as_ref());
         let original=self.classification();
-        let all_final=original.iter().all(|&i|self.results.seen[i]||self.physical_dnf_reason(i)!=DNF_NONE);
-        let status=match book{None=>OfficialStatus::Disabled,Some(_) if all_final && self.results.started && capture.is_some_and(|c|c.failure.is_none()&&c.log.pending_contact_count()==0)=>OfficialStatus::Final,_=>OfficialStatus::Pending};
+        let status=self.official_status();
         let mut rows:Vec<_>=original.into_iter().enumerate().map(|(rank,car)| {
             let result=self.results.order[car]; let seconds=book.map_or(0,|b|b.seconds(car));
             OfficialRow{car,original_position:rank as u32+1,position:rank as u32+1,laps:result.map_or(self.world.vehicles()[car].laps_completed,|f|f.laps),
@@ -2166,6 +2273,33 @@ impl RaceSession {
         }).collect();
         if status==OfficialStatus::Final {stewards::sort_official(&mut rows);}
         OfficialClassification{status,rows}
+    }
+    /// Same official rows as the allocating API, using only caller-owned buffers.
+    /// Stability of the live/retired partition and results.compare ties is preserved.
+    pub fn official_classification_into(&self, ids:&mut [VehicleId], rows:&mut [OfficialRow])->Option<OfficialStatus>{
+        let n=self.cars();
+        let ids=ids.get_mut(..n)?;let rows=rows.get_mut(..n)?;
+        if !self.world.standings_slice(ids){return None;}
+        // Stable insertion sort (small fixed grid): retired last, then the result ordering.
+        for i in 1..n {
+            let mut j=i;
+            while j>0 && self.rc.is_retired(ids[j-1].0) && !self.rc.is_retired(ids[j].0) {ids.swap(j-1,j);j-=1;}
+        }
+        if self.results.started {
+            for i in 1..n {
+                let mut j=i;
+                while j>0 && self.results.compare(ids[j-1].0,ids[j].0).is_gt(){ids.swap(j-1,j);j-=1;}
+            }
+        }
+        let book=self.incident_capture.as_ref().and_then(|c|c.book.as_ref());
+        for (rank,id) in ids.iter().enumerate(){
+            let car=id.0;let result=self.results.order[car];
+            rows[rank]=OfficialRow{car,original_position:rank as u32+1,position:rank as u32+1,laps:result.map_or(self.world.vehicles()[car].laps_completed,|f|f.laps),
+                checker_tick:result.map(|f|f.tick),within_tick:result.map(|f|f.within_tick),penalty_seconds:book.map_or(0,|b|b.seconds(car)),remaining_warnings:book.map_or(0,|b|b.warnings(car))};
+        }
+        let status=self.official_status();
+        if status==OfficialStatus::Final {stewards::sort_official(rows);}
+        Some(status)
     }
     /// Whether stewards are enabled for this session.
     pub fn stewards_enabled(&self)->bool{self.incident_capture.as_ref().is_some_and(|c|c.book.is_some())}
@@ -2687,6 +2821,31 @@ impl RaceSession {
     /// The World (read-only).
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Real-race tactical counterfactual, available only in the diagnostic build.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn replace_battle_traits_for_tests(&mut self, id: usize, traits: [f64; 5]) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .replace_battle_traits_for_tests(traits);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn set_battle_policy_for_tests(&mut self, id: usize, on: bool) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .set_persona_battle(on);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn capture_battle_contacts_for_tests(&mut self) {
+        self.world.capture_battle_contacts_for_tests();
     }
 
     /// Test hook: only some parts of racecraft v2 (`World::set_racecraft_parts`).
@@ -3570,9 +3729,61 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod persona_tests;
 /// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
 mod pit_timing_tests;
+
+/// Personas off must stay what it was: these values were recorded before `Pb2Config::personas`
+/// existed (ADR-0019).
+#[cfg(test)]
+mod abilities_pin_tests {
+    use super::*;
+
+    fn fnv(models: &[DriverModel]) -> u64 {
+        let bits = models.iter().flat_map(|m| {
+            [
+                m.pace,
+                m.braking_skill,
+                m.cornering_skill,
+                m.racecraft,
+                m.aggression,
+                m.consistency,
+                m.overtaking_skill,
+                m.defending_skill,
+                m.wet_skill,
+                m.tyre_management,
+                m.risk_tolerance,
+                m.reaction_time,
+                m.spatial_awareness,
+                m.error_rate,
+            ]
+        });
+        bits.flat_map(|v| v.to_bits().to_le_bytes())
+            .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    #[test]
+    fn the_fixed_abilities_and_their_seeded_order_are_unchanged() {
+        let got = [
+            fnv(&abilities()),
+            fnv(&seeded_field(&Rng::from_seed(7), abilities())),
+            fnv(&seeded_field(&Rng::from_seed(1_812_594_824), abilities())),
+        ];
+        assert_eq!(
+            got,
+            [
+                0xd9ab_ffe8_4fff_b403,
+                0xf963_3457_8166_376a,
+                0xa524_0214_95ef_feae
+            ],
+            "{got:#x?}"
+        );
+    }
+}
 
 #[cfg(feature = "snapshot-tools")]
 mod checkpoint_schema;

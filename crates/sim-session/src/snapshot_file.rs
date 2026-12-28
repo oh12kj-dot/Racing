@@ -10,7 +10,8 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"RACESNAP";
 const VERSION: u32 = 2;
-const BODY_SCHEMA: u32 = 1;
+// Schema 2 adds the required persona roster identity and per-driver battle policy.
+const BODY_SCHEMA: u32 = 2;
 const MAX_INFO: usize = 256 * 1024;
 const MAX_BODY: usize = 128 * 1024 * 1024;
 

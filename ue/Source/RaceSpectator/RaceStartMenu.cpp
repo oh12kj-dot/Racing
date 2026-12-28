@@ -363,7 +363,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 FString SRaceStartMenu::WarningText() const
 {
     if (Reason) return ReasonText;
-    if (bConfirmRestart) return TEXT("The series under way has other cars. Press again to erase its points and start a new one.");
+    if (bConfirmRestart) return TEXT("The series under way has other cars. Press again to keep its points aside and start a new one.");
     return Actions.Notice ? Actions.Notice() : FString();
 }
 
@@ -438,7 +438,7 @@ FReply SRaceStartMenu::StartSelected()
     {
         // Points only add up over the same cars, so this start ends the series under way: it takes a second press.
         if (!bConfirmRestart) { bConfirmRestart = true; return FReply::Handled(); }
-        Actions.NewSeries();
+        // BeginSeriesRace preserves the old results before starting the incompatible race.
     }
     Actions.Start();
     return FReply::Handled();

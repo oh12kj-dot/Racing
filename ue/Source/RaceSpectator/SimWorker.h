@@ -5,12 +5,42 @@
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Runnable.h"
+#include "HAL/PlatformProcess.h"
 #include "SimRecording.h"
 #include "FieldFinish.h"
+#include "RacePersonaPolicy.h"
 #include <atomic>
 #include <string>
 
 class FRunnableThread;
+
+/** Optional ABI-8 personality exports. Resolve the whole group before choosing the simulation mode. */
+struct FSimPersonaApi
+{
+    decltype(&sim_persona_count) Count = nullptr;
+    decltype(&sim_persona_lineup) Lineup = nullptr;
+    decltype(&sim_persona_lineup_from_setup) LineupFromSetup = nullptr;
+    decltype(&sim_race_create_with_personas) Create = nullptr;
+    decltype(&sim_race_create_from_setup_with_personas) CreateFromSetup = nullptr;
+
+    static FSimPersonaApi Resolve(void* Handle)
+    {
+        if (!Handle || sim_ffi_abi_version() != SIM_FFI_ABI_VERSION) { return {}; }
+        static const FSimPersonaApi Api = {
+            reinterpret_cast<decltype(Count)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_count"))),
+            reinterpret_cast<decltype(Lineup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_lineup"))),
+            reinterpret_cast<decltype(LineupFromSetup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_lineup_from_setup"))),
+            reinterpret_cast<decltype(Create)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_race_create_with_personas"))),
+            reinterpret_cast<decltype(CreateFromSetup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_race_create_from_setup_with_personas")))
+        };
+        return Api;
+    }
+    bool Ready() const
+    {
+        return Count && RacePersonaPolicy::Available(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION,
+            Count != nullptr, Lineup != nullptr, LineupFromSetup != nullptr, Create != nullptr, CreateFromSetup != nullptr);
+    }
+};
 
 /** Race inputs, copied into the worker so it owns everything it touches. */
 struct FSimRaceInputs
@@ -25,6 +55,10 @@ struct FSimRaceInputs
 	bool bFromSetup = false;
 	SimRaceSetupV2 Chosen{};
 	SimRaceConditions Conditions{};
+	// Driver personalities: the drawn people drive with their own abilities (-SimAppPersona).
+	bool bPersona = false;
+	FSimPersonaApi PersonaApi;
+	uint64 RosterSeed = 0;
 	bool bWet = false;
 	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;

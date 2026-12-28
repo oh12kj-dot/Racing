@@ -302,7 +302,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                         ]
                         + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
                         [
-                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor)
+                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor).Justification(ETextJustify::Center)
                             .Text_Lambda([M=Model]() { return FText::FromString(M->PipLabel); })
                         ]
                     ]

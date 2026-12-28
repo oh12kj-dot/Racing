@@ -390,6 +390,38 @@ mod tests {
     }
 
     #[test]
+    fn persona_wire_roundtrip_keeps_effective_policy_and_roster() {
+        let mut race = RaceSession::new_with_config(
+            include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+            include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+            0x6C0A_0051,
+            StrategyArm::All,
+            &Pb2Config {
+                personas: Some(31),
+                ..Pb2Config::app_gt3(true, 5).with_desktop_pits()
+            },
+        )
+        .unwrap();
+        race.step(180);
+        let bytes = race.save_state().unwrap().canonical_bytes().unwrap();
+        let decoded = SessionState::from_canonical_bytes(&bytes).unwrap();
+        assert_eq!(decoded.canonical_bytes().unwrap(), bytes);
+        let mut restored = RaceSession::resume(&race.resume_inputs().unwrap(), &decoded).unwrap();
+        assert!((0..restored.cars()).all(|i| restored
+            .world()
+            .driver(sim_core::VehicleId(i))
+            .unwrap()
+            .persona_battle_enabled()));
+        race.step(12);
+        restored.step(12);
+        assert_eq!(
+            race.save_state().unwrap().canonical_bytes().unwrap(),
+            restored.save_state().unwrap().canonical_bytes().unwrap()
+        );
+    }
+
+    #[test]
     fn codec_roundtrip_can_resume_a_warm_gt3_race() {
         let mut race = RaceSession::new_with_config(
             include_str!("../../../assets/tracks/aoyama_ring.track.json"),

@@ -174,7 +174,11 @@ void FRacePipWindow::UpdatePipPicture(int32 Subject)
 	{
 		Host.Screen.HudModel->bPipVisible = true;
 		Host.Screen.HudModel->PipTarget = Target;
-		Host.Screen.HudModel->PipLabel = BattlePip.Label();
+		{
+			// The battle window has a second line for the type of the driver it follows.
+			const FString Type = RaceRoster::PersonaName(BattlePip.ShownCar(), Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese), true);
+			Host.Screen.HudModel->PipLabel = BattlePip.Label() + (Type.IsEmpty() ? FString() : TEXT("\n") + Type);
+		}
 		return;
 	}
 	const bool bShow = Host.Screen.bShowRaceHud && bPipEnabled && !Host.Screen.SettingsPanel && PipCamActor.IsValid() && PipCapture.IsValid()

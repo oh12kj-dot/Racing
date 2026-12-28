@@ -572,7 +572,7 @@ pub(crate) fn sort_official(rows: &mut [OfficialRow]) {
             },
         )
     };
-    rows.sort_by(|a, b| match (a.checker_tick, b.checker_tick) {
+    rows.sort_unstable_by(|a, b| match (a.checker_tick, b.checker_tick) {
         (Some(_), Some(_)) => {
             let (x, xf) = adjusted(a);
             let (y, yf) = adjusted(b);

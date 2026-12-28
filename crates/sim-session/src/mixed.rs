@@ -6,12 +6,13 @@
 
 use crate::race_setup::{resolve_class, Lineup, PitChoice, RaceClass, RaceSetup, Reason, Resolved};
 use crate::{
-    abilities, mandatory_window, race_config, race_rules, race_setup, road_specs, seeded_field,
-    team_pit, CheckerResults, Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError,
-    StageCWiring, StrategyArm, StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS,
-    REAL_GRID_POSITION_M,
+    mandatory_window, race_config, race_drivers, race_rules, race_setup, road_specs, team_pit,
+    CheckerResults, Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError, StageCWiring,
+    StrategyArm, StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
 };
-use sim_core::{BlueFlagSignal, ConsumablesConfig, PitLaneDef, RacingLine, VehicleId, World};
+use sim_core::{
+    BlueFlagSignal, ConsumablesConfig, DriverModel, PitLaneDef, RacingLine, VehicleId, World,
+};
 use sim_math::Rng;
 use sim_race::{GridSpec, PitPlan, RaceControl, RaceState, StrategyAi, StrategyConfig};
 use sim_track::surface::SurfaceCondition;
@@ -325,23 +326,11 @@ impl RaceSession {
         };
         let (beside_line, straight) = (slots(false)?, slots(true)?);
 
-        let mut models = abilities();
-        models.truncate(n);
         let race_rng = Rng::from_seed(seed);
-        let mut models = share_drivers(&seeded_field(&race_rng, models), race.parts[0].cars.end);
-        for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
-            let models = &mut models[p.cars.clone()];
-            // As in the road race: the grid is set by car pace, and nobody drives at the limit.
-            let mut seating = race_rng.derive("road_seats");
-            for i in (1..models.len()).rev() {
-                models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
-            }
-            for driver in models {
-                driver.aggression *= 0.80;
-                driver.risk_tolerance *= 0.75;
-                driver.error_rate *= 0.30;
-            }
-        }
+        let models: Vec<DriverModel> = race_drivers(config, seed, n, Some(race))
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
 
         for (k, p) in race.parts.iter().enumerate() {
             let own = consumables(p.class, rain);

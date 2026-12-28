@@ -67,6 +67,8 @@ SIMAPP_SWITCH(bNoInstantReplay, "SimAppNoInstantReplay", Product, "2026-12-12", 
 SIMAPP_SWITCH(bNoPip, "SimAppNoPip", Product, "2026-12-13", "", "子画面（バトル・ピット）を切る")
 SIMAPP_SWITCH(bNoRaceAudio, "SimAppNoRaceAudio", Product, "2026-12-12", "", "レース音を全部切る")
 SIMAPP_SWITCH(bNoRearView, "SimAppNoRearView", Product, "2026-12-12", "", "運転席のバックミラー映像を切る")
+SIMAPP_SWITCH(bPersona, "SimAppPersona", Product, "2026-12-28", "", "ドライバーの個性を走りに入れて、型の名前を出す")
+SIMAPP_SWITCH(bNoPersona, "SimAppNoPersona", Off, "2026-12-28", "", "個性の型の名前を出さない（走りは変えない）")
 SIMAPP_SWITCH(bNoRoster, "SimAppNoRoster", Product, "2026-12-13", "", "選手名を使わず車番だけにする")
 SIMAPP_SWITCH(bNoSurround51, "SimAppNoSurround51", Product, "2026-12-13", "", "5.1ch を切る（Surround51 より優先）")
 SIMAPP_SWITCH(bNoVenueWalls, "SimAppNoVenueWalls", Product, "2026-12-23", "", "会場（壁・退避路・景色・開始メニュー）を無しにする")

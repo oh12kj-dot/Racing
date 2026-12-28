@@ -362,3 +362,69 @@ fn mixed_resume_checks_prestart_class_rules() {
     let resumed = RaceSession::resume(&expected.resume_inputs().unwrap(), &saved).unwrap();
     Continuations::default().assert_same(&source, &resumed);
 }
+
+#[test]
+fn personality_policy_and_roster_are_exact_resume_identity() {
+    use sim_session::{
+        mixed::MixPair,
+        race_setup::{resolve, RaceClass, RaceSetup},
+    };
+    let config = Pb2Config {
+        personas: Some(31),
+        ..Pb2Config::app_gt3(true, 5).with_desktop_pits()
+    };
+    let mut source = build(config);
+    source.step(180);
+    let saved = source.save_state().unwrap();
+    let assert_policy = |r: &RaceSession, on| {
+        assert!((0..r.cars()).all(|i| r
+            .world()
+            .driver(sim_core::VehicleId(i))
+            .unwrap()
+            .persona_battle_enabled()
+            == on));
+    };
+    assert_policy(&source, true);
+    for personas in [None, Some(32)] {
+        let other = build(Pb2Config { personas, ..config });
+        assert!(
+            matches!(RaceSession::resume(&other.resume_inputs().unwrap(), &saved),
+            Err(SnapshotError::IncompatibleInputs(fields)) if fields.contains(&"requested settings") && fields.contains(&"effective settings"))
+        );
+    }
+    let matching = build(config);
+    let resumed = RaceSession::resume(&matching.resume_inputs().unwrap(), &saved).unwrap();
+    assert_policy(&resumed, true);
+    Continuations::default().assert_same(&source, &resumed);
+    verify(&mut source, 12);
+
+    let mut mixed = resolve(
+        &RaceSetup {
+            class: RaceClass::Mixed,
+            mix: MixPair::FormulaGt3,
+            ..RaceSetup::default()
+        },
+        SEED,
+    )
+    .unwrap();
+    mixed.config.personas = Some(31);
+    let mut race = RaceSession::new_from_resolved(TRACK, FORMULA, PIT, SEED, &mixed).unwrap();
+    race.step(180);
+    let mixed_saved = race.save_state().unwrap();
+    assert_policy(&race, true);
+    let mut other = mixed.clone();
+    other.config.personas = Some(32);
+    let wrong = RaceSession::new_from_resolved(TRACK, FORMULA, PIT, SEED, &other).unwrap();
+    assert!(
+        matches!(RaceSession::resume(&wrong.resume_inputs().unwrap(), &mixed_saved),
+        Err(SnapshotError::IncompatibleInputs(fields)) if fields.contains(&"requested settings") && fields.contains(&"resolved field"))
+    );
+    let resumed = RaceSession::resume(&race.resume_inputs().unwrap(), &mixed_saved).unwrap();
+    assert_policy(&resumed, true);
+    verify(&mut race, 12);
+
+    let off = build(Pb2Config::app_road_laps(5));
+    let resumed =
+        RaceSession::resume(&off.resume_inputs().unwrap(), &off.save_state().unwrap()).unwrap();
+    assert_policy(&resumed, false);
+}
