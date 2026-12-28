@@ -1401,6 +1401,7 @@ pub enum IncidentCaptureError {
     StewardsNeedLog,
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct IncidentCapture {
     log: incidents::IncidentLog,
     contacts: Vec<incidents::ContactSample>,
@@ -2236,6 +2237,10 @@ impl RaceSession {
             }
         } else {
             self.incident_capture = Some(IncidentCapture::new(&self.world, stewards)?);
+        }
+        #[cfg(feature = "snapshot-tools")]
+        if let Some(inputs) = &mut self.snapshot_inputs {
+            inputs.set_incident_mode(true, stewards);
         }
         Ok(())
     }

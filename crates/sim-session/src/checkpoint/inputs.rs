@@ -17,6 +17,7 @@ pub struct ResumeInputs {
     initial_retirements: Vec<(usize, u64)>,
     initial_racecraft_parts: Option<u32>,
     initial_class_rules: (bool, bool),
+    initial_incident_mode: (bool, bool),
     pub(super) pool: Option<(usize, u32)>,
 }
 
@@ -63,6 +64,7 @@ impl ResumeInputs {
             initial_retirements: Vec::new(),
             initial_racecraft_parts: None,
             initial_class_rules: class_rules_bits(ClassRules::default()),
+            initial_incident_mode: (effective.0.incident_log, effective.0.stewards),
             pool: None,
         }
     }
@@ -85,6 +87,14 @@ impl ResumeInputs {
 
     pub(crate) fn set_class_rules(&mut self, rules: ClassRules) {
         self.initial_class_rules = class_rules_bits(rules);
+    }
+
+    pub(crate) fn set_incident_mode(&mut self, capture: bool, stewards: bool) {
+        self.initial_incident_mode = (capture, stewards);
+    }
+
+    pub(crate) fn incident_mode(&self) -> (bool, bool) {
+        self.initial_incident_mode
     }
 
     pub(super) fn differences(&self, actual: &Self) -> Vec<&'static str> {
@@ -113,6 +123,10 @@ impl ResumeInputs {
                 "initial class rules",
                 self.initial_class_rules == actual.initial_class_rules,
             ),
+            (
+                "initial incident/stewards mode",
+                self.initial_incident_mode == actual.initial_incident_mode,
+            ),
             ("step pool", self.pool == actual.pool),
         ]
         .into_iter()
@@ -135,4 +149,5 @@ sim_snapshot::state_record!(ResumeInputs {
     11 => initial_racecraft_parts,
     12 => pool,
     13 => initial_class_rules,
+    14 => initial_incident_mode,
 });

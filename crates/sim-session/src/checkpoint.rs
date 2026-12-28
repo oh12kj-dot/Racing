@@ -105,6 +105,7 @@ impl SessionState {
             }
         }
         race.world.snapshot_validate_structure()?;
+        race.snapshot_validate_incident_structure()?;
         race.rc.snapshot_validate_structure(n, tick)?;
         race.wiring.timing.snapshot_validate_structure(
             n,
@@ -167,6 +168,9 @@ impl SessionState {
             return Err(sim_snapshot::Error::InvalidText);
         }
         input.finish()?;
+        state
+            .snapshot_validate_incident_structure()
+            .map_err(|_| sim_snapshot::Error::InvalidText)?;
         Ok(Self {
             state,
             pool_settings,
@@ -176,8 +180,8 @@ impl SessionState {
 /// A race cannot be captured in the requested snapshot mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SnapshotError {
-    /// Incident/steward history cannot yet be restored without losing evidence.
-    IncidentCaptureActive,
+    /// A failed, partially advanced or inconsistent incident capture is not a safe boundary.
+    IncidentCaptureIncomplete,
     /// The race has been configured for a human driver.
     PlayerActive,
     /// The pool relies on a worker spawner that is unavailable in a snapshot.
@@ -191,7 +195,7 @@ pub enum SnapshotError {
 impl fmt::Display for SnapshotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IncidentCaptureActive => f.write_str("incident capture/stewards checkpoints are unsupported until full history codec is available"),
+            Self::IncidentCaptureIncomplete => f.write_str("incident capture/stewards checkpoint is not a completed successful observation boundary"),
             Self::PlayerActive => f.write_str("player sessions are outside the snapshot contract"),
             Self::CustomStepPool => {
                 f.write_str("the step pool cannot be recreated from native worker settings")
@@ -216,8 +220,8 @@ impl RaceSession {
 
     /// Capture the construction identity expected when resuming this race.
     pub fn resume_inputs(&self) -> Result<ResumeInputs, SnapshotError> {
-        if self.incident_capture.is_some() {
-            return Err(SnapshotError::IncidentCaptureActive);
+        if !self.incident_snapshot_ready() {
+            return Err(SnapshotError::IncidentCaptureIncomplete);
         }
         let mut inputs = self
             .snapshot_inputs
@@ -237,8 +241,8 @@ impl RaceSession {
 
     /// Capture a race at tick zero or after a completed simulation step.
     pub fn save_state(&self) -> Result<SessionState, SnapshotError> {
-        if self.incident_capture.is_some() {
-            return Err(SnapshotError::IncidentCaptureActive);
+        if !self.incident_snapshot_ready() {
+            return Err(SnapshotError::IncidentCaptureIncomplete);
         }
         if self.player.is_some() {
             return Err(SnapshotError::PlayerActive);
@@ -270,7 +274,7 @@ impl RaceSession {
 
     /// Encode the current continuation into a caller-owned comparison buffer.
     pub fn write_continuation(&self, bytes: &mut Vec<u8>) -> Result<(), sim_snapshot::Error> {
-        if self.incident_capture.is_some() {
+        if !self.incident_snapshot_ready() {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -291,7 +295,7 @@ impl RaceSession {
         &self,
         bytes: &mut Vec<u8>,
     ) -> Result<Vec<sim_snapshot::FrozenBinding>, sim_snapshot::Error> {
-        if self.incident_capture.is_some() {
+        if !self.incident_snapshot_ready() {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -335,7 +339,7 @@ impl RaceSession {
             incident_flags,
             spectator_stall_review,
             player: _,
-            incident_capture: _,
+            incident_capture,
             snapshot_carry_over,
             snapshot_inputs,
         } = self;
@@ -369,7 +373,7 @@ impl RaceSession {
             incident_flags: *incident_flags,
             spectator_stall_review: *spectator_stall_review,
             player: None,
-            incident_capture: None,
+            incident_capture: incident_capture.clone(),
             snapshot_carry_over: *snapshot_carry_over,
             snapshot_inputs: snapshot_inputs.clone(),
         }
@@ -382,31 +386,147 @@ mod tests {
     use crate::{Pb2Config, StrategyArm};
 
     #[test]
-    fn incident_history_is_explicitly_rejected_not_discarded() {
-        let mut race = RaceSession::new_with_config(
-            include_str!("../../../assets/tracks/aoyama_ring.track.json"),
-            include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
-            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
-            42,
-            StrategyArm::All,
-            &Pb2Config::default(),
-        )
-        .unwrap();
+    fn incident_snapshot_modes_and_incomplete_capture() {
+        let make = || {
+            RaceSession::new_with_config(
+                include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+                include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+                include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+                42,
+                StrategyArm::All,
+                &Pb2Config::default(),
+            )
+            .unwrap()
+        };
+        let mut race = make();
+        let off = race.resume_inputs().unwrap();
         assert!(race.save_state().is_ok());
         race.enable_contact_observation().unwrap();
+        assert!(race
+            .resume_inputs()
+            .unwrap()
+            .differences(&off)
+            .contains(&"initial incident/stewards mode"));
+        let saved = race.save_state().unwrap();
+        assert!(matches!(
+            RaceSession::resume(&off, &saved),
+            Err(SnapshotError::IncompatibleInputs(_))
+        ));
+        let mut other = make();
+        other.enable_incident_logging(true).unwrap();
+        assert!(matches!(
+            RaceSession::resume(&other.resume_inputs().unwrap(), &saved),
+            Err(SnapshotError::IncompatibleInputs(_))
+        ));
+        let restored = RaceSession::resume(&race.resume_inputs().unwrap(), &saved).unwrap();
+        assert!(!restored.stewards_enabled());
+        assert_eq!(restored.contact_observation_status(), Ok(()));
+        // Failure is not a completed observation boundary, even if no tick advanced.
+        race.incident_capture.as_mut().unwrap().failure =
+            Some(crate::IncidentCaptureError::InvalidEvidence);
         assert!(matches!(
             race.save_state(),
-            Err(SnapshotError::IncidentCaptureActive)
-        ));
-        assert!(matches!(
-            race.resume_inputs(),
-            Err(SnapshotError::IncidentCaptureActive)
+            Err(SnapshotError::IncidentCaptureIncomplete)
         ));
         let mut bytes = vec![42];
         assert!(race.write_continuation(&mut bytes).is_err());
         assert_eq!(bytes, vec![42]);
         assert!(race.write_proof_continuation(&mut bytes).is_err());
         assert_eq!(bytes, vec![42]);
+    }
+
+    #[test]
+    fn incident_snapshot_rejects_future_history_and_wrong_cursor() {
+        let mut race = RaceSession::new_with_config(
+            include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+            include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+            42,
+            StrategyArm::All,
+            &Pb2Config {
+                incident_log: true,
+                stewards: true,
+                ..Pb2Config::default()
+            },
+        )
+        .unwrap();
+        race.try_step_with_contact_observation(3).unwrap();
+        let saved = race.save_state().unwrap();
+        let bytes = saved.canonical_bytes().unwrap();
+        let decoded = SessionState::from_canonical_bytes(&bytes).unwrap();
+        assert_eq!(decoded.canonical_bytes().unwrap(), bytes);
+        for corrupt in [0, 1] {
+            let mut bad = SessionState::from_canonical_bytes(&bytes).unwrap();
+            let cap = bad.state.incident_capture.as_mut().unwrap();
+            if corrupt == 0 {
+                cap.log.snapshot_corrupt_future_for_test();
+            } else {
+                cap.book
+                    .as_mut()
+                    .unwrap()
+                    .snapshot_corrupt_cursor_for_test();
+            }
+            let raw = bad.canonical_bytes().unwrap();
+            assert!(SessionState::from_canonical_bytes(&raw).is_err());
+        }
+    }
+
+    #[test]
+    fn incident_snapshot_official_result_boundary_fixture() {
+        // Explicit checker-result fixture, not a claim of a full real race.
+        let mut race = RaceSession::new_with_config(
+            include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+            include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+            42,
+            StrategyArm::All,
+            &Pb2Config {
+                incident_log: true,
+                stewards: true,
+                ..Pb2Config::app_gt3(true, 5).with_desktop_pits()
+            },
+        )
+        .unwrap();
+        race.try_step_with_contact_observation(3).unwrap();
+        assert_eq!(race.pending_contact_count(), 0);
+        let n = race.cars();
+        let finish = super::super::CheckerFinish {
+            laps: race.results.distance,
+            tick: race.sim_tick(),
+            within_tick: 0.5,
+        };
+        let mut rows = [None; super::super::CARS];
+        rows[..n - 1].fill(Some(finish));
+        race.results.observe(rows, |_, _| true);
+        assert_eq!(race.official_status(), crate::OfficialStatus::Pending);
+        let saved = race.save_state().unwrap();
+        let raw = saved.canonical_bytes().unwrap();
+        let decoded = SessionState::from_canonical_bytes(&raw).unwrap();
+        let mut restored = RaceSession::resume(&race.resume_inputs().unwrap(), &decoded).unwrap();
+        assert_eq!(
+            race.official_classification(),
+            restored.official_classification()
+        );
+        rows.fill(None);
+        rows[n - 1] = Some(finish);
+        race.results.observe(rows, |_, _| true);
+        restored.results.observe(rows, |_, _| true);
+        assert_eq!(race.official_status(), crate::OfficialStatus::Final);
+        assert_eq!(
+            race.official_classification(),
+            restored.official_classification()
+        );
+        let final_bytes = race.save_state().unwrap().canonical_bytes().unwrap();
+        assert_eq!(
+            restored.save_state().unwrap().canonical_bytes().unwrap(),
+            final_bytes
+        );
+        let decoded = SessionState::from_canonical_bytes(&final_bytes).unwrap();
+        let final_restored = RaceSession::resume(&race.resume_inputs().unwrap(), &decoded).unwrap();
+        assert_eq!(
+            final_restored.official_classification(),
+            race.official_classification()
+        );
     }
 
     #[test]
@@ -468,5 +588,94 @@ mod tests {
                 race.sim_tick(),
             );
         }
+    }
+}
+
+impl RaceSession {
+    // Cheap admission check; no history scan on each proof tick. Failed
+    // captures are not valid completed simulation boundaries.
+    fn incident_snapshot_ready(&self) -> bool {
+        let mode = (self.incident_capture.is_some(), self.stewards_enabled());
+        if self
+            .snapshot_inputs
+            .as_ref()
+            .is_some_and(|x| x.incident_mode() != mode)
+        {
+            return false;
+        }
+        match &self.incident_capture {
+            None => !self.world.snapshot_contact_capture_present(),
+            Some(c) => {
+                c.failure.is_none()
+                    && if self.sim_tick() == 0 {
+                        !self.world.snapshot_contact_capture_present()
+                    } else {
+                        self.world.snapshot_contact_capture_completed()
+                    }
+                    && c.log.snapshot_boundary(self.cars(), self.sim_tick())
+            }
+        }
+    }
+
+    fn snapshot_validate_incident_structure(&self) -> Result<(), &'static str> {
+        if !self.incident_snapshot_ready() {
+            return Err("incident capture incomplete or configuration differs");
+        }
+        let Some(c) = &self.incident_capture else {
+            return Ok(());
+        };
+        let n = self.cars();
+        let tick = self.sim_tick();
+        self.world.snapshot_validate_contact_capture()?;
+        c.log
+            .snapshot_validate(n, tick, self.world.track().length())?;
+        if c.first_corner.len() != n
+            || c.first_corner.iter().any(|f| !f.snapshot_valid())
+            || c.vehicles.len() != if tick == 0 { 0 } else { n }
+            || c.ranks.len() != c.vehicles.len()
+            || c.ranks.iter().any(|id| id.0 >= n)
+            || c.ranks
+                .iter()
+                .enumerate()
+                .any(|(i, id)| c.ranks[..i].contains(id))
+            || !c.log.snapshot_latest_batch(&c.contacts, &c.vehicles)
+        {
+            return Err("incident capture last batch or car references");
+        }
+        // The world and session records come from the same last four solver
+        // substeps. Cross-check their complete evidence mapping, not a peak.
+        let mut last = self
+            .world
+            .last_contact_substeps()
+            .iter()
+            .map(|item| {
+                let p = item.pair;
+                crate::incidents::ContactSample {
+                    a: p.a,
+                    b: p.b,
+                    substep: item.substep,
+                    force_n: p.force_n,
+                    closing_mps: p.closing_mps,
+                    depth_m: p.depth_m,
+                    point: [p.point.x, p.point.y, p.point.z],
+                    normal: [p.normal.x, p.normal.y, p.normal.z],
+                    force_a: [p.wrench_a.force.x, p.wrench_a.force.y, p.wrench_a.force.z],
+                    force_b: [p.wrench_b.force.x, p.wrench_b.force.y, p.wrench_b.force.z],
+                    local_x_a: p.local_x_a,
+                    local_x_b: p.local_x_b,
+                    length_a: p.length_a,
+                    length_b: p.length_b,
+                    signed_delta_s: p.signed_delta_s,
+                }
+            })
+            .collect::<Vec<_>>();
+        last.sort_unstable_by_key(|s| (s.a, s.b, s.substep));
+        if last != c.contacts {
+            return Err("incident world/session contact batch mismatch");
+        }
+        if let Some(book) = &c.book {
+            book.snapshot_validate(n, c.log.incident_views())?;
+        }
+        Ok(())
     }
 }

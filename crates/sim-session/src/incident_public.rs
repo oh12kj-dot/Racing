@@ -125,6 +125,7 @@ struct ContactTracker {
     closed: Option<ContactEpisode>,
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(super) struct Publication {
     n: usize,
     pair_slots: Vec<Option<ContactTracker>>,
@@ -413,3 +414,9 @@ impl Publication {
 fn continue_streak(target: &mut VehicleTracker, value: VehicleTracker) {
     *target = value;
 }
+
+#[cfg(feature = "snapshot-tools")]
+#[path = "incident_public_checkpoint.rs"]
+mod checkpoint_schema;
+#[cfg(feature = "snapshot-tools")]
+pub(crate) use checkpoint_schema::PublicationCheckpointCodec;

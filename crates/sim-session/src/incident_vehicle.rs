@@ -453,3 +453,7 @@ mod tests {
         assert_eq!(evidence.observation.rank, None);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+#[path = "incident_vehicle_checkpoint.rs"]
+mod checkpoint_schema;

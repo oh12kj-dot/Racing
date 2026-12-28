@@ -466,3 +466,7 @@ mod tests {
         assert_eq!(braking(&rows, 0, 70), (None, Some(true)));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+#[path = "incident_history_checkpoint.rs"]
+mod checkpoint_schema;

@@ -27,10 +27,6 @@ impl World {
     /// Copy the state and construction data without copying execution workers.
     #[doc(hidden)]
     pub fn copy_for_snapshot(&self) -> Self {
-        assert!(
-            self.contact_capture.is_none(),
-            "contact capture is not snapshot-compatible"
-        );
         let Self {
             blue_flags,
             track,
@@ -112,7 +108,7 @@ impl World {
             tick,
             sim_tick,
             step_pool: _,
-            contact_capture: _,
+            contact_capture,
         } = self;
         Self {
             blue_flags: blue_flags.clone(),
@@ -137,7 +133,7 @@ impl World {
             wake_trail: *wake_trail,
             last_aero_wakes: last_aero_wakes.clone(),
             last_vehicle_contact: last_vehicle_contact.clone(),
-            contact_capture: None,
+            contact_capture: contact_capture.clone(),
             #[cfg(feature = "test-hooks")]
             battle_contact_samples: battle_contact_samples.clone(),
             contact_consequence: contact_consequence.clone(),

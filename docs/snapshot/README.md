@@ -44,3 +44,21 @@ wall-recoveryは実壁拘束をコース外で確認したrejoin開始3秒前か
 全比較tickの動的byte、構築binding、観測を照合、T/end本文も全byte照合し、
 比較計算時間を除いた開始からの走行時間とファイル読込・復元・区間走行時間を出す。
 `drive_review` と `collision_eval` の別exe読込は診断carry-overの扱いでゲート外。
+## 接触・ペナルティ記録を含めて再開（schema 3）
+
+ケース名の末尾に `-observed`（接触・事故の記録のみ）、または `-stewards`（記録＋審議・裁定）を付ける。例:
+
+```powershell
+target/release/examples/snapshot.exe save G5C-stewards --seed 42 --at tick:2400 --out target/incident.racesnap
+target/release/examples/snapshot.exe verify-file target/incident.racesnap --for 2
+```
+
+通常のケース名は引き続きOFF。ON/OFFと裁定有無は構築同一性に含め、保存時の
+観測済み全履歴・open/closed/completeのビュー・時刻/ID・審議と裁定帳簿を保持する。
+収録が失敗した未完了tickを正常な保存として扱わない。schema 2以前は旧実行ファイルを
+利用すること。新buildに古い保存を持ち込んでゲート合格としない。
+
+ファイル本体はOFFで既存128 MiB、明示ONの構築同一性でのみ256 MiBを上限とし、全車の長期時系列は型付き圧縮表現で
+全値・未知の区別・float bitsを保持する。長期レース全般の収録容量は保証しない。上限を超える場合は書込みを拒否し、
+過去履歴を削らない。長時間ONの場面検索では履歴全体の複製も大きくなるため、
+実tickが分かる場合は `save --at tick:N` を使い、不要な長区間の検証を行わない。

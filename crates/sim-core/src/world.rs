@@ -246,6 +246,7 @@ pub enum BlueFlagInputError {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct ContactCapture {
     scratch: Vec<crate::ContactPair>,
     samples: Vec<crate::ContactSubstep>,
@@ -2831,6 +2832,27 @@ mod observer_tests {
                         assert_eq!(a.to_bits(), b.to_bits());
                     }
                 }
+            }
+            #[cfg(feature = "snapshot-tools")]
+            {
+                assert!(on.snapshot_contact_capture_completed());
+                on.snapshot_validate_contact_capture().unwrap();
+                let mut incomplete = on.copy_for_snapshot();
+                let capture = incomplete.contact_capture.as_mut().unwrap();
+                capture.substep = 0;
+                capture.scratch.clear();
+                capture.samples.clear();
+                assert!(!incomplete.snapshot_contact_capture_completed());
+                assert!(incomplete.snapshot_validate_contact_capture().is_err());
+
+                let mut bad = on.copy_for_snapshot();
+                let capture = bad.contact_capture.as_mut().unwrap();
+                if let Some(p) = capture.scratch.first_mut() {
+                    p.force_n *= 1.01;
+                } else {
+                    capture.scratch.push(capture.samples[0].pair);
+                }
+                assert!(bad.snapshot_validate_contact_capture().is_err());
             }
         }
     }
