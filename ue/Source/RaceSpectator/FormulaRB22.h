@@ -120,6 +120,7 @@ namespace FormulaTeam
             B.PipeRoot=FVector(-152,0,55.5); B.Exhaust=FVector(-184.5,0,56.6);
             RB22Hulls(B); RB22Wings(B); RB22Parts(B); RB22Paint(B);
             B.NumberX=158; B.NumberInk=FColor(226,228,232,110);
+            B.Marks=MarkData::RB22; B.MarkCount=UE_ARRAY_COUNT(MarkData::RB22);
             return B;
         }();
         return Table;

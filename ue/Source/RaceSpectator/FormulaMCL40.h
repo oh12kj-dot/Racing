@@ -126,6 +126,7 @@ namespace FormulaTeam
             B.PipeRoot=FVector(-150,0,55.5); B.Exhaust=FVector(-182,0,53.6);
             MCL40Hulls(B); MCL40Wings(B); MCL40Parts(B); MCL40Paint(B);
             B.NumberX=158; B.NumberInk=FColor(20,22,28,110);
+            B.Marks=MarkData::MCL40; B.MarkCount=UE_ARRAY_COUNT(MarkData::MCL40);
             return B;
         }();
         return Table;

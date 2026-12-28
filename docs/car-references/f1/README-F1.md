@@ -96,6 +96,31 @@
 | Cadillac | h | 検証用 | [FIA F1 Austria 2026 Nr. 77 Bottas (1).jpg](<https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._77_Bottas_(1).jpg>) | 2026-06-26 オーストリアGP | 335 | 検証だけ | 分からない／開いている |
 | Cadillac | b1 | イギリスGP の写真 | [British Grand Prix 2026 Silverstone (55383877853).jpg](<https://commons.wikimedia.org/wiki/File:British_Grand_Prix_2026_Silverstone_(55383877853).jpg>) | 2026-07-03 イギリスGP | 210 | 見ただけ | —／— |
 
+## チームのロゴ（2026-12-29）
+
+KJ の指示（2026-12-28「ロゴはあなたが準備してください」）で、公開されている画像を集め、輪郭を車体の塗りとして入れた。輪郭は `ue/Source/RaceSpectator/FormulaMarks.h`、元の画像と出典の控えはリポジトリの外（`target/car-references/f1/logos/`）にある。`FormulaTeamBody.h` の `TeamMarks` を false にすると、全部外れる。
+
+| チーム | マーク | 付けた場所 | 元の画像 | 掲載元の表示 |
+|---|---|---|---|---|
+| McLaren | スピードマーク | ノーズの先の上 | [McLaren_Speedmark.svg](<https://commons.wikimedia.org/wiki/File:McLaren_Speedmark.svg>) | Public domain |
+| Mercedes | 星 | ノーズの先の上、ハローの中央 | [Mercedes-AMG_Petronas_F1_Team_logo_(2026).svg](<https://commons.wikimedia.org/wiki/File:Mercedes-AMG_Petronas_F1_Team_logo_(2026).svg>) | Public domain |
+| Mercedes | AMG の文字 | 車体の横（左右） | [AMG_logo.svg](<https://commons.wikimedia.org/wiki/File:AMG_logo.svg>) | Public domain |
+| Red Bull Racing | 牛 | ノーズの左右、エンジンカバーの左右 | [Red_Bull_Racing_Logo_2026.svg](<https://en.wikipedia.org/wiki/File:Red_Bull_Racing_Logo_2026.svg>) | **Fair use** |
+| Racing Bulls | 牛（上と同じ画像） | ノーズの左右、エンジンカバーの左右 | [Red_Bull_Racing_Logo_2026.svg](<https://en.wikipedia.org/wiki/File:Red_Bull_Racing_Logo_2026.svg>) | **Fair use** |
+| Ferrari | 盾と馬 | ノーズの左右、ノーズの先の上（黄色い札と馬） | [Scuderia_Ferrari_HP_logo_24.svg](<https://en.wikipedia.org/wiki/File:Scuderia_Ferrari_HP_logo_24.svg>) | **Fair use** |
+| Williams | W | ノーズの先の上 | [Atlassian_Williams_F1_Team_logo.svg](<https://commons.wikimedia.org/wiki/File:Atlassian_Williams_F1_Team_logo.svg>) | Public domain |
+| Aston Martin | ウイング | 車体の横（左右）、ノーズの先の上 | [Aston_Martin_Lagonda_brand_logo.svg](<https://en.wikipedia.org/wiki/File:Aston_Martin_Lagonda_brand_logo.svg>) | **Fair use** |
+| Haas | HAAS の文字 | ポッドの左右 | [Haas_Automation_Logo.png](<https://en.wikipedia.org/wiki/File:Haas_Automation_Logo.png>) | PD |
+| Haas | 丸い H | ノーズの先の上 | [TGR_Haas_F1_Team_Logo_(2026).svg](<https://commons.wikimedia.org/wiki/File:TGR_Haas_F1_Team_Logo_(2026).svg>) | Public domain |
+| Audi | 4つの輪 | エンジンカバーの左右、ノーズの先の上、リアのフラップ | [Audi-Logo_2016.svg](<https://commons.wikimedia.org/wiki/File:Audi-Logo_2016.svg>) | Public domain |
+| Alpine | A | エンジンカバーの後ろ（左右）、エアボックスの左右、ノーズの先の上 | [Alpine_F1_Team_Logo.svg](<https://commons.wikimedia.org/wiki/File:Alpine_F1_Team_Logo.svg>) | Public domain |
+| Cadillac | クレスト | エンジンカバーの左右、ノーズの先の上 | [Cadillac_logo_BW.svg](<https://en.wikipedia.org/wiki/File:Cadillac_logo_BW.svg>) | **Fair use** |
+| Cadillac | 筆記体 | ノーズの後ろの左右 | [Cadillac_Formula_1_Team_Logo_(2025).svg](<https://en.wikipedia.org/wiki/File:Cadillac_Formula_1_Team_Logo_(2025).svg>) | **Fair use** |
+
+- 「Public domain」は著作権についての掲載元の表示で、**商標はどれも各社のもの**。「Fair use」は英語版 Wikipedia が記事のために載せているだけで、使ってよいという意味ではない。配布するときは、どのチームも許諾を確かめる（11.3 節）。
+- 右側のマークは、左側の写真で測った位置からの推定。右側の写真は Williams の1枚しかない。
+- スポンサーのロゴと文字は付けていない。チーム名を兼ねる「Red Bull」「VISA」「GR」などの文字も付けていない。
+
 ## ゲーム内の F1 の車
 
 - Formula クラスは 24 台で、全車が同じ車体（AX-26、架空の単座車）。違うのは塗装の色（`FFormulaGrid::Bind` に渡す Paint）と、ノーズのゼッケンだけ。

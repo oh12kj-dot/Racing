@@ -33,7 +33,7 @@ def main():
     wear = read("DriverWear.h")
     start = wear.index("    inline FMesh ShellHelmet")
     wear = "namespace RaceDriver{ using SpectatorBody::FMesh;\n" + wear[start:wear.index("\n    }\n", start) + 7] + "}\n"
-    code = [body, wear] + [read(n) for n in ("FormulaAx26Body.h", "FormulaTeamBody.h", *(f"Formula{t.upper()}.h" for t in TEAMS))]
+    code = [body, wear] + [read(n) for n in ("FormulaAx26Body.h", "FormulaTeamBody.h", "FormulaMarks.h", *(f"Formula{t.upper()}.h" for t in TEAMS))]
     dumps = "".join(f'Dump(FormulaTeam::Chassis({table},nullptr,3),"tub_{team}"); ' for team, table in TEAMS.items())
     shim = Path(__file__).with_name("UeShim.h").as_posix()
     (out / "dump.cpp").write_text(f'#include "{shim}"\n#define OUT "{out.as_posix()}"\n' + "\n".join(code) + MAIN.replace("TEAMS", dumps), "utf-8")

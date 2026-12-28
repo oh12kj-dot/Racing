@@ -140,6 +140,7 @@ namespace FormulaTeam
             B.PipeRoot=FVector(-150,0,58.5); B.Exhaust=FVector(-189.5,0,59.6);
             AMR26Hulls(B); AMR26Wings(B); AMR26Parts(B); AMR26Paint(B);
             B.NumberX=165.6; B.NumberInk=FColor(206,220,0,110);
+            B.Marks=MarkData::AMR26; B.MarkCount=UE_ARRAY_COUNT(MarkData::AMR26);
             return B;
         }();
         return Table;

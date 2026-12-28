@@ -131,6 +131,7 @@ namespace FormulaTeam
             B.PipeRoot=FVector(-155,0,57); B.Exhaust=FVector(-184.9,0,58.1);
             FW48Hulls(B); FW48Wings(B); FW48Parts(B); FW48Paint(B);
             B.NumberX=165; B.NumberInk=FColor(226,228,232,110); B.PlateNumberZ=86.;
+            B.Marks=MarkData::FW48; B.MarkCount=UE_ARRAY_COUNT(MarkData::FW48);
             return B;
         }();
         return Table;

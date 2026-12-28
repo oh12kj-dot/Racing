@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cstdio>
-using int32=int32_t; using uint8=uint8_t; using uint32=uint32_t; using int64=int64_t;
+using int16=int16_t; using int32=int32_t; using uint8=uint8_t; using uint32=uint32_t; using int64=int64_t;
 #define TEXT(x) x
 #define PI 3.1415926535897932
 #define UE_ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))

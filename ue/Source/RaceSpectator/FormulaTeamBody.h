@@ -32,6 +32,12 @@ namespace FormulaTeam
     // A panel gap: a line seen from the side (X, Z).
     struct FGap { EPart Part; TArray<FVector2D> Line; };
 
+    // The team's own mark: outlines painted into the surface. View 0 is the side (X, Z), 1 above (X, Y), 2 the front (Y, Z).
+    // Side -1 is the left of the car, 1 the right, 0 both. Only and Except pick the paint it may cover (FinishCount: any).
+    struct FMark { uint32 Parts; int32 View, Side; FColor Ink; int32 Only, Except; const int16* At; const int16* Ends; int32 Loops; };
+
+    constexpr bool TeamMarks=true; // false builds every car without the makers' and teams' marks
+
     struct FTeamBody
     {
         FColor Finish[FinishCount];
@@ -62,6 +68,7 @@ namespace FormulaTeam
         TArray<FGap> Gaps;
         double NumberX; FColor NumberInk;
         FColor PlateInk=FormulaArt::White; double PlateNumberZ=81.; // the number on the rear wing plate
+        const FMark* Marks=nullptr; int32 MarkCount=0;
     };
 
     // Monotone cubic through (X, V); X rises or falls all the way.
@@ -253,6 +260,102 @@ namespace FormulaTeam
             });
         }
         M.I=Cutter.Out;
+    }
+
+    // Paints a mark. Works like Paint, for several outlines at once: a point inside an odd number of them is ink.
+    struct FMarkCutter
+    {
+        struct FEdge { FVector2D From,To; };
+        FCutter Cutter;
+        TArray<FEdge> Edges;
+        int32 View;
+
+        FVector2D Flat(int32 V) const { const FVector P=Cutter.M.P[V]; return View==0 ? FVector2D(P.X,P.Z) : View==1 ? FVector2D(P.X,P.Y) : FVector2D(P.Y,P.Z); }
+        bool Inside(FVector2D Q) const
+        {
+            bool bInside=false;
+            for(const FEdge& E:Edges) if((E.From.Y>Q.Y)!=(E.To.Y>Q.Y) && Q.X<E.From.X+(Q.Y-E.From.Y)*(E.To.X-E.From.X)/(E.To.Y-E.From.Y)) bInside=!bInside;
+            return bInside;
+        }
+        // Near holds the edges that may still cross the triangle, from index First on.
+        void Cut(int32 A,int32 B,int32 D,const TArray<int32>& Near,int32 First)
+        {
+            const FVector2D Q[3]={Flat(A),Flat(B),Flat(D)};
+            const auto Cross=[](FVector2D U,FVector2D V){ return U.X*V.Y-U.Y*V.X; };
+            const double Area=Cross(Q[1]-Q[0],Q[2]-Q[0]);
+            if(FMath::Abs(Area)>1.e-7) for(int32 N=First;N<Near.Num();++N)
+            {
+                const FVector2D E=Edges[Near[N]].From, G=Edges[Near[N]].To-E;
+                const double Size=FMath::Sqrt(G.X*G.X+G.Y*G.Y);
+                if(Size<1.e-6) continue;
+                double S[3];
+                for(int32 L=0;L<3;++L) S[L]=Cross(G,Q[L]-E)/Size;
+                if(FMath::Min(S[0],FMath::Min(S[1],S[2]))>-1.e-4 || FMath::Max(S[0],FMath::Max(S[1],S[2]))<1.e-4) continue;
+                double Low=0., High=1.;
+                for(int32 L=0;L<3;++L)
+                {
+                    const FVector2D W=Q[(L+1)%3]-Q[L];
+                    const double Way=Area>0. ? 1. : -1., At=Way*Cross(W,E-Q[L]), Rate=Way*Cross(W,G);
+                    if(FMath::Abs(Rate)<1.e-12) { if(At<0.) High=-1.; }
+                    else if(Rate>0.) Low=FMath::Max(Low,-At/Rate);
+                    else High=FMath::Min(High,-At/Rate);
+                }
+                if((High-Low)*Size<1.e-4) continue;
+                Cutter.Split(A,B,D,S[0],S[1],S[2],[&](int32 U,int32 V,int32 W,bool){ Cut(U,V,W,Near,N+1); });
+                return;
+            }
+            Cutter.Emit(A,B,D,Inside((Q[0]+Q[1]+Q[2])*(1./3.)));
+        }
+    };
+
+    inline void PaintMark(FMesh& M,int32 First,const FMark& Mark,const FColor* Finishes)
+    {
+        const auto Linear=[](FColor C){ FLinearColor L=FLinearColor::FromSRGBColor(C); L.A=C.A/255.f; return L; };
+        const TArray<FVector2D> None;
+        FMarkCutter Tool{{M,None,false,Linear(Mark.Ink)},{},Mark.View};
+        FVector2D Low(1.e30,1.e30), High(-1.e30,-1.e30);
+        for(int32 L=0,K=0;L<Mark.Loops;++L)
+        {
+            const int32 Start=K, End=Mark.Ends[L];
+            const auto Point=[&](int32 N){ return FVector2D(Mark.At[2*N]*.01,Mark.At[2*N+1]*.01); };
+            for(;K<End;++K)
+            {
+                const FVector2D Q=Point(K);
+                Tool.Edges.Add({Q,Point(K+1<End ? K+1 : Start)});
+                Low.X=FMath::Min(Low.X,Q.X); Low.Y=FMath::Min(Low.Y,Q.Y); High.X=FMath::Max(High.X,Q.X); High.Y=FMath::Max(High.Y,Q.Y);
+            }
+        }
+        const auto Same=[&](int32 V,int32 Finish)
+        {
+            const FLinearColor A=M.C[V], B=Linear(Finishes[Finish]);
+            return FMath::Abs(A.R-B.R)+FMath::Abs(A.G-B.G)+FMath::Abs(A.B-B.B)+FMath::Abs(A.A-B.A)<1.e-4;
+        };
+        for(int32 K=0;K<First;++K) Tool.Cutter.Out.Add(M.I[K]);
+        const int32 End=M.I.Num();
+        for(int32 K=First;K<End;K+=3)
+        {
+            const int32 A=M.I[K], B=M.I[K+1], D=M.I[K+2];
+            const FVector2D Q[3]={Tool.Flat(A),Tool.Flat(B),Tool.Flat(D)};
+            const FVector2D Lo(FMath::Min(Q[0].X,FMath::Min(Q[1].X,Q[2].X)),FMath::Min(Q[0].Y,FMath::Min(Q[1].Y,Q[2].Y)));
+            const FVector2D Hi(FMath::Max(Q[0].X,FMath::Max(Q[1].X,Q[2].X)),FMath::Max(Q[0].Y,FMath::Max(Q[1].Y,Q[2].Y)));
+            const FVector Turn=M.N[A]+M.N[B]+M.N[D];
+            const double Y=M.P[A].Y+M.P[B].Y+M.P[D].Y;
+            const bool bFaces=Mark.View==1 ? Turn.Z>.15 : Mark.View==2 ? Turn.X>.05 : Turn.Y*FMath::Sign(Y)>.05 && Mark.Side*Y>=0.;
+            const bool bApart=Hi.X<Low.X || Lo.X>High.X || Hi.Y<Low.Y || Lo.Y>High.Y;
+            if(bApart || !bFaces || (Mark.Only!=FinishCount && !Same(A,Mark.Only)) || (Mark.Except!=FinishCount && Same(A,Mark.Except)))
+            {
+                Tool.Cutter.Out.Add(A); Tool.Cutter.Out.Add(B); Tool.Cutter.Out.Add(D);
+                continue;
+            }
+            TArray<int32> Near;
+            for(int32 N=0;N<Tool.Edges.Num();++N)
+            {
+                const auto& E=Tool.Edges[N];
+                if(FMath::Max(E.From.X,E.To.X)>=Lo.X && FMath::Min(E.From.X,E.To.X)<=Hi.X && FMath::Max(E.From.Y,E.To.Y)>=Lo.Y && FMath::Min(E.From.Y,E.To.Y)<=Hi.Y) Near.Add(N);
+            }
+            Tool.Cut(A,B,D,Near,0);
+        }
+        M.I=Tool.Cutter.Out;
     }
 
     // How far Q is from the line, signed by the side it is on. Beyond the ends there is no groove.
@@ -647,24 +750,32 @@ namespace FormulaTeam
         for(int32 J=0;J<5;++J) M.Rod({T.X-2.5,-2.1,T.Belt-4.4+J*2.2},{T.X-2.5,2.1,T.Belt-4.4+J*2.2},.6,FColor(157,21,29,90));
     }
 
-    // The race number: raised strokes lying on the nose, read from the front, and flat ones on the outside of the rear wing plates.
-    inline void BuildNumber(FMesh& M,const FTeamBody& B,int32 ID)
+    // The race number, painted into the surface like the marks: on the nose, upright for a viewer in front of the car,
+    // and on the outside of the rear wing plates.
+    inline void PaintNumber(FMesh& M,int32 First,const FTeamBody& B,EPart Part,int32 ID)
     {
         const uint8 Digits[]={0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f};
         const FVector2D Points[]={{-3,-6},{3,-6},{3,0},{3,6},{-3,6},{-3,0}};
-        const auto& Plates=B.RearPlate;
-        const auto PlateY=[&](double Z){ return Curve(Plates.Num(),[&](int32 K){return Plates[K].Z;},[&](int32 K){return Plates[K].Y;},Z)+.6; }; // clear of the plate, half as thick as .42
+        const bool bNose=Part==Nose;
+        const double Half=bNose ? 1.05 : 1.15;
+        const auto Stroke=[&](FVector2D From,FVector2D To,int32 Side)
+        {
+            const double X0=FMath::Min(From.X,To.X)-Half, X1=FMath::Max(From.X,To.X)+Half, Y0=FMath::Min(From.Y,To.Y)-Half, Y1=FMath::Max(From.Y,To.Y)+Half;
+            const auto Unit=[](double V){ return int16(FMath::RoundToInt(V*100.)); };
+            const int16 At[]={Unit(X0),Unit(Y0),Unit(X1),Unit(Y0),Unit(X1),Unit(Y1),Unit(X0),Unit(Y1)}, Ends[]={4};
+            PaintMark(M,First,{1u<<Part,bNose ? 1 : 0,Side,bNose ? B.NumberInk : B.PlateInk,FinishCount,FinishCount,At,Ends,1},B.Finish);
+        };
         for(int32 D=0;D<(ID>9?2:1);++D)
         {
             const double Offset=ID<10 ? 0. : D ? 4.2 : -4.2;
             const int32 N=ID>9 && !D ? ID/10 : ID%10;
-            const auto OnNose=[&](int32 J){ const double X=B.NumberX-Points[J].Y, Y=-Points[J].X-Offset; return FVector(X,Y,TopAt(B.NoseKeys,X,Y)); };
-            const auto OnPlate=[&](int32 J,double S){ const double H=-Points[J].Y, W=Points[J].X+Offset, Z=B.PlateNumberZ+H*1.1; return FVector(-222.+S*1.21*W,S*PlateY(Z),Z); };
+            const auto OnNose=[&](int32 J){ return FVector2D(B.NumberX+Points[J].Y,-Points[J].X-Offset); };
+            const auto OnPlate=[&](int32 J,double S){ return FVector2D(-222.+S*1.21*(Points[J].X+Offset),B.PlateNumberZ-Points[J].Y*1.1); };
             for(int32 J=0;J<7;++J) if(Digits[N]&(1<<J))
             {
                 const int32 L=J==6?5:J, R=J==6?2:(J+1)%6;
-                M.Rod(OnNose(L),OnNose(R),1.05,B.NumberInk,9,.35);
-                for(double S:{-1.,1.}) M.Line(OnPlate(L,S),OnPlate(R,S),S*FormulaArt::Y,2.3,B.PlateInk);
+                if(bNose) Stroke(OnNose(L),OnNose(R),0);
+                else for(int32 S:{-1,1}) Stroke(OnPlate(L,S),OnPlate(R,S),S);
             }
         }
     }
@@ -679,6 +790,8 @@ namespace FormulaTeam
         {
             for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black,B.bPlainInside && (Part==FrontPlate || Part==RearPlate) ? 1 : 0);
             if(Part==FrontPlate && B.FrontInside!=Weave) Paint(M,First,{{300,0},{300,100},{180,100},{180,0}},false,B.Finish[B.FrontInside],false,-1);
+            if(TeamMarks) for(int32 K=0;K<B.MarkCount;++K) if(B.Marks[K].Parts&(1u<<Part)) PaintMark(M,First,B.Marks[K],B.Finish);
+            if(Part==Nose || Part==RearPlate) PaintNumber(M,First,B,Part,ID);
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();
@@ -698,7 +811,6 @@ namespace FormulaTeam
             for(const FTube& T:B.MirroredTubes) M.Rod(T.From*FVector(1,S,1),T.To*FVector(1,S,1),T.Radius,B.Finish[T.Finish],14,T.Flat);
             for(const FSlab& P:B.MirroredSlabs) Slab(M,P.Corner,P.Thick,B.Finish[P.Finish],S<0.);
         }
-        BuildNumber(M,B,ID);
         Compact(M);
         return M;
     }

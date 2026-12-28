@@ -137,6 +137,7 @@ namespace FormulaTeam
             B.PipeRoot=FVector(-155,0,57); B.Exhaust=FVector(-180,0,58.4);
             VCARB03Hulls(B); VCARB03Wings(B); VCARB03Parts(B); VCARB03Paint(B);
             B.NumberX=165.5; B.NumberInk=FColor(24,30,92,110);
+            B.Marks=MarkData::VCARB03; B.MarkCount=UE_ARRAY_COUNT(MarkData::VCARB03);
             return B;
         }();
         return Table;
