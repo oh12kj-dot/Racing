@@ -3,13 +3,15 @@
 //!
 //! `cargo run --release -p sim-session --example setup_probe -- OUT_DIR key=value ...`
 //!
-//! class=gt3|formula|road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
+//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
 //! gt3=a,b,.. road=a,b,.. (cars per model) shuffled=0|1 three=0|1
 //! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
+//! until_leader=N (stops when the first car has finished racing lap N) log=1 (log.csv, 10 Hz, every car)
 //! until_m=M (stops when every running car is M metres past its grid slot)
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
 //! stay=1 (nobody stops, on the tyres of the chosen pit rule)
 //! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
+//! aside=1 (the blue flag of a faster class reaches the driver) race_all=1 (the classes race each other)
 //! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
 //!
 //! OUT_DIR gets setup.txt, laps.csv and summary.txt.
@@ -56,6 +58,7 @@ fn main() {
         class: match get("class").as_deref() {
             Some("formula") => RaceClass::Formula,
             Some("road") => RaceClass::Road,
+            Some("gt3+road" | "formula+gt3" | "formula+road") => RaceClass::Mixed,
             _ => RaceClass::Gt3,
         },
         laps: num("laps").unwrap_or(5.0) as u32,
@@ -67,6 +70,11 @@ fn main() {
         },
         field_size: num("n").unwrap_or(CARS as f64) as u32,
         ..RaceSetup::default()
+    };
+    setup.mix = match get("class").as_deref() {
+        Some("formula+gt3") => MixPair::FormulaGt3,
+        Some("formula+road") => MixPair::FormulaRoad,
+        _ => MixPair::Gt3Road,
     };
     setup.conditions.rain = on("rain");
     if on("shuffled") {
@@ -115,6 +123,10 @@ fn main() {
     };
     let mut s = RaceSession::new_from_resolved(TRACK, spec, PIT, seed, &race).expect("race");
     s.configure_venue_walls(VENUE).unwrap();
+    s.set_class_rules(sim_session::mixed::ClassRules {
+        flag_moves_aside: on("aside"),
+        no_racing_between_classes: !on("race_all"),
+    });
     std::fs::write(
         out.join("setup.txt"),
         format!(
@@ -126,6 +138,11 @@ fn main() {
 
     let n = s.cars();
     let until_lap = num("until_lap").map(|v| v as u32);
+    let until_leader = num("until_leader").map(|v| v as u32);
+    let logging = on("log");
+    let mut log = String::from("t,car,laps,s,q,v,state,pit,off,kn,class_flag,yielding\n");
+    // The hardest contact since the last line of the log.
+    let mut hardest = vec![0.0_f64; n];
     let until_s = num("until_s");
     let until_m = num("until_m");
     let length = s.world().track().length();
@@ -183,6 +200,7 @@ fn main() {
                 .world()
                 .last_vehicle_contact(id)
                 .map_or(0.0, |c| c.force.length());
+            hardest[i] = hardest[i].max(kn);
             let l = &mut now[i];
             if kn >= 1000.0 {
                 l.contact_ticks += 1;
@@ -209,6 +227,34 @@ fn main() {
             crossed |= e.laps_completed != last_laps[i];
             if last_fuel[i].is_nan() {
                 last_fuel[i] = fuel;
+            }
+        }
+        if logging && t % 6 == 0 {
+            let status = s.car_status();
+            for i in 0..n {
+                let id = VehicleId(i);
+                let e = &s.world().vehicles()[i];
+                let line = s.world().racing_line_of(id).unwrap().trajectory();
+                let flag = s.class_flags().get(i).copied().flatten();
+                let kn = std::mem::take(&mut hardest[i]);
+                writeln!(
+                    log,
+                    "{:.1},{i},{},{:.1},{:.2},{:.1},{},{},{},{:.2},{},{}",
+                    t as f64 / 60.0,
+                    e.laps_completed,
+                    e.coord.s,
+                    e.coord.t - line.t_at(e.coord.s),
+                    e.vehicle.state().forward_speed(),
+                    status[i].run_state,
+                    status[i].pit_phase,
+                    u8::from(off[i]),
+                    kn / 1000.0,
+                    flag.map_or(-1, |f| i64::from(f.passer)),
+                    u8::from(s.world().driver(id).is_some_and(|d| {
+                        d.blue_flag_status().yielding.state != sim_driver::YieldState::Idle
+                    })),
+                )
+                .unwrap();
             }
         }
         if crossed {
@@ -271,6 +317,7 @@ fn main() {
             e.laps_completed > 0 && d < 0.8 * length && d >= until_m.unwrap()
         };
         let done = t >= limit
+            || until_leader.is_some_and(|u| last_laps.iter().any(|&l| l > u))
             || until_s.is_some_and(|u| t as f64 >= u * 60.0)
             || (t % 60 == 0 && {
                 if let Some(u) = until_lap {
@@ -323,6 +370,9 @@ fn main() {
             dry[i].map_or("-".into(), |(l, f)| format!("{l},{f}")),
         )
         .unwrap();
+    }
+    if logging {
+        std::fs::write(out.join("log.csv"), log).unwrap();
     }
     if tracing {
         std::fs::write(out.join("trace.csv"), trace).unwrap();

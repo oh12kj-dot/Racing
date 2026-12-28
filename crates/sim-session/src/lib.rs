@@ -25,6 +25,7 @@
 
 #![warn(missing_docs)]
 
+use mixed::ClassRules;
 pub use race_setup::LengthRules;
 use race_setup::{short_race_rules, RaceClass, Resolved};
 use sim_core::{
@@ -43,8 +44,10 @@ use sim_race::{
 };
 use sim_track::{SurfaceKind, Track, TrackIoError};
 use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
+use std::ops::Range;
 use std::sync::Arc;
 
+pub mod mixed;
 mod pass_watch;
 pub mod player;
 pub mod race_setup;
@@ -84,6 +87,30 @@ const ROAD_GRID: [usize; CARS] = [
 /// Zero-based production family for a zero-based ROAD SPORT slot.
 pub fn road_family_for_slot(slot: usize) -> Option<usize> {
     ROAD_GRID.get(slot).copied()
+}
+
+/// The cars of every road family, by [`road_family`] number.
+fn road_specs() -> [VehicleParams; ROAD_FAMILY_COUNT] {
+    [
+        include_str!("../../../assets/vehicles/road_supra.spec.json"),
+        include_str!("../../../assets/vehicles/road_z.spec.json"),
+        include_str!("../../../assets/vehicles/road_mustang.spec.json"),
+        include_str!("../../../assets/vehicles/road_m2.spec.json"),
+        include_str!("../../../assets/vehicles/road_718.spec.json"),
+        include_str!("../../../assets/vehicles/road_r8.spec.json"),
+        include_str!("../../../assets/vehicles/road_gtr.spec.json"),
+        include_str!("../../../assets/vehicles/road_fl5.spec.json"),
+        include_str!("../../../assets/vehicles/road_gr86.spec.json"),
+        include_str!("../../../assets/vehicles/road_zr1.spec.json"),
+        include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"),
+        include_str!("../../../assets/vehicles/road_db11.spec.json"),
+        include_str!("../../../assets/vehicles/road_mc20.spec.json"),
+        include_str!("../../../assets/vehicles/road_296gtb.spec.json"),
+        include_str!("../../../assets/vehicles/road_765lt.spec.json"),
+        include_str!("../../../assets/vehicles/road_revuelto.spec.json"),
+        include_str!("../../../assets/vehicles/road_charger70.spec.json"),
+    ]
+    .map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
 }
 
 // Administrative witness (not driver foresight): settled, facing forward,
@@ -444,12 +471,15 @@ struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
     team_strategy: Option<team_pit::TeamPit>,
-    fit_temp_c: f64,
+    /// The teams of the slower class in a race of two: they have their own window and service.
+    second_class: Option<team_pit::TeamPit>,
+    /// Temperature of the fresh set, per car [deg C].
+    fit_temp_c: Vec<f64>,
     refuel_kg: f64,
-    /// Racing laps and every car's fuel per lap, where the stop refuels for the rest of the race.
-    refuel: Option<(u32, Vec<f64>)>,
-    /// Seconds the stop takes longer for every kilogram put in, the same for every car.
-    refuel_s_per_kg: f64,
+    /// Every car's racing laps and fuel per lap, where the stop refuels for the rest of the race.
+    refuel: Option<Vec<(u32, f64)>>,
+    /// Seconds the stop takes longer for every kilogram put in, the same for every car of a class.
+    refuel_s_per_kg: Vec<f64>,
     held_call: Vec<bool>,
     requested: Vec<bool>,
     retired_on_pit: Vec<u32>,
@@ -465,10 +495,11 @@ impl PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
             call_policy: PitCallPolicy::Legacy,
             team_strategy: None,
-            fit_temp_c: 60.0,
+            second_class: None,
+            fit_temp_c: vec![60.0; n],
             refuel_kg: 0.0,
             refuel: None,
-            refuel_s_per_kg: 0.0,
+            refuel_s_per_kg: vec![0.0; n],
             held_call: vec![false; n],
             requested: vec![false; n],
             retired_on_pit: vec![0; n],
@@ -500,6 +531,9 @@ impl PitWiring {
         if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
+                if let Some(second) = self.second_class.as_mut() {
+                    second.update(&mut self.ctl, world, &inputs, cross);
+                }
             } else if let PitCallPolicy::Laps { first, last } = self.call_policy {
                 // One extra early stop per lap, only for a team with a
                 // telemetry/traffic reason and a clear local entry. Everyone
@@ -551,7 +585,8 @@ impl PitWiring {
                     self.requested[i] = true;
                     let refuel_kg = match &self.refuel {
                         None => self.refuel_kg,
-                        Some((laps, per_lap)) => {
+                        Some(plan) => {
+                            let (laps, per_lap) = plan[i];
                             let track = world.track();
                             let e = &world.vehicles()[i];
                             let gone = f64::from(e.laps_completed)
@@ -564,17 +599,17 @@ impl PitWiring {
                             let fuel = (e.vehicle.state().consumables)
                                 .and_then(|c| c.fuel_kg)
                                 .unwrap_or(0.0);
-                            race_setup::refuel_kg(per_lap[i], to_go.max(0.0), fuel)
+                            race_setup::refuel_kg(per_lap, to_go.max(0.0), fuel)
                         }
                     };
                     world.request_service(
                         id,
                         ServiceRequest {
                             tyre_time_s: Some(
-                                self.ctl.tyre_time_s(i) + self.refuel_s_per_kg * refuel_kg,
+                                self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i] * refuel_kg,
                             ),
                             refuel_kg,
-                            fit_temp_c: self.fit_temp_c,
+                            fit_temp_c: self.fit_temp_c[i],
                         },
                     );
                 }
@@ -1146,7 +1181,14 @@ pub struct RaceSession {
     arm: StrategyArm,
     green_tick: Option<u64>,
     /// The dry, paired Aoyama production-car start, not pit or retirement holds.
-    road_grid: bool,
+    /// The cars that hold their launch revs on the grid.
+    road_grid: Range<usize>,
+    /// The classes of a mixed race ([`RaceSession::classes`]).
+    classes: Vec<race_setup::ClassPart>,
+    /// What a race of two classes tells its drivers.
+    class_rules: ClassRules,
+    /// The class signals of the last tick, delivered or not.
+    last_class_flags: Vec<Option<BlueFlagSignal>>,
     last_blue: Vec<Option<BlueFlagSignal>>,
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
@@ -1189,10 +1231,18 @@ struct CheckerFinish {
 
 struct CheckerResults {
     distance: u32,
-    mandatory: Option<(u32, u32)>,
+    /// Per car: the classes of a race have their own windows.
+    mandatory: [Option<(u32, u32)>; CARS],
     started: bool,
     order: [Option<CheckerFinish>; CARS],
     seen: [bool; CARS],
+}
+
+fn mandatory_window(policy: PitCallPolicy) -> Option<(u32, u32)> {
+    match policy {
+        PitCallPolicy::Laps { first, last } => Some((first, last)),
+        _ => None,
+    }
 }
 
 impl CheckerResults {
@@ -1203,10 +1253,7 @@ impl CheckerResults {
             } else {
                 0
             },
-            mandatory: match policy {
-                PitCallPolicy::Laps { first, last } => Some((first, last)),
-                _ => None,
-            },
+            mandatory: [mandatory_window(policy); CARS],
             started: false,
             order: [None; CARS],
             seen: [false; CARS],
@@ -1232,7 +1279,7 @@ impl CheckerResults {
                 continue;
             }
             if !self.started {
-                if f.laps < self.distance || !eligible(i, self.mandatory) {
+                if f.laps < self.distance || !eligible(i, self.mandatory[i]) {
                     continue;
                 }
                 self.started = true;
@@ -1242,7 +1289,7 @@ impl CheckerResults {
                 continue;
             }
             self.seen[i] = true;
-            if eligible(i, self.mandatory) {
+            if eligible(i, self.mandatory[i]) {
                 self.order[i] = Some(f);
             }
         }
@@ -1363,6 +1410,9 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
+        if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
+            return Self::build_mixed(track_json, pit_json, seed, race);
+        }
         let n = race.map_or(CARS, |r| r.field.len());
         let length = short_race_rules(config);
         let window = config.pit_call_policy.window();
@@ -1370,28 +1420,7 @@ impl RaceSession {
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
         let track =
             Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
-        let road_specs = config.spectator_road.then(|| {
-            [
-                include_str!("../../../assets/vehicles/road_supra.spec.json"),
-                include_str!("../../../assets/vehicles/road_z.spec.json"),
-                include_str!("../../../assets/vehicles/road_mustang.spec.json"),
-                include_str!("../../../assets/vehicles/road_m2.spec.json"),
-                include_str!("../../../assets/vehicles/road_718.spec.json"),
-                include_str!("../../../assets/vehicles/road_r8.spec.json"),
-                include_str!("../../../assets/vehicles/road_gtr.spec.json"),
-                include_str!("../../../assets/vehicles/road_fl5.spec.json"),
-                include_str!("../../../assets/vehicles/road_gr86.spec.json"),
-                include_str!("../../../assets/vehicles/road_zr1.spec.json"),
-                include_str!("../../../assets/vehicles/road_camaro_zl1.spec.json"),
-                include_str!("../../../assets/vehicles/road_db11.spec.json"),
-                include_str!("../../../assets/vehicles/road_mc20.spec.json"),
-                include_str!("../../../assets/vehicles/road_296gtb.spec.json"),
-                include_str!("../../../assets/vehicles/road_765lt.spec.json"),
-                include_str!("../../../assets/vehicles/road_revuelto.spec.json"),
-                include_str!("../../../assets/vehicles/road_charger70.spec.json"),
-            ]
-            .map(|s| VehicleParams::from_json_str(s).expect("bundled road vehicle spec is valid"))
-        });
+        let road_specs = config.spectator_road.then(road_specs);
         let params = if let Some(ref specs) = road_specs {
             specs[0].clone()
         } else {
@@ -1621,8 +1650,8 @@ impl RaceSession {
                 let mut compound = consumables.compound;
                 if let (Some(w), Some(c)) = (&r.wear, compound.as_mut()) {
                     c.k_wear_per_j *= w.tyre_scale[i];
-                    car_params.fuel.thermal_efficiency /= w.burn_scale;
-                    car_params.fuel.idle_flow_kg_s *= w.burn_scale;
+                    car_params.fuel.thermal_efficiency /= w.burn_scale[i];
+                    car_params.fuel.idle_flow_kg_s *= w.burn_scale[i];
                 }
                 world.set_consumables(Some(sim_core::ConsumablesConfig {
                     compound,
@@ -1743,15 +1772,20 @@ impl RaceSession {
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
         // Fit a fresh set of the same compound: road tyres remain treaded in either weather.
         if rain || road_stop {
-            pit.fit_temp_c = consumables.start_tyre_temp_c;
+            pit.fit_temp_c.fill(consumables.start_tyre_temp_c);
         }
         pit.call_policy = config.pit_call_policy;
         pit.refuel = race
             .and_then(|r| r.wear.as_ref())
             .and_then(|w| w.refuel_per_lap_kg.clone())
-            .map(|per_lap| (config.total_laps, per_lap));
-        pit.refuel_s_per_kg =
-            (race.and_then(|r| r.wear.as_ref())).map_or(0.0, |w| w.refuel_s_per_kg);
+            .map(|per_lap| {
+                (per_lap.into_iter())
+                    .map(|kg| (config.total_laps, kg))
+                    .collect()
+            });
+        if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
+            pit.refuel_s_per_kg.clone_from(&w.refuel_s_per_kg);
+        }
         if let Some((first, last)) = window {
             if team_strategy {
                 pit.team_strategy = Some(team_pit::TeamPit::new(
@@ -1807,7 +1841,10 @@ impl RaceSession {
             rules,
             arm,
             green_tick: None,
-            road_grid,
+            road_grid: if road_grid { 0..n } else { 0..0 },
+            classes: Vec::new(),
+            class_rules: ClassRules::default(),
+            last_class_flags: Vec::new(),
             last_blue: vec![None; n],
             cross: vec![Vec::new(); n],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
@@ -1966,6 +2003,7 @@ impl RaceSession {
                 *slot = None;
             }
         }
+        self.sort_class_signals(&mut batch);
         // `set_blue_flags` clears every stored signal on an invalid batch, so
         // an error here means "no blue flags this tick", not a fatal state.
         // Mirror that in `last_blue` instead of panicking.
@@ -2005,7 +2043,9 @@ impl RaceSession {
                         let mut hold = STATIONARY_HOLD;
                         // Rev against the open clutch before each individual
                         // reaction expires. No extra torque, no reset at green.
-                        if self.road_grid && self.green_tick.is_none_or(|green| tick - green < 60) {
+                        if self.road_grid.contains(&i)
+                            && self.green_tick.is_none_or(|green| tick - green < 60)
+                        {
                             let car = &self.world.vehicles()[i].vehicle;
                             let target = 0.43 * car.params().engine.limiter_rpm;
                             hold.throttle =
@@ -2405,7 +2445,9 @@ impl RaceSession {
     pub fn team_pit_decisions(&self) -> Vec<Option<(u32, String)>> {
         (0..self.cars())
             .map(|i| {
-                let d = self.pit.team_strategy.as_ref()?.decisions[i]?;
+                let own = |t: &team_pit::TeamPit| t.decisions[i];
+                let d = (self.pit.team_strategy.as_ref().and_then(own))
+                    .or_else(|| self.pit.second_class.as_ref().and_then(own))?;
                 Some((d.lap, format!("{:?}", d.reason)))
             })
             .collect()

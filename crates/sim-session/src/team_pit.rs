@@ -164,6 +164,8 @@ pub(crate) struct TeamPit {
     tyre_optimum: f64,
     defer_on_recovery: bool,
     stint: Stint,
+    /// The cars it plans for: one class. The others are traffic.
+    cars: std::ops::Range<usize>,
     pub decisions: [Option<Decision>; CARS],
 }
 
@@ -186,6 +188,7 @@ impl TeamPit {
             tyre_optimum,
             defer_on_recovery,
             stint: Stint::product(last),
+            cars: 0..CARS,
             decisions: [None; CARS],
         }
     }
@@ -193,6 +196,11 @@ impl TeamPit {
     /// Plans for a race that is not the product's 8 laps.
     pub fn set_stint(&mut self, stint: Stint) {
         self.stint = stint;
+    }
+
+    /// Plans for the cars of one class only.
+    pub fn set_cars(&mut self, cars: std::ops::Range<usize>) {
+        self.cars = cars;
     }
 
     pub fn update(
@@ -204,6 +212,7 @@ impl TeamPit {
     ) {
         let eligible = |i: usize, c: &PitCarInput| {
             !c.retired
+                && self.cars.contains(&i)
                 && c.services_done == 0
                 && (self.first..=self.stint.last[i]).contains(&c.laps)
                 && self.decisions[i].is_none_or(|d| d.lap != c.laps)

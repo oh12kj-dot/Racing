@@ -8,6 +8,7 @@
 //! The races of today's menu (three classes, 5 or 8 laps, dry or rain) resolve to exactly the
 //! product presets.
 
+pub use crate::mixed::{ClassPart, MixPair};
 use crate::{Pb2Config, PitCallPolicy, StrategyArm, CARS, ROAD_FAMILY_COUNT, ROAD_GRID};
 use sim_core::variants::{spectator_gt3_grid_style, EXPANDED_SPECTATOR_GT3_COUNT};
 use sim_math::Rng;
@@ -28,7 +29,7 @@ pub enum RaceClass {
     Formula,
     /// The production road cars.
     Road,
-    /// Two classes on one grid (stage 4 of the contract, not available yet).
+    /// Two classes on one grid ([`MixPair`]).
     Mixed,
 }
 
@@ -83,6 +84,8 @@ pub struct RaceConditions {
 pub struct RaceSetup {
     /// The class.
     pub class: RaceClass,
+    /// The classes of a [`RaceClass::Mixed`] race.
+    pub mix: MixPair,
     /// Cars on the grid, 1 to [`CARS`].
     pub field_size: u32,
     /// Which cars.
@@ -107,6 +110,7 @@ impl Default for RaceSetup {
     fn default() -> Self {
         RaceSetup {
             class: RaceClass::Gt3,
+            mix: MixPair::Gt3Road,
             field_size: CARS as u32,
             lineup: Lineup::Auto,
             gt3_counts: [0; GT3_MODEL_COUNT],
@@ -135,7 +139,7 @@ pub enum Reason {
     NotEnoughFuel = 6,
     /// Laps, cars or a start time out of range.
     OutOfRange = 7,
-    /// Mixed classes before stage 4.
+    /// Mixed classes before the app can show them.
     MixedNotAvailable = 8,
     /// The recording would not fit.
     RecordingTooLong = 9,
@@ -186,10 +190,13 @@ pub struct Slot {
 pub struct Resolved {
     /// The class.
     pub class: RaceClass,
-    /// The race settings; the same value as the product preset where one exists.
+    /// The race settings; the same value as the product preset where one exists. With two
+    /// classes, those of the faster one.
     pub config: Pb2Config,
     /// The cars, pole first. Its length is the number of cars.
     pub field: Vec<Slot>,
+    /// The classes, the faster one first. A race of one class has one part.
+    pub parts: Vec<ClassPart>,
     /// Who has a strategist.
     pub arm: StrategyArm,
     /// Fuel at the start, per car [kg].
@@ -216,13 +223,33 @@ pub struct StrategyWear {
     /// the driver's own caution.
     pub brief_extra: Vec<f64>,
     /// How many times faster than usual the engines burn.
-    pub burn_scale: f64,
+    pub burn_scale: Vec<f64>,
     /// Own last lap for the stop: the window's, or the last one the start fuel reaches.
     pub last_lap: Vec<u32>,
-    /// Fuel per lap to plan with [kg], where the stop refuels.
+    /// Fuel per lap to plan with [kg], where the stop refuels; 0 for a class without a fuel plan.
     pub refuel_per_lap_kg: Option<Vec<f64>>,
     /// Seconds the stop takes longer for every kilogram put in: one rate for the whole class.
-    pub refuel_s_per_kg: f64,
+    pub refuel_s_per_kg: Vec<f64>,
+}
+
+impl StrategyWear {
+    /// Adds the cars of another class behind these.
+    pub(crate) fn append(&mut self, other: StrategyWear) {
+        let (n, m) = (self.tyre_scale.len(), other.tyre_scale.len());
+        self.tyre_scale.extend(other.tyre_scale);
+        self.brief_extra.extend(other.brief_extra);
+        self.burn_scale.extend(other.burn_scale);
+        self.last_lap.extend(other.last_lap);
+        self.refuel_s_per_kg.extend(other.refuel_s_per_kg);
+        self.refuel_per_lap_kg = match (self.refuel_per_lap_kg.take(), other.refuel_per_lap_kg) {
+            (None, None) => None,
+            (a, b) => {
+                let mut all = a.unwrap_or_else(|| vec![0.0; n]);
+                all.extend(b.unwrap_or_else(|| vec![0.0; m]));
+                Some(all)
+            }
+        };
+    }
 }
 
 /// From this many laps the tyres wear to suit the race.
@@ -312,10 +339,12 @@ fn median(values: &[f64]) -> f64 {
     v[v.len() / 2]
 }
 
-/// Fills in the start fuel, and from [`WEAR_FROM_LAPS`] laps the tyre and fuel scale.
+/// Fills in the start fuel, and from [`WEAR_FROM_LAPS`] laps the tyre and fuel scale. `laps` are
+/// those the class does, `race_laps` those of the race, which decide what kind of race it is.
 fn plan_tyres_and_fuel(
     race: &mut Resolved,
     laps: u32,
+    race_laps: u32,
     rain: bool,
     seed: u64,
     scaled: bool,
@@ -334,7 +363,7 @@ fn plan_tyres_and_fuel(
             *kg = kg.max(load);
         }
     }
-    if !scaled || laps < WEAR_FROM_LAPS {
+    if !scaled || race_laps < WEAR_FROM_LAPS {
         return Ok(());
     }
     let window = race.config.pit_call_policy.window();
@@ -369,20 +398,21 @@ fn plan_tyres_and_fuel(
     let mut wear = StrategyWear {
         tyre_scale,
         brief_extra,
-        burn_scale: 1.0,
+        burn_scale: vec![1.0; race.field.len()],
         last_lap: vec![window.map_or(u32::MAX, |w| w.1); race.field.len()],
         refuel_per_lap_kg: None,
-        refuel_s_per_kg: 0.0,
+        refuel_s_per_kg: vec![0.0; race.field.len()],
     };
     if let (PitCallPolicy::Laps { .. }, true) = (
         race.config.pit_call_policy,
-        laps >= FUEL_FROM_LAPS && race.class != RaceClass::Formula,
+        race_laps >= FUEL_FROM_LAPS && race.class != RaceClass::Formula,
     ) {
-        wear.burn_scale = (2.0 * REFUEL_MAX_KG / (1.05 * (n + 2.0) * median(burn))).max(1.0);
+        let burn_scale = (2.0 * REFUEL_MAX_KG / (1.05 * (n + 2.0) * median(burn))).max(1.0);
+        wear.burn_scale.fill(burn_scale);
         let mut rng = Rng::from_seed(seed).derive("fuel_plan");
         let cars = race.field.len();
         let per_lap = (race.field.iter())
-            .map(|s| burn[s.model] * wear.burn_scale)
+            .map(|s| burn[s.model] * burn_scale)
             .collect();
         for i in 0..cars {
             // Heavy, middle or light; the back of the grid gambles on the light start more often.
@@ -400,7 +430,7 @@ fn plan_tyres_and_fuel(
                 1.0
             };
             (race.start_fuel_kg[i], wear.last_lap[i]) = start_load(
-                burn[race.field[i].model] * wear.burn_scale,
+                burn[race.field[i].model] * burn_scale,
                 data.s_per_kg,
                 laps,
                 less,
@@ -408,7 +438,8 @@ fn plan_tyres_and_fuel(
         }
         wear.refuel_per_lap_kg = Some(per_lap);
         let (first, last) = pit_window(laps);
-        wear.refuel_s_per_kg = REFUEL_COST * data.s_per_kg * f64::from(first + last) / 2.0;
+        wear.refuel_s_per_kg
+            .fill(REFUEL_COST * data.s_per_kg * f64::from(first + last) / 2.0);
     }
     race.wear = Some(wear);
     Ok(())
@@ -468,6 +499,7 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
     let n = setup.field_size as usize;
     let class = setup.class;
     let models: Vec<usize> = match (class, setup.lineup) {
+        // Each class is laid out by itself.
         (RaceClass::Mixed, _) => return Err(Reason::MixedNotAvailable),
         (RaceClass::Formula, _) => vec![0; n],
         (RaceClass::Gt3, Lineup::Counts) => {
@@ -550,6 +582,25 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
         Some(1170) => return Err(Reason::NightNotAvailable),
         Some(_) => return Err(Reason::OutOfRange),
     }
+    let pit = match setup.pit {
+        PitChoice::Auto => default_pit(setup.laps),
+        chosen => chosen,
+    };
+    if setup.class == RaceClass::Mixed {
+        return crate::mixed::resolve_mixed(setup, pit, seed, scaled);
+    }
+    resolve_class(setup, pit, setup.laps, seed, scaled)
+}
+
+/// The race of one class: `setup.laps` laps of its own in a race of `race_laps`, with the pit rule
+/// `pit`. What the player may choose has been checked.
+pub(crate) fn resolve_class(
+    setup: &RaceSetup,
+    pit: PitChoice,
+    race_laps: u32,
+    seed: u64,
+    scaled: bool,
+) -> Result<Resolved, Reason> {
     let field = grid_of(setup, seed)?;
 
     let mut config = match setup.class {
@@ -557,10 +608,6 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
         RaceClass::Formula => Pb2Config::app(false, setup.laps),
         RaceClass::Road => Pb2Config::road_race(setup.laps),
         RaceClass::Mixed => return Err(Reason::MixedNotAvailable),
-    };
-    let pit = match setup.pit {
-        PitChoice::Auto => default_pit(setup.laps),
-        chosen => chosen,
     };
     let (first, last) = pit_window(setup.laps);
     config.pit_call_policy = match pit {
@@ -584,6 +631,12 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
     let mut race = Resolved {
         class: setup.class,
         config,
+        parts: vec![ClassPart {
+            class: setup.class,
+            cars: 0..field.len(),
+            config,
+            laps: setup.laps,
+        }],
         arm: if setup.class == RaceClass::Road {
             StrategyArm::None
         } else {
@@ -596,16 +649,28 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
         skill: None,
         stop_lap: None,
     };
-    plan_tyres_and_fuel(&mut race, setup.laps, setup.conditions.rain, seed, scaled)?;
+    plan_tyres_and_fuel(
+        &mut race,
+        setup.laps,
+        race_laps,
+        setup.conditions.rain,
+        seed,
+        scaled,
+    )?;
     Ok(race)
 }
 
 /// The longest a race of `setup` can take on the clock, for the room its recording needs [s].
 pub fn recording_seconds(setup: &RaceSetup) -> f64 {
+    let wet = if setup.conditions.rain { 1.25 } else { 1.0 };
     let lap = match setup.class {
         RaceClass::Gt3 | RaceClass::Formula => 130.0,
-        RaceClass::Road | RaceClass::Mixed => 160.0,
-    } * if setup.conditions.rain { 1.25 } else { 1.0 };
+        RaceClass::Road => 160.0,
+        // The faster class sets the length; the slower one finishes the lap it is on.
+        RaceClass::Mixed => {
+            return (130.0 * f64::from(setup.laps) + 160.0) * wet + 300.0;
+        }
+    } * wet;
     lap * f64::from(setup.laps + 1) + 300.0
 }
 
@@ -613,9 +678,13 @@ pub fn recording_seconds(setup: &RaceSetup) -> f64 {
 pub const RECORDING_MAX_BYTES: f64 = 4.0 * 1024.0 * 1024.0 * 1024.0;
 
 /// Whether the race can be started. `frame_bytes` is the size of one recorded frame of the app
-/// (60 a second), 0 when nothing is recorded.
+/// (60 a second), 0 when nothing is recorded. The app does not show two classes yet (stage 5 of the
+/// contract), so here they are refused, though [`resolve`] knows them.
 pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reason> {
     resolve(setup, seed)?;
+    if setup.class == RaceClass::Mixed {
+        return Err(Reason::MixedNotAvailable);
+    }
     if recording_seconds(setup) * 60.0 * f64::from(frame_bytes) > RECORDING_MAX_BYTES {
         return Err(Reason::RecordingTooLong);
     }
@@ -895,14 +964,15 @@ mod tests {
                             && pit == PitChoice::Mandatory;
                         assert_eq!(w.refuel_per_lap_kg.is_some(), fuel);
                         // Fuel costs time only where the stop refuels, and never much.
-                        assert_eq!(w.refuel_s_per_kg > 0.0, fuel);
-                        assert!(w.refuel_s_per_kg * REFUEL_MAX_KG < 6.5, "{class:?} {laps}");
+                        assert_eq!(w.refuel_s_per_kg[0] > 0.0, fuel);
+                        let longest = w.refuel_s_per_kg[0] * REFUEL_MAX_KG;
+                        assert!(longest < 6.5, "{class:?} {laps}");
                         for (i, slot) in race.field.iter().enumerate() {
-                            let p = burn[slot.model] * w.burn_scale;
+                            let p = burn[slot.model] * w.burn_scale[i];
                             let start = race.start_fuel_kg[i];
                             assert!(start <= 90.0);
                             if !fuel {
-                                assert_eq!(w.burn_scale, 1.0);
+                                assert_eq!(w.burn_scale[i], 1.0);
                                 assert!(start >= p * (n + 1.0), "{class:?} {laps}");
                                 continue;
                             }
@@ -965,7 +1035,7 @@ mod tests {
             assert_eq!(session.results.distance, laps + 1);
             assert_eq!(session.pit.call_policy, race.config.pit_call_policy);
             let mandatory = (pit == PitChoice::Mandatory).then(|| pit_window(laps));
-            assert_eq!(session.results.mandatory, mandatory);
+            assert_eq!(session.results.mandatory[0], mandatory);
             assert_eq!(session.pit.team_strategy.is_some(), pit != PitChoice::None);
             for (i, e) in session.world().vehicles().iter().enumerate() {
                 let c = e.vehicle.state().consumables.unwrap();
@@ -1082,13 +1152,6 @@ mod tests {
                     ..base
                 },
                 Reason::IdenticalCars,
-            ),
-            (
-                RaceSetup {
-                    class: RaceClass::Mixed,
-                    ..base
-                },
-                Reason::MixedNotAvailable,
             ),
             (
                 RaceSetup {
