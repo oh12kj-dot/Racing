@@ -585,6 +585,7 @@ struct Latch {
 }
 
 /// The state machine. One per Driver.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct YieldMachine {
     state: YieldState,
     note: Option<YieldReason>,
@@ -3944,3 +3945,6 @@ mod tests {
         assert_eq!((c.deadline_returns, c.late_returns), (0, 0));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

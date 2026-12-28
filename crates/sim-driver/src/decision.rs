@@ -537,6 +537,7 @@ pub(crate) fn time_gap(model: &DriverModel) -> f64 {
 }
 
 /// Decision 層の状態機械。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Decision {
     mode: DriverMode,
     ticks_in_mode: u64,
@@ -1333,3 +1334,6 @@ mod pit_queue_tests {
         assert!(!on_pit_surface(&at(&plain, ego, 3800.0, 15.0), ego, &plain));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

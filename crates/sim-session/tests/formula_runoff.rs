@@ -1,52 +1,11 @@
-use sim_core::World;
-use sim_driver::DriverModel;
-use sim_math::Rng;
-use sim_session::Pb2Config;
-use sim_vehicle::VehicleParams;
+#[path = "common/formula_wall_fixture.rs"]
+mod fixture;
 
 #[test]
 fn formula_narrow_outward_wall_can_recover_when_clear() {
     let mut outcome = [false; 2];
     for (idx, enabled) in [false, true].into_iter().enumerate() {
-        let track = sim_track::track_from_json_str(include_str!(
-            "../../../assets/tracks/aoyama_ring.track.json"
-        ))
-        .unwrap();
-        let track = sim_track::Track::build(&track).unwrap();
-        let mut world =
-            World::with_surface_condition(track, sim_track::surface::SurfaceCondition::Dry);
-        let params = VehicleParams::from_json_str(include_str!(
-            "../../../assets/vehicles/formula_x.spec.json"
-        ))
-        .unwrap();
-        world.enable_overtaking_foundation();
-        world
-            .attach_spectator_gt3_lines(
-                std::slice::from_ref(&params),
-                sim_core::RacingLine::DEFAULT_STEP_M,
-            )
-            .unwrap();
-        Pb2Config::app(false, 8)
-            .with_desktop_pits()
-            .apply_world_settings(&mut world);
-        world.set_consumables(Some(sim_core::ConsumablesConfig::race_default()));
-        world
-            .configure_venue_walls(Some(include_str!(
-                "../../../assets/tracks/aoyama_ring.venue.json"
-            )))
-            .unwrap();
-        let _id = world
-            .spawn_with_driver_rolling_heading(
-                params,
-                3296.632,
-                9.928,
-                DriverModel::balanced(),
-                Rng::from_seed(909),
-                0.01,
-                2.255,
-            )
-            .unwrap();
-        world.set_close_runoff_escape(enabled);
+        let mut world = fixture::build(0.0, 0.0, enabled);
         let mut reversals = 0;
         let mut was_rev = false;
         let mut max_rev_speed: f64 = 0.0;
@@ -66,10 +25,7 @@ fn formula_narrow_outward_wall_can_recover_when_clear() {
                 max_rev_speed = max_rev_speed.max(-body.forward_speed());
             }
             was_rev = reversing;
-            if e.coord.s > 3370.
-                && world.track().is_within_limits(e.coord)
-                && body.forward_speed() > 8.0
-            {
+            if fixture::recovered(&world) {
                 outcome[idx] = true;
                 break;
             }
@@ -111,50 +67,9 @@ fn formula_narrow_outward_wall_recovers_from_every_nearby_start() {
 }
 
 fn recovers(ds: f64, dt: f64) -> bool {
-    let track = sim_track::track_from_json_str(include_str!(
-        "../../../assets/tracks/aoyama_ring.track.json"
-    ))
-    .unwrap();
-    let mut world = World::with_surface_condition(
-        sim_track::Track::build(&track).unwrap(),
-        sim_track::surface::SurfaceCondition::Dry,
-    );
-    let params =
-        VehicleParams::from_json_str(include_str!("../../../assets/vehicles/formula_x.spec.json"))
-            .unwrap();
-    world.enable_overtaking_foundation();
-    world
-        .attach_spectator_gt3_lines(
-            std::slice::from_ref(&params),
-            sim_core::RacingLine::DEFAULT_STEP_M,
-        )
-        .unwrap();
-    Pb2Config::app(false, 8)
-        .with_desktop_pits()
-        .apply_world_settings(&mut world);
-    world.set_consumables(Some(sim_core::ConsumablesConfig::race_default()));
-    world
-        .configure_venue_walls(Some(include_str!(
-            "../../../assets/tracks/aoyama_ring.venue.json"
-        )))
-        .unwrap();
-    world
-        .spawn_with_driver_rolling_heading(
-            params,
-            3296.632 + ds,
-            9.928 + dt,
-            DriverModel::balanced(),
-            Rng::from_seed(909),
-            0.01,
-            2.255,
-        )
-        .unwrap();
-    world.set_close_runoff_escape(true);
+    let mut world = fixture::build(ds, dt, true);
     (0..60 * 110).any(|_| {
         world.step_sim_tick();
-        let e = &world.vehicles()[0];
-        e.coord.s > 3370.
-            && world.track().is_within_limits(e.coord)
-            && e.vehicle.state().forward_speed() > 8.0
+        fixture::recovered(&world)
     })
 }

@@ -68,6 +68,12 @@ impl std::fmt::Debug for StepPool {
 }
 
 impl StepPool {
+    #[cfg(feature = "snapshot-tools")]
+    pub(crate) fn snapshot_settings(&self) -> Option<(usize, u32)> {
+        (self.spawned == 0 && !cfg!(target_arch = "wasm32"))
+            .then(|| (self.threads(), self.shared.spin))
+    }
+
     /// A pool of `threads` threads in all (the caller counts as one; `threads - 1` workers).
     /// `threads <= 1` makes a pool without workers.
     pub fn new(threads: usize) -> StepPool {

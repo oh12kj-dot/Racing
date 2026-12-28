@@ -44,3 +44,13 @@ pub use strategy::{
     StrategyConfig,
 };
 pub use timing::RaceTiming;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use pit::PitControlCheckpointCodec;
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use state::RaceControlCheckpointCodec;
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use strategy::StrategyAiCheckpointCodec;

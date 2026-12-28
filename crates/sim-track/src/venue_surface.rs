@@ -291,3 +291,6 @@ impl VenueSurfaces {
             .collect()
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

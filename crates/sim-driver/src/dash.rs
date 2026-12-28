@@ -24,6 +24,7 @@ pub struct DashReading {
 /// `DashReading` の知覚遅延線。既存の知覚遅延（`Perception::preview_delay_ticks`）と同じ
 /// tick 数だけ遅らせる。まだ遅延分が溜まっていない間は `None`（何も知覚していない）。
 /// 乱数を引かない。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct DashDelay {
     delay: usize,
     queue: VecDeque<Option<DashReading>>,
@@ -84,3 +85,6 @@ mod tests {
         assert_eq!(q.push(None), None);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -449,6 +449,7 @@ const NEED_LIFT_MPS2: f64 = 2.0;
 
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Planner {
     native_hard: Option<(Box<LanePath>, f64, u32)>,
     issued_hard: Option<(f64, u32)>,
@@ -2954,3 +2955,6 @@ mod published_follow_tests {
         assert!(!permits_follow_refresh(43.0, 36.0, 35.2));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

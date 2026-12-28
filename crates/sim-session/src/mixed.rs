@@ -469,6 +469,10 @@ impl RaceSession {
             incident_flags: config.incident_flags,
             spectator_stall_review: config.incident_flags,
             player: None,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_carry_over: false,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_inputs: None,
         })
     }
 
@@ -519,6 +523,12 @@ impl RaceSession {
     #[doc(hidden)]
     pub fn set_class_rules(&mut self, rules: ClassRules) {
         self.class_rules = rules;
+        #[cfg(feature = "snapshot-tools")]
+        if self.sim_tick() == 0 {
+            if let Some(inputs) = &mut self.snapshot_inputs {
+                inputs.set_class_rules(rules);
+            }
+        }
     }
 
     /// Records the signals `between` the classes, adds them to `batch` where the drivers are to obey
@@ -884,3 +894,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

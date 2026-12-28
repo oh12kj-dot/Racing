@@ -11,6 +11,7 @@ description = "Fixed-timestep simulation world: binds sim-vehicle physics to a s
 # （乱数は呼び出し側が Rng を作って spawn_with_driver に渡す。src/rng.rs は派生規約
 # だけの状態を持たない自由関数）。
 [dependencies]
+sim-snapshot = { path = "../sim-snapshot", optional = true }
 sim-math = { path = "../sim-math" }
 sim-track = { path = "../sim-track" }
 sim-vehicle = { path = "../sim-vehicle" }
@@ -20,6 +21,7 @@ sim-driver = { path = "../sim-driver", default-features = false }
 # TASK-3-4: sim-race::Grid はテストのみが使う（sim-core の本体コードは sim-race を
 # 知らない。依存は crates/sim-core/tests/** に閉じる）。
 [features]
+snapshot-tools = ["dep:sim-snapshot", "sim-driver/snapshot-tools", "sim-line/snapshot-tools", "sim-track/snapshot-tools", "sim-vehicle/snapshot-tools", "sim-math/snapshot-tools"]
 # Test-only: World::driver_mut_for_tests. Off by default; enabled only through the
 # self dev-dependency below (like sim-driver's `grip-belief-override`).
 test-hooks = []

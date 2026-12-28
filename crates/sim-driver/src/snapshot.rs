@@ -156,6 +156,7 @@ impl TrafficSnapshot {
 
 /// One stored sample: the truth list of one decision tick, bounded by the race
 /// car count.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct Frame {
     tick: u64,
     ego_id: u32,
@@ -167,6 +168,7 @@ struct Frame {
 
 /// Ring of the last `delay + 1` samples. Pushing never allocates once warm: the
 /// evicted frame's storage is reused.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct SnapshotBuffer {
     delay: u64,
     capacity: usize,
@@ -522,3 +524,6 @@ mod tests {
             .all(|(f, c)| f.cars.capacity() == c));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

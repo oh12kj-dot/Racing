@@ -66,3 +66,6 @@ pub trait ChassisConstraint: Sync {
     /// Resolve at most one fixed physics tick after the existing force calculation.
     fn resolve(&self, motion: ChassisMotion) -> Option<ChassisResolution>;
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

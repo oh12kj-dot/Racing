@@ -47,6 +47,33 @@ pub(crate) struct GreenPreparation {
     next_scan: u64,
     knots: Option<(usize, KnotTable)>,
 }
+#[cfg(feature = "snapshot-tools")]
+impl Clone for GreenPreparation {
+    fn clone(&self) -> Self {
+        let Self {
+            enabled,
+            wet_return_room,
+            active,
+            matching,
+            status,
+            cooldown,
+            next_scan,
+            knots: _,
+        } = *self;
+        Self {
+            enabled,
+            wet_return_room,
+            active,
+            matching,
+            status,
+            cooldown,
+            next_scan,
+            // The cache key is the address of the corridor in the source World.
+            // The copied World rebuilds its table against its own corridor.
+            knots: None,
+        }
+    }
+}
 impl GreenPreparation {
     pub fn new() -> Self {
         // The simulation core/session owns this switch (Pb2Config /
@@ -362,3 +389,6 @@ impl GreenPreparation {
         None
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

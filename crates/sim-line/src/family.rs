@@ -21,6 +21,7 @@ pub fn default_mass_grid(m_dry: f64, capacity_kg: f64) -> Vec<f64> {
 }
 
 /// `(g, m)` 格子上の速度プロファイル族。`v_at(s, g, m)` は双線形補間（格子外は端にクランプ）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct ProfileFamily {
     grips: Vec<f64>,
     masses: Vec<f64>,
@@ -148,3 +149,6 @@ impl ProfileFamily {
         lerp(lo, hi, fg)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

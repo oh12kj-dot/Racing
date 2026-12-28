@@ -161,3 +161,6 @@ impl HotWide {
         track.signed_delta_s(self.s_turn_in, s) >= 0.0 && track.signed_delta_s(s, self.s_end) >= 0.0
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -170,6 +170,7 @@ struct Car {
 }
 
 /// The strategists of a field.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct StrategyAi {
     cfg: StrategyConfig,
     rules: PitRules,
@@ -938,3 +939,10 @@ mod tests {
         assert_eq!(run(), run());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::StrategyAiCheckpointCodec;

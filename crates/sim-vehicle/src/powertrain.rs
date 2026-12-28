@@ -3,6 +3,9 @@
 //! 「エンジン回転数は駆動輪の平均回転から逆算し、クラッチ切断時はエンジン単体で回す」
 //! （`docs/phase-1b-vehicle.md` パワートレイン）という方針をそのまま実装する。
 
+#[cfg(feature = "snapshot-tools")]
+mod snapshot;
+
 use crate::input::ControlInput;
 use crate::params::{Derived, VehicleParams};
 use crate::state::WheelIndex;
@@ -481,3 +484,6 @@ mod tests {
         assert_eq!(torque_at_rpm(&[], 3000.0), 0.0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -217,3 +217,6 @@ impl VehicleState {
         self.wheels.iter().map(|w| w.load).sum()
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
