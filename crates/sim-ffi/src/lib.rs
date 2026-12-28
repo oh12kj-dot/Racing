@@ -2068,6 +2068,8 @@ pub mod ffi {
             },
             conditions,
             series: flag("series", v.series)?,
+            // No field for it yet: two classes are refused by `resolve_for_app`.
+            mix: rs::RaceSetup::default().mix,
         };
         Ok((v, out))
     }
@@ -2142,7 +2144,7 @@ pub mod ffi {
         guarded(|| {
             // SAFETY: by the caller's contract.
             let race = unsafe { read_setup(setup) }.and_then(|(v, s)| {
-                sim_session::race_setup::resolve(&s, v.seed).map_err(|r| r.text().into())
+                sim_session::race_setup::resolve_for_app(&s, v.seed).map_err(|r| r.text().into())
             });
             match race {
                 Ok(race) => {
@@ -2253,7 +2255,7 @@ pub mod ffi {
                 let bad = |e: String| (SIM_ERR_INVALID_ARGUMENT, e);
                 // SAFETY: by the caller's contract.
                 let (v, s) = unsafe { read_setup(setup) }.map_err(bad)?;
-                let mut race = sim_session::race_setup::resolve(&s, v.seed)
+                let mut race = sim_session::race_setup::resolve_for_app(&s, v.seed)
                     .map_err(|r| bad(r.text().into()))?;
                 race.config.follow_gap_dr = v.follow_gap_dr == 1;
                 race.config.follow_gap_geom = v.follow_gap_geom == 1;
@@ -3898,7 +3900,14 @@ mod race_tests {
         // The spec has to fit the class, and a refused race leaves no handle.
         let (t, gt, p) = cstrings();
         let mut race = ptr::null_mut();
-        for v2 in [setup_v2(1, 5, 1), setup_v2(0, 2, 1)] {
+        // Two classes are not for the app yet.
+        let mut mixed = setup_v2(0, 8, 1);
+        mixed.klass = 3;
+        assert_eq!(
+            unsafe { sim_race_setup_facts(&mixed, facts.as_mut_ptr()) },
+            SIM_ERR_INVALID_ARGUMENT
+        );
+        for v2 in [setup_v2(1, 5, 1), setup_v2(0, 2, 1), mixed] {
             let rc = unsafe {
                 sim_race_create_from_setup(t.as_ptr(), gt.as_ptr(), p.as_ptr(), &v2, &mut race)
             };

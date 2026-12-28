@@ -158,7 +158,6 @@ fn worth_a_stop(o: OptionalStop) -> bool {
 pub(crate) struct TeamPit {
     def: PitLaneDef,
     first: u32,
-    last: u32,
     min_stop: f64,
     wet: bool,
     tyre_optimum: f64,
@@ -182,7 +181,6 @@ impl TeamPit {
         Self {
             def,
             first,
-            last,
             min_stop,
             wet,
             tyre_optimum,

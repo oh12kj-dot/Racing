@@ -677,14 +677,19 @@ pub fn recording_seconds(setup: &RaceSetup) -> f64 {
 /// Room a recording may take [bytes].
 pub const RECORDING_MAX_BYTES: f64 = 4.0 * 1024.0 * 1024.0 * 1024.0;
 
-/// Whether the race can be started. `frame_bytes` is the size of one recorded frame of the app
-/// (60 a second), 0 when nothing is recorded. The app does not show two classes yet (stage 5 of the
-/// contract), so here they are refused, though [`resolve`] knows them.
-pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reason> {
-    resolve(setup, seed)?;
+/// [`resolve`] for the app, which does not show two classes yet (stage 5 of the contract).
+pub fn resolve_for_app(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
+    let race = resolve(setup, seed)?;
     if setup.class == RaceClass::Mixed {
         return Err(Reason::MixedNotAvailable);
     }
+    Ok(race)
+}
+
+/// Whether the app can start the race. `frame_bytes` is the size of one recorded frame of the app
+/// (60 a second), 0 when nothing is recorded.
+pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reason> {
+    resolve_for_app(setup, seed)?;
     if recording_seconds(setup) * 60.0 * f64::from(frame_bytes) > RECORDING_MAX_BYTES {
         return Err(Reason::RecordingTooLong);
     }
@@ -708,7 +713,7 @@ pub struct Facts {
 
 /// The [`Facts`] of a race that can be run.
 pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
-    let race = resolve(setup, seed)?;
+    let race = resolve_for_app(setup, seed)?;
     let (pit, window) = match race.config.pit_call_policy {
         PitCallPolicy::Optional { first, last } => (PitChoice::Optional, (first, last)),
         PitCallPolicy::Laps { first, last } => (PitChoice::Mandatory, (first, last)),

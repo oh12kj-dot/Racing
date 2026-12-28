@@ -725,6 +725,40 @@ mod tests {
     }
 
     #[test]
+    fn every_pair_starts_and_places_are_counted_by_class() {
+        for (mix, rain) in [
+            (MixPair::Gt3Road, true),
+            (MixPair::FormulaGt3, false),
+            (MixPair::FormulaRoad, false),
+        ] {
+            let mut s = mixed(mix, 8, 14);
+            s.conditions.rain = rain;
+            let race = resolve(&s, 3).unwrap();
+            let mut session = RaceSession::new_from_resolved(
+                include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+                include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+                include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+                3,
+                &race,
+            )
+            .unwrap();
+            assert_eq!(session.class_positions()[..7], [1, 2, 3, 4, 5, 6, 7]);
+            assert_eq!(session.class_positions()[7..], [1, 2, 3, 4, 5, 6, 7]);
+            assert!(session.other_class(6, 7) && !session.other_class(7, 13));
+            session.step(60 * 30);
+            let places = session.class_positions();
+            for part in session.classes() {
+                let mut own = places[part.cars.clone()].to_vec();
+                own.sort_unstable();
+                assert_eq!(own, [1, 2, 3, 4, 5, 6, 7]);
+            }
+            for (i, e) in session.world().vehicles().iter().enumerate() {
+                assert!(e.vehicle.state().forward_speed() > 10.0, "{mix:?} car {i}");
+            }
+        }
+    }
+
+    #[test]
     fn both_classes_get_good_drivers() {
         let all: Vec<usize> = (0..24).collect();
         let order = share_drivers(&all, 12);
