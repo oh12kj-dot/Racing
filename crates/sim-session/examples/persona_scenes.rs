@@ -466,7 +466,8 @@ fn main() -> Result<(), AnyError> {
             }
             let header = "person,persona,as_type,seed,laps,lap_times,wear_5_to_8,hot_s,mistakes,spins,brakings";
             run(header, jobs, |&(p, t, seed)| {
-                let s = solo(&setup, &as_type[t][p], 7000 + seed)?;
+                // Each person has their own streams; the six types of one person share them.
+                let s = solo(&setup, &as_type[t][p], 7000 + 100 * p as u64 + seed)?;
                 let times: Vec<String> = s.laps.iter().map(|t| format!("{t:.4}")).collect();
                 Ok(format!(
                     "{p},{},{t},{seed},{},{},{:.9},{:.2},{},{},{}",
