@@ -1345,6 +1345,34 @@ mod tests {
     }
 
     #[test]
+    fn a_called_car_is_before_the_entry_only_on_the_way_to_it() {
+        let t = pit_track();
+        let entry = t.pit_lane().unwrap().entry_start_s;
+        let len = t.length();
+        let before = |s: f64| before_the_entry(&call(false), &t, s);
+        assert!(before(entry - 300.0));
+        assert!(before(entry - 0.1));
+        // At the entry and inside it the pit line leads.
+        assert!(!before(entry));
+        assert!(!before(entry + 0.1));
+        assert!(!before(BOX_S));
+        // A station of any lap, not only of the first.
+        assert!(before(entry - 0.1 + len));
+        assert!(!before(entry + 0.1 + len));
+        assert!(before(entry - 0.1 - len));
+        // A released car leaves the pits: never on its way in.
+        assert!(!before_the_entry(&call(true), &t, entry - 300.0));
+    }
+
+    #[test]
+    fn without_a_pit_lane_no_car_is_before_the_entry() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks");
+        let t = sim_track::load_track(dir.join("aoyama_ring.track.json")).unwrap();
+        assert!(t.pit_lane().is_none());
+        assert!(!before_the_entry(&call(false), &t, 3000.0));
+    }
+
+    #[test]
     fn hold_needs_the_box_across_as_well_as_along() {
         let t = pit_track();
         let mut m = machine();

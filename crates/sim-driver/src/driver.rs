@@ -1952,9 +1952,10 @@ impl Driver {
             // Among other cars the racecraft keeps the room itself, as a share of the road; at any
             // speed, and also while a flag or a stopped car keeps it from comparing.
             let called_on_track = self.pit_call_keeps_room
-                && obs.pit.as_ref().is_some_and(|call| {
-                    crate::pit::before_the_entry(call, obs.track, perceived.s)
-                });
+                && obs
+                    .pit
+                    .as_ref()
+                    .is_some_and(|call| crate::pit::before_the_entry(call, obs.track, perceived.s));
             let own_room = racecraft_input.as_ref().filter(|_| {
                 !self.race_over
                     && !in_grid_columns
