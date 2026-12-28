@@ -297,27 +297,28 @@ mod economy_diagnostic {
     use super::*;
     use crate::race_setup::{RaceSetup,PitChoice};
     /// Forced schedule for measurement only: the product planner never receives this override.
-    fn stint_case(class:RaceClass, ids:&[u32], planned:&[u32])->(f64,f64,Vec<u32>,Vec<u32>,Vec<f64>,Vec<f64>,usize){
-        let mut setup=RaceSetup{class,field_size:1,laps:30,pit:PitChoice::Mandatory,strategy_v2:true,..RaceSetup::default()};
+    fn stint_case(class:RaceClass, ids:&[u32], planned:&[u32], laps:u32, light:bool)->(f64,f64,Vec<u32>,Vec<u32>,Vec<f64>,Vec<f64>,usize){
+        let mut setup=RaceSetup{class,field_size:1,laps,pit:PitChoice::Mandatory,strategy_v2:true,..RaceSetup::default()};
         if class==RaceClass::Gt3 {setup.lineup=crate::race_setup::Lineup::Counts; setup.gt3_counts[0]=1;}
         let seed=1812594769;
         let mut resolved=crate::race_setup::resolve(&setup,seed).unwrap();
+        if light {resolved.set_load(laps,1.0);}
         let deadline=resolved.wear.as_ref().unwrap().last_lap[0];
         let mut stops=planned.to_vec();
         stops[0]=stops[0].min(deadline);
-        assert!((11..=19).contains(&stops[0]));
+        assert!(resolved.config.pit_call_policy.window().is_some_and(|(a,b)|(a..=b).contains(&stops[0])));
         let initial_fuel=resolved.start_fuel_kg[0];
         resolved.stop_lap=Some(stops[0]);
         resolved.set_initial_compounds(&[ids[0]]).unwrap();
         let spec=if class==RaceClass::Formula{include_str!("../../../assets/vehicles/formula_x.spec.json")}else{include_str!("../../../assets/vehicles/gt_proto_a.spec.json")};
         let mut race=RaceSession::new_from_resolved(include_str!("../../../assets/tracks/aoyama_ring.track.json"),spec,include_str!("../../../assets/tracks/aoyama_ring.pit.json"),seed,&resolved).unwrap();
         race.configure_venue_walls(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
-        let mut actual_stationary=Vec::new();let mut net_refuel=Vec::new();let mut service_start=None;let mut last_count=0;
+        let mut actual_stationary=Vec::new();let mut net_refuel=Vec::new();let mut service_start=None;let mut last_count=0;let mut previous_fuel=initial_fuel;let mut positive_fill=0.0;let mut measured_fill=Vec::new();
         for _ in 0..240000 {
             let k=race.pit.ctl.stops(0) as usize;
             let e=&race.world().vehicles()[0];let lap=e.laps_completed;let s=e.coord.s;
             if k>0 && k<stops.len() && lap==stops[k] && race.pit.ctl.state(0)==PitState::Done && race.pit.ctl.at_call_gate(s){
-                assert!(race.pit.ctl.begin_extra_cycle(0,lap,30,s));
+                assert!(race.pit.ctl.begin_extra_cycle(0,lap,laps,s));
             }
             race.step(1);
             let k=race.pit.ctl.stops(0) as usize;
@@ -328,8 +329,9 @@ mod economy_diagnostic {
             }
             let e=&race.world().vehicles()[0];let fuel=e.vehicle.state().consumables.and_then(|c|c.fuel_kg).unwrap_or(0.0);
             if e.vehicle.service_active() && service_start.is_none(){service_start=Some(fuel);}
+            positive_fill+=(fuel-previous_fuel).max(0.0);previous_fuel=fuel;
             if !e.vehicle.service_active(){if let Some(f)=service_start.take(){net_refuel.push(fuel-f);}}
-            if k>last_count {actual_stationary.push(race.pit_stationary_s(0));last_count=k;}
+            if k>last_count {actual_stationary.push(race.pit_stationary_s(0));measured_fill.push(positive_fill);positive_fill=0.0;last_count=k;}
             if race.results.seen[0] {break;}
         }
         let entry:Vec<_>=race.strategy_events().unwrap().iter().filter(|e|e.kind==8).map(|e|e.other).collect();
@@ -337,20 +339,29 @@ mod economy_diagnostic {
         let final_fuel=race.world().vehicles()[0].vehicle.state().consumables.and_then(|c|c.fuel_kg).unwrap_or(0.0);
         let time=race.checker_crossing(0).map(|(_,tick)|(tick-race.green_tick().unwrap()) as f64/TICKS_PER_S).unwrap_or(f64::INFINITY);
         let violations=race.pit_violations().len();
-        println!("ECONOMY30 class={class:?} planned={stops:?} deadline={deadline} recipe={ids:?} actual_entry={entry:?} actual_fit={fit:?} stationary={actual_stationary:?} fuel_start={initial_fuel:.6} fuel_finish={final_fuel:.6} net_refuel={net_refuel:?} time={time:.6} actual_stops={} violations={violations}",race.pit.ctl.stops(0));
+        println!("ECONOMY30 class={class:?} planned={stops:?} deadline={deadline} recipe={ids:?} actual_entry={entry:?} actual_fit={fit:?} stationary={actual_stationary:?} fuel_start={initial_fuel:.6} fuel_finish={final_fuel:.6} net_refuel={net_refuel:?} positive_fill={measured_fill:?} time={time:.6} actual_stops={} violations={violations}",race.pit.ctl.stops(0));
         assert_eq!(entry,stops,"actual scheduled entries");assert_eq!(fit,ids[1..],"physical compound replacements");assert!(time.is_finite());assert_eq!(race.pit.ctl.stops(0) as usize,stops.len());assert!(final_fuel>0.0);
-        (time,initial_fuel,entry,fit,actual_stationary,net_refuel,violations)
+        if light {assert!(measured_fill.iter().sum::<f64>()>0.1);assert!(measured_fill.iter().all(|&q|q<=23.5+1e-6));}
+        (time,initial_fuel,entry,fit,actual_stationary,measured_fill,violations)
     }
     #[test]
     fn strategy_thirty_lap_economics_diagnostic(){
         let cases=std::thread::scope(|scope|{
-            let g1=scope.spawn(||stint_case(RaceClass::Gt3,&[4,5],&[14]));
-            let g2=scope.spawn(||stint_case(RaceClass::Gt3,&[5,4,4],&[11,20]));
-            let f1=scope.spawn(||stint_case(RaceClass::Formula,&[6,8],&[13]));
-            let f2=scope.spawn(||stint_case(RaceClass::Formula,&[8,6,6],&[12,21]));
+            let g1=scope.spawn(||stint_case(RaceClass::Gt3,&[4,5],&[14],30,false));
+            let g2=scope.spawn(||stint_case(RaceClass::Gt3,&[5,4,4],&[11,20],30,false));
+            let f1=scope.spawn(||stint_case(RaceClass::Formula,&[6,8],&[13],30,false));
+            let f2=scope.spawn(||stint_case(RaceClass::Formula,&[8,6,6],&[12,21],30,false));
             (g1.join().unwrap(),g2.join().unwrap(),f1.join().unwrap(),f2.join().unwrap())
         });
         assert_eq!(cases.0.1.to_bits(),cases.1.1.to_bits());assert_eq!(cases.2.1.to_bits(),cases.3.1.to_bits());
         println!("ECONOMY30_DELTA gt3={:.6} formula={:.6}",cases.1.0-cases.0.0,cases.3.0-cases.2.0);
+    }
+    #[test]
+    fn strategy_actual_light_gt3_fuel_split(){
+        let one=stint_case(RaceClass::Gt3,&[4,5],&[6],15,true);
+        let two=stint_case(RaceClass::Gt3,&[5,4,4],&[6,11],15,true);
+        assert_eq!(one.1.to_bits(),two.1.to_bits());
+        println!("FUEL15 one_fill={:?} two_fill={:?}",one.5,two.5);
+        assert!(two.5[1]>0.1);
     }
 }
