@@ -1,4 +1,6 @@
 #include "RaceHudDesk.h"
+#include "RacePenaltyPresentation.h"
+#include "Algo/StableSort.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -131,6 +133,8 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	int32 Row = 0;
+	// Gaps are measured in the whole order, or in the order of the class that is shown alone.
+	const auto OrderOf = [&M, this](uint32 Car) { return M.OnlyClass == INDEX_NONE ? 0 : int32(Host.Run.ClassOf(int32(Car))); };
 	if (!bFinal)
 	{
 		// Running order is the recorded classification, shown as is.
@@ -138,6 +142,8 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
 		M.Header = Host.Run.TotalLaps > 0
 			? FString::Printf(TEXT("LAP %u / %u"), FMath::Min(LeaderLap, Host.Run.TotalLaps), Host.Run.TotalLaps)
 			: FString::Printf(TEXT("LAP %u"), LeaderLap);
+		const SimCarStatus* Front[3] = {}; // the first car of each order
+		const SimCarStatus* Last[3] = {};  // the one before
 		for (uint32 I = 0; I < F.ClassCount && Row < FHudModel::MaxRows; ++I)
 		{
 			const SimCarStatus* S = FindStatus(F, F.Classification[I]);
@@ -147,13 +153,18 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
 			}
 			FTowerRow& R = M.Rows[Row++];
 			const bool bOut = S->run_state != SIM_RUN_RUNNING;
-			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
+			const int32 Order = OrderOf(S->car);
+			const SimCarStatus* First = Front[Order];
+			const SimCarStatus* Ahead = Last[Order];
+			if (!First) { Front[Order] = S; }
+			Last[Order] = S;
+			R.Ahead = Ahead ? static_cast<int32>(Ahead->car) : INDEX_NONE;
 			R.Pos = FString::Printf(TEXT("%u"), I + 1);
 			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
-			R.Gap = !bTimingAvailable || bOut ? FString() : I == 0 ? FString(TEXT("LEADER"))
-				: GapText(Host.Facts.TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
-			R.Interval = !bTimingAvailable || I == 0 || bOut ? FString()
-				: GapText(Host.Facts.TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
+			R.Gap = !bTimingAvailable || bOut ? FString() : !First ? FString(TEXT("LEADER"))
+				: GapText(Host.Facts.TimeBehind(FrameIdx, First->car, *S), LapsDown(*First, *S));
+			R.Interval = !bTimingAvailable || !Ahead || bOut ? FString()
+				: GapText(Host.Facts.TimeBehind(FrameIdx, Ahead->car, *S), LapsDown(*Ahead, *S));
 			R.State = bOut ? FString(TEXT("DNF"))
 				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
 				: FString();
@@ -167,34 +178,38 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
 		// Final result: cars that have taken the flag by the shown frame, by laps then flag time;
 		// then the cars still on their last lap in running order; then the retirements.
 		M.Header = TEXT("FINAL RESULT");
-		uint32 LeaderLaps = 0;
 		TArray<uint32> Flagged = Host.Facts.FinishOrderAt(FrameIdx), Running, Out;
 		for (uint32 I = 0; I < F.ClassCount; ++I)
 		{
 			const uint32 Car = F.Classification[I];
 			const SimCarStatus* S = FindStatus(F, Car);
 			if (!S || Car >= static_cast<uint32>(SimMaxCars)) { continue; }
-			if (Host.Facts.FlagFrame[Car] >= 0 && Host.Facts.FlagFrame[Car] <= FrameIdx) { LeaderLaps = FMath::Max(LeaderLaps, Host.Facts.FlagLaps[Car]); }
+			if (Host.Facts.FlagFrame[Car] >= 0 && Host.Facts.FlagFrame[Car] <= FrameIdx) { continue; }
 			else if (S->run_state == SIM_RUN_RUNNING) { Running.Add(Car); }
 			else { Out.Add(Car); }
 		}
 		int32 Pos = 0;
-		uint32 Prev = 0;
+		int32 Winner[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE}, Last[3] = {INDEX_NONE, INDEX_NONE, INDEX_NONE};
 		for (uint32 Car : Flagged)
 		{
 			if (Row >= FHudModel::MaxRows) { break; }
 			FTowerRow& R = M.Rows[Row++];
-			const int32 Down = static_cast<int32>(LeaderLaps) - static_cast<int32>(Host.Facts.FlagLaps[Car]);
+			const int32 Order = OrderOf(Car), First = Winner[Order], Prev = Last[Order];
+			const auto Behind = [this, Car](int32 Other)
+			{
+				return GapText(static_cast<double>(Host.Facts.FlagFrame[Car] - Host.Facts.FlagFrame[Other]) / SimFrameHz,
+					static_cast<int32>(Host.Facts.FlagLaps[Other]) - static_cast<int32>(Host.Facts.FlagLaps[Car]));
+			};
 			R.Pos = FString::Printf(TEXT("%d"), ++Pos);
 			R.Num = FString::Printf(TEXT("#%u"), Car + 1);
-			R.Gap = Pos == 1 ? FString(TEXT("WINNER")) : GapText(static_cast<double>(Host.Facts.FlagFrame[Car] - Host.Facts.LeaderFinishFrame) / SimFrameHz, Down);
-			R.Interval = Pos == 1 ? FString()
-				: GapText(static_cast<double>(Host.Facts.FlagFrame[Car] - Host.Facts.FlagFrame[Prev]) / SimFrameHz, static_cast<int32>(Host.Facts.FlagLaps[Prev]) - static_cast<int32>(Host.Facts.FlagLaps[Car]));
+			R.Gap = First < 0 ? FString(TEXT("WINNER")) : Behind(First);
+			R.Interval = Prev < 0 ? FString() : Behind(Prev);
 			R.State = TEXT("FIN");
 			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(Host.Facts.FlagLaps[Car]));
 			R.Car = static_cast<int32>(Car);
 			R.bFocus = static_cast<int32>(Car) == Host.Desk.FocusCar;
-			Prev = Car;
+			if (First < 0) { Winner[Order] = static_cast<int32>(Car); }
+			Last[Order] = static_cast<int32>(Car);
 		}
 		for (const TArray<uint32>* List : {&Running, &Out})
 		{
@@ -214,7 +229,41 @@ int32 FRaceHudDesk::FillTower(int64 FrameIdx, FHudModel& M) const
 			}
 		}
 	}
+	if (RaceLineup::IsMixed()) { PlaceClasses(FrameIdx, bFinal, MakeArrayView(&M.Rows[0], Row)); }
 	return Row;
+}
+
+void FRaceHudDesk::PlaceClasses(int64 FrameIdx, bool bFinal, TArrayView<FTowerRow> Rows) const
+{
+	const auto Flagged = [this, FrameIdx](const FTowerRow& R) { return Host.Facts.FlagFrame[R.Car] >= 0 && Host.Facts.FlagFrame[R.Car] <= FrameIdx; };
+	if (bFinal)
+	{
+		// The flag falls for the fastest class. The leader of the other may have to do one more lap, while cars that it leads
+		// take the flag before it: a car still running with as many laps as a flagged one is in front of it.
+		const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
+		const auto Laps = [&](const FTowerRow& R)
+		{
+			const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
+			return Flagged(R) ? static_cast<int32>(Host.Facts.FlagLaps[R.Car]) : !S || S->run_state != SIM_RUN_RUNNING ? -1 : static_cast<int32>(S->laps);
+		};
+		Algo::StableSort(Rows, [&](const FTowerRow& A, const FTowerRow& B)
+		{
+			const int32 LapsA = Laps(A), LapsB = Laps(B);
+			return LapsA != LapsB ? LapsA > LapsB : !Flagged(A) && Flagged(B);
+		});
+	}
+	int32 Places[3] = {};
+	bool bWon[3] = {};
+	for (int32 I = 0; I < Rows.Num(); ++I)
+	{
+		FTowerRow& R = Rows[I];
+		R.Class = static_cast<int32>(Host.Run.ClassOf(R.Car));
+		R.ClassPos = ++Places[R.Class];
+		if (!bFinal) { continue; }
+		R.Pos = FString::Printf(TEXT("%d"), I + 1);
+		if (R.ClassPos == 1) { bWon[R.Class] = Flagged(R); }
+		if (!bWon[R.Class]) { R.Gap.Reset(); R.Interval.Reset(); } // not known before the class has its winner
+	}
 }
 
 void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)
@@ -233,8 +282,12 @@ void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)
 	const int64 FrameIdx = FMath::Clamp<int64>(Second * SimFrameHz, 0, Published - 1);
 	const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
 	FHudModel Tower;
-	const int32 Rows = FillTower(FrameIdx, Tower);
-	const bool bGreen = F.GreenTick != TNumericLimits<uint64>::Max() && F.SimTick >= F.GreenTick;
+    const int32 Rows = FillTower(FrameIdx, Tower);
+    Tower.NumRows=Rows;
+    if (Host.Playback.Recording->PenaltyTimeline())
+        RacePenaltyPresentation::Fill(Tower,Host.Playback.Recording.Get(),FrameIdx,false,true,false,false,
+            Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete());
+    const bool bGreen = F.GreenTick != TNumericLimits<uint64>::Max() && F.SimTick >= F.GreenTick;
 	FVenueScreenModel Picture;
 	Picture.Header = bGreen ? Tower.Header : FString(TEXT("STARTING GRID"));
 	for (int32 I = 0; I < Rows && I < FVenueScreenModel::MaxRows; ++I)
@@ -247,7 +300,7 @@ void FRaceHudDesk::UpdateVenueScreens(double PictureSeconds)
 		Line.Name = RaceRoster::Surname(R.Car);
 		Line.Gap = R.Gap;
 		Line.State = R.State;
-		const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(R.Car) : nullptr;
+		const FormulaRoster::FTeam* Team = Host.Run.ClassOf(R.Car)==ERaceClass::Formula ? FormulaRoster::Find(R.Car) : nullptr;
 		Line.Colour = FLinearColor(Team ? Team->Colour : RaceRoster::LiveryOf(R.Car).Body);
 	}
 	Host.Venue.VenueScreens.Draw(Second, Picture);
@@ -290,10 +343,11 @@ void FRaceHudDesk::UpdateHud()
 		M.bPanelVisible = false;
 		M.TickerText.Reset();
 		M.bMapVisible = false;
-		M.Yellow.Reset();
-		return;
-	}
-	const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
+        M.Yellow.Reset();
+        RacePenaltyPresentation::Fill(M,nullptr,-1,false,false,false,false,false);
+        return;
+    }
+    const FSimFrame& F = Host.Playback.Recording->Get(FrameIdx);
 	M.Banner = F.SimTick <= Host.Playback.BannerUntilTick ? Host.Playback.BannerText : FString();
 	if (Host.Replay.InstantReplay.OnAir().IsSet()) M.Banner = ReplayBanner();
 	const bool bFinal = Host.Facts.LeaderFinishFrame >= 0 && FrameIdx >= Host.Facts.LeaderFinishFrame;
@@ -309,6 +363,7 @@ void FRaceHudDesk::UpdateHud()
     const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	Host.SeriesDesk.UpdateSeriesHud(M);
+	M.bTwoClasses = RaceLineup::IsMixed();
 	const int32 Row = FillTower(FrameIdx, M);
 	if (bFinal && M.Banner.IsEmpty() && FrameIdx < Host.Facts.LeaderFinishFrame + 5 * SimFrameHz)
 	{
@@ -324,12 +379,24 @@ void FRaceHudDesk::UpdateHud()
 	M.TickerText.Reset();
 	FillMap(M, F);
 	FillTicker(M);
-	FillPanel(M, F, FrameIdx);
-	M.ShownRow = INDEX_NONE;
-	for (int32 I = 0; I < M.NumRows; ++I)
-	{
-		if (M.Rows[I].Car == M.MapFocusCar) { M.ShownRow = I; break; }
-	}
+    M.ShownRow=INDEX_NONE;
+    const auto& Clip=Host.Replay.InstantReplay.OnAir();
+    const bool bReplay=Clip.IsSet();
+    const int64 PenaltyFrame=bReplay?BroadcastPictureFrame(Clip->Video,SimFrameHz,Host.Playback.Recording->NumPublished()):FrameIdx;
+    const bool bShowPenalty=!FSimAppOptions::Get().bNoPenalties;
+    const bool bEnglish=Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English);
+    const bool bJapanese=Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
+    RacePenaltyPresentation::Fill(M,Host.Playback.Recording.Get(),PenaltyFrame,bShowPenalty,bEnglish,bJapanese,
+        bReplay && Host.Replay.ShownContactInvestigation(),
+        !bReplay && Host.Playback.Worker && Host.Playback.Worker->IsOfficialComplete());
+    FillPanel(M,F,FrameIdx);
+    for (int32 I=0;I<M.NumRows;++I)
+        if (M.Rows[I].Car==M.MapFocusCar) {M.ShownRow=I;break;}
+    if (!bReplay && Host.Playback.Worker && Host.Playback.Worker->IsPenaltyCapacityPending()
+        && FrameIdx>=Host.Playback.Recording->NumPublished()-1)
+    {
+        M.StateText=RacePenaltyPresentation::Words(bEnglish||!bJapanese,bJapanese,TEXT("RECORDING CAPACITY - RESULTS PENDING"),TEXT("録画容量不足・結果未確定"));
+    }
 }
 
 /** The state of the app itself: what is switched on, the clock, the seek bar. */
@@ -369,7 +436,11 @@ void FRaceHudDesk::FillControls(FHudModel& M) const
 		: Host.Playback.bPaused ? FString(TEXT("PAUSED"))
 		: Host.Playback.bWaiting ? FString(TEXT("WAITING"))
 		: M.bAtLive ? FString(TEXT("LIVE"))
-		: FString::Printf(TEXT("x%g"), Host.Playback.Speed);
+        : FString::Printf(TEXT("x%g"), Host.Playback.Speed);
+    if (Host.Playback.Worker && Host.Playback.Worker->IsPenaltyCapacityPending()
+        && Host.Playback.Recording && Host.Playback.Recording->NumPublished()==0)
+        M.StateText=RacePenaltyPresentation::Words(Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English)||!Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
+            Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),TEXT("RECORDING CAPACITY - RESULTS PENDING"),TEXT("録画容量不足・結果未確定"));
 }
 
 FString FRaceHudDesk::ReplayBanner() const
@@ -413,13 +484,15 @@ void FRaceHudDesk::FillRowMoves(FHudModel& M, const FSimFrame& F, int64 FrameIdx
 		R.bClose = false;
 		const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
 		if (bNoTiming || !S || S->run_state != SIM_RUN_RUNNING) { continue; }
+		int32 Before = 0;
 		for (uint32 J = 0; J < Earlier.ClassCount; ++J)
 		{
-			if (Earlier.Classification[J] == static_cast<uint32>(R.Car)) { R.PosDelta = static_cast<int32>(J) - I; break; }
+			if (Earlier.Classification[J] == static_cast<uint32>(R.Car)) { R.PosDelta = Before - M.RowRank(I); break; }
+			Before += M.OnlyClass == INDEX_NONE || int32(Host.Run.ClassOf(int32(Earlier.Classification[J]))) == M.OnlyClass;
 		}
-		const SimCarStatus* Ahead = I > 0 ? FindStatus(F, static_cast<uint32>(M.Rows[I - 1].Car)) : nullptr;
+		const SimCarStatus* Ahead = R.Ahead >= 0 ? FindStatus(F, static_cast<uint32>(R.Ahead)) : nullptr;
 		R.bClose = Ahead && LapsDown(*Ahead, *S) == 0
-			&& Host.Facts.TimeBehind(FrameIdx, static_cast<uint32>(M.Rows[I - 1].Car), *S) < 1.0;
+			&& Host.Facts.TimeBehind(FrameIdx, static_cast<uint32>(R.Ahead), *S) < 1.0;
 	}
 }
 
@@ -489,12 +562,20 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 	In.Index = Index;
 	In.Lap = RacingLaps(In.Shown->Status[Index].laps) + 1;
 	In.TotalLaps = Host.Run.TotalLaps;
-	const bool bGT3 = !Host.Run.bRoadRace && !Host.Run.bFormulaRace;
-	In.Model = RaceCarPanel::ModelName(Host.Run.bRoadRace, Host.Run.bFormulaRace, Car, bGT3 ? Host.Field.GT3Cockpit.BodyStyle(Car) : INDEX_NONE);
+	const ERaceClass Class = Host.Run.ClassOf(Car);
+	In.Model = RaceCarPanel::ModelName(Class, Car, Class == ERaceClass::GT3 ? Host.Field.GT3Cockpit.BodyStyle(Car) : INDEX_NONE);
 	In.Driver = RaceRoster::Surname(Car);
+	const FString Type = RaceRoster::PersonaName(Car, true);
+	In.Persona = Type;
 	for (int32 I = 0; I < M.NumRows; ++I)
 	{
-		if (M.Rows[I].Car == Car) { In.Gap = M.Rows[I].Gap; In.Interval = M.Rows[I].Interval; break; }
+		const FTowerRow& R = M.Rows[I];
+		if (R.Car != Car) { continue; }
+		In.Gap = R.Gap;
+		In.Interval = R.Interval;
+		In.Class = R.Class;
+		In.ClassPos = R.ClassPos;
+		break;
 	}
 	In.Sectors = Host.Facts.BestSectorsText(Car, Stepped);
 	In.LastLap = Host.Facts.LastLapAt(Car, Stepped);
@@ -509,15 +590,16 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 /** The rev limit of a car: the model the app has already read, else the specification the race runs on. */
 float FRaceHudDesk::LimiterRpm(int32 Car) const
 {
-	if (!Host.Run.bFormulaRace && Host.Field.Wheels)
+	const bool bFormula = Host.Run.ClassOf(Car) == ERaceClass::Formula;
+	if (!bFormula && Host.Field.Wheels)
 	{
 		const RaceWheels::FWheelPlayback& W = *Host.Field.Wheels;
 		if (W.Style[W.CarStyle[Car]].Limiter > 0.0) { return static_cast<float>(W.Style[W.CarStyle[Car]].Limiter); }
 	}
-	// Formula, and a GT3 field without body models: one specification for the whole field, read once.
+	// Formula, and a GT3 field without body models: one specification for all of them, read once.
 	static const float Formula = RaceCarPanel::ReadLimiterRpm(TEXT("formula_x.spec.json"));
 	static const float Proto = RaceCarPanel::ReadLimiterRpm(TEXT("gt_proto_a.spec.json"));
-	return Host.Run.bFormulaRace ? Formula : Proto;
+	return bFormula ? Formula : Proto;
 }
 
 void FRaceHudDesk::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame& F, bool bFinal)
@@ -805,6 +887,17 @@ void FRaceHudDesk::ToggleBoard()
 void FRaceHudDesk::ToggleTower()
 {
     Host.Screen.HudModel->bTowerExpanded = !Host.Screen.HudModel->bTowerExpanded;
+}
+
+/** Both classes, the faster one, the slower one. */
+void FRaceHudDesk::NextClass()
+{
+	if (!RaceLineup::IsMixed()) return;
+	int32& Only = Host.Screen.HudModel->OnlyClass;
+	const int32 Fast = int32(Host.Run.RaceClass());
+	int32 Slow = Fast;
+	for (const ERaceClass Class : RaceLineup::Classes) { if (int32(Class) != Fast) { Slow = int32(Class); } }
+	Only = Only == INDEX_NONE ? Fast : Only == Fast ? Slow : INDEX_NONE;
 }
 
 void FRaceHudDesk::ToggleHelp()

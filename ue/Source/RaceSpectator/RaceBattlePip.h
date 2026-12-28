@@ -57,6 +57,9 @@ public:
 	bool IsEnabled() const { return bEnabled; }
 	FString Report() const;
 
+	// The car the window is on, INDEX_NONE before the first.
+	int32 ShownCar() const { return LastCar; }
+
 private:
 	bool Create(UWorld* World);
 

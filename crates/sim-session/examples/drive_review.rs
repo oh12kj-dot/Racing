@@ -6,6 +6,10 @@ use sim_session::{Pb2Config, RaceSession, StrategyArm, CARS};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+#[cfg(feature = "snapshot-file-tools")]
+#[path = "support/window.rs"]
+mod snapshot_window;
+
 const HZ: u64 = 60;
 const THRESHOLDS: [f64; 4] = [0.1, 20., 50., 100.];
 
@@ -16,6 +20,23 @@ struct Car {
     moved: bool,
     yawed: bool,
     stalled: u64,
+    recovered_steps: u64,
+}
+
+fn invalid_recovery_sample(previous: &mut u64, current: u64, interval: bool) -> bool {
+    let changed = current != *previous;
+    *previous = current;
+    if interval {
+        changed
+    } else {
+        current != 0
+    }
+}
+
+// An interval beginning inside the hysteresis band cannot know its earlier
+// excursion latch. Conservatively wait for the original reset threshold.
+fn starting_yaw_latch(heading: f64, racing: bool) -> bool {
+    racing && heading.abs() >= 0.5
 }
 
 impl Car {
@@ -59,6 +80,7 @@ fn race(
     seed: u64,
     assets: &Path,
     v2: bool,
+    personas: bool,
 ) -> Result<RaceSession, Box<dyn std::error::Error>> {
     // A trailing C turns on the severe-contact consequence, as the app and collision_eval do.
     let (mode, consequence) = match mode.strip_suffix('C') {
@@ -89,6 +111,7 @@ fn race(
         _ => return Err("Expected F5, F8, G5, G8, W5, W8, R5, or R8, with W added for the wet (F5W) and C for the contact consequence (G5C)".into()),
     };
     config.racecraft_v2 = v2;
+    config.personas = personas.then_some(seed);
     if wet {
         config.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets;
     }
@@ -107,7 +130,14 @@ fn race(
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args().collect();
+    #[allow(unused_mut)]
+    let mut args: Vec<_> = std::env::args().collect();
+    #[cfg(feature = "snapshot-file-tools")]
+    let window = snapshot_window::Window::parse(&mut args)?;
+    #[cfg(not(feature = "snapshot-file-tools"))]
+    if args.iter().any(|arg| arg == "--from" || arg == "--for") {
+        return Err("snapshot intervals require --features snapshot-file-tools".into());
+    }
     if !(4..=7).contains(&args.len()) {
         return Err("drive_review TAG MODE SEED [GREEN_SECONDS [CSV_STEP [ASSETS]]]".into());
     }
@@ -130,7 +160,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A TAG that starts with "v2" drives as the product does (racecraft v2); any other tag drives
     // the old way. "v2m5..." has only the parts of the mask 5.
     let v2 = tag.starts_with("v2");
-    let mut r = race(mode, seed, assets, v2)?;
+    // "v2p..." is the product with driver personalities, the roster drawn from the race seed.
+    let mut r = race(mode, seed, assets, v2, tag.starts_with("v2p"))?;
     if v2 {
         let digits: String = tag
             .strip_prefix("v2m")
@@ -140,11 +171,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         r.set_racecraft_parts(digits.parse().unwrap_or(u32::MAX));
     }
+    #[cfg(feature = "snapshot-file-tools")]
+    let window_range = if let Some(window) = window {
+        r = window.resume(&r)?;
+        Some((r.sim_tick(), u64::from(window.ticks)))
+    } else {
+        None
+    };
+    #[cfg(not(feature = "snapshot-file-tools"))]
+    let window_range: Option<(u64, u64)> = None;
+    let launch_visible = window_range.is_none() || r.green_tick().is_none();
+    let initial_stops = if window_range.is_some() {
+        r.car_status().iter().map(|car| car.stops).sum()
+    } else {
+        0u32
+    };
+    let initial_passes = if window_range.is_some() {
+        r.passes().len()
+    } else {
+        0
+    };
     std::fs::create_dir_all("target/exp")?;
-    let base = format!("target/exp/{tag}-{mode}-{seed}");
+    let suffix = if window_range.is_some() {
+        "-window"
+    } else {
+        ""
+    };
+    let base = format!("target/exp/{tag}-{mode}-{seed}{suffix}");
     let mut log = std::fs::File::create(format!("{base}.log"))?;
+    if let Some((start, duration)) = window_range {
+        writeln!(
+            log,
+            "diagnostic carry-over; tick {start}, {duration} ticks; not valid for gates"
+        )?;
+    }
     let mut csv = if step != 0 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.csv"))?);
+        if window_range.is_some() {
+            writeln!(out, "# diagnostic carry-over; not valid for gates")?;
+        }
         writeln!(out, "tick,car,lap,pos,s,t,v,heading,th,br,steer,clutch,gear,rpm,frontSlip,rearSlip,safe,lead,target,restriction,thSource,brSource,mode,profile,edge,hit,attack,setup,return,opp,pit,paint,vfree,vgap,fpCap,fpCorner,fpHorizon,fpPace,fpPath,limiter,rpeer,pds,pt,pv,phase,held,lawKind,lawH,owner,pathKind,latTarget,tTarget,avoid,blue,hl,hw,cx")?;
         Some(out)
     } else {
@@ -155,6 +220,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // compared, the path it follows and how the car lies on it. Same rows as the main table.
     let mut why = if step != 0 && v2 {
         let mut out = BufWriter::new(std::fs::File::create(format!("{base}.why.csv"))?);
+        if window_range.is_some() {
+            writeln!(out, "# diagnostic carry-over; not valid for gates")?;
+        }
         writeln!(out, "tick,car,kind,rival,side,choR,choL,askR,askL,keepT,keepScore,lineT,bestScore,bestKind,hitT,meets,gained,options,refRoad,refPath,refCars,why,besideR,besideL,room,giveV,giveCar,pathR,pathL,span,start,lineAt,pathAt,pathSlope,pathKappa,lineKappa,roadKappa,roadLo,roadHi,yawRate,slip,gripF,gripR,eye,need,fearA,fearDv,fearWorst,payNeeds,payGain,paySide,payShare")?;
         Some(out)
     } else {
@@ -163,12 +231,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut last_choice = [(0_u8, 0_u32, 0_i8); CARS];
 
     let mut m = Measures::default();
+    if window_range.is_some() {
+        let status = r.car_status();
+        for (i, (metrics, entry)) in m.cars.iter_mut().zip(r.world().vehicles()).enumerate() {
+            let state = entry.vehicle.state();
+            metrics.prev = state.forward_speed() * 3.6;
+            metrics.moved = metrics.prev > 2.0;
+            metrics.recovered_steps = state.recovered_steps;
+            let tangent = r.world().track().frame_at(entry.coord.s).tangent;
+            let forward = state.forward();
+            let heading = (forward.x * tangent.z - forward.z * tangent.x)
+                .atan2(forward.x * tangent.x + forward.z * tangent.z);
+            metrics.yawed = starting_yaw_latch(
+                heading,
+                status[i].pit_phase == 0 && status[i].run_state == 0,
+            );
+            if let Some(d) = r.world().driver(VehicleId(i)) {
+                let c = d.racecraft_trace();
+                last_choice[i] = (c.kind, c.rival, c.side as i8);
+            }
+        }
+    }
+    let mut green_observed_ticks = 0u64;
     let secs = |ticks: u64| ticks as f64 / HZ as f64;
     loop {
+        if window_range.is_some_and(|(start, duration)| r.sim_tick() - start >= duration) {
+            break;
+        }
         r.step(1);
         let Some(green) = r.green_tick() else {
             continue;
         };
+        green_observed_ticks += 1;
         let tick = r.sim_tick() - green;
         let w = r.world();
         let cars = w.vehicles();
@@ -178,7 +272,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut contact = false;
         for (i, (car, st)) in cars.iter().zip(&status).enumerate() {
             if r.checker_crossing(i).is_some() {
-                m.first_checker.get_or_insert(tick);
+                if window_range.is_none_or(|(start, _)| {
+                    r.checker_crossing(i)
+                        .is_some_and(|(_, crossing)| crossing > start)
+                }) {
+                    m.first_checker.get_or_insert(tick);
+                }
                 crossed += 1;
                 continue;
             }
@@ -204,10 +303,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let profile = line.speed_profile().v_at(s) * 3.6;
             let input = w.last_tick_inputs()[i];
             let force = w.last_vehicle_contact(id).map_or(0., |e| e.force.length());
+            let recovered = invalid_recovery_sample(
+                &mut m.cars[i].recovered_steps,
+                state.recovered_steps,
+                window_range.is_some(),
+            );
             if ![speed, s, t, heading, force]
                 .into_iter()
                 .all(f64::is_finite)
-                || state.recovered_steps != 0
+                || recovered
             {
                 m.invalid += 1;
             }
@@ -228,8 +332,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let c = &mut m.cars[i];
-            c.observe_launch(tick, speed);
-            m.early_brake += u64::from(c.moved && c.launch[3].is_none() && input.brake > 0.1);
+            if launch_visible {
+                c.observe_launch(tick, speed);
+                m.early_brake += u64::from(c.moved && c.launch[3].is_none() && input.brake > 0.1);
+            }
             if st.pit_phase == 0 {
                 m.outside += u64::from(edge < 0.);
                 m.centre_off += u64::from(paint < 0.);
@@ -397,19 +503,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         m.contact_ticks += u64::from(contact);
-        let done = tick >= deadline || crossed + retired == CARS;
+        let done = window_range.map_or(tick >= deadline, |(start, duration)| {
+            r.sim_tick() - start >= duration
+        }) || crossed + retired == CARS;
         if done || tick == 45 * HZ || tick % (60 * HZ) == 0 {
             writeln!(log, concat!(
                 "m={} seed={} t={:.2} win={:.2} chk={} dnf={} bad={} passes={} stops={} br={:.2} off={:.2}",
                 " slip={:.2} spin={} slow={:.1} fastslow={:.1} stuck={:.1} longest={:.1} tail={:.1} slowlead={:.1}",
                 " hit={} hitTicks={} hard={} peak={:.2} score={:.2} centreOff={:.2}"
             ), mode,seed,secs(tick),secs(m.first_checker.unwrap_or(0)),crossed,retired,m.invalid,
-                r.passes().len(),status.iter().map(|x| x.stops).sum::<u32>(),secs(m.early_brake),
+                r.passes().len() - initial_passes,status.iter().map(|x| x.stops).sum::<u32>() - initial_stops,secs(m.early_brake),
                 secs(m.outside),secs(m.heading),m.excursions,secs(m.slow),secs(m.slow_on_fast_profile),
                 secs(m.stopped),secs(m.longest),m.follow as f64 / 10.,m.slow_follow as f64 / 10.,
                 m.contact_samples,m.contact_ticks,m.hard_samples,m.peak_kn,m.pressure_kn_s,secs(m.centre_off))?;
         }
-        if tick == 45 * HZ || done && tick < 45 * HZ {
+        if launch_visible && (tick == 45 * HZ || done && tick < 45 * HZ) {
             for (i, kmh) in THRESHOLDS.iter().enumerate() {
                 let mut times: Vec<_> = m.cars.iter().filter_map(|c| c.launch[i]).collect();
                 times.sort_by(f64::total_cmp);
@@ -434,8 +542,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(out) = &mut csv {
         out.flush()?;
     }
-    let green = r.green_tick().ok_or("No green signal")?;
-    for pass in r.passes() {
+    if let Some((start, requested)) = window_range {
+        writeln!(
+            log,
+            "interval_start={} requested_ticks={} elapsed_ticks={} observed_green_ticks={}",
+            start,
+            requested,
+            r.sim_tick() - start,
+            green_observed_ticks
+        )?;
+        writeln!(log, "race_total: following classification, pit entries, stops and racecraft counters are cumulative, not interval counts")?;
+    }
+    let green = r.green_tick().unwrap_or(r.sim_tick());
+    for pass in &r.passes()[initial_passes..] {
         writeln!(
             log,
             "pass {:.3} {} {}",
@@ -458,10 +577,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if v2 {
         for i in 0..CARS {
             if let Some(d) = r.world().driver(VehicleId(i)) {
-                writeln!(log, "racecraft {} {:?}", i + 1, d.racecraft_counters())?;
+                writeln!(
+                    log,
+                    "{}racecraft {} {:?}",
+                    if window_range.is_some() {
+                        "race_total_"
+                    } else {
+                        ""
+                    },
+                    i + 1,
+                    d.racecraft_counters()
+                )?;
             }
         }
     }
     println!("{base}.log");
     Ok(())
+}
+
+#[cfg(test)]
+mod interval_tests {
+    use super::*;
+    #[test]
+    fn restored_recovery_counter_and_yaw_are_not_new_events() {
+        let mut previous = 4;
+        assert!(!invalid_recovery_sample(&mut previous, 4, true));
+        assert!(invalid_recovery_sample(&mut previous, 5, true));
+        assert!(!invalid_recovery_sample(&mut previous, 5, true));
+        assert!(invalid_recovery_sample(&mut previous, 5, false));
+        assert!(starting_yaw_latch(1.6, true));
+        assert!(starting_yaw_latch(0.8, true));
+        assert!(!starting_yaw_latch(0.4, true));
+        assert!(!starting_yaw_latch(1.6, false));
+    }
 }

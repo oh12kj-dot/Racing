@@ -1,7 +1,9 @@
 #pragma once
+#include "RaceStewardSpeech.h"
 #include "CoreMinimal.h"
 #include "CornerTable.h"
 #include "RoadSportRoster.h"
+#include "RaceLineup.h"
 #include "RaceDirector.h"
 #include "BroadcastReplay.h"
 #include "RaceVenuePA.h"
@@ -66,7 +68,7 @@ public:
     void DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& Lock) const;
     void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story);
     void TraceHitch(int64 Frame,int32 Span);
-    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false,bool bPenalties=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
@@ -124,6 +126,10 @@ private:
     struct FAcousticWall { FVector A,B; double TopA,TopB; };
     struct FPitAcousticBay { FVector Front, Along, Lateral; float HalfWidth=0.f; };
     void ReadOptions();
+    /** One kind of engine in this race. One class: every model of it. Two: only the ones on the grid. */
+    struct FSoundModel { ERaceClass Class; int32 Model; bool operator==(const FSoundModel&) const=default; };
+    TArray<FSoundModel> Sounds;
+    void GiveEngines(const TArray<int32>& Styles);
     void LoadTyreWidth(int32 S,const FString& Assets);
     void SetupAcoustics(const FTrackGeometry& Track,const FString& Assets);
     void RefreshAcousticWalls(const FVector& Ear);
@@ -132,7 +138,9 @@ private:
     struct FVoice
     {
         float Amp=0., PanL=.7071f, PanR=.7071f, Phase=0., Rev=0., GearPhase=0., GearAmp=0.;
-        int32 Style=0;
+        int32 Style=0;                      // which of Sounds
+        int32 Model=0;                      // its model in its class
+        bool bFormula=false, bRoad=false;   // its class; neither: GT3
         float Smooth=0., Rasp=0., EdgeLow=0., Intake=0., Texture=0., TexturePos=0., KerbPhase=0., Noise=0.;
         float Load=0., PreviousLoad=0., Dop=1., Drift=0., LastCycle=0., Pulse=1., Cut=0., Spool=0.;
         float TCabinMix=0., CabinEnvelope=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
@@ -218,6 +226,7 @@ private:
         // 190-201 (docs/commentary/design-contract-2.md 8): the series, before, during and after a race.
         CastSeriesOpen, CastSeriesFinale, CastSeriesPole, CastSeriesGrid, CastSeriesTight, CastSeriesRivals,
         CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
+        CastStewardReview, CastStewardWarning, CastStewardFive, CastStewardTen, CastFinishPending,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -233,7 +242,7 @@ private:
     static bool CombinesLines(int32 Cue);
     int32 CrewFor(int32 Cue) const;
     bool HasCue(ECall Kind,uint8 Mask) const;
-    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
+    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties);
     uint8 RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const;
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;
@@ -243,6 +252,9 @@ private:
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0,int32 Car2=INDEX_NONE);
     // Every wording of these cues may point at a second car, so both must be on air.
     static bool IsPairCue(ECall Kind);
+    /** Cars of two classes do not race each other: no battle, pass or comparison between them is spoken of. */
+    bool SameClass(int32 Car,int32 Other) const;
+    bool RefusePair(ECall Kind,int32 Car,int32 Other);
     static void RequiredCars(ECall Kind,int32 Car,int32 Car2,int32 TailCar,bool bSlotOnly,int32& R1,int32& R2);
     FSpeakingSubject Speaking;
     ECall RaceOpeningCue(uint32 Laps) const;
@@ -296,9 +308,10 @@ private:
     int32 CutFade=0, CutCount=0, PitRoomBlocks=0, FenceBlocks=0, GridRevBlocks=0;
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<URaceOutputWave> Stream;
-    static constexpr int32 EngineBandCapacity=5;
-    TArray<float> Sine, Soft[RoadSportRoster::FamilyCount][EngineBandCapacity], Hard[RoadSportRoster::FamilyCount][EngineBandCapacity], PA[2], EngineTexture[RoadSportRoster::FamilyCount];
-    float RoadTyreWidth[RoadSportRoster::FamilyCount]={};
+    static constexpr int32 EngineBandCapacity=5, SoundCapacity=MaxCars;
+    static_assert(SoundCapacity>=RoadSportRoster::FamilyCount);
+    TArray<float> Sine, Soft[SoundCapacity][EngineBandCapacity], Hard[SoundCapacity][EngineBandCapacity], PA[2], EngineTexture[SoundCapacity];
+    float RoadTyreWidth[SoundCapacity]={};
     static constexpr int32 MaxWordings=6, CrewSets=3, MaxReplies=3, NumberSlots=59;
     // Heap-held so the game mode's inline layout does not grow. Bank: voice-N(-vK)(-cS)(-mX).wav at
     // BankAt(S,N,K,X) with K=0 for the plain wording; the spoken car callout is two pieces played in
@@ -337,7 +350,7 @@ private:
         int32 BioWording=0; bool bNoCallout=false;
         bool bGridBio=false, bGridLead=false;   // before the race: the car's story without the analyst, with or without the lead-in
         bool bNameInTurn=false;   // no name when the line before this one opened with a name
-        bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
+        bool bYield=false, bTerminalOfficial=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
     enum ETopic : int32 { TopicNone=0, TopicGapDown, TopicGapUp, TopicRecall, TopicTally, TopicCorner, TopicCraft, TopicTyres, TopicTrack, TopicCount };
@@ -456,7 +469,8 @@ private:
     FRaceAudioOnAir ShotAt(int64 Frame) const;
     static constexpr int32 SettleFrames=24, AskDelay=15;
     bool Settled(int64 Frame,int32 Car) const;
-    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third };
+    bool SpeechOffAir(ECall Kind,int64 Frame,int32 Car,int32 R1,int32 R2) const;
+    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third, Steward };
     struct FWant { EWant Source=EWant::Pass; int32 Car=INDEX_NONE, Car2=INDEX_NONE, Score=0; bool bUrgent=false; int64 First=0, Expiry=0, Deadline=0; };
     TArray<FWant,TInlineAllocator<8>> Wants;
     void Want(EWant Source,int32 Car,int32 Car2,int32 Score,bool bUrgent,int64 Frame,int32 Hold,int64 Deadline);
@@ -522,7 +536,7 @@ private:
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
         CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle,
-        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandCount };
+        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandSteward, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
@@ -537,6 +551,7 @@ private:
     struct FVarietyMemory
     {
         RaceCommentary::FFactMemory Facts;
+        RaceStewardSpeech::Ledger Steward;
         RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
         RaceCommentary::FStoryLedger StoryLedger;
         RaceCommentary::FPrediction Prediction;
@@ -547,6 +562,25 @@ private:
     TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
     // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
     RaceCommentary::FFactMemory& Facts=Variety->Facts;
+    RaceStewardSpeech::Ledger& PenaltyTalk=Variety->Steward;
+    RaceStewardSpeech::FinalOffer OfficialWinner;
+    bool SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal);
+    void RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive);
+    RaceStewardSpeech::Candidate StewardCandidate(int64 Frame,const FSimFrame& B,bool bOnScreen=true,uint64_t OnlyId=0,uint32_t OnlyCue=0) const;
+    RaceStewardSpeech::CameraIntent StewardCamera;
+    int64 OfficialShotFrame=-1;
+    int32 OfficialShotCar=INDEX_NONE;
+    void RefreshStewardCamera(int64 Frame,const FSimFrame& B);
+    void CancelStewardCamera();
+    bool TryQuietSteward(int64 Frame,const FSimFrame& B);
+    bool SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B);
+    void TraceStewardFacts(const FSimRecording& Rec,int64 Frame,const FSimFrame& B);
+    void DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B);
+    void SpeakStewardFlag(int64 I);
+    bool HandleBroadcastFinish(const FSimRecording& Rec,int64 I,int64 Finish,const FSimFrame& A,const FSimFrame& B,int32 Lead,double Margin);
+    void ClearFinishPending(int64 I);
+    void UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bReplayNow);
+    bool SpeakScoredTopic(ECall Cue,int32 T,int32 Car,FParts Parts,int32 Corner,double Value,int64 Frame,const FSimFrame& B,int32 Cars);
     // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
     RaceCommentary::FHeardMemory& HeardBefore=Variety->HeardBefore;
     RaceCommentary::FHeardMemory& HeardThisRace=Variety->HeardThisRace;
@@ -673,7 +707,7 @@ private:
     bool bEnglishSubtitles=false, bJapaneseSubtitles=false;
     static constexpr int32 ReflectionSize=8192;
     TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
-    int32 RefAt=0, Solo=-1, StyleCounts[RoadSportRoster::FamilyCount]={}, StyleBlocks[RoadSportRoster::FamilyCount]={}, StyleShifts[RoadSportRoster::FamilyCount]={};
+    int32 RefAt=0, Solo=-1, StyleCounts[SoundCapacity]={}, StyleBlocks[SoundCapacity]={}, StyleShifts[SoundCapacity]={};
     TArray<int16> Block, Capture;
     TArray<int16> Surround;          // 6-channel copy of the block when 5.1 is on; Block itself stays stereo
     bool bSurround=false;
@@ -725,7 +759,7 @@ private:
     void ClearVenueSpeakers();
     FVoice Voice[MaxCars];
     uint32 Random=0x1c0773bdu;
-    bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false;
+    bool bSingleSeater=false, bFormulaExterior=false, bRoadSport=false; // the class of the race, the faster of two
     float FormulaPackL=0.f, FormulaPackR=0.f, FormulaPackTargetL=0.f, FormulaPackTargetR=0.f;
     float FormulaPackRpm=4800.f, FormulaPackRpmTarget=4800.f, FormulaPackPhase=0.f;
     bool bHaveListener=false,bMuted=false,bEnabled=false,bWasAudible=false,bDidPlay=false,bCaptureNoDownshift=false;

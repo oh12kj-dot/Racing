@@ -1,12 +1,72 @@
+## 裁定実況カメラ連携（KJ 23:57承認、2026-12-29）
+
+40891b0bで公開裁定→自然な自動画面要求（厳格on-air/期限/重複防止）、warm Shipping 183.18秒、実機同一5周1本204.36秒。ID30警告実Said1（#16/cue203/air16 tick6435、実visibility248/248・日英字幕・実mix抜粋）、正式勝者#1カメラへ実切替。公式勝者音声reason8の具体的根因は静止終端で旧24tick Settledが進まないこと。封印済み終端CastWinnerだけwall-time settleを内部へ渡す小修正、独立監査/対象fixture/構文/構造PASS、修正後実勝者音声は未確認。追加build/全周は行わない。短独立負荷 17.79→18.14秒約+2%、最大メモリ66.8→85.7MB、全走行状態一致、HUD/FPS未測定。詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。製品既定OFF、master/desktop承認待ち。
+
+## 接触とペナルティ 実機重点確認（2026-12-28 23:34〜23:54）
+
+snapshot strict ON復元 d9ef273c（独立重点gate済）を専用枝0de68d15へ統合、ASCII専用worktreeでShipping package6分45秒成功。正規RaceSetupのGT3 seed42 5周を205.30秒で実機完走、実画像でINV/rewind/結果Pending→正式結果、#4 +5秒で順位P2→P3/シリーズ点保存を確認。3530全音声素材同梱・通常英語実況/日英字幕/録音/実裁定facts29・checker合格。ただし専用裁定・正式勝者発話はSaid0、短場面では実声未確認。UEがAndroidFileServer SecurityToken1行自動生成しpackage provenanceは-dirty（Shipping非該当）：検証限定、製品配布不可。性能中央値/HUD p95、現OFF全7実走等は未確認。詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。master/desktop・既定OFF未変更。
+
+## 接触とペナルティ 第6段 重点最終確認（2026-12-28 23:12 KJ承認）
+
+専用枝で公式 product digest ON7/7完全一致（429.86秒、全tick到達・未決定0）、全件ログ保持。過去OFF7/3クラスshort ON/OFFと既存CSV/fixturesを再利用。最新OFF全7、原契約全seed・性能中央値/HUD p95・UE実機、Chatterbox新声・完全bank配布は未確認。snapshot ON復元は別担当、現行fail-closed。成果 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。製品既定OFF、desktop未反映。最終承認まで有効化・配布しない。
+
+## 接触とペナルティ 第5段 裁定実況（KJ 22:27承認）
+
+第4段 a7eb61af master/push、CI修正79a66479を専用枝に取り込み。実録画cursor・専用発話ledger/素材/checker・最終sealまでStage5ソース実装、実GT3 CSV利用のstandalone、UE構文、音声checkerの重点検証。独立監査APPROVED WITH NOTES。Kokoro新30素材生成済。Chatterbox重み無し・未生成、完全bank組立・実機実況/全周/負荷未確認。詳細 [05-commentary](docs/penalty/2026-12-28/05-commentary.md)。段末承認前にmaster/push/配布・第6段は行わない。
+
+## 接触とペナルティ 第4段 全ソース配線（2026-12-28 22:16 KJ承認）
+
+専用枝に限り残るF1重複4箇所のStartup/HUD/option/docsを接続。既定OFFの -SimAppPenalties（ABI9構成観戦のみ）、NoPenalties表示のみ、個性同時ON、時系列HUD/Replayと正常終了seal公式順位/シリーズ点、容量不足・結果未確定。UE5.8既存PCH読み取りだけの /Zs 実9翻訳単位PASS、映像時刻統一2対象・文言修正1対象PASS、standalone launch境界・実CSV80/3/8と生成option表221/0 PASS。独立監査APPROVED WITH NOTES。F1 5cd26421 / DefaultEngine.ini dirty不変、master/origin cfa4851c不変、push/配布なし。第4段ソース完成、実機のUEリンク/起動・EN/JP画像/seek/HUD負荷と後段公式全7digestsは未確認。Stage5実況未着手。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。
+
+## 接触とペナルティ 第4段 個性統合後の非F1接続（2026-12-28 21:57 KJ承認）
+
+master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9で合体。suffix直copy、無割当status/固定公式行、同一solver観測の保持、snapshot incident拒否維持。workerのstep前容量予約/停止、公式終了seal、実接触note/replay、シリーズ公式点、HUD独立formatter/受け皿まで実装。F1枝のRaceStartup・RaceHudDesk・SimAppOptionTable・docsの4重複は未接続/未編集。合体FFI1件、wrench+persona parity1件、snapshot2件、MSVC suffix/seek/遅延閾値/正常sealと実CSV80/3/8 PASS。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。実UE build・画像・seek・負荷、旧DLL起動、7product digest、全周比較は未確認。Stage4製品完了ではない。依存解消・承認までmaster/push/配布・第5段禁止。
+
+## 接触とペナルティ 第4段 非重複基盤（21:11 KJ承認）
+
+非重複のみの実装許可で、新規 RacePenaltyTimeline.h / RacePenaltyAbi.h / standalone fixture と SimRecording.h/.cpp のON専用拡張を実装。OFF frameサイズを保持、時系列cursor・容量前予約・再試行・旧参照固定、実CSV80view/3警告/8確定の再生テストPASS、独立再監査APPROVED WITH NOTES。共有personality/F1のHUD/Startup/SimWorkerとRust FFI/sessionは未編集。Rust post-step Vec確保とofficial statusの無割当対策、worker/UI/旧DLL・画面確認は接続前の必須TODO、製品Stage4未完。詳細 [04-foundation](docs/penalty/2026-12-28/04-foundation.md)。依存解消と追加承認前に共有部・master/push/配布・第5段を進めない。
+
+## 接触とペナルティ 第3段：KJ判定確認待ち (2026-12-28)
+
+20:26のKJ承認で審判/公式結果/FFIを追加。現master `a2289e55` を作業枝に merge `096808d8`（snapshot incident ONは明示fail-closed、OFFの従来wireを保持）。独立監査 APPROVED WITH NOTES、最終関連純粋12件、FFI1件、snapshot拒否1件合格。既存CSV4本再裁定、GT3 seed42短走1本の実判定/その再裁定/前段CSV再裁定が完全一致。重複除く24裁定、警告4、無処分20、5/10秒0、既定値変更なし。判定一覧 `target/penalty-20261228/rulings/KJ-stage3-review.md` / `.csv`、[第3段報告](docs/penalty/2026-12-28/03-rulings-report.md)。全seed・固定7digests等は未確認。KJの判定一覧確認で必ず停止する契約のため第4段/本体merge/push/配布は禁止、承認を待つ。
+
+## 接触とペナルティ 第2段 Dot 引継ぎ (2026-12-28 19:40以降)
+
+作業ブランチだけに現master `f3a92896` をmerge (`89ad3a69`) 済み。共通record/view・期間・特徴量・初期化・ABI8の観測API・CLIを実装し対象fixtureと静的確認を進めている。独立監査 APPROVED WITH NOTES、最終指摘修正後の対象fixture43件とCLI静的check合格。KJ承認の重点短走6/6も一致（全3クラスON/OFF、実接触CSV・時系列の独立照合）。代表全周R5C42 ON 1/1もPASS（24/24、DNF0、pending全0、226.4秒）。第2段の承認範囲の検証完了、次段開始のKJ判断待ち。物理演算や候補順、master・他worktree・配布は変えない。裁定/正式分類・録画・UE、同条件OFF全周、正式性能中央値、7 product digest、他seed全周は未確認/未接続。詳細は [第2段経過](docs/penalty/2026-12-28/02-progress.md)。旧記録を消さず以下を履歴として保持。
+
+## 接触とペナルティ — 第0段（2026-12-28）
+
+作業ブランチは `oh12kj-dot/接触とペナルティ`、基準は `89225d28`。seed 42 の短時間3本と5周3本を観測した。詳細は [第0段報告](docs/penalty/2026-12-28/00-inventory.md)、生ログは `target/penalty-20261228/`。接触相手は推測であり真値は未確認。7プリセットのダイジェストは基準と段階末で一致。全 release test は `t_drv_05_performance` が45.943 µs/回で上限25 µsを超えて不合格。単独再測定は7.265 µs/回で合格したが、全体試験の不合格は残る。第1段は設計と独立点検。master・配布先は変更しない。
+
+### 第1段の中断位置
+
+[Design Contract](docs/penalty/2026-12-28/DESIGN-CONTRACT.md) の独立点検は初稿から3回 REJECTED、録画容量の修正差分に限る最後の再点検は APPROVED WITH NOTES。[点検結果](docs/penalty/2026-12-28/01-review.md)に指摘と修正状況を記録した。ユーザーは1周目でも復帰ルールを被害条件より優先し、接触が長引けば終了後に最大値を確定してから判定する変更を承認。審議は力30 kNまたは接近3 m/sに達した瞬間から表示し、弱い接触は表示しないと決定した。段階末のrelease testは1,246合格・失敗0、7種digestも一致。ただしdigest走行の接触ごとの詳細CSVを取得しておらず、指定された走行記録の要件は未達。現行データ・途中再開ブランチを調査した結果、当時の詳細は復元できない。[第1段報告](docs/penalty/2026-12-28/01-design-report.md)に証拠と、第2段のもともと必要なスイッチon digestで別の新しい接触記録を保存する後続作業を記した。この新記録を第1段の復元と偽らない。
+
+### 接触とペナルティ 第2段の追加途中経過
+
+未接続の全接触サンプル・毎tick車両証拠と事前容量確保を追加。直接単体15件合格、部分独立レビューは修正後 APPROVED WITH NOTES。限定物理fixtureは旧実装とビット一致したが、レースdigestの証明ではない。並行中のレース構成・個性ブランチはmaster未統合で接続ファイルが重複し、接続・全体検証・アプリ反映は未完了。詳細は [第2段途中結果](docs/penalty/2026-12-28/02-progress.md)。第1段の7走行の詳細接触CSVは欠落したままで復元不可。
+
+追加で45 tickの停止条件の履歴検索と生証拠CSV書き出しを未接続で実装。直接単体20件合格、部分レビューは条件付き合格。判定結果CSV・実レース出力や制御喪失の期間判定は未実装。
+
+現master `59f75f82` を作業ブランチへ取り込み `7d50857a`。4物理substepの捕捉と力のビット照合を実装し、部分レビューは条件付き合格。実不一致の注入、FFIと全体検証は未完了。検証方針は第2段途中結果を参照。
+
+追記: Sessionの既定off生記録・CSV取出しは部分接続・対象試験合格、独立点検条件付き合格。順位・青旗・最初のコーナーは欠測、非接触出来事とFFI・実走行は未完了。判定の純粋関数原型は別ファイルで点検済みだが未接続。詳細は第2段途中結果。
+
+続報: 青旗と順位を生記録へ追加し、スピン等の確実・曖昧な開始候補のCSV出力を追加。最初のコーナー、出来事の確定・期間終了、FFI、判定・実走行と性能は未完了。
+
+### 第2段の途中（未完了）
+
+ユーザーの継続指示で第2段を開始。接触ペア観測と接触件の集約プリミティブを、未接続の部分として追加した。部分点検は各 APPROVED WITH NOTES、局所テストは接触7件・集約3件合格。`world.rs`・`sim-session/src/lib.rs`・`sim-ffi` は未統合のレース構成作業と重なり、後者の `lib.rs` はドライバー個性作業とも重なるため、ユーザーの禁止事項に従って未変更。全特徴量、非接触種別、FFIと全体接続、長期接触時の容量対策、digest・性能・実走行は未実施。[途中経過](docs/penalty/2026-12-28/02-progress.md)に対象・証拠と再開条件を記載。第2段は未完了でアプリには反映されていない。
+
 > 監査（2026-12-21）で、git（origin/master = `abd3c6a0`）で確かめられる事実だけを〔監査 2026-12-21 注記〕として各行に追記した（元の記述は残す）。下記の配布・統合コミット（`9a3bfd92`・`f4e954eb`・`3c048e1f`・`c12fe7d2`・`7836f9c9`・`aa45073a`・`57a6010a`）と、ブランチ `fix/broadcast-improvements-d3`・`t3/isolate-spectator-render-load`・`claude/cleanup-20261213`・`claude/app1-g0` はすべて GitHub の master に含まれる。**現在のショートカット先と `dist/RaceSpectator/SOURCE_COMMIT.txt` の値は git からは分からないので KJPC で要確認。** 既知の失敗テストは [TODO.md の「既知の失敗」](TODO.md#既知の失敗テスト) に登録。〔KJPC 確認 2026-12-22: ショートカットは `dist\RaceSpectator\RaceSpectator.exe -SimAppVenueWalls`、確認時の配布版は `950e13a1`（その後 2026-12-23 に別セッションが `d55f487d` へ反映）。詳細は [KJPC-CHECK.md](docs/audit/2026-12-21/KJPC-CHECK.md)〕
 
-## レースの構成の画面（2026-12-28、ブランチ `race-setup-20261227`、第4段の計算まで master へ統合・push、配布なし）
-- 作業ツリーは `build/wt-race-setup-20261227`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15〜17 章）、最新の報告は [07-stage4-report.md](docs/race-setup/2026-12-27/07-stage4-report.md)。
-- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は 4 組のうち 2 組が合格。GT3+Road 小雨はコースの外（2 対 1）、Formula+Road は待ち時間（2.67 倍、上限 2.5）が不合格だが、KJ が受け入れた（2026-12-28）。`sim-driver` には KJ の承認でスイッチ `pit_call_keeps_room` を足した（混走だけ。これ以上変えるには、また「はい」が要る）。次は第5段（混走の画面。FFI に組の欄を足し、`resolve_for_app` の断りを外す）、未着手。
+## レースの構成の画面（2026-12-28、全段が終わり、master・GitHub・配布版へ反映）
+- 配布版は `86c26e4c`（混走の始まりを配布版で確認）、直前の版は `dist/RaceSpectator-rollback-db9d8ced-20261228-162849`。作業ツリーは消した。測定の数字とログは `build/retention-manifests/race-setup-20261227-records.zip`、消したものの一覧は同じ場所の `deleted-20261228-race-setup.txt`。契約は [DESIGN-CONTRACT.md](docs/race-setup/2026-12-27/DESIGN-CONTRACT.md)（できた形は 15〜17 章）、できた形は 18 章まで、最新の報告は [08-stage5-report.md](docs/race-setup/2026-12-27/08-stage5-report.md)。
+- **段の終わりごとに止まり、KJ の「続けて」で次へ進む**。第4段（混走の計算）は 4 組のうち 2 組が合格。GT3+Road 小雨はコースの外（2 対 1）、Formula+Road は待ち時間（2.67 倍、上限 2.5）が不合格だが、KJ が受け入れた（2026-12-28）。`sim-driver` には KJ の承認でスイッチ `pit_call_keeps_room` を足した（混走だけ。これ以上変えるには、また「はい」が要る）。第5段（混走の画面、ABI 7）と第6段（差分の確認）も終わり、KJ の指示で master へ入れた。全体の報告は [REPORT.md](docs/race-setup/2026-12-27/REPORT.md)。
 - パッケージを作ると UAT が `ue/Config/DefaultEngine.ini` に `SecurityToken` の行を足す。コミットせず `git checkout -- ue/Config/DefaultEngine.ini` で戻す。
 - master の前の検査（2026-12-28、KJ の指示で絞った）: Rust の全試験、製品 7 種と S1〜S4 のダイジェスト、カメラの記録、自己テスト、音は合格。見た目は `quick` の 15 枚で、違いはボタンを足したメニューだけ。
 - **速さは不合格のまま、KJ が統合を承認**: GPU の時間が S1〜S5 で上限を超えた（平均 12.71・14.48・11.47・14.29・16.43 ms、上限 12.6・14.0・11.4・14.0・16.3）。前の版（`db9d8ced`）と 3 回ずつ交互に測ると同じ（S2 14.34 対 14.35、S5 16.30 対 16.31）なので、この変更のせいではない。前の版からある課題で、上限は変えていない。
-- **配布の前に残る確認**: 固定視点と効果の全部（`visual-all`。小雨と効果は見比べていない）、8 周のピット（`pit-race`）、HUD の p95、Rust の 1 ステップ。
+- **KJ の指示で、次を確かめないまま配布した（2026-12-28）**: 固定視点と効果の全部（`visual-all`。小雨と効果は見比べていない）、8 周のピット（`pit-race`）、速さの予算と HUD の p95（前の版との比較）、混走の Rust の 1 ステップ、`HdrTest`。長いものは走らせる前に KJ に聞く。
 - ドライバーの個性の作業は、これが master に入ったら始められる。
 
 ## F1 の車を実在の11チームに（2026-12-29、ブランチ `f1-rebuild-20261228`、第3段まで終了。`master`・GitHub・配布版には未反映）
@@ -20,7 +80,7 @@
 - **製品のプリセット（`app`・`app_gt3`・`app_road`・`app_road_laps`）でスイッチ `Pb2Config::racecraft_v2` は入**。戻すスイッチとして残し、`default()` は切。消してよい条件は `sim-session/src/lib.rs` のそのフィールドの説明。digest はこの版で取り直した。
 - 合格の表は [docs/driving/results.md](docs/driving/results.md)。不合格の行は KJ が受け入れた（判定は残してある）。経過 `docs/driving/notes.md`、契約 `docs/driving/DESIGN-CONTRACT.md`。
 - 配布の前に、スタート直後の接触の退行（GT3 60 レース中 4 → 47）を見つけて直した: グリッドの 2 列は 1 コーナーの出口（s = 280 m）まで保ち、その間の走りは前のまま（契約 3.4）。代わりに順番待ちは増えた。
-- 配布版は `db9d8ced`（2026-12-28 に反映、起動と GT3 のスタートを録画で確認）。直前の版は `dist/RaceSpectator-rollback-86746b57-20261228-003633`。**速度は未測定**（Windows の検索インデックスの負荷で 2 回とも計測にならず）。画面・カメラ・音の比較は基準の記録が無く未実行。
+- この作業の配布は `db9d8ced`（2026-12-28 に反映、起動と GT3 のスタートを録画で確認）。いまの配布版は上の節。**速度は未測定**（Windows の検索インデックスの負荷で 2 回とも計測にならず）。画面・カメラ・音の比較は基準の記録が無く未実行。
 - 走りが変わったので、この版より前の digest とは一致しない（新しい値は `tools/check/digests.json`）。
 - 走りのコードの最後は `9dc7630a`。独立点検は注意つきで承認、必須の指摘 2 件は対応済み。
 - **残り（KJ が次を決める）**: 2 周目以降の抜き（Formula が先の案）、順番待ち（M2）、2・3 コーナーの 1 周目の接触。
@@ -280,7 +340,7 @@
 - クラウド作成の `claude/commentary-common-gaps-20261217` を KJPC でビルド・検証して統合した。契約と結果は `docs/commentary-common-gaps.md`。音声バンクは2292本（`C:\AI\tools\kokoro\bank-2292`、パッケージ時に `RACE_SPEECH_ASSETS` で指定）。
 - 配布: `dist/RaceSpectator`（`SOURCE_COMMIT.txt` = `c12fe7d2`）。デスクトップのショートカットをここへ切替（引数 `-SimAppVenueWalls`）。ロールバックは `dist/RaceSpectator-racecraft-31967c7c`。`build/race-speech-generated` も2292本に更新。起動確認で描画・音声・正常終了。GitHub への push は未実施。〔監査 2026-12-21 注記: `c12fe7d2` は現在 GitHub の master に含まれる〕
 - 未達・未確認: 最長の沈黙は8レースで15.3〜22.8秒（目安約15秒、従来は20.2〜69.5秒）。8レースで一度も出なかった台詞は「勝負は決まったか」と無線の PUSH/SAVE 後の解説。新しい声と台詞の耳での確認は未実施。
-- 接触は車ごとに最も強い接触だけを物理が残すため、後からの弱い接触は検出しない。ペナルティと SC はシミュレーター側の対応が先。
+- 接触は旧DLL/既定OFFでは従来推測。ABI9 + opt-in -SimAppPenalties では実4substep共通記録・裁定・正式順位・実況ソースが対応、公式ON7 digest一致。製品UE実機・音声bank配布・性能・ON snapshotは未確認または別担当実装中。SCはこの作業の範囲外。
 
 ## 画面と実況の一致（2026-12-17、master 統合・配布版反映）
 
@@ -514,7 +574,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、CLAUDE.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
@@ -553,3 +613,35 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 未実証: RT 経路の材質バインディング。HWRTMaterial 試験は枠組みが黒を返す（標準 PMC でも同じ）ため Disabled。コード上は描画と同じ MaterialRenderProxy を使用。
 - 詳細: target/crowd-isolated-2d2d2ff2882b45188fc86948002ca397/verification-resume-20261216.md
 - 次: master への統合（ユーザー指示待ち）。
+
+## 途中から再開（2026-12-28、第2段重点の実証合格・統合未実施）
+
+- 隔離branch `snapshot-20261228` HEAD `afd64c66`、中断した同タスクの継続。
+  KJ承認の重点ゲートは残5caseの1回実行16分27秒で合格。全7製品digest一致、
+  実600tick窓36、代表GT3_8 46,632tick全車結果確定までの独立A/B一致、
+  実Formula World壁復帰1817点、横断9事象。旧証拠の資格再使用で不要な再走を回避。
+- 構築入力、正規状態・全動的値と不変構築bindingの厳密な同一性、T/end全文照合。
+  重点条件・省略・実ログは
+  [第2段引継ぎ結果](docs/snapshot/2026-12-28/02-stage2-takeover.md)、
+  [設計契約](docs/snapshot/2026-12-28/DESIGN-CONTRACT.md) に記録。
+- 独立Astra high実証照合でPASSと矛盾なし。通常workspace全ターゲット・
+  snapshot-tools全ターゲットcompile、対象clippy、WASMターゲットcompile、
+  git diff --check合格。fmtには既存・snapshot追加の書式差分、通常全releaseテストと
+  WASM/native実行一致は未確認。保存ファイル・CLIは後段WIP。全段完了ではない。
+- 問題のない証明済み差分・ログを隔離branchで保全、master/remote/UE/デスクトップ
+  は操作していない。別担当の本線作業とは合流させない。長期の証明済みゲートの
+  重複実行をしない。第2段以降はKJの判断を得る。
+## 途中から再開（2026-12-28、第3段重点実証合格・統合未実施）
+
+- KJ18:48承認により第3段へ。実ファイルの厳密identity、破損・構造拒否、carry-over印、
+  原子的非上書き。別3processの新規短例＋旧実3窓のcold復元で毎tick2404点／T/end全文一致。
+  82.39秒、24台約28MB、write424–522ms/read+resume417–508ms。独立Astra再監査
+  APPROVED WITH NOTES。原因・省略・実ログは [第3段引継ぎ結果](docs/snapshot/2026-12-28/03-stage3-takeover.md)。
+- 第2段の7製品digestと長期証拠は再走せず保持。全release、WASM/native実行bit照合、
+  全面fmtはKJ承認により最終段。実用CLI・場面型・区間診断・高速化測定は第4段の残作業。
+  隔離branchの未コミット差分のみ。master/push/配布なし。KJ判断を待つ。
+## Snapshot resume — Stage 4 (2026-12-28)
+- KJ approved Stage 4; native save/info/run/verify/verify-file/checkpoints/scenario and diagnostics --from/--for are implemented on the isolated snapshot branch. Actual overtake (8s prior), pit entry (10s prior through Done+5s), start and road checkpoints passed. 30s measurements: 2.37x / 6.73x / 8.04x quicker using saved state. F5 real wall scene absent for the specified seed, no new seed search; single-car World witness remains distinct.
+- Retained Stage2 seven product digests/36 windows/46632-tick representative proof, and Stage3 independent-process 4×601 exact points. Native/WASM actual parity 7/7 points PASS. Normal release test ran once, 1245 PASS, 1 schema-whitelist assertion FAIL, 154 ignored, two FFI tests timed out (FFI source unchanged), not all tests passed.
+- More evidence and qualifications: [Stage4 takeover report](docs/snapshot/2026-12-28/04-stage4-takeover.md) and [contract](docs/snapshot/2026-12-28/DESIGN-CONTRACT.md). No commit/PR/push/master modification/deployment; preserve uncommitted work, stop for KJ direction.
+- Final U11 targeted correction 3/3 passed + independent Astra APPROVED; final snapshot-feature all-targets check/clippy/diff exit 0, fmt only preexisting 7 vehicle files after scoped U11 formatting. FFI 27 OK / 2 ignored / 2 timeouts remain unresolved, not a complete normal release pass. Stage4 ready for decision, no further runs.

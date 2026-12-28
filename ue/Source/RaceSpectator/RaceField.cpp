@@ -126,6 +126,14 @@ namespace
 	using RaceRoster::FLivery;
 	using RaceRoster::Liveries;
 	constexpr TCHAR LiveryParam[] = TEXT("BaseColorFactor"); // glTF-imported material instances
+	// Wide slicks at the back of a Formula car; narrower treaded tyres, and no marbles, on road cars.
+	FTyreMarkStyle MarksOf(ERaceClass Class)
+	{
+		FTyreMarkStyle Marks;
+		if (Class == ERaceClass::Formula) { Marks.FrontM = .29f; Marks.RearM = .38f; }
+		if (Class == ERaceClass::Road) { Marks.FrontM = .24f; Marks.RearM = .28f; Marks.bMarbles = false; }
+		return Marks;
+	}
 	void CopyPaintScalar(UMaterialInterface& Base, UMaterialInstanceDynamic& MID, FName Name, float Default)
 	{
 		Base.GetScalarParameterValue(FMaterialParameterInfo(Name), Default);
@@ -172,7 +180,8 @@ bool FRaceField::BindCarModels()
 	FindCarActors();
     // The cooked level contains one GT3 group per grid slot. Suppress all of
     // those meshes before painting and binding any articulated Formula parts.
-    if (Host.Run.bFormulaRace || Host.Run.bRoadRace)
+    const bool bGT3=Host.Run.Has(ERaceClass::GT3), bFormula=Host.Run.Has(ERaceClass::Formula), bRoad=Host.Run.Has(ERaceClass::Road);
+    if (!bGT3)
     {
         for (auto& Group : CarActors)
         {
@@ -184,7 +193,9 @@ bool FRaceField::BindCarModels()
     {
         int32 Copies=0;
         const double Start=FPlatformTime::Seconds();
-        if (!GT3Lineup::Arrange(*GetWorld(),CarActors,RaceLineup::Models,Copies))
+        TArray<int32> Wanted=RaceLineup::Models;
+        for (int32 C=0;C<Wanted.Num();++C) if (Host.Run.ClassOf(C)!=ERaceClass::GT3) Wanted[C]=INDEX_NONE;
+        if (!GT3Lineup::Arrange(*GetWorld(),CarActors,Wanted,Copies))
         { Host.Fail(TEXT("Could not put the chosen GT3 cars on the grid"),3); return false; }
         NumCarGroups=RaceLineup::Num();
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP gt3_lineup cars=%d copies=%d ms=%.1f"),NumCarGroups,Copies,(FPlatformTime::Seconds()-Start)*1000.);
@@ -194,7 +205,7 @@ bool FRaceField::BindCarModels()
 		BindWheelParts(Group, WheelPlayback);
 	}
 	ApplyLiveries();
-	if (Host.Run.bFormulaRace)
+	if (bFormula)
     {
         if (!FormulaGrid.Bind(GetWorld(), Host.Screen.HudModel->CarColors))
         {
@@ -202,11 +213,12 @@ bool FRaceField::BindCarModels()
             return false;
         }
     }
-    else if (Host.Run.bRoadRace)
+    if (bRoad)
     {
         uint32 RoadFamiliesInField=0;
         for(int32 Slot=0;Slot<RaceLineup::Num();++Slot)
         {
+            if(Host.Run.ClassOf(Slot)!=ERaceClass::Road) continue;
             const int32 Family=RoadSportRoster::FamilyBySlot(Slot);
             if(!RoadSportRoster::IsFamily(Family))
             { Host.Fail(TEXT("Road Sport grid contains an unknown vehicle family"),3); return false; }
@@ -220,22 +232,17 @@ bool FRaceField::BindCarModels()
             return false;
         }
     }
-    else GT3Effects.Bind(GetWorld(),CarActors,&Host.Venue.Track);
+    if (bGT3) GT3Effects.Bind(GetWorld(),CarActors,&Host.Venue.Track,MarksOf(Host.Run.RaceClass()));
 	return true;
 }
 
 void FRaceField::BindCarEffects()
 {
-    if ((Host.Run.bFormulaRace || Host.Run.bRoadRace) && CourseLook::ClassTyreMarks())
+    // One set of marks on the road, by the class of the race; the GT3 cars bring theirs with their effects.
+    if (!Host.Run.Has(ERaceClass::GT3) && CourseLook::ClassTyreMarks())
+        ClassMarks.Bind(GetWorld(),{},&Host.Venue.Track,MarksOf(Host.Run.RaceClass()));
     {
-        // Wide slicks at the back of a Formula car; narrower treaded tyres, and no marbles, on road cars.
-        FTyreMarkStyle Marks;
-        if (Host.Run.bFormulaRace) { Marks.FrontM=.29f; Marks.RearM=.38f; }
-        else { Marks.FrontM=.24f; Marks.RearM=.28f; Marks.bMarbles=false; }
-        ClassMarks.Bind(GetWorld(),{},&Host.Venue.Track,Marks);
-    }
-    {
-        const ECourseCar Kind=Host.Run.bFormulaRace ? ECourseCar::Formula : Host.Run.bRoadRace ? ECourseCar::Road : ECourseCar::GT3;
+        const ERaceClass Kind=Host.Run.RaceClass();
         CourseSmoke.Bind(GetWorld(),Kind,Host.Run.bCmdVenueWalls,Host.Run.bRaceRain,VenueMotion::WindDirection(Host.Run.Seed));
         ImpactFx.SetClass(Kind);
     }
@@ -245,14 +252,15 @@ void FRaceField::BindCarEffects()
 	{
 		TArray<FRaceImpactFx::FWheelDisc> Hot;
 		TArray<FGT3Effects::FPipe> Pipes;
-		if (Host.Run.bFormulaRace) { HotParts::Formula(FormulaGrid, Hot, Pipes); }
-		else if (Host.Run.bRoadRace) { HotParts::Road(RoadGrid, Hot, Pipes); }
+		if (Host.Run.Has(ERaceClass::Formula)) { HotParts::Formula(FormulaGrid, Hot, Pipes); }
+		if (Host.Run.Has(ERaceClass::Road)) { HotParts::Road(RoadGrid, Hot, Pipes); }
 		ImpactFx.Bind(&Host, CarActors, Hot);
 		if (!Pipes.IsEmpty() && CourseLook::ClassExhaust()) { GT3Effects.BindPipes(Pipes); }
 	}
 	LensDrops.Bind(&Host, Host.Run.bRaceRain);
-    if (!Host.Run.bFormulaRace && !Host.Run.bRoadRace) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track);
-    if (Host.Run.bRaceRain) WetVisuals.Bind(&Host,CarActors,!Host.Run.bFormulaRace && !Host.Run.bRoadRace,Host.Run.bRoadRace?&RoadGrid:nullptr);
+    const bool bGT3=Host.Run.Has(ERaceClass::GT3);
+    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track);
+    if (Host.Run.bRaceRain) WetVisuals.Bind(&Host,CarActors,bGT3,Host.Run.Has(ERaceClass::Road)?&RoadGrid:nullptr);
 }
 
 /** Wheelbase, height, balance and rev limit of each model, and which car has which. */
@@ -261,9 +269,10 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
 	const FString Assets = SimAssetsDir();
 	FWheelPlayback& WheelPlayback = *Wheels;
     static constexpr const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
-    static_assert(RoadSportRoster::FamilyCount<=UE_ARRAY_COUNT(WheelPlayback.Style));
-    const int32 ProfileCount=Host.Run.bRoadRace ? RoadSportRoster::FamilyCount : Mixed==3 || RaceLineup::IsChosen() ? 5 : 3;
-    for(int32 S=0;S<ProfileCount;++S)
+    constexpr int32 GT3Style=FWheelPlayback::GT3Style;
+    static_assert(GT3Style+UE_ARRAY_COUNT(Files)==UE_ARRAY_COUNT(WheelPlayback.Style));
+    const int32 GT3Count=!Host.Run.Has(ERaceClass::GT3) ? 0 : Mixed==3 || RaceLineup::IsChosen() ? 5 : 3;
+    for(int32 S=Host.Run.Has(ERaceClass::Road) ? 0 : GT3Style;S<GT3Style+GT3Count;++S)
     {
         FString Json;
         TSharedPtr<FJsonObject> Model;
@@ -271,8 +280,8 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
         const TSharedPtr<FJsonObject>* M=nullptr;
         const TSharedPtr<FJsonObject>* E=nullptr;
         auto& P=WheelPlayback.Style[S];
-        if(!FFileHelper::LoadFileToString(Json,*(Assets/(Host.Run.bRoadRace ? FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S]) :
-                FString::Printf(TEXT("vehicles/gt3_%s.spec.json"),Files[S])))) ||
+        if(!FFileHelper::LoadFileToString(Json,*(Assets/(S<GT3Style ? FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S]) :
+                FString::Printf(TEXT("vehicles/gt3_%s.spec.json"),Files[S-GT3Style])))) ||
             !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Model) || !Model.IsValid() ||
             !Model->TryGetObjectField(TEXT("dimensions"),D) || !Model->TryGetObjectField(TEXT("mass"),M) ||
             !Model->TryGetObjectField(TEXT("engine"),E) ||
@@ -284,14 +293,16 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
     }
     for(int32 C=0;C<RaceLineup::Num();++C)
     {
-        const int32 S=Host.Run.bRoadRace ? RoadSportRoster::FamilyBySlot(C) : GT3Cockpit.BodyStyle(C);
+        const ERaceClass Class=Host.Run.ClassOf(C);
+        if(Class==ERaceClass::Formula) continue;
+        if(Class==ERaceClass::Road) { WheelPlayback.CarStyle[C]=RoadSportRoster::FamilyBySlot(C); continue; }
+        const int32 S=GT3Cockpit.BodyStyle(C);
         static constexpr int32 Expanded[]={0,1,2,3,4,2};
         const int32 Wanted=RaceLineup::IsChosen() ? RaceLineup::ModelOf(C) : Mixed==3 ? Expanded[C%6] : C%3;
-        if(!Host.Run.bRoadRace && (S!=Wanted || !CarActors.IsValidIndex(C)))
+        if(S!=Wanted || !CarActors.IsValidIndex(C))
         { Host.Fail(TEXT("Cooked GT3 body order does not match simulation field"),3); return false; }
-        WheelPlayback.CarStyle[C]=S;
-        const auto& P=WheelPlayback.Style[S];
-        if(Host.Run.bRoadRace) continue;
+        WheelPlayback.CarStyle[C]=GT3Style+S;
+        const auto& P=WheelPlayback.Style[GT3Style+S];
         GT3Cockpit.SetTachLimit(C,P.Limiter);
         for(const auto& Weak:CarActors[C])
             if(AActor* Part=Weak.Get(); Part && !WheelPlayback.Parts.Contains(Weak))
@@ -301,7 +312,7 @@ bool FRaceField::ReadModelProfiles(uint32 Mixed)
                 Part->SetActorScale3D(Scale);
             }
     }
-    WheelPlayback.bModelledGT3=!Host.Run.bRoadRace;
+    WheelPlayback.bModelledGT3=GT3Count>0;
 	return true;
 }
 
@@ -417,7 +428,7 @@ void FRaceField::ApplyLiveries()
 		const FLivery& L = Liveries[Car % UE_ARRAY_COUNT(Liveries)];
 		const FLinearColor Body = FLinearColor::FromSRGBColor(L.Body);
 		const FLinearColor Accent = FLinearColor::FromSRGBColor(L.Accent);
-		const FormulaRoster::FTeam* Team = Host.Run.bFormulaRace ? FormulaRoster::Find(Car) : nullptr;
+		const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
 		Host.Screen.HudModel->CarColors[Car] = Team ? FLinearColor(Team->Colour) : Body;
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[Car])
 		{
@@ -478,7 +489,7 @@ void FRaceField::ApplyLiveries()
 void FRaceField::UpdateEffects(const FPictureMoment& P)
 {
 	const FVector Eye = P.View->GetActorLocation();
-    if ((!Host.Run.bFormulaRace && !Host.Run.bRoadRace) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Host.Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
+    if (Host.Run.Has(ERaceClass::GT3) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Host.Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
     RaceDust.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
     CourseSmoke.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
     HeatShimmer.Update(P.Motion, P.Focal, P.bCloseUp);
@@ -545,7 +556,7 @@ void FRaceField::ApplyPlayback(double Seconds)
 	else { Host.Venue.VenueFacilities.UpdateStartLights(A.SimTick,A.GreenTick); }
 	Host.Venue.VenueWind.Update(VenueSeconds);
 	const int64 EffectFrame=FMath::Clamp<int64>(FMath::FloorToInt64(FramePos+1.0e-6),0,Published-1);
-	if (!Host.Run.bFormulaRace && !Host.Run.bRoadRace) GT3Effects.ApplyLamps(*Host.Playback.Recording,EffectFrame);
+	if (Host.Run.Has(ERaceClass::GT3)) GT3Effects.ApplyLamps(*Host.Playback.Recording,EffectFrame);
 	else if (CourseLook::ClassTyreMarks()) ClassMarks.Apply(*Host.Playback.Recording,EffectFrame);
 	FWheelPlayback& W = *Wheels;
 	if (F0 == W.LastFrame && F1 == W.LastNext && Alpha == W.LastAlpha) return;
@@ -558,8 +569,9 @@ void FRaceField::ApplyPlayback(double Seconds)
 	for (int32 C = 0; C < Cars; ++C)
 	{
 		const FCarPlacing P = PlaceCar(C, A, B, Alpha);
-		if (Host.Run.bRoadRace) RoadGrid.Apply(C,CarTransforms[C],*Host.Playback.Recording,F0,F1,Alpha,PitCrew);
-		else if (Host.Run.bFormulaRace) FormulaGrid.Apply(C,CarTransforms[C],*Host.Playback.Recording,F0,F1,Alpha,PitCrew);
+		const ERaceClass Class = Host.Run.ClassOf(C);
+		if (Class == ERaceClass::Road) RoadGrid.Apply(C,CarTransforms[C],*Host.Playback.Recording,F0,F1,Alpha,PitCrew);
+		else if (Class == ERaceClass::Formula) FormulaGrid.Apply(C,CarTransforms[C],*Host.Playback.Recording,F0,F1,Alpha,PitCrew);
 		else
 		{
 			GT3Cockpit.Apply(C,*Host.Playback.Recording,F0,F1,Alpha);
@@ -573,12 +585,13 @@ FCarPlacing FRaceField::PlaceCar(int32 C, const FSimFrame& A, const FSimFrame& B
 {
 	const FWheelPlayback& W = *Wheels;
 	FCarPlacing P;
-    P.Model = (W.bModelledGT3 || Host.Run.bRoadRace) ? &W.Style[W.CarStyle[C]] : nullptr;
+    const ERaceClass Class = Host.Run.ClassOf(C);
+    P.Model = Class == ERaceClass::Road || (Class == ERaceClass::GT3 && W.bModelledGT3) ? &W.Style[W.CarStyle[C]] : nullptr;
     FTransform& TA = P.A;
     TA = CarTransform(A.Body[C], P.Model ? P.Model->CgHeight : Host.Run.CgHeightM);
     FTransform& TB = P.B;
     TB = CarTransform(B.Body[C], P.Model ? P.Model->CgHeight : Host.Run.CgHeightM);
-    if(P.Model || Host.Run.bFormulaRace)
+    if(P.Model || Class == ERaceClass::Formula)
     {
         // Real hub positions are already CG-relative. Translate body origin to
         // the axle midpoint so the original shell can scale around the right point.
@@ -604,7 +617,7 @@ FCarPlacing FRaceField::PlaceCar(int32 C, const FSimFrame& A, const FSimFrame& B
     };
     P.Rot=(PhysicsRot * FQuat(FVector::ForwardVector,
         FMath::DegreesToRadians(FMath::Lerp(KerbRoll(A),KerbRoll(B),Alpha)))).GetNormalized();
-    CarTransforms[C] = FTransform(P.Rot, P.Loc, FVector(P.Model && !Host.Run.bRoadRace ? P.Model->Wheelbase/2.75 : 1.,1.,1.));
+    CarTransforms[C] = FTransform(P.Rot, P.Loc, FVector(P.Model && Class == ERaceClass::GT3 ? P.Model->Wheelbase/2.75 : 1.,1.,1.));
 	return P;
 }
 
@@ -711,6 +724,7 @@ void FRaceField::WriteModelReport() const
         for(int32 C=0;C<RaceLineup::Num();++C)
         {
             const int32 S=GT3Cockpit.BodyStyle(C);
+            if(S==INDEX_NONE) continue;
             double Peak=0.; int32 Shifts=0, PreviousGear=0;
             for(int64 J=0;J<Host.Playback.Recording->NumPublished();++J)
             {
@@ -724,7 +738,7 @@ void FRaceField::WriteModelReport() const
                 SimCoords::ToUeLocation(F.Wheel[C*4].position)-SimCoords::ToUeLocation(F.Wheel[C*4+2].position),
                 SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector())*.01;
             Data+=FString::Printf(TEXT("%d,%d,%.6f,%.6f,%.0f,%.1f,%d\n"),C+1,S,CarTransforms[C].GetScale3D().X,
-                W,Models->Style[S].Limiter,Peak,Shifts);
+                W,Models->Style[Models->GT3Style+S].Limiter,Peak,Shifts);
         }
     FFileHelper::SaveStringToFile(Data,*ModelReport);
 }
@@ -765,10 +779,28 @@ FString FRaceField::CountDust()
 
 bool FRaceField::PreparePitCrew(const FString& PitJson)
 {
-    if (!Host.Run.bRoadRace || (Host.Run.IsPitComparisonRace() && !FSimAppOptions::Get().bNoPitCrew))
+    const ERaceClass First=Host.Run.RaceClass();
+    if (!RaceLineup::IsMixed()) return BuildPitCrew(PitCrew,First,PitJson);
+    PitCrew.ServeOnly(RaceLineup::SlotsOf(First,First),true);
+    if (!BuildPitCrew(PitCrew,First,PitJson)) return false;
+    if (!Host.Run.bPitStops) return true; // the people beside the track are the first class's
+    for (const ERaceClass Class : RaceLineup::Classes)
     {
-        const bool bCrewReady=PitCrew.Build(GetWorld(),Host.Venue.Track,PitJson,Host.Run.bFormulaRace,Host.Run.IsPitComparisonRace(),Host.Run.bRoadRace,SimAssetsDir());
-        if (Host.Run.bRoadRace && !bCrewReady) { Host.Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
+        if (Class==First) continue;
+        auto Second=MakeUnique<FPitCrewPlayback>();
+        Second->ServeOnly(RaceLineup::SlotsOf(Class,First),false);
+        if (!BuildPitCrew(*Second,Class,PitJson)) return false;
+        PitCrew.Partner=MoveTemp(Second);
+        break;
     }
 	return true;
+}
+
+bool FRaceField::BuildPitCrew(FPitCrewPlayback& Crew, ERaceClass Class, const FString& PitJson)
+{
+    const bool bRoad=Class==ERaceClass::Road;
+    if (bRoad && (!Host.Run.IsPitComparisonRace() || FSimAppOptions::Get().bNoPitCrew)) return true;
+    const bool bReady=Crew.Build(GetWorld(),Host.Venue.Track,PitJson,Class==ERaceClass::Formula,Host.Run.IsPitComparisonRace(),bRoad,SimAssetsDir());
+    if (bRoad && !bReady) { Host.Fail(TEXT("cannot prepare Road Sport pit crew"),3); return false; }
+    return true;
 }

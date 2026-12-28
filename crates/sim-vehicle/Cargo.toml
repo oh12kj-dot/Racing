@@ -11,10 +11,12 @@ description = "Rigid-body vehicle dynamics for the race simulation core."
 # 物理エンジン crate は使わない（DECISIONS.md ADR-0005）。
 [dependencies]
 sim-math = { path = "../sim-math" }
+sim-snapshot = { path = "../sim-snapshot", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
 [features]
+snapshot-tools = ["dep:sim-snapshot", "sim-math/snapshot-tools"]
 default = ["serde"]
 serde = ["dep:serde", "dep:serde_json"]
 

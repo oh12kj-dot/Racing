@@ -39,14 +39,27 @@ namespace
 	}
 }
 
-FString RaceCarPanel::ModelName(bool bRoad, bool bFormula, int32 Slot, int32 GT3Style)
+FString RaceCarPanel::ModelName(ERaceClass Class, int32 Slot, int32 GT3Style)
 {
-	if (bRoad)
+	if (Class == ERaceClass::Road)
 	{
 		const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
 		return RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport");
 	}
-	return bFormula ? FormulaRoster::CarName(Slot) : GT3Roster::DisplayName(GT3Style);
+	return Class == ERaceClass::Formula ? FormulaRoster::CarName(Slot) : GT3Roster::DisplayName(GT3Style);
+}
+
+FLinearColor RaceCarPanel::ClassColor(int32 Class)
+{
+	// Told apart by lightness as well as by hue.
+	static const FLinearColor Colors[] = {FLinearColor(1.f, .30f, .16f), FLinearColor(.36f, .80f, 1.f), FLinearColor(1.f, .74f, .12f)};
+	return Class >= 0 && Class < UE_ARRAY_COUNT(Colors) ? Colors[Class] : FLinearColor::Transparent;
+}
+
+const TCHAR* RaceCarPanel::ClassName(int32 Class)
+{
+	static const TCHAR* const Names[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD")};
+	return Class >= 0 && Class < UE_ARRAY_COUNT(Names) ? Names[Class] : TEXT("");
 }
 
 float RaceCarPanel::ReadLimiterRpm(const TCHAR* SpecFile)
@@ -76,7 +89,11 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 	const SimCarStatus& Step = In.Stepped->Status[In.Index];
 	Out.Color = In.Color;
 	Out.Position.Set(Now.position, [&Now]() { return FString::Printf(TEXT("P%u"), Now.position); });
+	Out.Class = In.Class;
+	Out.ClassPlace.Set(In.Class < 0 ? -1 : In.Class * 100 + In.ClassPos, [&In]()
+		{ return In.Class < 0 ? FString() : FString::Printf(TEXT("%s P%d"), ClassName(In.Class), In.ClassPos); });
 	Out.Model.Set(In.Model);
+	Out.Persona.Set(In.Persona); // the type of the driver (personalities on), on its own line so nothing is cut
 	const int64 DriverKey = (static_cast<int64>(In.Car) << 32) | (static_cast<int64>(In.Lap) << 16) | In.TotalLaps;
 	Out.Driver.Set(DriverKey, [&In]()
 	{

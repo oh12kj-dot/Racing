@@ -23,6 +23,8 @@ public:
 	void FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 Index) const;
 	float LimiterRpm(int32 Car) const;
 	int32 FillTower(int64 FrameIdx, FHudModel& M) const;
+	/** Two classes: every row's class and its place there. After the flag the rows are put in race order first. */
+	void PlaceClasses(int64 FrameIdx, bool bFinal, TArrayView<FTowerRow> Rows) const;
 	void UpdateVenueScreens(double PictureSeconds);
 	void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void DrawTrackMap();
@@ -31,6 +33,7 @@ public:
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
+	void NextClass();
 	void TickControlsAutoHide();
 	bool ControlsShown() const;
 	void NoteHudActivity();

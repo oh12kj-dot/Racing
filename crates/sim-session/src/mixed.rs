@@ -6,17 +6,19 @@
 
 use crate::race_setup::{resolve_class, Lineup, PitChoice, RaceClass, RaceSetup, Reason, Resolved};
 use crate::{
-    abilities, mandatory_window, race_config, race_rules, race_setup, road_specs, seeded_field,
-    team_pit, CheckerResults, Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError,
-    StageCWiring, StrategyArm, StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS,
-    REAL_GRID_POSITION_M,
+    mandatory_window, race_config, race_drivers, race_rules, race_setup, road_specs, team_pit,
+    CheckerResults, Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError, StageCWiring,
+    StrategyArm, StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
 };
-use sim_core::{BlueFlagSignal, ConsumablesConfig, PitLaneDef, RacingLine, VehicleId, World};
+use sim_core::{
+    BlueFlagSignal, ConsumablesConfig, DriverModel, PitLaneDef, RacingLine, VehicleId, World,
+};
 use sim_math::Rng;
 use sim_race::{GridSpec, PitPlan, RaceControl, RaceState, StrategyAi, StrategyConfig};
 use sim_track::surface::SurfaceCondition;
 use sim_track::{Track, TrackIoError};
 use sim_vehicle::VehicleParams;
+use std::cmp::Reverse;
 use std::ops::Range;
 
 /// Which two classes meet.
@@ -324,23 +326,11 @@ impl RaceSession {
         };
         let (beside_line, straight) = (slots(false)?, slots(true)?);
 
-        let mut models = abilities();
-        models.truncate(n);
         let race_rng = Rng::from_seed(seed);
-        let mut models = share_drivers(&seeded_field(&race_rng, models), race.parts[0].cars.end);
-        for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
-            let models = &mut models[p.cars.clone()];
-            // As in the road race: the grid is set by car pace, and nobody drives at the limit.
-            let mut seating = race_rng.derive("road_seats");
-            for i in (1..models.len()).rev() {
-                models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
-            }
-            for driver in models {
-                driver.aggression *= 0.80;
-                driver.risk_tolerance *= 0.75;
-                driver.error_rate *= 0.30;
-            }
-        }
+        let models: Vec<DriverModel> = race_drivers(config, seed, n, Some(race))
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
 
         for (k, p) in race.parts.iter().enumerate() {
             let own = consumables(p.class, rain);
@@ -449,8 +439,17 @@ impl RaceSession {
         }
         let road = (race.parts.iter()).find(|p| p.class == RaceClass::Road && !rain);
 
+        let incident_capture = if config.incident_log {
+            Some(
+                super::IncidentCapture::new(&world, config.stewards)
+                    .map_err(SessionError::IncidentCapture)?,
+            )
+        } else {
+            None
+        };
         Ok(RaceSession {
             world,
+            incident_capture,
             rc,
             wiring,
             pit,
@@ -479,6 +478,10 @@ impl RaceSession {
             incident_flags: config.incident_flags,
             spectator_stall_review: config.incident_flags,
             player: None,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_carry_over: false,
+            #[cfg(feature = "snapshot-tools")]
+            snapshot_inputs: None,
         })
     }
 
@@ -488,11 +491,24 @@ impl RaceSession {
     }
 
     /// Place in its own class of every car: the order of [`RaceSession::classification`] with the
-    /// other class left out. The place itself for a race of one class.
+    /// other class left out. The place itself for a race of one class. The flag falls for the faster
+    /// class: a car still running with as many laps as a flagged one of its class is in front of it.
     pub fn class_positions(&self) -> Vec<u32> {
         let mut place = vec![0; self.cars()];
         let mut count = [0; 2];
-        for car in self.classification() {
+        let mut order = self.classification();
+        if self.classes.len() > 1 {
+            order.sort_by_key(|&car| match self.checker_crossing(car) {
+                Some((laps, _)) => (false, Reverse(laps), true),
+                None => {
+                    // Over the line without a result (no required stop): behind, like a retired car.
+                    let out = self.rc.is_retired(car) || self.results.seen[car];
+                    let laps = self.world.vehicles()[car].laps_completed;
+                    (out, Reverse(if out { 0 } else { laps }), false)
+                }
+            });
+        }
+        for car in order {
             let k = usize::from(self.classes.get(1).is_some_and(|p| p.cars.contains(&car)));
             count[k] += 1;
             place[car] = count[k];
@@ -516,6 +532,12 @@ impl RaceSession {
     #[doc(hidden)]
     pub fn set_class_rules(&mut self, rules: ClassRules) {
         self.class_rules = rules;
+        #[cfg(feature = "snapshot-tools")]
+        if self.sim_tick() == 0 {
+            if let Some(inputs) = &mut self.snapshot_inputs {
+                inputs.set_class_rules(rules);
+            }
+        }
     }
 
     /// Records the signals `between` the classes, adds them to `batch` where the drivers are to obey
@@ -767,9 +789,9 @@ mod tests {
         };
         let r = resolve(&s, 1).unwrap();
         assert!(r.field[..12].iter().all(|c| c.class == RaceClass::Gt3));
-        // The app cannot show them yet.
         let long = mixed(MixPair::Gt3Road, 30, 24);
-        assert_eq!(check(&long, 1, 0), Err(Reason::MixedNotAvailable));
+        assert_eq!(check(&long, 1, 0), Ok(()));
+        assert_eq!(check(&long, 1, 20_000), Err(Reason::RecordingTooLong));
     }
 
     #[test]
@@ -881,3 +903,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

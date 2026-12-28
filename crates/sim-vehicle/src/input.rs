@@ -92,3 +92,6 @@ mod tests {
         assert!(c.steer.is_finite() && c.throttle.is_finite() && c.clutch.is_finite());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

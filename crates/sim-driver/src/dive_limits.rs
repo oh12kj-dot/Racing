@@ -103,3 +103,6 @@ mod tests {
         assert_eq!(DiveLimits::default().factor(7), 1.00);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

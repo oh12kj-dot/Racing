@@ -368,6 +368,7 @@ impl PedalRestrictions {
 }
 
 /// Driver AI 本体。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Driver {
     blue_flag: BlueFlagTransport,
     model: DriverModel,
@@ -413,6 +414,7 @@ pub struct Driver {
     look: crate::look::Look,
     /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`). Off by default: nothing runs.
     racecraft: crate::racecraft::Racecraft,
+    persona_battle: bool,
     /// The chequered flag has been shown to this driver ([`Driver::note_race_over`]).
     race_over: bool,
     /// APP1 fix S4: the start, from the first update with the switch on.
@@ -626,6 +628,7 @@ impl Driver {
             start_lanes: false,
             look: crate::look::Look::default(),
             racecraft,
+            persona_battle: false,
             race_over: false,
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -1803,6 +1806,9 @@ impl Driver {
                     self.model.overtaking_skill,
                     self.model.racecraft,
                 ),
+                pass_change_cost: self
+                    .persona_battle
+                    .then(|| crate::racecraft::passing_cost(self.model.overtaking_skill)),
                 lateral: self.planner.lateral_path().map(|(_, p)| p),
                 opening: obs
                     .laps_completed
@@ -3394,6 +3400,32 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+
+    /// Optional persona policy: the driver's own passing initiative is distinct from generic lane changes.
+    pub fn set_persona_battle(&mut self, on: bool) {
+        self.persona_battle = on;
+    }
+
+    /// Effective policy used for legal pass candidates.
+    pub fn persona_battle_enabled(&self) -> bool {
+        self.persona_battle
+    }
+
+    /// Only the tactical values are replaced, leaving perception history, RNG, physical
+    /// state, strategy, pace, mistakes and tyres unchanged at the comparison tick.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn replace_battle_traits_for_tests(&mut self, traits: [f64; 5]) {
+        assert!(traits.iter().all(|v| (0.0..=1.0).contains(v)));
+        [
+            self.model.aggression,
+            self.model.risk_tolerance,
+            self.model.overtaking_skill,
+            self.model.defending_skill,
+            self.model.racecraft,
+        ] = traits;
+        self.risk = risk_appetite(self.model.risk_tolerance, self.model.aggression);
     }
 
     /// A strategist's pace mode (Phase 6C): the model's `pace` becomes the driver's own plus
@@ -5273,3 +5305,10 @@ mod start_yield_tests {
         .is_none());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::DriverCheckpointCodec;

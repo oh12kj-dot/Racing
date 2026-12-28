@@ -209,6 +209,8 @@ namespace RaceRoster
 		int32 PoolOf[24];
 		uint64 Seed;
 		bool bBuilt;
+		bool bSeated; // Seat() replaced the draw by the simulator's seating
+		int32 Persona[24]; // type of the person in each car, -1 none
 	};
 
 	inline FAssignment& Assignment()
@@ -250,8 +252,10 @@ namespace RaceRoster
 			A.PoolOf[Car] = Perm[At - 1];
 			A.Entries[Car] = {P.FirstF, P.Last, P.LastJa, Teams[Car], P.Nation};
 		}
+		for (int32& P : A.Persona) P = -1;
 		A.Seed = Seed;
 		A.bBuilt = true;
+		A.bSeated = false;
 	}
 
 	// Called once per race with the resolved race seed (ARaceSpectatorGameMode::StartRace), before
@@ -259,7 +263,23 @@ namespace RaceRoster
 	inline void SetSeed(uint64 Seed)
 	{
 		FAssignment& A = Assignment();
-		if (!A.bBuilt || A.Seed != Seed) Build(Seed);
+		if (!A.bBuilt || A.bSeated || A.Seed != Seed) Build(Seed);
+	}
+
+	// Driver personalities: the simulator seats the drawn people by their pace (sim_persona_lineup), so the names
+	// follow it. Team and the woman's name stay with the car.
+	inline void Seat(const int32* PoolOfCar, const int32* PersonaOfCar, int32 Cars)
+	{
+		FAssignment& A = Assignment();
+		for (int32 Car = 0; Car < Cars && Car < 24; ++Car)
+		{
+			if (PoolOfCar[Car] < 0 || PoolOfCar[Car] >= PoolCount) continue;
+			const FPoolEntry& P = Pool[PoolOfCar[Car]];
+			A.PoolOf[Car] = PoolOfCar[Car];
+			A.Entries[Car] = {DriverVoiceFemale(Car) ? P.FirstF : P.FirstM, P.Last, P.LastJa, Teams[Car], P.Nation};
+			A.Persona[Car] = PersonaOfCar[Car];
+		}
+		A.bSeated = true;
 	}
 
 	inline void EnsureBuilt()
@@ -288,6 +308,27 @@ namespace RaceRoster
 		return &Assignment().Entries[Car];
 	}
 
+	// The type of this car's driver as words, empty without personalities. The order is the one of TYPES in
+	// crates/sim-session/src/personas.rs; a type this list does not have shows nothing.
+	inline FString PersonaName(int32 Car, bool bShort)
+	{
+		static const bool bOff = FSimAppOptions::Get().bNoPersona;
+		if (bOff || !Find(Car)) return FString();
+		struct FName { const TCHAR* Short; const TCHAR* Long; };
+		static const FName Names[] = {
+			{TEXT("Attacker"), TEXT("Attacker")},
+			{TEXT("The Wall"), TEXT("The Wall")},
+			{TEXT("Metronome"), TEXT("Metronome")},
+			{TEXT("Tyres"), TEXT("Tyre Whisperer")},
+			{TEXT("Tactician"), TEXT("Tactician")},
+			{TEXT("Wildcard"), TEXT("Wildcard")},
+		};
+		const int32 P = Assignment().Persona[Car];
+		if (P < 0 || P >= UE_ARRAY_COUNT(Names)) return FString();
+		const FName& N = Names[P];
+		return bShort ? N.Short : N.Long;
+	}
+
 	// "TAKAHASHI" for the tower and banners.
 	inline FString Surname(int32 Car)
 	{
@@ -308,8 +349,9 @@ namespace RaceRoster
 	{
 		const FEntry* E = Find(Car);
 		if (!E) return FString::Printf(TEXT("#%d"), Car + 1);
-		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s"), Car + 1, E->First[0],
-			*FString(E->Last).ToUpper(), E->Nation->Code, Team ? Team : E->Team);
+		const FString Type = PersonaName(Car, false);
+		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s%s%s"), Car + 1, E->First[0],
+			*FString(E->Last).ToUpper(), E->Nation->Code, Team ? Team : E->Team, Type.IsEmpty() ? TEXT("") : TEXT("   /   "), *Type);
 	}
 
 	// Subtitle tags: "#14 Nakamura" in English, "14号車 ナカムラ" in Japanese.

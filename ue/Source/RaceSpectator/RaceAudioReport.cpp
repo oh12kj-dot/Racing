@@ -88,7 +88,7 @@ void FRaceAudio::Save() const
         AcousticWalls.Num(),AcousticBays.Num(),CutCount,PitRoomBlocks,FenceBlocks,GridRevBlocks);
     FString Styles=FString::Printf(TEXT("down_cabin=%d\ndown_track=%d\nup_cabin=%d\nup_track=%d\n"),
         DownCabinEvents,DownTrackEvents,UpCabinEvents,UpTrackEvents);
-    for(int32 S=0;S<StyleCount(bRoadSport);++S)
+    for(int32 S=0;S<Sounds.Num();++S)
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);

@@ -96,3 +96,6 @@ impl LineCounter {
         new_lap
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

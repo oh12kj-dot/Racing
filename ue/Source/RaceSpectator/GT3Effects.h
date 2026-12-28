@@ -15,7 +15,8 @@ struct FTrackGeometry;
 // never writes back to the solver or changes the recorded frame ABI.
 struct FGT3Effects
 {
-    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track);
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry* Track,
+        const FTyreMarkStyle& Marks=FTyreMarkStyle());
     // Formula and Road Sport: where the pipes are, in the car's centimetres. A slot of 0 or more in Pops gives the
     // car the lift-off flame of that profile; the picture only, the sound keeps to RaceAfterfire::State::Enabled.
     struct FPipe { USceneComponent* On=nullptr; int32 Car=INDEX_NONE; FVector Port=FVector::ZeroVector; int32 Pops=INDEX_NONE; };
@@ -50,7 +51,7 @@ private:
         TArray<int64> Start; // recorded frames
         TArray<float> Power;
     };
-    TArray<FPops> Pops;      // by car; empty for GT3, whose recording carries them
+    TArray<FPops> Pops;      // by car; no slot for GT3, whose recording carries them
     int64 PopsRead=0;
     void ReadPops(const FSimRecording& Recording);
     FRaceSurfaceEffects SurfaceWear;

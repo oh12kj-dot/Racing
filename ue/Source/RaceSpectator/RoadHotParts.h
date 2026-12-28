@@ -85,6 +85,7 @@ namespace HotParts
     {
         for(int32 C=0;C<Grid.Num();++C)
         {
+            if(!Grid.Tub(C)) continue; // a car of another class
             for(int32 K=0;K<4;++K)
             {
                 const double Face=(K<2 ? 14. : 18.75)-4.6;

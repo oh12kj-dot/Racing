@@ -26,6 +26,7 @@ pub enum TrajectoryKind {
 /// 内部表現は等間隔ステーション上の `t` 値列で、評価は一様 Catmull-Rom
 /// （C1 連続）で行う。曲率はセンターライン幾何と `t(s)` の微分から
 /// **解析的に**評価してキャッシュする（数値 Menger 曲率とは独立）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Trajectory {
     kind: TrajectoryKind,
     stations: Stations,
@@ -841,3 +842,6 @@ mod derived_tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

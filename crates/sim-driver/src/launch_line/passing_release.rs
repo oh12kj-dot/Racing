@@ -25,6 +25,7 @@ struct Release {
 }
 
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct History {
     samples: Vec<Sample>,
     prior_samples: Vec<Sample>,
@@ -426,3 +427,6 @@ mod tests {
         assert!(!separated(long, 0.0, 0.0, -0.05, 0.08, 2.2, true));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

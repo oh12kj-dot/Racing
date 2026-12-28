@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RaceLineup.h"
 #include "SimRecording.h"
 
 class AActor;
@@ -24,7 +25,7 @@ struct FCourseStreaks
     static UProceduralMeshComponent* Make(AActor* Owner,const TCHAR* Name);
 };
 
-enum class ECourseCar : uint8 { GT3, Formula, Road };
+using ECourseCar=ERaceClass;
 
 /**
  * Tyre smoke, run-off dust and flying stones, lit by the sun and the sky (docs/course-vfx/design-contract.md, C1-C3).

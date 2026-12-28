@@ -224,3 +224,6 @@ impl VenueSpec {
         Ok(out)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

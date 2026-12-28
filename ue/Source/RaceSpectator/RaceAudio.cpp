@@ -61,7 +61,7 @@ void FRaceAudio::LoadTyreWidth(int32 S,const FString& Assets)
     TSharedPtr<FJsonObject> Spec;
     const TSharedPtr<FJsonObject> *Tyre=nullptr, *Front=nullptr, *Rear=nullptr;
     double FrontWidth=0., RearWidth=0.;
-    if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[S])))
+    if(FFileHelper::LoadFileToString(Text,*(Assets/FString::Printf(TEXT("vehicles/%s.spec.json"),RoadSportRoster::SpecNames[Sounds[S].Model])))
         && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Spec) && Spec.IsValid()
         && Spec->TryGetObjectField(TEXT("tyre"),Tyre) && (*Tyre)->TryGetObjectField(TEXT("front"),Front)
         && (*Tyre)->TryGetObjectField(TEXT("rear"),Rear)
@@ -70,7 +70,29 @@ void FRaceAudio::LoadTyreWidth(int32 S,const FString& Assets)
         RoadTyreWidth[S]=float(.5*(FrontWidth+RearWidth));
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
+void FRaceAudio::GiveEngines(const TArray<int32>& Styles)
+{
+    const ERaceClass RaceClass=bSingleSeater ? ERaceClass::Formula : bRoadSport ? ERaceClass::Road : ERaceClass::GT3;
+    const bool bMixed=RaceLineup::IsMixed();
+    Sounds.Reset();
+    if(!bMixed) for(int32 S=0;S<StyleCount(bRoadSport);++S) Sounds.Add({RaceClass,S});
+    for(int32 C=0;C<MaxCars;++C)
+    {
+        auto& V=Voice[C];
+        const ERaceClass Class=RaceLineup::ClassOf(C,RaceClass);
+        const int32 Style=Styles.IsValidIndex(C) ? Styles[C] : INDEX_NONE;
+        const bool bKnown=Style>=0 && Style<StyleCount(Class==ERaceClass::Road);
+        V.bFormula=Class==ERaceClass::Formula; V.bRoad=Class==ERaceClass::Road;
+        V.Model=bKnown ? Style : 0;
+        if(bMixed && !Styles.IsValidIndex(C)) { V.Style=0; continue; }
+        V.Style=bMixed ? Sounds.AddUnique({Class,V.Model}) : V.Model;
+        if(!bKnown) continue;
+        ++StyleCounts[V.Style];
+        if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("engine car=%d style=%d\n"),C+1,V.Style);
+    }
+}
+
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad,bool bPenalties)
 {
     const FSimAppOptions& Options=FSimAppOptions::Get();
     bSingleSeater=bFormula;
@@ -82,7 +104,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     SeriesBefore=nullptr; SeriesNow=nullptr; bSeriesTraced=false;
     if(!Owner || !bEnabled)
     {
-        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed);
+        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed,bPenalties);
         return;
     }
     Geometry=Track.Stations.Num()>1 ? &Track : nullptr;
@@ -130,38 +152,33 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadSettings();
     bReferenceCabinContacts=Options.bAudioReferenceCabinContacts;
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
-    LoadVoiceCast(Assets,RaceSeed);
+    LoadVoiceCast(Assets,RaceSeed,bPenalties);
     LatestSpeechFrame=-1;
     ResetRadioFactHistory();
 
     if(!CapturePath.IsEmpty() && Options.AudioSolo.Read(Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
-    for(int32 C=0;C<MaxCars;++C)
-    {
-        const int32 Style=Styles.IsValidIndex(C) ? Styles[C] : INDEX_NONE;
-        Voice[C].Style=Style>=0 && Style<StyleCount(bRoadSport) ? Style : 0;
-        if(Style>=0 && Style<StyleCount(bRoadSport))
-        {
-            ++StyleCounts[Style];
-            if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("engine car=%d style=%d\n"),C+1,Style);
-        }
-    }
+    GiveEngines(Styles);
 
     // Build native wave tables, not pitch-shifted footage. A two-revolution cycle lets
     // us model the firing order, unequal bank paths and subharmonic exhaust resonances.
     Sine.SetNumUninitialized(TableSize+1);
-    const int32 Bands=bSingleSeater ? UE_ARRAY_COUNT(AxBandRpm) : UE_ARRAY_COUNT(GtBandRpm);
     static_assert(UE_ARRAY_COUNT(AxBandRpm)==EngineBandCapacity);
-    for(int32 S=0;S<StyleCount(bRoadSport);++S)
+    const auto IsFormula=[this](int32 S) { return Sounds[S].Class==ERaceClass::Formula; };
+    const auto BandsOf=[&IsFormula](int32 S) { return IsFormula(S) ? int32(UE_ARRAY_COUNT(AxBandRpm)) : int32(UE_ARRAY_COUNT(GtBandRpm)); };
+    for(int32 S=0;S<Sounds.Num();++S)
     {
-        if (!bSingleSeater && !bRoadSport) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),S),EngineTexture[S]);
-        if(bRoadSport) LoadTyreWidth(S,Assets);
+        const int32 Bands=BandsOf(S);
+        if(Sounds[S].Class==ERaceClass::GT3) LoadMono(Assets/FString::Printf(TEXT("Audio/engine-texture-%d.wav"),Sounds[S].Model),EngineTexture[S]);
+        if(Sounds[S].Class==ERaceClass::Road) LoadTyreWidth(S,Assets);
         for(int32 K=0;K<Bands;++K) { Soft[S][K].SetNumZeroed(TableSize+1); Hard[S][K].SetNumZeroed(TableSize+1); }
     }
-    const float* RefRpm=bSingleSeater ? AxBandRpm : GtBandRpm;
-    for(int32 S=0;S<StyleCount(bRoadSport);++S)
+    for(int32 S=0;S<Sounds.Num();++S)
     {
-    const FProfile Model=ProfileFor(bSingleSeater,bRoadSport,S);
+    const bool bFormulaSound=IsFormula(S);
+    const int32 Bands=BandsOf(S);
+    const float* RefRpm=bFormulaSound ? AxBandRpm : GtBandRpm;
+    const FProfile Model=ProfileFor(bFormulaSound,Sounds[S].Class==ERaceClass::Road,Sounds[S].Model);
     float Real[73]={}, Imag[73]={};
     for(int32 H=1;H<=72;++H)
         for(int32 J=0;J<Model.Pulses;++J)
@@ -192,7 +209,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
             float A=(Real[H]*FMath::Cos(TAU*P*H)-Imag[H]*FMath::Sin(TAU*P*H))*ExhaustGain[K][H];
             // Avoid high-band aliasing at maximum positive Doppler; high-RPM response
             // stays smooth even when the car crosses the microphone's position.
-            if(bSingleSeater) A*=1.f-Ease(14300.f,18100.f,Hz);
+            if(bFormulaSound) A*=1.f-Ease(14300.f,18100.f,Hz);
             const float LowCut=FMath::Square(Hz)/(FMath::Square(Hz)+FMath::Square(90.f));
             Soft[S][K][I]+=A*.87f*R*LowCut/FMath::Pow(float(H),.43f)/(1.f+FMath::Square(Hz/(Model.Damping*(590.f+K*205.f))));
             Hard[S][K][I]+=A*1.07f*R*LowCut/FMath::Pow(float(H),.34f)/(1.f+FMath::Square(Hz/(Model.Damping*(1430.f+K*495.f))));
@@ -297,7 +314,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=Rec.PenaltyTimeline() || VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
@@ -370,16 +387,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // Real rewinds allow the old race fact again. Under-run pauses and
     // listener changes can reset the mixer without moving the replay back.
     const bool bReplayNow=ReplayVoice.bActive || bRecapShown;
-    if(!bReplayNow && I+SimFrameHz<LatestSpeechFrame)
-    {
-        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-            VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
-        ResetRadioFactHistory();
-        ResetBroadcastHistory();
-        VenuePA.ResetHistory();
-        LatestSpeechFrame=I;
-    }
-    else if(!bReplayNow) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
+    UpdateSpeechHistory(Rec,I,bReplayNow);
     const int64 J=FMath::Min(I+1,Rec.NumPublished()-1);
     const auto& A=Rec.Get(I); const auto& B=Rec.Get(J);
     const auto& P=Rec.Get(FMath::Max<int64>(0,I-2));
@@ -405,6 +413,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
+        if(!bReplayNow) PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);
+        CancelStewardCamera();OfficialShotFrame=-1;
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
         {
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
@@ -424,6 +434,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // A legacy bank keeps its original preview and format cues verbatim.
     if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast && !HasOpeningDeck(RaceOpeningCue(SpokenLaps)))
         bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
+    if(!bReplayNow) PenaltyTalk.Observe(Rec.Get(I).SimTick);
+    RetryOfficialWinner(Rec,I,Dt,Mode==ESpeech::Broadcast && !bReplayNow && I==LastFrame);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     const bool bReplayEnded=bPrevReplay && !bReplayNow;
     bPrevReplay=bReplayNow; bCarryLine=false;
@@ -445,7 +457,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         V.TRange=Range;
         BestDistance=FMath::Min(BestDistance,Range);
         V.TSpeed=FMath::Lerp(float(A.Status[C].speed_mps),float(B.Status[C].speed_mps),T);
-        V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,bSingleSeater ? 12200.f : 9600.f);
+        V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,V.bFormula ? 12200.f : 9600.f);
         if(!CapturePath.IsEmpty())
             CaptureRecordedRpm[C]=FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T);
         V.TLoad=Sat(FMath::Lerp(float(A.Pedals[C].throttle),float(B.Pedals[C].throttle),T));
@@ -466,7 +478,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         }
         V.TFence=!bReferenceAcoustics && Cabin<0 ? BarrierWeight(Eye,Pos) : 0.f;
         bBehindWall|=(V.TFence>.1f && Range<120.f);
-        V.TGear=float(FMath::Clamp(A.Gear[C],0,bSingleSeater ? 8 : 7));
+        V.TGear=float(FMath::Clamp(A.Gear[C],0,V.bFormula ? 8 : 7));
         V.TCabin=C==Cabin ? 1.f : 0.f;
         V.TPan=C==Cabin ? -.16f : FMath::Clamp(float(FVector::DotProduct(Right,Dir)),-.96f,.96f);
         // 5.1 only: how far in front of the listener. The stereo mix never reads it.
@@ -476,7 +488,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             (343.+FVector::DotProduct(Vel,Dir))),.76f,1.28f);
         // Separate an approaching quieter/front-obscured engine from the stronger,
         // brighter exhaust after the camera is alongside. Do not angle-gate a cabin.
-        const auto& Profile=FamilyFor(bSingleSeater,bRoadSport,V.Style);
+        const auto& Profile=FamilyFor(V.bFormula,V.bRoad,V.Model);
         const float RearArc=Ease(.47f,.94f,V.TRear);
         const float FrontArc=1.f-Ease(.06f,.53f,V.TRear);
         const float Direction=FMath::Lerp(FMath::Lerp(Profile.Side,Profile.Front,FrontArc),Profile.Rear,RearArc);
@@ -484,7 +496,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         // approaching pack a little more weight before it reaches the camera.
         // This branch is independent of K/commentary and never touches the cabin.
         const float LiveLift=bBroadcast && Cabin<0
-            ? 1.f+(bSingleSeater?.22f:.43f)*Ease(18.f,95.f,Range)*(1.f-.60f*Ease(325.f,620.f,Range)) : 1.f;
+            ? 1.f+(V.bFormula?.22f:.43f)*Ease(18.f,95.f,Range)*(1.f-.60f*Ease(325.f,620.f,Range)) : 1.f;
         const float G=C==Cabin ? .87f : TrackEngineGain(Range)*LiveLift*Direction*(Cabin>=0?.29f:1.f)*(1.f-.21f*V.TFence);
         Gain[C]=V.TRpm>240.f ? G : G*.15f;
         Score[C]=Gain[C]*(C==Cabin ? 4. : 1.)*(V.Amp>.003f ? 1.10 : 1.);
@@ -517,8 +529,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 for(int32 W=0;W<4;++W)
                 {
                     const FVector Hub=SimCoords::ToUeLocation(A.Wheel[C*4+W].position);
-                    const double Offset=bSingleSeater ? (W<2 ? 1.836 : -1.564) : (W<2 ? 1.375 : -1.375);
-                    const int32 Kind=Ground(Hub,W<2 ? (bSingleSeater ? 35.25f : FrontRadius) : RearRadius,*Geometry,A.Status[C].s+Offset);
+                    const double Offset=V.bFormula ? (W<2 ? 1.836 : -1.564) : (W<2 ? 1.375 : -1.375);
+                    const int32 Kind=Ground(Hub,W<2 ? (V.bFormula ? 35.25f : FrontRadius) : RearRadius,*Geometry,A.Status[C].s+Offset);
                     if(Kind==1) Kerb+=.25f; else if(Kind==2) Gravel+=.25f;
                 }
             const FQuat Rot=SimCoords::ToUeRotation(A.Body[C].orientation);
@@ -628,7 +640,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         int32 High=0, HighMask=0;
         for(int32 C=0;C<MaxCars;++C)
         {
-            const auto& V=Voice[C];
+            const auto& V=Voice[C]; if(!V.bFormula) continue;
             if(V.TAmp>.001f && V.TRpm>7750.f) { ++High; HighMask|=1<<V.Style; }
             if(Gain[C]<=.001f || V.TRpm<240.f) continue;
             const float Direct=Sat(FMath::Max(V.Amp,V.TAmp*.76f)/Gain[C]);
@@ -688,7 +700,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // old announcements; it waits while a commentary line covers the frame.
     if(bRunning && LastFrame>=0 && !bReplayNow)
         for(int64 F=FMath::Max<int64>(1,LastFrame+1);F<=I;++F)
-            VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F));
+            VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F),Rec.PenaltyTimeline()!=nullptr);
     {
         FString PATrace=VenuePA.TakeTrace();
         if(!PATrace.IsEmpty() && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())) VoiceTrace+=PATrace;
@@ -732,4 +744,19 @@ void FRaceAudio::Stop()
 {
     if(auto* A=Component.Get()) A->Stop();
     if(auto* W=Stream.Get()) W->ResetRaceAudio();
+}
+
+void FRaceAudio::UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bReplayNow)
+{
+    if(!bReplayNow && I+SimFrameHz<LatestSpeechFrame)
+    {
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+            VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
+        PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);CancelStewardCamera();OfficialShotFrame=-1;
+        ResetRadioFactHistory();
+        ResetBroadcastHistory();
+        VenuePA.ResetHistory();
+        LatestSpeechFrame=I;
+    }
+    else if(!bReplayNow) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
 }

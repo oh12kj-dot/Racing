@@ -18,6 +18,7 @@ public:
 	void AimInstantReplay(float DeltaSeconds, bool bSnap);
 	int32 BreaksReplay(const FSimFrame& Frame) const;
 	void GatherReplayIncidents(int64 Live);
+    bool ShownContactInvestigation() const;
 
 	FString FinishReviewWinner, FinishReviewMover, FinishReviewMove;
 	double FinishReviewTime = 0.;

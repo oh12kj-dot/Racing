@@ -145,7 +145,7 @@ GameMode（`ARaceSpectatorGameMode`）は、部品を作り、決まった順番
 | CI | `py -I tools/perf/check_budget.py --form`: 重さの予算の表の形 | 落ちる |
 | CI | `py -I tools/check_ue_format.py`: 変えた行の書き方 | 知らせるだけ |
 | CI | `py -I tools/list_simapp_options.py --check`、C++ の計算の試験（g++） | 落ちる |
-| KJPC | `py -X utf8 tools/check/run_checks.py --level quick`（変えるたび）／`merge`（master に入れる前）／`release`（配布の前） | 落ちる |
+| KJPC | `py -X utf8 tools/check/run_checks.py --level quick --changed`（変えるたび）／`--level merge --changed`（master に入れる前）。`merge`・`release` の全部は KJ の「はい」のあと（CLAUDE.md の 9 節） | 落ちる |
 
 **どの構造の検査も、理由を書けば外せる。** 作業を止めるためのものではない。
 - コードに書く: その行、または関数のすぐ上に `// structure-allow: <理由>`（ファイルの大きさは、最初の 5 行のどこか）。
@@ -167,7 +167,7 @@ py -X utf8 tools/check/run_checks.py --level merge --package <Shipping の Windo
 ```
 
 - 入力（ソース、パッケージの全ファイル、道具、比べる相手）が前と 1 バイトも違わない検証は、前の合格を使い回す。不合格は使い回さない。
-- **`--changed` と `--only` は段の一部で、証明ではない。** 要約にもそう書かれる。master に入れる前は `--level merge`、配布の前は `--level release` をそのまま回す。
+- **`--changed` と `--only` は段の一部で、全部の証明ではない。** 要約にもそう書かれる。それでも、ふだんはこれを使う（CLAUDE.md の 9 節、KJ 2026-12-28「変更していない部分については検証の必要はない」）。`--level merge`・`--level release` の全部は約 1 時間以上かかるので、見込みの時間を書いて KJ の「はい」をもらってから回す。
 - `--package` のパッケージが今のソースから作られていないと、始めに落ちる（`package_app.ps1` が書く `SOURCE_KEY.txt` で見分ける）。
 - 実行中に入力が変わった検証は不合格になる。
 

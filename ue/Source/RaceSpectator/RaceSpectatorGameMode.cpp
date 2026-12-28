@@ -256,7 +256,7 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 	static const IConsoleVariable* ScreenPct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 		Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
-	if (Run.bGarage) Garage.GarageBegin();
+	if (Run.bGarage) Garage.GarageBegin([this](){ Menu.AskReturnToStart(); },[this](){ Menu.ToggleSettings(); });
 	if (Run.bGarage && Run.bTestDrive && Desk.Director) Desk.Director->SetManual(Run.DriveSlot, ECamKind::Chase, 0.);
     if (Run.bGarage && !Run.bTestDrive) Playback.ShowAt(Garage.GarageRestSeconds(Published));
 	Desk.IsolatePhotoCar();

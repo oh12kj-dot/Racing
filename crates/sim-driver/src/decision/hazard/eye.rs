@@ -788,3 +788,6 @@ mod standing_body_tests {
         assert!(measured_t_difference < broad.1 + 1.03);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

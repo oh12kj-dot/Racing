@@ -42,17 +42,48 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 	Own.Time = 3;
 	Own.Seed = MAX_uint64;
 	Expect(RaceSetupRules::Reason(Own) == 0, TEXT("own race can be run"));
-	TArray<int32> Grid = RaceSetupRules::Grid(Own, 7);
+	TArray<int32> Grid;
+	for (const RaceSetupRules::FCar& Car : RaceSetupRules::Grid(Own, 7)) { Grid.Add(Car.Class == ERaceClass::Road ? Car.Model : INDEX_NONE); }
 	Grid.Sort();
 	Expect(Grid == TArray<int32>{RoadSportRoster::Zr1, RoadSportRoster::Charger, RoadSportRoster::Charger}, TEXT("own grid"));
 
+	// Two classes: the faster one in front, both counts used, Formula as the rest.
+	FRaceSetup Two;
+	Two.Class = FRaceSetup::Mixed;
+	Expect(RaceSetupRules::Reason(Two) == 0 && RaceSetupRules::Summary(Two) == TEXT("GT3 + ROAD SPORT  /  5 LAPS  /  CLEAR"), TEXT("mixed race"));
+	const auto Pair = RaceSetupRules::Grid(Two, 1);
+	Expect(Pair.Num() == 24 && Pair[0].Class == ERaceClass::GT3 && Pair[11].Class == ERaceClass::GT3 && Pair[12].Class == ERaceClass::Road, TEXT("mixed grid"));
+	Two.Mix = FRaceSetup::FormulaRoad;
+	Two.Cars = 4;
+	Two.LineUp = FRaceSetup::ByModel;
+	Two.RoadCounts[RoadSportRoster::Zr1] = 1;
+	Expect(RaceSetupRules::Reason(Two) == 0 && Two.RestCars() == 3 && Two.FirstClass() == ERaceClass::Formula
+		&& RaceSetupRules::Grid(Two, 1).Last() == RaceSetupRules::FCar{ERaceClass::Road, RoadSportRoster::Zr1}, TEXT("Formula and one road car"));
+	FRaceSetup InSeries = Two;
+	InSeries.Series = 1;
+	Expect(RaceSetupRules::Reason(InSeries) == 2, TEXT("no series for two classes"));
+
 	FRaceSetupFile File;
 	Expect(File.Read(Path, true) == ERead::Missing && File.Last == Usual, TEXT("no file"));
+	Expect(Usual.PersonaRequested(true) && Usual.PenaltiesRequested(true) && !Usual.PersonaRequested(false) && !Usual.PenaltiesRequested(false), TEXT("old setup uses launch defaults"));
+	for (int32 Bits=0; Bits<4; ++Bits)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.DriverPersonality=(Bits&1)!=0; Flags.Penalties=(Bits&2)!=0;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags
+			&& Read.PersonaRequested(true)==((Bits&1)!=0) && Read.PenaltiesRequested(true)==((Bits&2)!=0)
+			&& Read.PersonaRequested(false)==((Bits&1)!=0) && Read.PenaltiesRequested(false)==((Bits&2)!=0), TEXT("independent explicit flags over launch defaults"));
+	}
+	auto Invalid=Usual.ToJson(); Invalid->SetStringField(TEXT("penalties"),TEXT("false"));
+	FRaceSetup Unusable;
+	Expect(!FRaceSetup::FromJson(Invalid,Unusable),TEXT("invalid optional flag"));
+	Own.DriverPersonality=false; Own.Penalties=true;
 	File.Last = Own;
+	File.Slots[1] = FRaceSetupFile::FSlot{TEXT("Two"), Two};
 	File.Slots[2] = FRaceSetupFile::FSlot{TEXT("Évening 夜"), Usual};
 	Expect(File.Write(Path), TEXT("write"));
 	FRaceSetupFile Again;
-	Expect(Again.Read(Path, true) == ERead::Whole && Again.Last == Own && !Again.Slots[0] && Again.Slots[2] && Again.Slots[2]->Name == TEXT("Évening 夜")
+	Expect(Again.Read(Path, true) == ERead::Whole && Again.Last == Own && !Again.Slots[0] && Again.Slots[1] && Again.Slots[1]->Setup == Two && Again.Slots[2] && Again.Slots[2]->Name == TEXT("Évening 夜")
 		&& Again.Slots[2]->Setup == Usual && Again.Notice.IsEmpty(), TEXT("read back"));
 	const FString Good = Text(Path);
 	Expect(!Has(Path + TEXT(".tmp")) && !Has(Path + TEXT(".bad")), TEXT("no leftovers"));

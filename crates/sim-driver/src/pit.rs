@@ -482,6 +482,7 @@ impl BayAim {
     }
 }
 
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct PitMachine {
     pub(crate) brisk_service: bool,
     phase: Option<PitPhase>,
@@ -1867,3 +1868,6 @@ mod tests {
         assert_eq!(limited_throttle(0.7, 30.0, None), 0.7);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

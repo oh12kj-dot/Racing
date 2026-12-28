@@ -42,7 +42,7 @@ cast slots 0-209. Older banks still play: a missing clip or slot refuses the cal
   - CastYellow (not named, urgent class): window 20 s, once per car; waits for no pending incident or contact;
     >=12 s after the last incident call. Not on-air bound: it describes the flag shown on the timing tower.
   - Banned-word lint: "contact" is allowed only in CastContact lines, "yellow"/"flag" only in CastYellow
-    (`BANNED_ALLOWED`). Lines never claim damage, fault or a penalty.
+    (`BANNED_ALLOWED`). Ordinary contact lines never claim damage, fault or a penalty. Only the separate recorded-steward cues 202–205 can report review or an actual sanction, with exact displayed-tick and on-screen evidence.
   - Wrap-up: a contact note involving a podium car makes the race "not clean".
 
 ## Item 4: radio inserts

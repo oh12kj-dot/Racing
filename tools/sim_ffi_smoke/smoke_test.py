@@ -157,7 +157,7 @@ class SimCarStatus(Structure):
 SIM_OK = 0
 SIM_ERR_NULL_HANDLE = -6
 # From crates/sim-ffi/include/sim_ffi.h.
-SIM_FFI_ABI_VERSION = 5
+SIM_FFI_ABI_VERSION = 9
 SIM_PRESET_APP = 2
 SIM_ARM_ALL = 1
 # The UE app's GT3 field on the expanded grid (RaceSpectatorGameMode.cpp: Mixed = 3).

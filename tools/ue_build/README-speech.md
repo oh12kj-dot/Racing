@@ -107,3 +107,7 @@ trace with `voice_repeat_report.py`.
 ## Real team names for the Formula class (December 28, 2026)
 
 The driver introduction names the real team of Formula cars 1 to 22: 11 teams in a male and a female voice, 22 more clips (the bank is 3522). The invented team names stay for GT3, Road and Formula cars 23 and 24. The team order must match `FormulaRoster.h`. A bank without these clips still loads.
+
+## Recorded steward overlay (Stage 5)
+
+Cues 202–206 add 30 clips (3 variants, 2 presenter voices), making the full bank 3552 (3530 without the 22 Formula team names). The new lines use existing surname inserts and Japanese subtitle composition. Older 3500 and 3522 banks remain supported, but steward calls without assets are silent. Use render_race_speech.py --steward-only with local model and voices to generate only the new material; the overlay manifest is intentionally partial and cannot ship alone. Assemble it with the original 3500 bank at approved packaging time, preserving existing clips, and validate the complete manifest. No model download is done by the overlay step. Chatterbox revoicing and transcript checks for these new lines remain a separate validation when local weights are available.

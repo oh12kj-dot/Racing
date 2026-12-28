@@ -30,6 +30,10 @@ def read(path, end):
     data = collections.defaultdict(list)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         token = line.split(maxsplit=1)
+        if token and token[0] == "venue_pa":
+            pa = re.search(r"tick=(-?\d+) cue=(\w+)",line)
+            if pa and int(pa[1])<=end:data["venue_pa"].append(dict(tick=int(pa[1]),cue=pa[2]))
+            continue
         if not token or token[0] not in {"voice_cast", "voice_story", "voice_fact", "voice_filler", "voice_note", "voice_compose", "voice_vis",
                                          "voice_insert", "voice_bio", "voice_where", "voice_corner", "voice_yield", "voice_topic",
                                          "voice_replay", "voice_replay_end", "voice_history_reset",
@@ -38,7 +42,8 @@ def read(path, end):
                                          "voice_strategy", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence",
                                          # docs/commentary/design-contract-2.md
                                          "voice_intensity", "voice_grid", "voice_grid_cut",
-                                         "voice_series", "voice_series_state", "voice_series_past", "voice_series_pair", "voice_series_order"}:
+                                         "voice_series", "voice_series_state", "voice_series_past", "voice_series_pair", "voice_series_order",
+                                         "voice_steward", "voice_steward_fact", "voice_steward_contact", "voice_steward_config", "voice_steward_seal", "voice_steward_result", "voice_steward_camera"}:
             continue
         event = {k: float(v) if "." in v else int(v) for k, v in FIELDS.findall(line)}
         if token[0] == "voice_cast" and event.get("replay", 0):
@@ -175,7 +180,8 @@ NAMED_CUES = ("LeadChange", "CastPitEntry", "CastPass", "CastLeadPressure", "Cas
               "CastCornerGain", "CastCornerLose", "CastStraightBehind", "CastStraightAhead", "CastBrakeLater",
               "CastUndercut", "CastOvercut", "CastPitSame", "CastFresherTyres", "CastPacePush", "CastPaceSave",
               "CastBattleCalm", "CastBattleHot", "CastPressureCalm", "CastPressureHot",
-              "CastSeriesRivals", "CastSeriesTraded", "CastSeriesProvisional")
+              "CastSeriesRivals", "CastSeriesTraded", "CastSeriesProvisional",
+              "CastStewardReview", "CastStewardWarning", "CastStewardFive", "CastStewardTen")
 # The battle on screen and the pressure on the leader, by how excited the talk is (0 calm, 1 plain, 2 hot).
 BATTLE_CUES = ("CastBattleCalm", "CastOnAirBattle", "CastBattleHot")
 PRESSURE_CUES = ("CastPressureCalm", "CastLeadPressure", "CastPressureHot")
@@ -312,11 +318,81 @@ WRAP = ("CastWinner", "CastMargin", "CastSecond", "CastThird")
 WRAP_CLOSE = ("CastWrapLedAll", "CastWrapStarted", "CastWrapClose", "CastWrapClean")
 
 
+STEWARD_CUES = {1: "CastStewardReview", 2: "CastStewardWarning", 3: "CastStewardFive", 4: "CastStewardTen"}
+
+
+def validate_stewards(data, indices):
+    config = data.get("voice_steward_config", [])
+    decisions = data.get("voice_steward", [])
+    facts = data.get("voice_steward_fact", [])
+    contacts = data.get("voice_steward_contact", [])
+    cameras = data.get("voice_steward_camera", [])
+    casts = [e for e in data.get("voice_cast", []) if e["cue"] in {indices[n] for n in STEWARD_CUES.values()}]
+    replay = [e for e in data.get("replay_cast", []) if e["cue"] in {indices[n] for n in STEWARD_CUES.values()}]
+    assert not replay, "steward speech during replay"
+    if config and (not config[-1]["enabled"] or config[-1]["hide"]):
+        assert not decisions and not casts and not cameras, "steward speech/camera with display/voice disabled"
+    requested=set()
+    for e in cameras:
+        assert e["known"]<=e["sim_tick"]<e["until"]<=e["known"]+45*60 and e["until"]<=e["sim_tick"]+12*60
+        key=(e["id"],e["kind"]==1)
+        assert key not in requested, "same steward camera request repeated"
+        requested.add(key)
+        eligible=[f for f in facts if f["id"]==e["id"] and f["known"]<=e["sim_tick"]]
+        if e["kind"]==1:
+            assert any(f["phase"]==2 and f["known"]==e["known"] and e["car"] in (f["car"],f["opp"]) for f in eligible)
+            assert not any(f["phase"]==4 for f in eligible)
+        else:
+            assert any(f["phase"]==0 and f["known"]==e["known"] and f["kind"]==e["kind"] and f["car"]==e["car"] for f in eligible)
+    assert len(cameras)<=8
+    assert len(casts) == len(decisions), "missing steward decision trace"
+    spoken = set()
+    review_count=decision_count=0
+    previous = None
+    for e in decisions:
+        assert e["cue"] == indices[STEWARD_CUES[e["kind"]]]
+        assert e["known"] <= e["sim_tick"] and e["fact"] <= e["known"] and e["air"] == 1
+        assert previous is None or e["sim_tick"]-previous >= 12*60, "steward lines too close"
+        previous=e["sim_tick"]
+        pair = {e["car"],e["opp"]}
+        assert len(pair)==2 and 0 not in pair
+        assert all({c["car"],c["opp"]}!=pair or abs(c["sim_tick"]-e["sim_tick"])>=30*60 for c in contacts), "contact/penalty double talk"
+        identity=(e["id"], e["kind"]==1)
+        assert identity not in spoken, "same steward event repeated"
+        spoken.add(identity)
+        assert any(c["tick"]==e["tick"] and c["cue"]==e["cue"] and c["car"]==e["car"] and c["mode"]==2
+                   and e["car"] in (c["air_car"],c["air_car2"]) for c in casts), "steward call without exact on-air cast"
+        visible=[f for f in facts if f["id"]==e["id"] and f["known"]<=e["sim_tick"]]
+        if e["kind"]==1:
+            review_count+=1
+            assert any(f["phase"]==2 and {f["car"],f["opp"]}==pair and f["fact"]==e["fact"] and f["known"]==e["known"] for f in visible)
+            assert not any(f["phase"]==4 for f in visible), "completed review said as pending"
+        else:
+            decision_count+=1
+            assert any(f["phase"]==0 and f["kind"]==e["kind"] and f["car"]==e["car"] and f["opp"]==e["opp"]
+                       and f["rule"]==e["rule"] and f["fact"]==e["fact"] and f["known"]==e["known"] for f in visible), "unrecorded sanction"
+            if e["kind"]==2:
+                assert not any(f["phase"]==0 and f["kind"] in (3,4) for f in visible), "accumulated warning narrated twice"
+    assert review_count<=2 and decision_count<=4, "steward calls exceed race budget"
+    if config and config[-1]["enabled"]:
+        raw_finish={indices[n] for n in ("RaceFinish","RaceFinishClose","RaceFinishHot","CastMargin","CastSecond","CastThird")}
+        assert not any(e["cue"] in raw_finish and e["mode"]==2 for e in data["voice_cast"]), "raw finish result announced with stewards"
+        assert not any(e["cue"] in {"winner","second","third"} for e in data.get("venue_pa",[])), "raw PA podium with stewards"
+        winners=[e for e in data["voice_cast"] if e["cue"]==indices["CastWinner"]]
+        sealed=data.get("voice_steward_seal",[])
+        assert len(winners)<=1
+        for w in winners:
+            assert w["car"]>0 and w["mode"]==2 and w["car"] in (w["air_car"],w["air_car2"]), "official winner not on air"
+            assert any(r["tick"]==w["tick"] and r["car"]==w["car"] and r["sealed"]==1 for r in data.get("voice_steward_result",[]))
+            assert any(s["tick"]<=w["tick"] and s["car"]==w["car"] for s in sealed), "official winner announced before seal"
+
+
 def validate_broadcast(data, indices):
     """Invariants I1-I6 of docs/broadcast-liveliness.md for one uninterrupted broadcast trace."""
+    validate_stewards(data, indices)
     events = [e for e in data["voice_cast"] if e["mode"] == 2]
     name = {index: cue for cue, index in indices.items()}
-    finish = next((e["tick"] for e in events if name[e["cue"]].startswith("RaceFinish")), None)
+    finish = next((e["tick"] for e in events if (name[e["cue"]].startswith("RaceFinish") or name[e["cue"]]=="CastFinishPending")), None)
     incidents, spoken, last_minor, last_hot, last_fill = [], {}, None, None, None
     contacts, yellows, inserts = {}, set(), []
     radio_ids = {indices[n] for n in INSERT_RADIO}
@@ -329,7 +405,8 @@ def validate_broadcast(data, indices):
     for previous, e in zip([None] + events, events):
         cue, tick, car = name[e["cue"]], e["tick"], e["car"]
         if e["cue"] >= indices["CastSpin"] and previous:
-            assert clip_end(previous) <= tick + 1 or (previous.get("yield", 0) and (
+            terminal_winner = cue=="CastWinner" and any(r["tick"]==tick and r.get("terminal",0)==1 and r.get("wait_ms",0)>=1200 for r in data.get("voice_steward_result",[]))
+            assert terminal_winner or clip_end(previous) <= tick + 1 or (previous.get("yield", 0) and (
                 cue in {"CastPass", "CastPassWhere", "CastPassFront", "CastPassFrontHot", "LeadChange", "LeadChangeHot", "CastLeadPit",
                         "CastContact"} or cue in INCIDENT_CUES)), ("new call cut a clip", e)
         if cue in INCIDENT_CUES:
@@ -892,6 +969,32 @@ def self_test(indices):
 
     cast = lambda tick, name, **kw: dict(dict(tick=tick, mode=2, cue=indices[name], car=5, samples=4800, rms=.1,
                                               air_car=5, air_car2=3, slot=-1), **kw)
+    fact=dict(tick=600, sim_tick=600, id=9, phase=0, kind=3, car=5, opp=3, fact=599, known=600, rule=3)
+    said=dict(fact,tick=660,sim_tick=660,air=1,cue=indices["CastStewardFive"])
+    good=collections.defaultdict(list,voice_cast=[cast(660,"CastStewardFive")],
+        voice_steward=[said],voice_steward_fact=[fact],voice_steward_config=[dict(enabled=1,hide=0)])
+    validate_stewards(good,indices)
+    def steward_reject(**changes):
+        altered=collections.defaultdict(list,good)
+        altered.update(changes)
+        try: validate_stewards(altered,indices)
+        except AssertionError: return True
+        return False
+    assert steward_reject(voice_steward_fact=[dict(fact,known=661)]), "future sanction accepted"
+    cam=dict(id=fact["id"],kind=fact["kind"],car=fact["car"],known=fact["known"],sim_tick=660,until=700)
+    valid_cam=collections.defaultdict(list,good);valid_cam["voice_steward_camera"]=[cam];validate_stewards(valid_cam,indices)
+    assert steward_reject(voice_steward_camera=[dict(cam,known=661)]), "future camera request accepted"
+    assert steward_reject(voice_steward_camera=[cam,cam]), "duplicate camera accepted"
+    assert steward_reject(voice_steward=[dict(said,air=0)]), "off-air sanction accepted"
+    assert steward_reject(voice_steward=[dict(said,kind=4)]), "wrong sanction accepted"
+    assert steward_reject(voice_steward_config=[dict(enabled=1,hide=1)]), "hidden sanction accepted"
+    assert steward_reject(voice_steward_contact=[dict(sim_tick=661,car=3,opp=5)]), "duplicate contact accepted"
+    assert steward_reject(voice_steward=[said,dict(said,tick=3000,sim_tick=3000)],voice_cast=[cast(660,"CastStewardFive"),cast(3000,"CastStewardFive")]), "repeat accepted"
+    assert steward_reject(voice_cast=[cast(660,"CastStewardFive"),cast(670,"RaceFinish")]), "raw winner accepted"
+    assert steward_reject(venue_pa=[dict(tick=700,cue="winner")]), "raw PA winner accepted"
+    winner=dict(cast(700,"CastWinner"),car=0,air_car=0)
+    assert steward_reject(voice_cast=[cast(660,"CastStewardFive"),winner],
+        voice_steward_seal=[dict(tick=700,car=0)],voice_steward_result=[dict(tick=700,car=0,sealed=1)]), "zero winner accepted"
     touch = [dict(tick=0, car=5, kind=CONTACT, car2=3)]
     assert broadcast_accepted(touch, [cast(60, "CastContact")]), "contact on air rejected"
     assert not broadcast_accepted(touch, [cast(60, "CastContact", air_car2=0)]), "contact with one car off air accepted"
@@ -1084,6 +1187,7 @@ def self_test(indices):
 
 
 def validate(data, mode, indices, *, require_story=False):
+    validate_stewards(data, indices)
     events = [e for e in data["voice_cast"] if e["mode"] == mode]
     assert events, f"missing mode {mode} speech"
     assert not any(e["samples"] <= 0 or not math.isfinite(e["rms"]) or e["rms"] <= 0.0 for e in events)

@@ -11,12 +11,14 @@ description = "Driver AI: perception, decision, planner, and controller producin
 # sim-core / sim-wasm には dev-dependency も含めて依存しない（ARCHITECTURE.md §2 の
 # 依存グラフは一方向・循環禁止）。実物理の閉ループ検証は TASK-2-3 が担当する。
 [dependencies]
+sim-snapshot = { path = "../sim-snapshot", optional = true }
 sim-math = { path = "../sim-math" }
 sim-track = { path = "../sim-track", default-features = false }
 sim-vehicle = { path = "../sim-vehicle", default-features = false }
 sim-line = { path = "../sim-line", default-features = false }
 
 [features]
+snapshot-tools = ["dep:sim-snapshot", "sim-line/snapshot-tools", "sim-math/snapshot-tools"]
 # 既定で serde を有効化し、下流（sim-core）が JSON ローダを使えるようにする。
 # --no-default-features で serde/serde_json の外部依存が落ちる（WASM / FFI 向け）。
 default = ["serde"]
@@ -24,3 +26,5 @@ serde = ["sim-track/serde", "sim-vehicle/serde", "sim-line/serde"]
 # Test-only: Driver::force_g_plan (Phase 6A A6 discriminating check). Never enabled outside
 # sim-core's dev-dependencies; with it off (or the override None) nothing changes.
 grip-belief-override = []
+# Isolated diagnostic only: replace battle traits at a real race tick.
+persona-battle-diagnostics = []

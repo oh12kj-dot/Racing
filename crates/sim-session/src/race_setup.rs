@@ -125,7 +125,7 @@ impl Default for RaceSetup {
 }
 
 /// Why a race cannot be started as chosen. The numbers are the ones of the contract, section 5
-/// (1 was withdrawn), and go to the app as they are.
+/// (1 and 8 were withdrawn), and go to the app as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Reason {
@@ -139,8 +139,6 @@ pub enum Reason {
     NotEnoughFuel = 6,
     /// Laps, cars or a start time out of range.
     OutOfRange = 7,
-    /// Mixed classes before the app can show them.
-    MixedNotAvailable = 8,
     /// The recording would not fit.
     RecordingTooLong = 9,
     /// Nothing to shuffle.
@@ -149,13 +147,12 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 8] = [
+    pub const ALL: [Reason; 7] = [
         Reason::MixedSeries,
         Reason::CountsDoNotAddUp,
         Reason::NightNotAvailable,
         Reason::NotEnoughFuel,
         Reason::OutOfRange,
-        Reason::MixedNotAvailable,
         Reason::RecordingTooLong,
         Reason::IdenticalCars,
     ];
@@ -168,7 +165,6 @@ impl Reason {
             Reason::NightNotAvailable => "Night needs the lights update",
             Reason::NotEnoughFuel => "This class cannot carry fuel for that many laps",
             Reason::OutOfRange => "Out of range",
-            Reason::MixedNotAvailable => "Mixed classes are not available yet",
             Reason::RecordingTooLong => "Too long to record on this PC",
             Reason::IdenticalCars => "All Formula cars are identical",
         }
@@ -525,7 +521,7 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
     let class = setup.class;
     let models: Vec<usize> = match (class, setup.lineup) {
         // Each class is laid out by itself.
-        (RaceClass::Mixed, _) => return Err(Reason::MixedNotAvailable),
+        (RaceClass::Mixed, _) => return Err(Reason::OutOfRange),
         (RaceClass::Formula, _) => vec![0; n],
         (RaceClass::Gt3, Lineup::Counts) => {
             // One of each model in turn while it has cars left.
@@ -633,7 +629,7 @@ pub(crate) fn resolve_class(
         RaceClass::Gt3 => Pb2Config::app_gt3(setup.lineup != Lineup::AutoThree, setup.laps),
         RaceClass::Formula => Pb2Config::app(false, setup.laps),
         RaceClass::Road => Pb2Config::road_race(setup.laps),
-        RaceClass::Mixed => return Err(Reason::MixedNotAvailable),
+        RaceClass::Mixed => return Err(Reason::OutOfRange),
     };
     let (first, last) = pit_window(setup.laps);
     config.pit_call_policy = match pit {
@@ -704,19 +700,10 @@ pub fn recording_seconds(setup: &RaceSetup) -> f64 {
 /// Room a recording may take [bytes].
 pub const RECORDING_MAX_BYTES: f64 = 4.0 * 1024.0 * 1024.0 * 1024.0;
 
-/// [`resolve`] for the app, which does not show two classes yet (stage 5 of the contract).
-pub fn resolve_for_app(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    let race = resolve(setup, seed)?;
-    if setup.class == RaceClass::Mixed {
-        return Err(Reason::MixedNotAvailable);
-    }
-    Ok(race)
-}
-
 /// Whether the app can start the race. `frame_bytes` is the size of one recorded frame of the app
 /// (60 a second), 0 when nothing is recorded.
 pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reason> {
-    resolve_for_app(setup, seed)?;
+    resolve(setup, seed)?;
     if recording_seconds(setup) * 60.0 * f64::from(frame_bytes) > RECORDING_MAX_BYTES {
         return Err(Reason::RecordingTooLong);
     }
@@ -740,7 +727,7 @@ pub struct Facts {
 
 /// The [`Facts`] of a race that can be run.
 pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
-    let race = resolve_for_app(setup, seed)?;
+    let race = resolve(setup, seed)?;
     let (pit, window) = match race.config.pit_call_policy {
         PitCallPolicy::Optional { first, last } => (PitChoice::Optional, (first, last)),
         PitCallPolicy::Laps { first, last } => (PitChoice::Mandatory, (first, last)),
@@ -1215,3 +1202,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

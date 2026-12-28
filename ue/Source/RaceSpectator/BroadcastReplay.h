@@ -11,6 +11,7 @@ struct FReplayIncident
 	double ReadyT = -1.;           // live clock from which it may be shown; below 0 it does not (yet) qualify
 	int32 Car = INDEX_NONE, Car2 = INDEX_NONE;
 	uint8 Kind = Spin;
+    uint64 IncidentId=0; // actual incident id, zero for legacy guesses
 };
 
 // A broadcast insert is only an alternate render cursor. The caller owns the official race clock.
@@ -24,6 +25,7 @@ public:
 		double End = 0.;
 		double Video = 0.;
 		uint8 Kind = FReplayIncident::Pass; // for an incident Pass.SwapT = Pass.DoneT is its moment, Opp the other car
+        uint64 IncidentId=0; // exact recorded contact for seek-safe replay subtitle
 	};
 
 	void Step(double RaceSeconds, double Dt, double GreenSeconds, TArrayView<const FDirectorPass> Passes,

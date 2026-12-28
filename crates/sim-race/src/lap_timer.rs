@@ -84,6 +84,7 @@ fn adjacent_step(prev: usize, new: usize, n: usize) -> Option<i64> {
 /// スポーン位置が異なる車どうしでも `laps_completed` は同じ物理ラインを
 /// 基準に増える（`CLAUDE.md` 原則 7 の `(laps_completed, s)` 辞書順比較が
 /// グリッド位置に依らず正しく成立する）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct LapTimer {
     n_sectors: usize,
     sf_s: f64,
@@ -324,3 +325,6 @@ impl LapTimer {
         }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

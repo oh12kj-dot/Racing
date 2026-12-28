@@ -67,7 +67,8 @@ private:
 	TArray<FDisc> Discs;
 	TWeakObjectPtr<ULineBatchComponent> Lines;
 	TWeakObjectPtr<UProceduralMeshComponent> Streaks; // daylight sparks; the line batch cannot be brighter than white
-	ECourseCar Class = ECourseCar::GT3;
+	ECourseCar Class = ECourseCar::GT3; // of the race
+	ECourseCar ClassOf(int32 Car) const { return RaceLineup::ClassOf(Car, Class); }
 	bool bRadial = false; // the shaded disc of 2026-12-26; false: the former flat ring
 	bool bBound = false, bGlow = false, bSparks = false;
 	int64 LastFrame = INDEX_NONE;

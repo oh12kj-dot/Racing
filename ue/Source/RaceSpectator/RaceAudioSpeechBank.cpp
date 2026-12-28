@@ -69,6 +69,8 @@ namespace
         // 190-201: the series.
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},
         {2,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        // 202-206: recorded stewards, neutral flag (no speculative winner).
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
     };
 }
 
@@ -144,7 +146,7 @@ bool FRaceAudio::CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int
 int32 FRaceAudio::CastTeamSlot(int32 Car) const
 {
     if(Car<0 || Car>=24) return INDEX_NONE;
-    return bSingleSeater && FormulaRoster::Find(Car) ? CastFirstRealTeam+Car/2 : CastFirstTeam+Car;
+    return RaceLineup::ClassOf(Car,bSingleSeater ? ERaceClass::Formula : ERaceClass::GT3)==ERaceClass::Formula && FormulaRoster::Find(Car) ? CastFirstRealTeam+Car/2 : CastFirstTeam+Car;
 }
 
 FString FRaceAudio::CastSlotName(int32 Slot)
@@ -200,7 +202,7 @@ FRaceAudio::ECall FRaceAudio::Situational(ECall Wanted) const
     return static_cast<ECall>(Cue);
 }
 
-void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
+void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties)
 {
     // Independent streams: the announcer draw cannot affect the engineer
     // permutation, the sim RNG or exhaust, and seeking does not draw again.
@@ -212,8 +214,10 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
+    PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};StewardCamera={};OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
     ResetBroadcastHistory();
     VoiceTrace.Reset();
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(bPenalties),int32(FSimAppOptions::Get().bNoPenalties));
     LoadHeardMemory();
     uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
     uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;
@@ -416,6 +420,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
     case ECall::CastGridBio:
     case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
+    case ECall::CastStewardReview: case ECall::CastStewardWarning: case ECall::CastStewardFive: case ECall::CastStewardTen:
         return true;
     default:
         return false;
@@ -562,6 +567,19 @@ int32 FRaceAudio::ReplyChance(int32 Cue)
     case ECall::RadioFlag: case ECall::RadioFlagPodium: case ECall::RadioFlagGained: case ECall::RadioFlagLost: return 60;
     default: return 0;
     }
+}
+
+bool FRaceAudio::SameClass(int32 Car,int32 Other) const
+{
+    return Car<0 || Other<0 || RaceLineup::ClassOf(Car,ERaceClass::GT3)==RaceLineup::ClassOf(Other,ERaceClass::GT3);
+}
+
+/** The last gate; the callers leave such pairs out before. A contact is a contact. */
+bool FRaceAudio::RefusePair(ECall Kind,int32 Car,int32 Other)
+{
+    if(!IsPairCue(Kind) || Kind==ECall::CastContact || SameClass(Car,Other)) return false;
+    LastDropReason=1;
+    return true;
 }
 
 bool FRaceAudio::IsPairCue(ECall Kind)

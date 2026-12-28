@@ -692,3 +692,6 @@ impl EngagementMachine {
         self.decision = "release_yield";
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

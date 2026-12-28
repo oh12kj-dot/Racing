@@ -127,6 +127,7 @@ void FRaceIncidentLog::ResetIncidents()
 	IncidentNoted.Init(0, SimMaxCars);
 	IncidentNotes.Reset();
 	ContactNoted.Reset();
+    PenaltyViewsRead=0;ContactIncidentIds.Reset();ContactStartFrames.Reset();
 	YellowNoted = 0;
 	LastRunState.Init(SIM_RUN_RUNNING, SimMaxCars);
 	RefLastBin.Init(INDEX_NONE, SimMaxCars);
@@ -260,7 +261,28 @@ void FRaceIncidentLog::NoteContactsAndYellows(const FSimFrame& F, int32 N)
 	// Common gaps item 3 (docs/commentary-common-gaps.md), for the commentary only. A new car/car touch: the
 	// solver keeps the strongest contact so far for each car, so a new one shows as a change in it (the same
 	// test as RaceImpactFx). The other car is the nearest running car within 8 m along and 3.5 m across.
-	if (IncidentScanned >= 1 && Host.Venue.Track.Length > 0.0)
+    const auto* Timeline=Host.Playback.Recording->PenaltyTimeline();
+    const auto* Cursor=Host.Playback.Recording->GetPenaltyCursor(IncidentScanned);
+    if (Timeline && Cursor)
+    {
+        for (;PenaltyViewsRead<Cursor->Views;++PenaltyViewsRead)
+        {
+            const auto* Timed=Timeline->ReadView(*Cursor,size_t(PenaltyViewsRead),F.SimTick);
+            if (!Timed) { checkNoEntry(); break; } // cursor and timeline must always agree
+            const auto& V=Timed->Value;
+            // Light contacts are retained in the recording alone. No future maximum/decision.
+            if (V.phase!=RacePenalty::Threshold || V.event.kind!=RacePenalty::Contact
+                || V.event.car<0 || V.event.opponent<0) continue;
+            const int32 Index=IncidentNotes.Num();
+            FRaceIncidentNote Note{IncidentScanned,V.event.car,FRaceIncidentNote::Contact,false,0};
+            Note.Car2=V.event.opponent;
+            IncidentNotes.Add(Note);
+            ContactIncidentIds.Add(Index,V.event.incident_id);
+            const uint64 Since=F.SimTick-V.event.start_tick;
+            ContactStartFrames.Add(Index,FMath::Max<int64>(0,IncidentScanned-int64(Since)));
+        }
+    }
+    else if (!Timeline && IncidentScanned >= 1 && Host.Venue.Track.Length > 0.0)
 	{
 		const FSimFrame& E = Host.Playback.Recording->Get(IncidentScanned - 1);
 		for (int32 C = 0; C < N; ++C)

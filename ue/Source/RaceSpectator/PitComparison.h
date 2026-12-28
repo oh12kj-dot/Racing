@@ -1,4 +1,5 @@
 #pragma once
+#include "RaceLineup.h"
 #include "SimRecording.h"
 
 // A featured pair is selected at actual pit entry. All inputs are published
