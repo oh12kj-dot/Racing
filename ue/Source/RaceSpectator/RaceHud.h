@@ -202,6 +202,8 @@ public:
 
 private:
 	TSharedRef<SWidget> MakeTower();
+	TSharedRef<SWidget> MakeRightRail();
+	void AddTowerHeading(TSharedRef<class SVerticalBox> Box);
 	TAttribute<EVisibility> TwoClasses() const;
 	TSharedRef<SWidget> MakeClassChip(int32 Row);
 	TSharedRef<SWidget> MakeClassBar();

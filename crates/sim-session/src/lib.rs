@@ -54,11 +54,16 @@ use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::ops::Range;
 use std::sync::Arc;
 
-pub mod mixed;
 mod incidents;
+pub mod mixed;
 pub mod stewards;
-pub use stewards::{Ruling,PenaltyEvent,PenaltyKind,Rule,Outcome,OfficialClassification,OfficialRow,OfficialStatus};
-pub use incidents::{ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase};
+pub use incidents::{
+    ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase,
+};
+pub use stewards::{
+    OfficialClassification, OfficialRow, OfficialStatus, Outcome, PenaltyEvent, PenaltyKind, Rule,
+    Ruling,
+};
 mod pass_watch;
 pub mod personas;
 pub mod player;
@@ -1407,35 +1412,71 @@ struct IncidentCapture {
 }
 
 impl IncidentCapture {
-    fn supported_layout(track:&Track)->bool {
+    fn supported_layout(track: &Track) -> bool {
         // Name is not identity. Compare the full evaluated centerline/frame
         // layout against the explicitly supported, bundled venue geometry.
         // Done once only when enabling observation; the off path is unchanged.
-        let Ok(def)=sim_track::track_from_json_str(include_str!("../../../assets/tracks/aoyama_ring.track.json")) else{return false;};
-        let Ok(reference)=Track::build(&def) else{return false;};
-        if track.name()!=reference.name() || track.is_closed()!=reference.is_closed()
-            || track.start_finish_s()!=reference.start_finish_s() || track.length().to_bits()!=reference.length().to_bits()
-            || track.frame_count()!=reference.frame_count() {return false;}
-        (0..track.frame_count()).all(|i|{
-            let s=(i as f64*Track::FRAME_SPACING_M).min(track.length());
-            let a=track.frame_at(s);let b=reference.frame_at(s);
-            a.position==b.position && a.tangent==b.tangent && a.lateral==b.lateral
-                && a.width_left==b.width_left && a.width_right==b.width_right
-                && a.curvature==b.curvature && a.banking==b.banking && a.camber==b.camber
+        let Ok(def) = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        )) else {
+            return false;
+        };
+        let Ok(reference) = Track::build(&def) else {
+            return false;
+        };
+        if track.name() != reference.name()
+            || track.is_closed() != reference.is_closed()
+            || track.start_finish_s() != reference.start_finish_s()
+            || track.length().to_bits() != reference.length().to_bits()
+            || track.frame_count() != reference.frame_count()
+        {
+            return false;
+        }
+        (0..track.frame_count()).all(|i| {
+            let s = (i as f64 * Track::FRAME_SPACING_M).min(track.length());
+            let a = track.frame_at(s);
+            let b = reference.frame_at(s);
+            a.position == b.position
+                && a.tangent == b.tangent
+                && a.lateral == b.lateral
+                && a.width_left == b.width_left
+                && a.width_right == b.width_right
+                && a.curvature == b.curvature
+                && a.banking == b.banking
+                && a.camber == b.camber
         })
     }
-    fn new(world: &World, enabled:bool) -> Result<Self, IncidentCaptureError> {
-        let track=world.track();
+    fn new(world: &World, enabled: bool) -> Result<Self, IncidentCaptureError> {
+        let track = world.track();
         // Aoyama Ring is the contract's explicitly defined track region.
         // A different layout must supply its own contract before capture starts.
-        if !Self::supported_layout(track) {return Err(IncidentCaptureError::UnsupportedTrack); }
-        let n=world.vehicles().len();
-        let mut log=incidents::IncidentLog::new(n).map_err(|_|IncidentCaptureError::Capacity)?;
+        if !Self::supported_layout(track) {
+            return Err(IncidentCaptureError::UnsupportedTrack);
+        }
+        let n = world.vehicles().len();
+        let mut log = incidents::IncidentLog::new(n).map_err(|_| IncidentCaptureError::Capacity)?;
         log.set_track_length(track.length());
-        let mut first_corner=Vec::new();
-        first_corner.try_reserve_exact(n).map_err(|_|IncidentCaptureError::Capacity)?;
-        first_corner.resize(n,incidents::FirstCorner::default());
-        Ok(Self{log,contacts:Vec::new(),vehicles:Vec::new(),ranks:Vec::new(),first_corner,failure:None,book:if enabled{Some(stewards::StewardBook::new(n,stewards::Thresholds::default())?)}else{None}})
+        let mut first_corner = Vec::new();
+        first_corner
+            .try_reserve_exact(n)
+            .map_err(|_| IncidentCaptureError::Capacity)?;
+        first_corner.resize(n, incidents::FirstCorner::default());
+        Ok(Self {
+            log,
+            contacts: Vec::new(),
+            vehicles: Vec::new(),
+            ranks: Vec::new(),
+            first_corner,
+            failure: None,
+            book: if enabled {
+                Some(stewards::StewardBook::new(
+                    n,
+                    stewards::Thresholds::default(),
+                )?)
+            } else {
+                None
+            },
+        })
     }
 }
 
@@ -1662,7 +1703,9 @@ impl RaceSession {
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
         if config.stewards && !config.incident_log {
-            return Err(SessionError::IncidentCapture(IncidentCaptureError::StewardsNeedLog));
+            return Err(SessionError::IncidentCapture(
+                IncidentCaptureError::StewardsNeedLog,
+            ));
         }
         if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
             return Self::build_mixed(track_json, pit_json, seed, race);
@@ -2064,7 +2107,14 @@ impl RaceSession {
             )
         });
 
-        let incident_capture=if config.incident_log {Some(IncidentCapture::new(&world,config.stewards).map_err(SessionError::IncidentCapture)?)}else{None};
+        let incident_capture = if config.incident_log {
+            Some(
+                IncidentCapture::new(&world, config.stewards)
+                    .map_err(SessionError::IncidentCapture)?,
+            )
+        } else {
+            None
+        };
         Ok(RaceSession {
             world,
             incident_capture,
@@ -2160,7 +2210,13 @@ impl RaceSession {
     pub fn step(&mut self, n: u32) {
         for _ in 0..n {
             self.step_one();
-            if self.incident_capture.as_ref().is_some_and(|c| c.failure.is_some()) { break; }
+            if self
+                .incident_capture
+                .as_ref()
+                .is_some_and(|c| c.failure.is_some())
+            {
+                break;
+            }
         }
     }
 
@@ -2170,19 +2226,33 @@ impl RaceSession {
     }
 
     /// Enable the common log and optionally stewards, only before the first tick.
-    pub fn enable_incident_logging(&mut self,stewards:bool)->Result<(),IncidentCaptureError>{
-        if self.world.sim_tick()!=0{return Err(IncidentCaptureError::AlreadyStarted);}
-        if let Some(c)=&self.incident_capture {
-            if c.book.is_some()!=stewards{return Err(IncidentCaptureError::AlreadyConfigured);}
-        }else{self.incident_capture=Some(IncidentCapture::new(&self.world,stewards)?);}
+    pub fn enable_incident_logging(&mut self, stewards: bool) -> Result<(), IncidentCaptureError> {
+        if self.world.sim_tick() != 0 {
+            return Err(IncidentCaptureError::AlreadyStarted);
+        }
+        if let Some(c) = &self.incident_capture {
+            if c.book.is_some() != stewards {
+                return Err(IncidentCaptureError::AlreadyConfigured);
+            }
+        } else {
+            self.incident_capture = Some(IncidentCapture::new(&self.world, stewards)?);
+        }
         Ok(())
     }
 
     /// Advance ticks or return the persistent observation failure.
-    pub fn try_step_with_contact_observation(&mut self, n: u32) -> Result<(), IncidentCaptureError> {
-        if self.incident_capture.is_none() { return Err(IncidentCaptureError::Disabled); }
+    pub fn try_step_with_contact_observation(
+        &mut self,
+        n: u32,
+    ) -> Result<(), IncidentCaptureError> {
+        if self.incident_capture.is_none() {
+            return Err(IncidentCaptureError::Disabled);
+        }
         self.step(n);
-        match self.incident_capture.as_ref().and_then(|c| c.failure) { Some(e) => Err(e), None => Ok(()) }
+        match self.incident_capture.as_ref().and_then(|c| c.failure) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// Return the persistent capture status; failed captures remain incomplete.
@@ -2196,133 +2266,250 @@ impl RaceSession {
     /// Export available raw samples, including those saved before a failure.
     /// Check `contact_observation_status` to determine whether they are complete.
     pub fn write_contact_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
-        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
         incidents::incident_csv::write_contacts(out, &capture.log)
     }
 
     /// Export available raw vehicle samples; check status for completeness.
     pub fn write_vehicle_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
-        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
         incidents::incident_csv::write_vehicles(out, &capture.log)
     }
 
     /// Export vehicle-event start candidates, including ambiguous starts.
     /// Candidates are not final incidents or stewards' decisions.
     pub fn write_vehicle_event_candidates(&self, out: impl std::io::Write) -> std::io::Result<()> {
-        let capture = self.incident_capture.as_ref().ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
         incidents::incident_csv::write_vehicle_event_candidates(out, &capture.log)
     }
 
     /// Final records, published in detection order. Check observation status
     /// and all pending counts before treating a race's list as complete.
     pub fn incidents(&self) -> &[IncidentEvent] {
-        self.incident_capture.as_ref().map_or(&[],|c|c.log.incidents())
+        self.incident_capture
+            .as_ref()
+            .map_or(&[], |c| c.log.incidents())
     }
     /// Append-only observed-time updates, even for open and blocked incidents.
     pub fn incident_views(&self) -> &[IncidentView] {
-        self.incident_capture.as_ref().map_or(&[],|c|c.log.incident_views())
+        self.incident_capture
+            .as_ref()
+            .map_or(&[], |c| c.log.incident_views())
     }
     /// All active non-contact intervals, including terminal conditions that may persist.
-    pub fn pending_vehicle_incident_count(&self)->usize {
-        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_vehicle_incident_count())
+    pub fn pending_vehicle_incident_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_vehicle_incident_count())
     }
     /// Completed incidents waiting for an earlier unresolved record.
-    pub fn pending_ordered_incident_count(&self)->usize {
-        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_ordered_incident_count())
+    pub fn pending_ordered_incident_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_ordered_incident_count())
     }
     /// Contact episodes still awaiting closure or the outcome window.
     pub fn pending_contact_count(&self) -> usize {
-        self.incident_capture.as_ref().map_or(0,|c|c.log.pending_contact_count())
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_contact_count())
     }
-    pub fn write_incidents(&self,out:impl std::io::Write)->std::io::Result<()>{
-        let c=self.incident_capture.as_ref().ok_or_else(||std::io::Error::other("contact observation disabled"))?;
-        incidents::incident_csv::write_incidents(out,&c.log)
+    pub fn write_incidents(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let c = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incidents(out, &c.log)
     }
 
-    pub fn write_incident_views(&self,out:impl std::io::Write)->std::io::Result<()>{
-        let c=self.incident_capture.as_ref().ok_or_else(||std::io::Error::other("contact observation disabled"))?;
-        incidents::incident_csv::write_incident_views(out,&c.log)
+    pub fn write_incident_views(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let c = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incident_views(out, &c.log)
     }
 
     /// All completed contact rulings, in decision time order (including weaker/unassigned episodes).
-    pub fn rulings(&self)->&[Ruling] {self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(&[],|b|b.rulings())}
+    pub fn rulings(&self) -> &[Ruling] {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(&[], |b| b.rulings())
+    }
     /// Time additions and warnings, never applied to driving controls.
-    pub fn penalties(&self)->&[PenaltyEvent] {self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(&[],|b|b.penalties())}
+    pub fn penalties(&self) -> &[PenaltyEvent] {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(&[], |b| b.penalties())
+    }
     /// Cumulative warnings not yet consumed by a three-warning addition.
-    pub fn penalty_warnings(&self,car:usize)->Option<u8>{let c=self.incident_capture.as_ref()?;let b=c.book.as_ref()?;(car<self.cars()).then(||b.warnings(car))}
+    pub fn penalty_warnings(&self, car: usize) -> Option<u8> {
+        let c = self.incident_capture.as_ref()?;
+        let b = c.book.as_ref()?;
+        (car < self.cars()).then(|| b.warnings(car))
+    }
     /// Determine result availability without sorting, allocating, or materializing rows.
-    pub fn official_status(&self)->OfficialStatus {
-        let capture=self.incident_capture.as_ref();
-        let book=capture.and_then(|c|c.book.as_ref());
+    pub fn official_status(&self) -> OfficialStatus {
+        let capture = self.incident_capture.as_ref();
+        let book = capture.and_then(|c| c.book.as_ref());
         match book {
-            None=>OfficialStatus::Disabled,
-            Some(_) if self.results.started && capture.is_some_and(|c|c.failure.is_none()&&c.log.pending_contact_count()==0)
-                && (0..self.cars()).all(|i|self.results.seen[i]||self.physical_dnf_reason(i)!=DNF_NONE)=>OfficialStatus::Final,
-            _=>OfficialStatus::Pending
+            None => OfficialStatus::Disabled,
+            Some(_)
+                if self.results.started
+                    && capture.is_some_and(|c| {
+                        c.failure.is_none() && c.log.pending_contact_count() == 0
+                    })
+                    && (0..self.cars()).all(|i| {
+                        self.results.seen[i] || self.physical_dnf_reason(i) != DNF_NONE
+                    }) =>
+            {
+                OfficialStatus::Final
+            }
+            _ => OfficialStatus::Pending,
         }
     }
     /// The separate official classification. Before completion rows are provisional and retain raw order.
-    pub fn official_classification(&self)->OfficialClassification {
-        let capture=self.incident_capture.as_ref();let book=capture.and_then(|c|c.book.as_ref());
-        let original=self.classification();
-        let status=self.official_status();
-        let mut rows:Vec<_>=original.into_iter().enumerate().map(|(rank,car)| {
-            let result=self.results.order[car]; let seconds=book.map_or(0,|b|b.seconds(car));
-            OfficialRow{car,original_position:rank as u32+1,position:rank as u32+1,laps:result.map_or(self.world.vehicles()[car].laps_completed,|f|f.laps),
-                checker_tick:result.map(|f|f.tick),within_tick:result.map(|f|f.within_tick),penalty_seconds:seconds,remaining_warnings:book.map_or(0,|b|b.warnings(car))}
-        }).collect();
-        if status==OfficialStatus::Final {stewards::sort_official(&mut rows);}
-        OfficialClassification{status,rows}
+    pub fn official_classification(&self) -> OfficialClassification {
+        let capture = self.incident_capture.as_ref();
+        let book = capture.and_then(|c| c.book.as_ref());
+        let original = self.classification();
+        let status = self.official_status();
+        let mut rows: Vec<_> = original
+            .into_iter()
+            .enumerate()
+            .map(|(rank, car)| {
+                let result = self.results.order[car];
+                let seconds = book.map_or(0, |b| b.seconds(car));
+                OfficialRow {
+                    car,
+                    original_position: rank as u32 + 1,
+                    position: rank as u32 + 1,
+                    laps: result.map_or(self.world.vehicles()[car].laps_completed, |f| f.laps),
+                    checker_tick: result.map(|f| f.tick),
+                    within_tick: result.map(|f| f.within_tick),
+                    penalty_seconds: seconds,
+                    remaining_warnings: book.map_or(0, |b| b.warnings(car)),
+                }
+            })
+            .collect();
+        if status == OfficialStatus::Final {
+            stewards::sort_official(&mut rows);
+        }
+        OfficialClassification { status, rows }
     }
     /// Same official rows as the allocating API, using only caller-owned buffers.
     /// Stability of the live/retired partition and results.compare ties is preserved.
-    pub fn official_classification_into(&self, ids:&mut [VehicleId], rows:&mut [OfficialRow])->Option<OfficialStatus>{
-        let n=self.cars();
-        let ids=ids.get_mut(..n)?;let rows=rows.get_mut(..n)?;
-        if !self.world.standings_slice(ids){return None;}
+    pub fn official_classification_into(
+        &self,
+        ids: &mut [VehicleId],
+        rows: &mut [OfficialRow],
+    ) -> Option<OfficialStatus> {
+        let n = self.cars();
+        let ids = ids.get_mut(..n)?;
+        let rows = rows.get_mut(..n)?;
+        if !self.world.standings_slice(ids) {
+            return None;
+        }
         // Stable insertion sort (small fixed grid): retired last, then the result ordering.
         for i in 1..n {
-            let mut j=i;
-            while j>0 && self.rc.is_retired(ids[j-1].0) && !self.rc.is_retired(ids[j].0) {ids.swap(j-1,j);j-=1;}
+            let mut j = i;
+            while j > 0 && self.rc.is_retired(ids[j - 1].0) && !self.rc.is_retired(ids[j].0) {
+                ids.swap(j - 1, j);
+                j -= 1;
+            }
         }
         if self.results.started {
             for i in 1..n {
-                let mut j=i;
-                while j>0 && self.results.compare(ids[j-1].0,ids[j].0).is_gt(){ids.swap(j-1,j);j-=1;}
+                let mut j = i;
+                while j > 0 && self.results.compare(ids[j - 1].0, ids[j].0).is_gt() {
+                    ids.swap(j - 1, j);
+                    j -= 1;
+                }
             }
         }
-        let book=self.incident_capture.as_ref().and_then(|c|c.book.as_ref());
-        for (rank,id) in ids.iter().enumerate(){
-            let car=id.0;let result=self.results.order[car];
-            rows[rank]=OfficialRow{car,original_position:rank as u32+1,position:rank as u32+1,laps:result.map_or(self.world.vehicles()[car].laps_completed,|f|f.laps),
-                checker_tick:result.map(|f|f.tick),within_tick:result.map(|f|f.within_tick),penalty_seconds:book.map_or(0,|b|b.seconds(car)),remaining_warnings:book.map_or(0,|b|b.warnings(car))};
+        let book = self.incident_capture.as_ref().and_then(|c| c.book.as_ref());
+        for (rank, id) in ids.iter().enumerate() {
+            let car = id.0;
+            let result = self.results.order[car];
+            rows[rank] = OfficialRow {
+                car,
+                original_position: rank as u32 + 1,
+                position: rank as u32 + 1,
+                laps: result.map_or(self.world.vehicles()[car].laps_completed, |f| f.laps),
+                checker_tick: result.map(|f| f.tick),
+                within_tick: result.map(|f| f.within_tick),
+                penalty_seconds: book.map_or(0, |b| b.seconds(car)),
+                remaining_warnings: book.map_or(0, |b| b.warnings(car)),
+            };
         }
-        let status=self.official_status();
-        if status==OfficialStatus::Final {stewards::sort_official(rows);}
+        let status = self.official_status();
+        if status == OfficialStatus::Final {
+            stewards::sort_official(rows);
+        }
         Some(status)
     }
     /// Whether stewards are enabled for this session.
-    pub fn stewards_enabled(&self)->bool{self.incident_capture.as_ref().is_some_and(|c|c.book.is_some())}
+    pub fn stewards_enabled(&self) -> bool {
+        self.incident_capture
+            .as_ref()
+            .is_some_and(|c| c.book.is_some())
+    }
     /// Number of entered investigations not yet completed.
-    pub fn pending_investigation_count(&self)->usize{self.incident_capture.as_ref().and_then(|c|c.book.as_ref()).map_or(0,|b|b.pending_investigations())}
+    pub fn pending_investigation_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(0, |b| b.pending_investigations())
+    }
     /// Stable ruling CSV for offline comparison.
-    pub fn write_rulings(&self,out:impl std::io::Write)->std::io::Result<()> {stewards::write_rulings(out,self.rulings())}
+    pub fn write_rulings(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        stewards::write_rulings(out, self.rulings())
+    }
     /// Stable sanction CSV for offline comparison.
-    pub fn write_penalties(&self,out:impl std::io::Write)->std::io::Result<()> {stewards::write_penalties(out,self.penalties())}
+    pub fn write_penalties(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        stewards::write_penalties(out, self.penalties())
+    }
 
     fn step_one(&mut self) {
         let tick = self.world.sim_tick();
         if let Some(c) = self.incident_capture.as_mut() {
-            if c.failure.is_some() { return; }
+            if c.failure.is_some() {
+                return;
+            }
             let n = self.world.vehicles().len();
-            let capacity = n.checked_mul(n.saturating_sub(1)).and_then(|v| v.checked_div(2)).and_then(|v| v.checked_mul(4));
-            let ok = capacity.is_some_and(|max| c.log.prepare_vehicle_tick(tick).is_ok()
-                && self.world.prepare_contact_capture().is_ok()
-                && c.contacts.try_reserve(max.saturating_sub(c.contacts.len())).is_ok()
-                && c.vehicles.try_reserve(n.saturating_sub(c.vehicles.len())).is_ok()
-                && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok()
-                && c.book.as_mut().is_none_or(|b|b.reserve(c.log.pending_contact_count()).is_ok()));
-            if !ok { c.failure = Some(IncidentCaptureError::Capacity); return; }
+            let capacity = n
+                .checked_mul(n.saturating_sub(1))
+                .and_then(|v| v.checked_div(2))
+                .and_then(|v| v.checked_mul(4));
+            let ok = capacity.is_some_and(|max| {
+                c.log.prepare_vehicle_tick(tick).is_ok()
+                    && self.world.prepare_contact_capture().is_ok()
+                    && c.contacts
+                        .try_reserve(max.saturating_sub(c.contacts.len()))
+                        .is_ok()
+                    && c.vehicles
+                        .try_reserve(n.saturating_sub(c.vehicles.len()))
+                        .is_ok()
+                    && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok()
+                    && c.book
+                        .as_mut()
+                        .is_none_or(|b| b.reserve(c.log.pending_contact_count()).is_ok())
+            });
+            if !ok {
+                c.failure = Some(IncidentCaptureError::Capacity);
+                return;
+            }
         }
         // Race control, authority, delivery (production orchestration).
         let snapshots: Vec<CarSnapshot> = self
@@ -2469,16 +2656,26 @@ impl RaceSession {
             // Stable in-place insertion passes reproduce `classification` without
             // allocating after the tick's preflight.
             for i in 1..capture.ranks.len() {
-                let mut j=i;
-                while j>0 && self.rc.is_retired(capture.ranks[j-1].0) && !self.rc.is_retired(capture.ranks[j].0) {
-                    capture.ranks.swap(j-1,j); j-=1;
+                let mut j = i;
+                while j > 0
+                    && self.rc.is_retired(capture.ranks[j - 1].0)
+                    && !self.rc.is_retired(capture.ranks[j].0)
+                {
+                    capture.ranks.swap(j - 1, j);
+                    j -= 1;
                 }
             }
             if self.results.started {
                 for i in 1..capture.ranks.len() {
-                    let mut j=i;
-                    while j>0 && self.results.compare(capture.ranks[j].0,capture.ranks[j-1].0).is_lt() {
-                        capture.ranks.swap(j-1,j); j-=1;
+                    let mut j = i;
+                    while j > 0
+                        && self
+                            .results
+                            .compare(capture.ranks[j].0, capture.ranks[j - 1].0)
+                            .is_lt()
+                    {
+                        capture.ranks.swap(j - 1, j);
+                        j -= 1;
                     }
                 }
             }
@@ -2486,17 +2683,22 @@ impl RaceSession {
             for (car, entry) in self.world.vehicles().iter().enumerate() {
                 let state = entry.vehicle.state();
                 let track = self.world.track();
-                let (center, center_valid, _) = track.world_to_track_checked(state.position, Some(entry.coord.s));
+                let (center, center_valid, _) =
+                    track.world_to_track_checked(state.position, Some(entry.coord.s));
                 let frame = track.frame_at(center.s);
-                let heading = (state.yaw() - (-frame.tangent.z).datan2(frame.tangent.x) + std::f64::consts::PI)
-                    .rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                let heading = (state.yaw() - (-frame.tangent.z).datan2(frame.tangent.x)
+                    + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
                 let mut wheel_inside = [None; 4];
                 for wheel in sim_vehicle::WheelIndex::ALL {
                     if let Some(hit) = entry.vehicle.last_wheel_ground(wheel) {
-                        let (coord, valid, _) = track.world_to_track_checked(hit.point, Some(entry.coord.s));
+                        let (coord, valid, _) =
+                            track.world_to_track_checked(hit.point, Some(entry.coord.s));
                         if valid {
                             let road = track.frame_at(coord.s);
-                            wheel_inside[wheel as usize] = Some(coord.t >= -road.width_right && coord.t <= road.width_left);
+                            wheel_inside[wheel as usize] =
+                                Some(coord.t >= -road.width_right && coord.t <= road.width_left);
                         }
                     }
                 }
@@ -2509,32 +2711,63 @@ impl RaceSession {
                     |driver| {
                         let status = driver.blue_flag_status().yielding;
                         match status.state {
-                            sim_core::YieldState::Outward | sim_core::YieldState::Hold | sim_core::YieldState::Return
-                            | sim_core::YieldState::Interrupted | sim_core::YieldState::Settling => {
+                            sim_core::YieldState::Outward
+                            | sim_core::YieldState::Hold
+                            | sim_core::YieldState::Return
+                            | sim_core::YieldState::Interrupted
+                            | sim_core::YieldState::Settling => {
                                 match status.passer.map(|id| id as usize) {
-                                    Some(id) if id < self.world.vehicles().len() && id != car => incidents::BlueYieldObservation::YieldingTo(id),
+                                    Some(id) if id < self.world.vehicles().len() && id != car => {
+                                        incidents::BlueYieldObservation::YieldingTo(id)
+                                    }
                                     _ => incidents::BlueYieldObservation::Unknown,
                                 }
                             }
-                            sim_core::YieldState::Idle | sim_core::YieldState::Pending(_) | sim_core::YieldState::Deferred(_) => incidents::BlueYieldObservation::NotYielding,
+                            sim_core::YieldState::Idle
+                            | sim_core::YieldState::Pending(_)
+                            | sim_core::YieldState::Deferred(_) => {
+                                incidents::BlueYieldObservation::NotYielding
+                            }
                         }
                     },
                 );
                 capture.vehicles.push(incidents::VehicleObservation {
-                    tick, car, s: center_valid.then_some(center.s), t: center_valid.then_some(center.t),
-                    lap: entry.laps_completed, speed_mps: Some(state.velocity.length()),
+                    tick,
+                    car,
+                    s: center_valid.then_some(center.s),
+                    t: center_valid.then_some(center.t),
+                    lap: entry.laps_completed,
+                    speed_mps: Some(state.velocity.length()),
                     forward_speed_mps: Some(state.forward_speed()),
-                    heading_error: center_valid.then_some(heading), yaw_rate: Some(state.angular_velocity.y), wheel_inside,
+                    heading_error: center_valid.then_some(heading),
+                    yaw_rate: Some(state.angular_velocity.y),
+                    wheel_inside,
                     center_on_track,
-                    rejoin_active: self.world.driver(VehicleId(car)).map(|d| d.rejoin_status().0),
-                    blue_yield, rank: capture.ranks.iter().position(|id| id.0==car).map(|rank| rank as u32 + 1),
-                    first_corner: capture.first_corner[car].update(center_valid.then_some(center.s),track.length()), contact_this_tick: None, retired: Some(self.rc.is_retired(car)),
+                    rejoin_active: self
+                        .world
+                        .driver(VehicleId(car))
+                        .map(|d| d.rejoin_status().0),
+                    blue_yield,
+                    rank: capture
+                        .ranks
+                        .iter()
+                        .position(|id| id.0 == car)
+                        .map(|rank| rank as u32 + 1),
+                    first_corner: capture.first_corner[car]
+                        .update(center_valid.then_some(center.s), track.length()),
+                    contact_this_tick: None,
+                    retired: Some(self.rc.is_retired(car)),
                 });
             }
-            if let Err(error) = self.world.try_step_sim_tick_with_contact_capture(&overrides) {
+            if let Err(error) = self
+                .world
+                .try_step_sim_tick_with_contact_capture(&overrides)
+            {
                 capture.failure = Some(match error {
                     sim_core::PairObservationError::Capacity => IncidentCaptureError::Capacity,
-                    sim_core::PairObservationError::WrenchMismatch => IncidentCaptureError::InvalidEvidence,
+                    sim_core::PairObservationError::WrenchMismatch => {
+                        IncidentCaptureError::InvalidEvidence
+                    }
                 });
                 return;
             }
@@ -2542,24 +2775,45 @@ impl RaceSession {
             for item in self.world.last_contact_substeps() {
                 let p = item.pair;
                 capture.contacts.push(incidents::ContactSample {
-                    a: p.a, b: p.b, substep: item.substep, force_n: p.force_n,
-                    closing_mps: p.closing_mps, depth_m: p.depth_m,
-                    point: [p.point.x,p.point.y,p.point.z], normal: [p.normal.x,p.normal.y,p.normal.z],
-                    force_a: [p.wrench_a.force.x,p.wrench_a.force.y,p.wrench_a.force.z],
-                    force_b: [p.wrench_b.force.x,p.wrench_b.force.y,p.wrench_b.force.z],
-                    local_x_a: p.local_x_a, local_x_b: p.local_x_b, length_a: p.length_a,
-                    length_b: p.length_b, signed_delta_s: p.signed_delta_s,
+                    a: p.a,
+                    b: p.b,
+                    substep: item.substep,
+                    force_n: p.force_n,
+                    closing_mps: p.closing_mps,
+                    depth_m: p.depth_m,
+                    point: [p.point.x, p.point.y, p.point.z],
+                    normal: [p.normal.x, p.normal.y, p.normal.z],
+                    force_a: [p.wrench_a.force.x, p.wrench_a.force.y, p.wrench_a.force.z],
+                    force_b: [p.wrench_b.force.x, p.wrench_b.force.y, p.wrench_b.force.z],
+                    local_x_a: p.local_x_a,
+                    local_x_b: p.local_x_b,
+                    length_a: p.length_a,
+                    length_b: p.length_b,
+                    signed_delta_s: p.signed_delta_s,
                 });
             }
-            capture.contacts.sort_unstable_by_key(|s| (s.a, s.b, s.substep));
+            capture
+                .contacts
+                .sort_unstable_by_key(|s| (s.a, s.b, s.substep));
             for observation in &mut capture.vehicles {
-                observation.contact_this_tick = Some(capture.contacts.iter().any(|s| s.a == observation.car || s.b == observation.car));
+                observation.contact_this_tick = Some(
+                    capture
+                        .contacts
+                        .iter()
+                        .any(|s| s.a == observation.car || s.b == observation.car),
+                );
             }
-            if capture.log.observe_with_vehicles(tick, &capture.contacts, &capture.vehicles).is_err() {
+            if capture
+                .log
+                .observe_with_vehicles(tick, &capture.contacts, &capture.vehicles)
+                .is_err()
+            {
                 capture.failure = Some(IncidentCaptureError::InvalidEvidence);
                 return;
             }
-            if let Some(book)=capture.book.as_mut(){book.observe(capture.log.incident_views());}
+            if let Some(book) = capture.book.as_mut() {
+                book.observe(capture.log.incident_views());
+            }
         } else {
             self.world.step_sim_tick_with_overrides(&overrides);
         }
@@ -3169,11 +3423,13 @@ mod tests {
 
     #[test]
     fn incident_layout_rejects_same_name_different_geometry() {
-        let mut def=sim_track::track_from_json_str(AOYAMA).unwrap();
-        let original=Track::build(&def).unwrap();
+        let mut def = sim_track::track_from_json_str(AOYAMA).unwrap();
+        let original = Track::build(&def).unwrap();
         assert!(IncidentCapture::supported_layout(&original));
-        for p in &mut def.centerline{p.x+=20.0;}
-        let different=Track::build(&def).unwrap();
+        for p in &mut def.centerline {
+            p.x += 20.0;
+        }
+        let different = Track::build(&def).unwrap();
         assert_eq!(different.name(), original.name());
         assert!(!IncidentCapture::supported_layout(&different));
     }
@@ -3182,41 +3438,76 @@ mod tests {
     fn contact_capture_is_opt_in_and_records_each_tick() {
         let mut off = session(StrategyArm::None);
         let mut on = session(StrategyArm::None);
-        assert_eq!(off.try_step_with_contact_observation(1), Err(IncidentCaptureError::Disabled));
+        assert_eq!(
+            off.try_step_with_contact_observation(1),
+            Err(IncidentCaptureError::Disabled)
+        );
         assert_eq!(off.world.sim_tick(), 0);
         assert!(off.write_contact_observations(Vec::new()).is_err());
         assert!(off.write_vehicle_event_candidates(Vec::new()).is_err());
         on.enable_contact_observation().unwrap();
-        let initial_order=off.classification();
+        let initial_order = off.classification();
         off.step(3);
         on.try_step_with_contact_observation(3).unwrap();
         assert_eq!(on.world.sim_tick(), off.world.sim_tick());
         let log = &on.incident_capture.as_ref().unwrap().log;
         assert_eq!(log.vehicle_evidence().len(), on.cars() * 3);
         assert!(log.samples().iter().all(|s| s.sample.substep < 4));
-        assert!(log.vehicle_evidence().iter().all(|e| e.observation.contact_this_tick.is_some()));
-        assert!(log.vehicle_evidence().iter().all(|e| e.observation.heading_error.is_some() && e.observation.yaw_rate.is_some()));
-        assert!(log.vehicle_evidence()[..on.cars()].iter().all(|e| e.observation.wheel_inside == [None; 4]));
+        assert!(log
+            .vehicle_evidence()
+            .iter()
+            .all(|e| e.observation.contact_this_tick.is_some()));
+        assert!(log
+            .vehicle_evidence()
+            .iter()
+            .all(|e| e.observation.heading_error.is_some() && e.observation.yaw_rate.is_some()));
+        assert!(log.vehicle_evidence()[..on.cars()]
+            .iter()
+            .all(|e| e.observation.wheel_inside == [None; 4]));
         for (rank, &car) in initial_order.iter().enumerate() {
-            assert_eq!(log.vehicle_evidence()[car].observation.rank, Some(rank as u32+1));
+            assert_eq!(
+                log.vehicle_evidence()[car].observation.rank,
+                Some(rank as u32 + 1)
+            );
         }
         let mut csv = Vec::new();
         on.write_vehicle_observations(&mut csv).unwrap();
-        assert_eq!(String::from_utf8(csv).unwrap().lines().count(), on.cars() * 3 + 1);
+        assert_eq!(
+            String::from_utf8(csv).unwrap().lines().count(),
+            on.cars() * 3 + 1
+        );
         for (a, b) in off.world.vehicles().iter().zip(on.world.vehicles()) {
-            assert_eq!(a.vehicle.state().position.x.to_bits(), b.vehicle.state().position.x.to_bits());
-            assert_eq!(a.vehicle.state().velocity.x.to_bits(), b.vehicle.state().velocity.x.to_bits());
+            assert_eq!(
+                a.vehicle.state().position.x.to_bits(),
+                b.vehicle.state().position.x.to_bits()
+            );
+            assert_eq!(
+                a.vehicle.state().velocity.x.to_bits(),
+                b.vehicle.state().velocity.x.to_bits()
+            );
         }
-        assert_eq!(off.enable_contact_observation(), Err(IncidentCaptureError::AlreadyStarted));
+        assert_eq!(
+            off.enable_contact_observation(),
+            Err(IncidentCaptureError::AlreadyStarted)
+        );
         on.incident_capture.as_mut().unwrap().failure = Some(IncidentCaptureError::InvalidEvidence);
-        assert_eq!(on.contact_observation_status(), Err(IncidentCaptureError::InvalidEvidence));
+        assert_eq!(
+            on.contact_observation_status(),
+            Err(IncidentCaptureError::InvalidEvidence)
+        );
         assert!(on.write_contact_observations(Vec::new()).is_ok());
         assert!(on.write_vehicle_event_candidates(Vec::new()).is_ok());
         let mut saved = Vec::new();
         on.write_vehicle_observations(&mut saved).unwrap();
-        assert_eq!(String::from_utf8(saved).unwrap().lines().count(), on.cars() * 3 + 1);
+        assert_eq!(
+            String::from_utf8(saved).unwrap().lines().count(),
+            on.cars() * 3 + 1
+        );
         let tick = on.world.sim_tick();
-        assert_eq!(on.try_step_with_contact_observation(1), Err(IncidentCaptureError::InvalidEvidence));
+        assert_eq!(
+            on.try_step_with_contact_observation(1),
+            Err(IncidentCaptureError::InvalidEvidence)
+        );
         assert_eq!(on.world.sim_tick(), tick);
     }
 

@@ -11,17 +11,17 @@
 
 #[path = "incident_csv.rs"]
 pub(crate) mod incident_csv;
-#[path = "incident_vehicle.rs"]
-mod incident_vehicle;
 #[path = "incident_events.rs"]
 mod incident_events;
 #[path = "incident_history.rs"]
 mod incident_history;
 #[path = "incident_public.rs"]
 mod incident_public;
+#[path = "incident_vehicle.rs"]
+mod incident_vehicle;
+pub(crate) use incident_history::FirstCorner;
 pub use incident_history::{ContactFeatures, IncidentCarFeatures};
 pub use incident_public::{IncidentEvent, IncidentKind, IncidentView, ViewPhase};
-pub(crate) use incident_history::FirstCorner;
 
 pub(crate) use incident_vehicle::{
     BlueYieldObservation, Evidence, VehicleEvidence, VehicleObservation,
@@ -232,24 +232,41 @@ impl IncidentLog {
             }
         }
         self.observe(tick, contacts)?;
-        let batch_start=self.vehicle_evidence.len();
+        let batch_start = self.vehicle_evidence.len();
         for observation in vehicles {
             self.vehicle_evidence.push(
                 VehicleEvidence::from_observation(*observation, self.car_count)
                     .expect("vehicle batch already validated"),
             );
         }
-        self.publication.contacts(tick,self.active.iter().flatten().copied());
-        self.publication.vehicles(tick,&self.vehicle_evidence[batch_start..],&self.vehicle_evidence);
+        self.publication
+            .contacts(tick, self.active.iter().flatten().copied());
+        self.publication.vehicles(
+            tick,
+            &self.vehicle_evidence[batch_start..],
+            &self.vehicle_evidence,
+        );
         Ok(())
     }
 
-    pub(crate) fn set_track_length(&mut self,length:f64) {self.publication.set_track_length(length);}
-    pub(crate) fn incidents(&self)->&[IncidentEvent]{self.publication.records()}
-    pub(crate) fn incident_views(&self)->&[IncidentView]{self.publication.views()}
-    pub(crate) fn pending_vehicle_incident_count(&self)->usize {self.publication.pending_vehicle_incident_count()}
-    pub(crate) fn pending_ordered_incident_count(&self)->usize {self.publication.pending_ordered_incident_count()}
-    pub(crate) fn pending_contact_count(&self)->usize{self.publication.pending_contact_count()}
+    pub(crate) fn set_track_length(&mut self, length: f64) {
+        self.publication.set_track_length(length);
+    }
+    pub(crate) fn incidents(&self) -> &[IncidentEvent] {
+        self.publication.records()
+    }
+    pub(crate) fn incident_views(&self) -> &[IncidentView] {
+        self.publication.views()
+    }
+    pub(crate) fn pending_vehicle_incident_count(&self) -> usize {
+        self.publication.pending_vehicle_incident_count()
+    }
+    pub(crate) fn pending_ordered_incident_count(&self) -> usize {
+        self.publication.pending_ordered_incident_count()
+    }
+    pub(crate) fn pending_contact_count(&self) -> usize {
+        self.publication.pending_contact_count()
+    }
 
     /// Samples must have a < b, be strictly sorted by pair then substep,
     /// and have finite values. Each pair may appear once per substep.
@@ -277,7 +294,7 @@ impl IncidentLog {
                 || s.length_a <= 0.0
                 || !s.length_b.is_finite()
                 || s.length_b <= 0.0
-                || s.signed_delta_s.is_some_and(|x|!x.is_finite())
+                || s.signed_delta_s.is_some_and(|x| !x.is_finite())
                 || !s
                     .point
                     .iter()
@@ -318,8 +335,8 @@ impl IncidentLog {
                 fastest_tick: tick,
                 rear_by_a: None,
                 rear_by_b: None,
-                rear_unknown_a:None,
-                rear_unknown_b:None,
+                rear_unknown_a: None,
+                rear_unknown_b: None,
             });
             episode.last_tick = tick;
             if s.force_n > episode.peak_force_n {
@@ -337,11 +354,23 @@ impl IncidentLog {
             let b_front = s.local_x_b >= s.length_b / 6.0;
             let b_rear = s.local_x_b <= -s.length_b / 6.0;
             let candidate = TimedContactSample { tick, sample: *s };
-            if s.signed_delta_s.is_none(){
-                if a_front && b_rear {episode.rear_unknown_a=Some(episode.rear_unknown_a.map_or(s.closing_mps,|x|x.max(s.closing_mps)));}
-                if b_front && a_rear {episode.rear_unknown_b=Some(episode.rear_unknown_b.map_or(s.closing_mps,|x|x.max(s.closing_mps)));}
+            if s.signed_delta_s.is_none() {
+                if a_front && b_rear {
+                    episode.rear_unknown_a = Some(
+                        episode
+                            .rear_unknown_a
+                            .map_or(s.closing_mps, |x| x.max(s.closing_mps)),
+                    );
+                }
+                if b_front && a_rear {
+                    episode.rear_unknown_b = Some(
+                        episode
+                            .rear_unknown_b
+                            .map_or(s.closing_mps, |x| x.max(s.closing_mps)),
+                    );
+                }
             }
-            if s.signed_delta_s.is_some_and(|x|x>0.0)
+            if s.signed_delta_s.is_some_and(|x| x > 0.0)
                 && a_front
                 && b_rear
                 && episode
@@ -350,7 +379,7 @@ impl IncidentLog {
             {
                 episode.rear_by_a = Some(candidate);
             }
-            if s.signed_delta_s.is_some_and(|x|x<0.0)
+            if s.signed_delta_s.is_some_and(|x| x < 0.0)
                 && b_front
                 && a_rear
                 && episode
@@ -495,50 +524,81 @@ mod tests {
         // become available at tick 601. A younger spin is visible immediately,
         // but waits in the final list until the contact completes.
         for tick in 0..=601 {
-            let mut v = [vehicle(tick,0),vehicle(tick,1)];
-            for car in &mut v {car.wheel_inside=[Some(true);4];}
-            if (3..=4).contains(&tick) {v[1].heading_error=Some(2.0);}
-            let contacts = match tick {1=>vec![sample(0,1,10.0,1.0)],2=>vec![sample(0,1,10.0,3.0)],_=>vec![]};
+            let mut v = [vehicle(tick, 0), vehicle(tick, 1)];
+            for car in &mut v {
+                car.wheel_inside = [Some(true); 4];
+            }
+            if (3..=4).contains(&tick) {
+                v[1].heading_error = Some(2.0);
+            }
+            let contacts = match tick {
+                1 => vec![sample(0, 1, 10.0, 1.0)],
+                2 => vec![sample(0, 1, 10.0, 3.0)],
+                _ => vec![],
+            };
             log.prepare_vehicle_tick(tick).unwrap();
-            log.observe_with_vehicles(tick,&contacts,&v).unwrap();
-            if tick==63 {
+            log.observe_with_vehicles(tick, &contacts, &v).unwrap();
+            if tick == 63 {
                 assert!(log.incidents().is_empty());
-                assert_eq!(log.pending_ordered_incident_count(),1);
-                let views=log.incident_views();
-                assert_eq!(views.iter().map(|v|(v.observed_tick,v.event.id,v.phase)).collect::<Vec<_>>(),
-                    vec![(1,1,ViewPhase::Open),(2,1,ViewPhase::Threshold),(3,2,ViewPhase::Open),(5,2,ViewPhase::Complete),(63,1,ViewPhase::Closed)]);
+                assert_eq!(log.pending_ordered_incident_count(), 1);
+                let views = log.incident_views();
+                assert_eq!(
+                    views
+                        .iter()
+                        .map(|v| (v.observed_tick, v.event.id, v.phase))
+                        .collect::<Vec<_>>(),
+                    vec![
+                        (1, 1, ViewPhase::Open),
+                        (2, 1, ViewPhase::Threshold),
+                        (3, 2, ViewPhase::Open),
+                        (5, 2, ViewPhase::Complete),
+                        (63, 1, ViewPhase::Closed)
+                    ]
+                );
                 assert!(views[0].event.threshold_tick.is_none());
                 assert!(views[4].event.contact_features.is_none());
             }
         }
-        let events=log.incidents();
-        assert_eq!(events.len(),2);
-        assert_eq!((events[0].kind,events[1].kind),(IncidentKind::Contact,IncidentKind::Spin));
-        assert_eq!(events[0].end_tick,Some(2));
-        assert_eq!(events[0].threshold_tick,Some(2));
-        assert_eq!(events[0].contact_features.unwrap().car[1].spin_in_window,Some(true));
-        assert_eq!(log.incident_views().last().unwrap().observed_tick,601);
-        assert_eq!(log.pending_contact_count(),0);
+        let events = log.incidents();
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            (events[0].kind, events[1].kind),
+            (IncidentKind::Contact, IncidentKind::Spin)
+        );
+        assert_eq!(events[0].end_tick, Some(2));
+        assert_eq!(events[0].threshold_tick, Some(2));
+        assert_eq!(
+            events[0].contact_features.unwrap().car[1].spin_in_window,
+            Some(true)
+        );
+        assert_eq!(log.incident_views().last().unwrap().observed_tick, 601);
+        assert_eq!(log.pending_contact_count(), 0);
     }
 
     #[test]
     fn incident_stopped_requires_45_known_samples_and_unknown_duration_is_retained() {
         use super::incident_public::IncidentKind;
-        let mut log=IncidentLog::new(1).unwrap();
+        let mut log = IncidentLog::new(1).unwrap();
         for tick in 0..=49 {
-            let mut v=vehicle(tick,0);
-            v.wheel_inside=[Some(true);4];
-            if (1..=45).contains(&tick) {v.speed_mps=Some(0.0);}
-            if tick==46 {v.speed_mps=None;}
-            if tick==47 {v.speed_mps=Some(0.0);}
+            let mut v = vehicle(tick, 0);
+            v.wheel_inside = [Some(true); 4];
+            if (1..=45).contains(&tick) {
+                v.speed_mps = Some(0.0);
+            }
+            if tick == 46 {
+                v.speed_mps = None;
+            }
+            if tick == 47 {
+                v.speed_mps = Some(0.0);
+            }
             log.prepare_vehicle_tick(tick).unwrap();
-            log.observe_with_vehicles(tick,&[],&[v]).unwrap();
+            log.observe_with_vehicles(tick, &[], &[v]).unwrap();
         }
-        let e=&log.incidents()[0];
-        assert_eq!(e.kind,IncidentKind::Stopped);
-        assert_eq!(e.start_tick,45);
-        assert_eq!(e.end_tick,Some(45));
-        assert_eq!(e.latest_end_tick,Some(47));
+        let e = &log.incidents()[0];
+        assert_eq!(e.kind, IncidentKind::Stopped);
+        assert_eq!(e.start_tick, 45);
+        assert_eq!(e.end_tick, Some(45));
+        assert_eq!(e.latest_end_tick, Some(47));
         assert!(e.uncertain);
     }
 
@@ -676,40 +736,56 @@ mod tests {
     fn event_candidates_export_in_tick_kind_and_car_order() {
         let mut log = IncidentLog::new(2).unwrap();
         log.prepare_vehicle_tick(0).unwrap();
-        log.observe_with_vehicles(0, &[], &[vehicle(0,0), vehicle(0,1)]).unwrap();
-        let mut a=vehicle(1,0);
-        let mut b=vehicle(1,1);
-        a.heading_error=Some(std::f64::consts::FRAC_PI_2);
-        b.heading_error=Some(-std::f64::consts::FRAC_PI_2);
-        a.retired=Some(true);
+        log.observe_with_vehicles(0, &[], &[vehicle(0, 0), vehicle(0, 1)])
+            .unwrap();
+        let mut a = vehicle(1, 0);
+        let mut b = vehicle(1, 1);
+        a.heading_error = Some(std::f64::consts::FRAC_PI_2);
+        b.heading_error = Some(-std::f64::consts::FRAC_PI_2);
+        a.retired = Some(true);
         log.prepare_vehicle_tick(1).unwrap();
-        log.observe_with_vehicles(1, &[], &[a,b]).unwrap();
-        let mut out=Vec::new();
-        incident_csv::write_vehicle_event_candidates(&mut out,&log).unwrap();
-        let csv=String::from_utf8(out).unwrap();
-        let rows:Vec<_>=csv.lines().skip(1).collect();
-        assert_eq!(rows, vec!["1,0,spin,1,certain","1,1,spin,1,certain","1,0,retired,1,certain"]);
+        log.observe_with_vehicles(1, &[], &[a, b]).unwrap();
+        let mut out = Vec::new();
+        incident_csv::write_vehicle_event_candidates(&mut out, &log).unwrap();
+        let csv = String::from_utf8(out).unwrap();
+        let rows: Vec<_> = csv.lines().skip(1).collect();
+        assert_eq!(
+            rows,
+            vec![
+                "1,0,spin,1,certain",
+                "1,1,spin,1,certain",
+                "1,0,retired,1,certain"
+            ]
+        );
     }
 
     #[test]
     fn event_csv_keeps_unknown_start_and_propagates_write_failures() {
-        let mut log=IncidentLog::new(1).unwrap();
-        let mut v=vehicle(0,0);
-        v.heading_error=Some(std::f64::consts::FRAC_PI_2);
+        let mut log = IncidentLog::new(1).unwrap();
+        let mut v = vehicle(0, 0);
+        v.heading_error = Some(std::f64::consts::FRAC_PI_2);
         log.prepare_vehicle_tick(0).unwrap();
-        log.observe_with_vehicles(0,&[],&[v]).unwrap();
-        let mut out=Vec::new();
-        incident_csv::write_vehicle_event_candidates(&mut out,&log).unwrap();
-        assert!(String::from_utf8(out).unwrap().contains("0,0,spin,,possible"));
+        log.observe_with_vehicles(0, &[], &[v]).unwrap();
+        let mut out = Vec::new();
+        incident_csv::write_vehicle_event_candidates(&mut out, &log).unwrap();
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("0,0,spin,,possible"));
         struct Limited(usize);
         impl std::io::Write for Limited {
-            fn write(&mut self, bytes:&[u8])->std::io::Result<usize> {
-                if self.0==0 { return Err(std::io::Error::other("full")); }
-                let n=bytes.len().min(self.0); self.0-=n; Ok(n)
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::Error::other("full"));
+                }
+                let n = bytes.len().min(self.0);
+                self.0 -= n;
+                Ok(n)
             }
-            fn flush(&mut self)->std::io::Result<()> { Ok(()) }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
         }
-        assert!(incident_csv::write_vehicle_event_candidates(Limited(60),&log).is_err());
+        assert!(incident_csv::write_vehicle_event_candidates(Limited(60), &log).is_err());
     }
 
     #[test]
@@ -946,11 +1022,16 @@ mod tests {
 
     #[test]
     fn rear_evidence_does_not_convert_unprojectable_contact_into_fault() {
-        let mut log=IncidentLog::new(2).unwrap();
-        let mut s=sample(0,1,31_000.0,5.0);
-        s.local_x_a=1.0;s.local_x_b=-1.0;s.signed_delta_s=None;
-        step(&mut log,0,&[s]).unwrap();step(&mut log,61,&[]).unwrap();
-        let e=log.episodes()[0];assert!(e.rear_by_a.is_none());assert_eq!(e.rear_unknown_a,Some(5.0));
+        let mut log = IncidentLog::new(2).unwrap();
+        let mut s = sample(0, 1, 31_000.0, 5.0);
+        s.local_x_a = 1.0;
+        s.local_x_b = -1.0;
+        s.signed_delta_s = None;
+        step(&mut log, 0, &[s]).unwrap();
+        step(&mut log, 61, &[]).unwrap();
+        let e = log.episodes()[0];
+        assert!(e.rear_by_a.is_none());
+        assert_eq!(e.rear_unknown_a, Some(5.0));
     }
 
     #[test]

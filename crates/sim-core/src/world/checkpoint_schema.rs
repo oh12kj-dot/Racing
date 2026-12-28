@@ -86,18 +86,26 @@ impl World {
 // Observation history is deliberately not erased by a public owner codec.
 // Until a full incident checkpoint is defined, reject that mode while preserving
 // all existing disabled-path wire bytes and proof IDs.
-macro_rules! guarded_world_codec { ($name:ident,$raw:ident) => {
-    #[doc(hidden)] pub struct $name;
-    impl sim_snapshot::OwnerCodec<World> for $name {
-        const KIND:sim_snapshot::Kind=sim_snapshot::Kind::Record;
-        fn write(value:&World,output:&mut sim_snapshot::Encoder<'_>)->Result<(),sim_snapshot::Error>{
-            if value.contact_capture.is_some(){return Err(sim_snapshot::Error::InvalidText);}
-            <$raw as sim_snapshot::OwnerCodec<World>>::write(value,output)
+macro_rules! guarded_world_codec {
+    ($name:ident,$raw:ident) => {
+        #[doc(hidden)]
+        pub struct $name;
+        impl sim_snapshot::OwnerCodec<World> for $name {
+            const KIND: sim_snapshot::Kind = sim_snapshot::Kind::Record;
+            fn write(
+                value: &World,
+                output: &mut sim_snapshot::Encoder<'_>,
+            ) -> Result<(), sim_snapshot::Error> {
+                if value.contact_capture.is_some() {
+                    return Err(sim_snapshot::Error::InvalidText);
+                }
+                <$raw as sim_snapshot::OwnerCodec<World>>::write(value, output)
+            }
+            fn read(input: &mut sim_snapshot::Decoder<'_>) -> Result<World, sim_snapshot::Error> {
+                <$raw as sim_snapshot::OwnerCodec<World>>::read(input)
+            }
         }
-        fn read(input:&mut sim_snapshot::Decoder<'_>)->Result<World,sim_snapshot::Error>{
-            <$raw as sim_snapshot::OwnerCodec<World>>::read(input)
-        }
-    }
-}; }
-guarded_world_codec!(WorldCheckpointCodec,WorldCheckpointRawCodec);
-guarded_world_codec!(WorldProofCodec,WorldProofRawCodec);
+    };
+}
+guarded_world_codec!(WorldCheckpointCodec, WorldCheckpointRawCodec);
+guarded_world_codec!(WorldProofCodec, WorldProofRawCodec);

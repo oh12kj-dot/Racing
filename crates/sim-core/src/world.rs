@@ -442,24 +442,32 @@ impl World {
             return Err(crate::PairObservationError::WrenchMismatch);
         }
         let pairs = crate::contact::maximum_pairs(self.vehicles.len())?;
-        let total = pairs.checked_mul(PHYSICS_TICKS_PER_SIM_TICK)
+        let total = pairs
+            .checked_mul(PHYSICS_TICKS_PER_SIM_TICK)
             .ok_or(crate::PairObservationError::Capacity)?;
-        let capture = self.contact_capture.get_or_insert_with(ContactCapture::default);
+        let capture = self
+            .contact_capture
+            .get_or_insert_with(ContactCapture::default);
         crate::contact::prepare_pair_storage(&mut capture.scratch, self.vehicles.len())?;
-        capture.samples.try_reserve(total.saturating_sub(capture.samples.len()))
+        capture
+            .samples
+            .try_reserve(total.saturating_sub(capture.samples.len()))
             .map_err(|_| crate::PairObservationError::Capacity)?;
         Ok(())
     }
 
     /// The contacts captured by the most recent observed simulation tick.
     pub fn last_contact_substeps(&self) -> &[crate::ContactSubstep] {
-        self.contact_capture.as_ref().map_or(&[], |c| c.samples.as_slice())
+        self.contact_capture
+            .as_ref()
+            .map_or(&[], |c| c.samples.as_slice())
     }
 
     /// Advance one simulation tick and capture all four physics substeps.
     /// Capacity failure leaves the world and the previous capture unchanged.
     pub fn try_step_sim_tick_with_contact_capture(
-        &mut self, overrides: &[Option<ControlInput>],
+        &mut self,
+        overrides: &[Option<ControlInput>],
     ) -> Result<(), crate::PairObservationError> {
         self.prepare_contact_capture()?;
         let capture = self.contact_capture.as_mut().expect("capture prepared");
@@ -469,7 +477,11 @@ impl World {
         self.step_sim_tick_with_overrides(overrides);
         let capture = self.contact_capture.as_mut().expect("capture retained");
         capture.armed = false;
-        if capture.mismatch { Err(crate::PairObservationError::WrenchMismatch) } else { Ok(()) }
+        if capture.mismatch {
+            Err(crate::PairObservationError::WrenchMismatch)
+        } else {
+            Ok(())
+        }
     }
     /// Inputs actually held during the most recently completed simulation tick.
     /// Includes starting-grid and race-control overrides. Empty before tick 1.
@@ -2025,10 +2037,23 @@ impl World {
                 loss.resize(vehicles.len(), 0.0);
                 loss.fill(0.0);
                 let forces = if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
-                    crate::contact::compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, Some(loss), &mut capture.scratch, observe_pair)
-                        .expect("contact capacity reserved before simulation tick")
+                    crate::contact::compute_external_forces_with_pairs_observed(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        Some(loss),
+                        &mut capture.scratch,
+                        observe_pair,
+                    )
+                    .expect("contact capacity reserved before simulation tick")
                 } else {
-                    crate::contact::compute_external_forces_pairs(track, vehicles, withdrawn, Some(loss), observe_pair)
+                    crate::contact::compute_external_forces_pairs(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        Some(loss),
+                        observe_pair,
+                    )
                 };
                 for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
                     if target > 0.0 {
@@ -2038,10 +2063,23 @@ impl World {
                 forces
             } else {
                 if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
-                    crate::contact::compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, None, &mut capture.scratch, observe_pair)
-                        .expect("contact capacity reserved before simulation tick")
+                    crate::contact::compute_external_forces_with_pairs_observed(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        None,
+                        &mut capture.scratch,
+                        observe_pair,
+                    )
+                    .expect("contact capacity reserved before simulation tick")
                 } else {
-                    crate::contact::compute_external_forces_pairs(track, vehicles, withdrawn, None, observe_pair)
+                    crate::contact::compute_external_forces_pairs(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        None,
+                        observe_pair,
+                    )
                 }
             }
         });
@@ -2054,20 +2092,41 @@ impl World {
             });
         }
         if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
-            if capture.scratch.iter().any(|p| p.force_n.to_bits() != p.wrench_a.force.length().to_bits()
-                || p.force_n.to_bits() != p.wrench_b.force.length().to_bits()) {
+            if capture.scratch.iter().any(|p| {
+                p.force_n.to_bits() != p.wrench_a.force.length().to_bits()
+                    || p.force_n.to_bits() != p.wrench_b.force.length().to_bits()
+            }) {
                 capture.mismatch = true;
                 return;
             }
             for (car, actual) in last_vehicle_contact.iter().enumerate() {
-                let recorded = capture.scratch.iter().filter_map(|p| {
-                    if p.a == car { Some(p.wrench_a) } else if p.b == car { Some(p.wrench_b) } else { None }
-                }).max_by(|a, b| a.force.length_squared().total_cmp(&b.force.length_squared()));
+                let recorded = capture
+                    .scratch
+                    .iter()
+                    .filter_map(|p| {
+                        if p.a == car {
+                            Some(p.wrench_a)
+                        } else if p.b == car {
+                            Some(p.wrench_b)
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by(|a, b| {
+                        a.force
+                            .length_squared()
+                            .total_cmp(&b.force.length_squared())
+                    });
                 let equal = match (*actual, recorded) {
                     (None, None) => true,
-                    (Some(a), Some(b)) => [a.force.x,a.force.y,a.force.z,a.point.x,a.point.y,a.point.z]
-                        .into_iter().zip([b.force.x,b.force.y,b.force.z,b.point.x,b.point.y,b.point.z])
-                        .all(|(x,y)| x.to_bits() == y.to_bits()),
+                    (Some(a), Some(b)) => [
+                        a.force.x, a.force.y, a.force.z, a.point.x, a.point.y, a.point.z,
+                    ]
+                    .into_iter()
+                    .zip([
+                        b.force.x, b.force.y, b.force.z, b.point.x, b.point.y, b.point.z,
+                    ])
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
                     _ => false,
                 };
                 if !equal {
@@ -2075,10 +2134,18 @@ impl World {
                     return;
                 }
             }
-            capture.samples.extend(capture.scratch.iter().copied().map(|pair| crate::ContactSubstep {
-                substep: capture.substep,
-                pair,
-            }));
+            capture
+                .samples
+                .extend(
+                    capture
+                        .scratch
+                        .iter()
+                        .copied()
+                        .map(|pair| crate::ContactSubstep {
+                            substep: capture.substep,
+                            pair,
+                        }),
+                );
             capture.substep += 1;
         }
 
@@ -2517,12 +2584,20 @@ impl World {
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
-            if self.contact_capture.as_ref().is_some_and(|c| c.armed && c.mismatch) {
+            if self
+                .contact_capture
+                .as_ref()
+                .is_some_and(|c| c.armed && c.mismatch)
+            {
                 break;
             }
         }
 
-        if !self.contact_capture.as_ref().is_some_and(|c| c.armed && c.mismatch) {
+        if !self
+            .contact_capture
+            .as_ref()
+            .is_some_and(|c| c.armed && c.mismatch)
+        {
             self.sim_tick += 1;
         }
         self.input_buf = inputs;
@@ -2586,7 +2661,9 @@ impl World {
     /// Fill a pre-reserved buffer with the same live order as `standings`.
     /// Returns false without changing the buffer when its capacity is too small.
     pub fn standings_into(&self, ids: &mut Vec<VehicleId>) -> bool {
-        if ids.capacity() < self.vehicles.len() { return false; }
+        if ids.capacity() < self.vehicles.len() {
+            return false;
+        }
         ids.clear();
         ids.extend((0..self.vehicles.len()).map(VehicleId));
         self.standings_slice(ids)
@@ -2594,16 +2671,26 @@ impl World {
 
     /// Allocation-free standings for caller-owned fixed buffers.
     pub fn standings_slice(&self, ids: &mut [VehicleId]) -> bool {
-        if ids.len()!=self.vehicles.len(){return false;}
-        for (i,id) in ids.iter_mut().enumerate(){*id=VehicleId(i);}
+        if ids.len() != self.vehicles.len() {
+            return false;
+        }
+        for (i, id) in ids.iter_mut().enumerate() {
+            *id = VehicleId(i);
+        }
         let (sf, length) = (self.track.start_finish_s(), self.track.length());
         ids.sort_unstable_by(|&VehicleId(a), &VehicleId(b)| {
-            let ea=&self.vehicles[a]; let eb=&self.vehicles[b];
-            eb.laps_completed.cmp(&ea.laps_completed).then_with(|| {
-                let sa=distance_from_start_finish(ea.coord.s,sf,length);
-                let sb=distance_from_start_finish(eb.coord.s,sf,length);
-                crate::contact::nan_last(sa,sb,|| sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal))
-            }).then(a.cmp(&b))
+            let ea = &self.vehicles[a];
+            let eb = &self.vehicles[b];
+            eb.laps_completed
+                .cmp(&ea.laps_completed)
+                .then_with(|| {
+                    let sa = distance_from_start_finish(ea.coord.s, sf, length);
+                    let sb = distance_from_start_finish(eb.coord.s, sf, length);
+                    crate::contact::nan_last(sa, sb, || {
+                        sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal)
+                    })
+                })
+                .then(a.cmp(&b))
         });
         true
     }
@@ -2650,7 +2737,10 @@ mod observer_tests {
     fn contact_capture_records_four_substeps_without_changing_world() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json");
-        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
         for consequence in [false, true] {
             let make = || {
                 let mut w = World::new(sim_track::load_track(&path).unwrap());
@@ -2671,14 +2761,19 @@ mod observer_tests {
             off.step_sim_tick_with_overrides(&[]);
             on.try_step_sim_tick_with_contact_capture(&[]).unwrap();
             let samples = on.last_contact_substeps();
-            assert_eq!(off.battle_contacts_for_tests(),on.battle_contacts_for_tests());
-            assert_eq!(samples.len(),on.battle_contacts_for_tests().len());
-            for (sample,battle) in samples.iter().zip(on.battle_contacts_for_tests()){
-                assert_eq!((sample.pair.a,sample.pair.b),(battle.1,battle.2));
-                assert_eq!(sample.pair.force_n.to_bits(),battle.3.to_bits());
+            assert_eq!(
+                off.battle_contacts_for_tests(),
+                on.battle_contacts_for_tests()
+            );
+            assert_eq!(samples.len(), on.battle_contacts_for_tests().len());
+            for (sample, battle) in samples.iter().zip(on.battle_contacts_for_tests()) {
+                assert_eq!((sample.pair.a, sample.pair.b), (battle.1, battle.2));
+                assert_eq!(sample.pair.force_n.to_bits(), battle.3.to_bits());
             }
             assert!(!samples.is_empty());
-            assert!(samples.iter().all(|s| s.substep < 4 && s.pair.a == 0 && s.pair.b == 1));
+            assert!(samples
+                .iter()
+                .all(|s| s.substep < 4 && s.pair.a == 0 && s.pair.b == 1));
             assert!(samples.windows(2).all(|s| s[0].substep < s[1].substep));
             let mut reference = make();
             for substep in 0..4 {
@@ -2686,10 +2781,23 @@ mod observer_tests {
                 let recorded = samples.iter().find(|sample| sample.substep == substep);
                 for car in 0..2 {
                     let expected = reference.last_vehicle_contact(VehicleId(car));
-                    let observed = recorded.map(|sample| if car == 0 { sample.pair.wrench_a } else { sample.pair.wrench_b });
+                    let observed = recorded.map(|sample| {
+                        if car == 0 {
+                            sample.pair.wrench_a
+                        } else {
+                            sample.pair.wrench_b
+                        }
+                    });
                     assert_eq!(expected.is_some(), observed.is_some());
                     if let (Some(a), Some(b)) = (expected, observed) {
-                        for (x, y) in [(a.force.x,b.force.x),(a.force.y,b.force.y),(a.force.z,b.force.z),(a.point.x,b.point.x),(a.point.y,b.point.y),(a.point.z,b.point.z)] {
+                        for (x, y) in [
+                            (a.force.x, b.force.x),
+                            (a.force.y, b.force.y),
+                            (a.force.z, b.force.z),
+                            (a.point.x, b.point.x),
+                            (a.point.y, b.point.y),
+                            (a.point.z, b.point.z),
+                        ] {
                             assert_eq!(x.to_bits(), y.to_bits());
                         }
                     }
@@ -2698,14 +2806,28 @@ mod observer_tests {
             for id in 0..2 {
                 let a = off.vehicles[id].vehicle.state();
                 let b = on.vehicles[id].vehicle.state();
-                for (x, y) in [(a.position.x,b.position.x),(a.position.y,b.position.y),(a.position.z,b.position.z),(a.velocity.x,b.velocity.x),(a.velocity.y,b.velocity.y),(a.velocity.z,b.velocity.z)] {
+                for (x, y) in [
+                    (a.position.x, b.position.x),
+                    (a.position.y, b.position.y),
+                    (a.position.z, b.position.z),
+                    (a.velocity.x, b.velocity.x),
+                    (a.velocity.y, b.velocity.y),
+                    (a.velocity.z, b.velocity.z),
+                ] {
                     assert_eq!(x.to_bits(), y.to_bits());
                 }
                 let x = off.last_vehicle_contact(VehicleId(id));
                 let y = on.last_vehicle_contact(VehicleId(id));
                 assert_eq!(x.is_some(), y.is_some());
-                if let (Some(x), Some(y)) = (x,y) {
-                    for (a,b) in [(x.force.x,y.force.x),(x.force.y,y.force.y),(x.force.z,y.force.z),(x.point.x,y.point.x),(x.point.y,y.point.y),(x.point.z,y.point.z)] {
+                if let (Some(x), Some(y)) = (x, y) {
+                    for (a, b) in [
+                        (x.force.x, y.force.x),
+                        (x.force.y, y.force.y),
+                        (x.force.z, y.force.z),
+                        (x.point.x, y.point.x),
+                        (x.point.y, y.point.y),
+                        (x.point.z, y.point.z),
+                    ] {
                         assert_eq!(a.to_bits(), b.to_bits());
                     }
                 }
@@ -2717,35 +2839,57 @@ mod observer_tests {
     fn wrench_mismatch_latches_and_prevents_further_world_steps() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json");
-        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
         let mut w = World::new(sim_track::load_track(path).unwrap());
         w.spawn(params, 100.0, 0.0).unwrap();
         w.prepare_contact_capture().unwrap();
         w.contact_capture.as_mut().unwrap().mismatch = true;
-        let before = (w.tick(), w.sim_tick(), w.vehicles[0].vehicle.state().position);
-        assert_eq!(w.try_step_sim_tick_with_contact_capture(&[]), Err(crate::PairObservationError::WrenchMismatch));
+        let before = (
+            w.tick(),
+            w.sim_tick(),
+            w.vehicles[0].vehicle.state().position,
+        );
+        assert_eq!(
+            w.try_step_sim_tick_with_contact_capture(&[]),
+            Err(crate::PairObservationError::WrenchMismatch)
+        );
         w.step(&[]);
         w.step_sim_tick_with_overrides(&[]);
-        assert_eq!((w.tick(), w.sim_tick(), w.vehicles[0].vehicle.state().position), before);
+        assert_eq!(
+            (
+                w.tick(),
+                w.sim_tick(),
+                w.vehicles[0].vehicle.state().position
+            ),
+            before
+        );
     }
 
     #[test]
     fn standings_into_matches_existing_order_for_ties_and_nan() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json");
-        let params=VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
-        let mut w=World::new(sim_track::load_track(path).unwrap());
-        for _ in 0..4 { w.spawn(params.clone(),100.0,0.0).unwrap(); }
-        w.vehicles[1].coord.s=f64::NAN;
-        w.vehicles[2].coord.s=f64::NAN;
-        w.vehicles[3].laps_completed=1;
-        let mut ids=Vec::with_capacity(4);
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
+        let mut w = World::new(sim_track::load_track(path).unwrap());
+        for _ in 0..4 {
+            w.spawn(params.clone(), 100.0, 0.0).unwrap();
+        }
+        w.vehicles[1].coord.s = f64::NAN;
+        w.vehicles[2].coord.s = f64::NAN;
+        w.vehicles[3].laps_completed = 1;
+        let mut ids = Vec::with_capacity(4);
         assert!(w.standings_into(&mut ids));
-        assert_eq!(ids,w.standings());
-        w.vehicles[1].coord.s=100.0;
-        w.vehicles[2].coord.s=100.0;
+        assert_eq!(ids, w.standings());
+        w.vehicles[1].coord.s = 100.0;
+        w.vehicles[2].coord.s = 100.0;
         assert!(w.standings_into(&mut ids));
-        assert_eq!(ids,w.standings());
+        assert_eq!(ids, w.standings());
     }
 
     /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the

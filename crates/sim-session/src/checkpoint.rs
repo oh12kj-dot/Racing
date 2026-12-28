@@ -216,7 +216,9 @@ impl RaceSession {
 
     /// Capture the construction identity expected when resuming this race.
     pub fn resume_inputs(&self) -> Result<ResumeInputs, SnapshotError> {
-        if self.incident_capture.is_some() {return Err(SnapshotError::IncidentCaptureActive);}
+        if self.incident_capture.is_some() {
+            return Err(SnapshotError::IncidentCaptureActive);
+        }
         let mut inputs = self
             .snapshot_inputs
             .clone()
@@ -235,7 +237,9 @@ impl RaceSession {
 
     /// Capture a race at tick zero or after a completed simulation step.
     pub fn save_state(&self) -> Result<SessionState, SnapshotError> {
-        if self.incident_capture.is_some(){return Err(SnapshotError::IncidentCaptureActive);}
+        if self.incident_capture.is_some() {
+            return Err(SnapshotError::IncidentCaptureActive);
+        }
         if self.player.is_some() {
             return Err(SnapshotError::PlayerActive);
         }
@@ -266,7 +270,9 @@ impl RaceSession {
 
     /// Encode the current continuation into a caller-owned comparison buffer.
     pub fn write_continuation(&self, bytes: &mut Vec<u8>) -> Result<(), sim_snapshot::Error> {
-        if self.incident_capture.is_some(){return Err(sim_snapshot::Error::InvalidText);}
+        if self.incident_capture.is_some() {
+            return Err(sim_snapshot::Error::InvalidText);
+        }
         use sim_snapshot::State;
         bytes.clear();
         let mut output = sim_snapshot::Encoder::new(bytes);
@@ -285,7 +291,9 @@ impl RaceSession {
         &self,
         bytes: &mut Vec<u8>,
     ) -> Result<Vec<sim_snapshot::FrozenBinding>, sim_snapshot::Error> {
-        if self.incident_capture.is_some(){return Err(sim_snapshot::Error::InvalidText);}
+        if self.incident_capture.is_some() {
+            return Err(sim_snapshot::Error::InvalidText);
+        }
         use sim_snapshot::State;
         bytes.clear();
         let mut output = sim_snapshot::Encoder::new(bytes);
@@ -375,18 +383,30 @@ mod tests {
 
     #[test]
     fn incident_history_is_explicitly_rejected_not_discarded() {
-        let mut race=RaceSession::new_with_config(
+        let mut race = RaceSession::new_with_config(
             include_str!("../../../assets/tracks/aoyama_ring.track.json"),
             include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
-            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),42,StrategyArm::All,
-            &Pb2Config::default()).unwrap();
+            include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+            42,
+            StrategyArm::All,
+            &Pb2Config::default(),
+        )
+        .unwrap();
         assert!(race.save_state().is_ok());
         race.enable_contact_observation().unwrap();
-        assert!(matches!(race.save_state(),Err(SnapshotError::IncidentCaptureActive)));
-        assert!(matches!(race.resume_inputs(),Err(SnapshotError::IncidentCaptureActive)));
-        let mut bytes=vec![42];
-        assert!(race.write_continuation(&mut bytes).is_err());assert_eq!(bytes,vec![42]);
-        assert!(race.write_proof_continuation(&mut bytes).is_err());assert_eq!(bytes,vec![42]);
+        assert!(matches!(
+            race.save_state(),
+            Err(SnapshotError::IncidentCaptureActive)
+        ));
+        assert!(matches!(
+            race.resume_inputs(),
+            Err(SnapshotError::IncidentCaptureActive)
+        ));
+        let mut bytes = vec![42];
+        assert!(race.write_continuation(&mut bytes).is_err());
+        assert_eq!(bytes, vec![42]);
+        assert!(race.write_proof_continuation(&mut bytes).is_err());
+        assert_eq!(bytes, vec![42]);
     }
 
     #[test]

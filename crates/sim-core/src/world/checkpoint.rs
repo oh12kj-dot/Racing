@@ -27,7 +27,10 @@ impl World {
     /// Copy the state and construction data without copying execution workers.
     #[doc(hidden)]
     pub fn copy_for_snapshot(&self) -> Self {
-        assert!(self.contact_capture.is_none(),"contact capture is not snapshot-compatible");
+        assert!(
+            self.contact_capture.is_none(),
+            "contact capture is not snapshot-compatible"
+        );
         let Self {
             blue_flags,
             track,

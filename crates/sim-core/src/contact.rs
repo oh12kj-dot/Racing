@@ -237,8 +237,21 @@ pub(crate) fn prepare_pair_storage(
 /// Observe pairs without feeding any observation back into force calculation.
 /// The caller must reserve enough pair storage before advancing the tick.
 #[cfg(test)]
-pub(crate) fn compute_external_forces_with_pairs(track: &Track, vehicles: &[VehicleEntry], withdrawn: &[bool], loss: Option<&mut [f64]>, pairs: &mut Vec<ContactPair>) -> Result<Vec<Vec<ContactWrench>>, PairObservationError> {
-    compute_external_forces_with_pairs_observed(track, vehicles, withdrawn, loss, pairs, |_, _, _| {})
+pub(crate) fn compute_external_forces_with_pairs(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
+    loss: Option<&mut [f64]>,
+    pairs: &mut Vec<ContactPair>,
+) -> Result<Vec<Vec<ContactWrench>>, PairObservationError> {
+    compute_external_forces_with_pairs_observed(
+        track,
+        vehicles,
+        withdrawn,
+        loss,
+        pairs,
+        |_, _, _| {},
+    )
 }
 
 pub(crate) fn compute_external_forces_with_pairs_observed<F: FnMut(usize, usize, f64)>(
@@ -253,7 +266,8 @@ pub(crate) fn compute_external_forces_with_pairs_observed<F: FnMut(usize, usize,
         return Err(PairObservationError::Capacity);
     }
     pairs.clear();
-    let forces = compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut *pairs), observe);
+    let forces =
+        compute_external_forces_inner(track, vehicles, withdrawn, loss, Some(&mut *pairs), observe);
     // This is an observation after the solver has finished, not an input to it.
     for pair in pairs {
         pair.force_n = pair.wrench_a.force.length();
@@ -261,7 +275,13 @@ pub(crate) fn compute_external_forces_with_pairs_observed<F: FnMut(usize, usize,
     Ok(forces)
 }
 
-pub(crate) fn compute_external_forces_pairs<F: FnMut(usize, usize, f64)>(track: &Track, vehicles: &[VehicleEntry], withdrawn: &[bool], loss: Option<&mut [f64]>, pair: F) -> Vec<Vec<ContactWrench>> {
+pub(crate) fn compute_external_forces_pairs<F: FnMut(usize, usize, f64)>(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
+    loss: Option<&mut [f64]>,
+    pair: F,
+) -> Vec<Vec<ContactWrench>> {
     compute_external_forces_inner(track, vehicles, withdrawn, loss, None, pair)
 }
 
@@ -420,8 +440,14 @@ fn compute_external_forces_inner<F: FnMut(usize, usize, f64)>(
             // Recording only: check both actual positions at this physics
             // substep. The solver's candidate coordinates may be stale or
             // unprojectable. Never use them to manufacture a contact order.
-            let (a_coord,a_valid,_)=track.world_to_track_checked(vehicles[i].vehicle.state().position,Some(vehicles[i].coord.s));
-            let (b_coord,b_valid,_)=track.world_to_track_checked(vehicles[j].vehicle.state().position,Some(vehicles[j].coord.s));
+            let (a_coord, a_valid, _) = track.world_to_track_checked(
+                vehicles[i].vehicle.state().position,
+                Some(vehicles[i].coord.s),
+            );
+            let (b_coord, b_valid, _) = track.world_to_track_checked(
+                vehicles[j].vehicle.state().position,
+                Some(vehicles[j].coord.s),
+            );
             pairs.push(ContactPair {
                 a: i,
                 b: j,
@@ -436,7 +462,8 @@ fn compute_external_forces_inner<F: FnMut(usize, usize, f64)>(
                 local_x_b: (point_xz - obbs[j].center).dot(obbs[j].forward),
                 length_a: obbs[i].half_length * 2.0,
                 length_b: obbs[j].half_length * 2.0,
-                signed_delta_s: (a_valid && b_valid).then(||track.signed_delta_s(a_coord.s,b_coord.s)),
+                signed_delta_s: (a_valid && b_valid)
+                    .then(|| track.signed_delta_s(a_coord.s, b_coord.s)),
             });
         }
     }

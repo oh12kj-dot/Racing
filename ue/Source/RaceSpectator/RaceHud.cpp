@@ -252,65 +252,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         // At small windows the rail scales down rather than covering the bottom controls.
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0.f, 95.f, 24.f, 78.f)
         [
-            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-            .HAlign(HAlign_Right).VAlign(VAlign_Top)
-            [
-                SNew(SVerticalBox)
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-                [
-                    SAssignNew(MapCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 6.f))
-                    .Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bMapVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                    [
-                        SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
-                        [
-                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(DimColor)
-                            .Text(FText::FromString(TEXT("TRACK MAP")))
-                        ]
-                        + SVerticalBox::Slot().AutoHeight()
-                        [
-                            SNew(SBox).WidthOverride(280.f).HeightOverride(180.f)
-                            [
-                                MakeShared<SMapCanvas>(Model)
-                            ]
-                        ]
-                    ]
-                ]
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-                .Padding(TAttribute<FMargin>::CreateLambda([M=Model]()
-                { return FMargin(0.f, M->bShowBoard && M->bMapVisible && M->bPipVisible ? 12.f : 0.f, 0.f, 0.f); }))
-                [
-                    SAssignNew(PipCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(6.f, 6.f))
-                    .Visibility_Lambda([M=Model]() { return M->bPipVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                    [
-                        SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight()
-                        [
-                            SNew(SBox).WidthOverride(288.f).HeightOverride(162.f)
-                            [
-                                SNew(SImage)
-                                .Image_Lambda([this, M=Model]() -> const FSlateBrush*
-                                {
-                                    if (PipBrushTarget != M->PipTarget)
-                                    {
-                                        PipBrushTarget = M->PipTarget;
-                                        PipBrush.SetResourceObject(M->PipTarget.Get());
-                                        PipBrush.SetImageSize(FVector2D(288.f, 162.f));
-                                    }
-                                    return &PipBrush;
-                                })
-                            ]
-                        ]
-                        + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
-                        [
-                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor).Justification(ETextJustify::Center)
-                            .Text_Lambda([M=Model]() { return FText::FromString(M->PipLabel); })
-                        ]
-                    ]
-                ]
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 12.f, 0.f, 0.f)
-                [MakeStandings()]
-            ]
+            MakeRightRail()
         ]
         // Incident ticker: just above the playback bar, centred.
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)
@@ -437,6 +379,69 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	];
 }
 
+TSharedRef<SWidget> SRaceHud::MakeRightRail()
+{
+    return SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+    .HAlign(HAlign_Right).VAlign(VAlign_Top)
+    [
+        SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+        [
+            SAssignNew(MapCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bMapVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(DimColor)
+                    .Text(FText::FromString(TEXT("TRACK MAP")))
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(280.f).HeightOverride(180.f)
+                    [
+                        MakeShared<SMapCanvas>(Model)
+                    ]
+                ]
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+        .Padding(TAttribute<FMargin>::CreateLambda([M=Model]()
+        { return FMargin(0.f, M->bShowBoard && M->bMapVisible && M->bPipVisible ? 12.f : 0.f, 0.f, 0.f); }))
+        [
+            SAssignNew(PipCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(6.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bPipVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(288.f).HeightOverride(162.f)
+                    [
+                        SNew(SImage)
+                        .Image_Lambda([this, M=Model]() -> const FSlateBrush*
+                        {
+                            if (PipBrushTarget != M->PipTarget)
+                            {
+                                PipBrushTarget = M->PipTarget;
+                                PipBrush.SetResourceObject(M->PipTarget.Get());
+                                PipBrush.SetImageSize(FVector2D(288.f, 162.f));
+                            }
+                            return &PipBrush;
+                        })
+                    ]
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor).Justification(ETextJustify::Center)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->PipLabel); })
+                ]
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 12.f, 0.f, 0.f)
+        [MakeStandings()]
+    ];
+}
+
 TAttribute<EVisibility> SRaceHud::TwoClasses() const
 {
 	return TAttribute<EVisibility>::CreateLambda([M = Model]()
@@ -477,9 +482,8 @@ TSharedRef<SWidget> SRaceHud::MakeClassBar()
 		];
 }
 
-TSharedRef<SWidget> SRaceHud::MakeTower()
+void SRaceHud::AddTowerHeading(TSharedRef<SVerticalBox> Box)
 {
-	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(SBorder).BorderImage(&HeaderBrush()).Padding(FMargin(8.f, 4.f))
@@ -504,6 +508,12 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			.Text_Lambda([M = Model]() { return FText::FromString(M->Yellow); })
 		]
 	];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeTower()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	AddTowerHeading(Box);
 
 	// Columns only the full tower has room for.
 	const TAttribute<EVisibility> FullOnly = TAttribute<EVisibility>::CreateLambda([M = Model]()
