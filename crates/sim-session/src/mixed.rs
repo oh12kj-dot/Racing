@@ -422,7 +422,7 @@ impl RaceSession {
         let pit = mixed_pits(race, seed, rain, pit_def, &world);
         let rules = race_rules();
         let window = config.pit_call_policy.window();
-        let strategy = (race.arm != StrategyArm::None && window.is_none()).then(|| {
+        let strategy = (!config.strategy_v2 && race.arm != StrategyArm::None && window.is_none()).then(|| {
             let active: Vec<bool> = (0..n)
                 .map(|i| race.arm.has(i) && race.field[i].class != RaceClass::Road)
                 .collect();
@@ -625,6 +625,7 @@ fn mixed_pits(
         }
     }
     let mut pit = PitWiring::new(world, pit_def, race_rules(), plan);
+    if race.config.strategy_v2 {pit.strategy_v2=Some(crate::team_strategy_v2::TeamStrategyV2::new(race,seed));}
     pit.call_policy = race.config.pit_call_policy;
     pit.refuel = race.wear.as_ref().and_then(|w| w.refuel_plan());
     if let Some(w) = &race.wear {

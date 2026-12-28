@@ -31,3 +31,15 @@ Formula softは8周のlap差−.084秒、9周+.066秒、10周+.067秒、15周+.2
 - release診断build v0/1/2/3 =29.700/15.674/15.241/15.591s、計76.21秒。走行19本（6+5+4+4）、最大2並列のv0/1/2/3 batch 18.999/18.507/12.085/12.410秒、計62.0秒、全run exit0、期間内のv0 soft DNF1は物理上の不合格で例外除外していない。余分なフル検証なし。
 - `target/strategy-20261229/stage2/plan.md`, `index.csv`, `v0`〜`v3` の各 `provenance.json`（commitは未コミットWIP基準e3a81457、バイナリ/全assetのSHA明記）、各 `arguments.json/setup.txt/laps.csv/wheel_laps.csv/rank_snapshots.csv/pit_events.csv/passes.csv/summary.txt/console.log`、各round JSON原本、`final-analysis.txt`、`build-v*.log`。診断例コピーをtargetに保管しtrackedではない。既存Stage0ログ保持。
 - 基準master/remote87b72403、旧計算e1916219とcrates/assets差無し、他作業に触れず。新5 tyre asset及びsim-session/coreのON初期レシピ試作（snapshot schemaの下準備含む）。凍結範囲変更なし。`ServiceRequest` 次の境界には進まない。WIP専用枝だけ保存、master/push/desktop反映なし。段0/1の既存記録の保持と今回の未達を明示。
+
+## KJ 07:51:06承認の F1限定追加1回
+- v3の6/7周差−.033s、8周−.084s、9周+.066s、末wear .77417を根拠に、Formula Sだけ摩耗比1.079→1.086（k=9.231e-9）、熱側幅24.1→24.0。μ/適温/冷間幅・Formula M/H、GT3全ファイルは変更なし。追加1本だけ同seed、build16.843s、run5.027s。v4 Formula S初周73.900s（M74.350差−.450）、6周同値、7周+.034s、8周+.033s、15周累計1083.584 vs M1084.650/H1083.983、spread1.066s、S最大wear.77741、H .67505<.8、全完走。**15周全目標合格**。以前のv3停止報告から再開許可された追加回数は1回のみ、以後数値変更しない。
+- 8/30周の同条件単独各3compound×2class×2length=12本、batch43.658s、全完走。8周GT3初差−.516/+.300、交差6、spread1.848s、Formula−.433/+.367、交差6、spread1.884s（性質維持）。30周GT3−.433/+.367、交差9、spread6.100s、Formula−.467/+.283、交差9、spread3.183s（交差/均衡は非維持）、S末wear .84464/.80822でcliff越え。8/30の結果は報告し、恣意的修正はしない。実測30none曲線を切り分けた理想stint試算で追加stop損前のタイヤ利得GT18.517/F1 20.219秒、段0pit損約39–44秒未満。mandatory scaleモデルでは1→2stopの総予測はGT+28.893/F1+24.009秒遅い。これは孤立curveによる近似で、実交通/給油/冷間service比較の結果とは区別。追加pitを強制しない。
+- `target/strategy-20261229/stage2/v4`, `boundary`、v4-plan、各runのexact recipe/hash、旧M/H結果再利用。第0段・校正合計の証拠保持。
+
+## ServiceRequest事前独立点検
+- 独立Codex（Opusではない） **APPROVED WITH NOTES**。ユーザーの承認範囲内の公開Option1項目と内部最低限に限定。両ServiceProgress codecにfield4、装着後はmutable compoundをlegacy continuationにも含め、Vehicle step rollbackはstate/4輪/compound/サービス進捗/カウンタ全て旧値に戻す。Worldの新IDはexact paramsと期待するfit counterの一致を成功physics tick後に確認してのみ確定。無効Some・燃料のみ・非ブレーキ/移動中・重複依頼はfitしない。OFFのNone callerは従来、最終OFF digestは別途。
+- 実装時の初回コンパイルエラーは古いlegacy Valueのcompound snapshot未実装、次はテストのChassisConstraint import、次はAeroWake定数。いずれも具体原因を一度ずつ直し、`strategy_compound_fit_checkpoint_and_rollback` PASS (失敗substep rollback、非ブレーキ、invalid/fuel-only、warm snapshot A/B 240steps)、`strategy_compound_id_only_after_completed_fit` PASS (実fit前旧ID／成功後新ID)。本体物理式/状態更新順は不変。`cargo check` sim-session+sim-ffi snapshot-tools付 PASS。`strategy_planner::tests` 7/7 PASS。製品7digest・全体実走は未確認。
+
+## 実走ゲートの事前計画（短縮）
+- まず8周・GT3/F1 dry各1seed 1812594769・24台、ONと厳密中央4周medium固定（ONの既存legacy fallbackを迂回、比較用pace Normal）各1本、既存第0段窓前/全車復帰+2周の同時tick順位/PassEvent対照をそのまま使う。全義務/燃料/安全事象/実装着ID、決定now/waitとcompound/pace、初期選択分布を記録。4並列は他測定/buildが無い場合のみ、過去6本5分59秒・同規模4本約3〜5分、個別10分/全体10分上限、失敗・矛盾で打切り。第0段同入力の旧TeamPit観測を再利用し、旧不完全固定対照を新純固定に混ぜない。8周条件は15周/30周合格の代わりではない。15/30集団、OFF7 digest、負荷、snapshot、独立点検は別gate、変更されたもののみ。30の2stop経済性を短い単独/合法な固定診断で区別できる条件を先に確認。長尺一括を無条件に実行しない。

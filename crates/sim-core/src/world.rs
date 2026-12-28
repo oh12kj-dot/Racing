@@ -255,6 +255,16 @@ struct ContactCapture {
     mismatch: bool,
 }
 
+/// A compound selection bound to exactly one future successful tyre fit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PendingCompoundFit {
+    id: u32,
+    expected_fit: u32,
+    params: sim_vehicle::TyreCompoundParams,
+    ratio: f64,
+    extra_per_lap: f64,
+}
+
 /// 固定タイムステップのシミュレーション世界。
 ///
 /// トラックを所有し、複数の車両を [`sim_vehicle::PHYSICS_DT`] で進める。
@@ -399,6 +409,7 @@ pub struct World {
     dash_held: Vec<Option<DashReading>>,
     /// The compound every car was spawned on, for its dash.
     car_compound: Vec<u32>,
+    pending_compound_fits: Option<Vec<Option<PendingCompoundFit>>>,
     /// Per-spec `ProfileFamily` cache (keyed by `VehicleParams::name`, like `spec_lines`).
     /// Built lazily at spawn, only when consumables are on.
     families: ProofConstruction<Vec<(String, ProfileFamily)>>,
@@ -610,6 +621,7 @@ impl World {
             consumables: None,
             dash_held: Vec::new(),
             car_compound: Vec::new(),
+            pending_compound_fits: None,
             families: proof_construction(Vec::new()),
             car_family: Vec::new(),
             pit_lines: proof_construction(Vec::new()),
@@ -1058,9 +1070,45 @@ impl World {
 
     /// Requests a pit service for car `id`. It runs inside `Vehicle::step` (invariant 8).
     pub fn request_service(&mut self, id: VehicleId, req: ServiceRequest) {
+        // A replacement must be bound to an explicit compound ID and exact requested params.
+        if req.compound.is_some() { return; }
+        if let Some(pending) = self.pending_compound_fits.as_mut().and_then(|p| p.get_mut(id.0)) { *pending = None; }
         if let Some(entry) = self.vehicles.get_mut(id.0) {
             entry.vehicle.request_service(req);
         }
+    }
+
+    /// Requests a compound-changing service and binds the displayed identity to the successful fit.
+    /// Returns false without touching the service or ID if any part of the recipe is invalid.
+    pub fn request_strategy_service(&mut self, id: VehicleId, req: ServiceRequest, compound_id: u32, ratio: f64, extra_per_lap: f64) -> bool {
+        let Some(p) = req.compound else { return false; };
+        let n = self.vehicles.len();
+        let Some(entry) = self.vehicles.get_mut(id.0) else { return false; };
+        if compound_id == 0 || !ratio.is_finite() || ratio <= 0.0 || !extra_per_lap.is_finite() || extra_per_lap < 0.0 || p.validate().is_err() || !req.tyre_time_s.is_some_and(|t| t.is_finite() && t > 0.0) || !req.fit_temp_c.is_finite() || entry.vehicle.compound().is_none() || entry.vehicle.service_active() { return false; }
+        let Some(expected_fit) = entry.vehicle.tyre_fits().checked_add(1) else { return false; };
+        entry.vehicle.request_service(req);
+        if !entry.vehicle.service_active() { return false; }
+        let pending = self.pending_compound_fits.get_or_insert_with(|| vec![None; n]);
+        pending[id.0] = Some(PendingCompoundFit { id: compound_id, expected_fit, params: p, ratio, extra_per_lap });
+        true
+    }
+
+    fn commit_compound_fits(&mut self) {
+        let Some(mut pending) = self.pending_compound_fits.take() else { return; };
+        for (i, fit) in pending.iter_mut().enumerate() {
+            let Some(p) = *fit else { continue; };
+            let entry = &self.vehicles[i];
+            let count = entry.vehicle.tyre_fits();
+            if count == p.expected_fit && entry.vehicle.compound() == Some(&p.params) {
+                self.car_compound[i] = p.id;
+                self.set_initial_compound_brief(VehicleId(i), p.ratio, p.extra_per_lap);
+                *fit = None;
+            } else if count >= p.expected_fit || !entry.vehicle.service_active() {
+                // A stale/cancelled request cannot publish an unrelated identity.
+                *fit = None;
+            }
+        }
+        if pending.iter().any(Option::is_some) { self.pending_compound_fits = Some(pending); }
     }
 
     /// AI を持つ車の直近の [`Driver`]（読み出しのみ）。
@@ -2617,6 +2665,7 @@ impl World {
             .as_ref()
             .is_some_and(|c| c.armed && c.mismatch)
         {
+            self.commit_compound_fits();
             self.sim_tick += 1;
         }
         self.input_buf = inputs;
@@ -3155,3 +3204,33 @@ mod checkpoint_schema;
 #[cfg(feature = "snapshot-tools")]
 #[doc(hidden)]
 pub use checkpoint_schema::{WorldCheckpointCodec, WorldProofCodec};
+
+#[cfg(test)]
+mod strategy_fit_tests {
+    use super::*;
+    #[test]
+    fn strategy_compound_id_only_after_completed_fit() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let mut w = World::new(sim_track::load_track(&path).unwrap());
+        let c = ConsumablesConfig::race_default();
+        w.set_consumables(Some(c));
+        let id = w.spawn(params, 100.0, 0.0).unwrap();
+        let held = ControlInput { brake: 1.0, clutch: 1.0, ..ControlInput::default() };
+        let old = *w.vehicles()[0].vehicle.compound().unwrap();
+        let next = sim_vehicle::TyreCompoundParams { mu_scale: 0.98, ..old };
+        let req = ServiceRequest { tyre_time_s: Some(0.2), refuel_kg: 0.0, fit_temp_c: 65.0, compound: Some(next) };
+        assert!(!w.request_strategy_service(id, ServiceRequest { tyre_time_s: None, ..req }, 5, 1.0, 0.0));
+        assert!(w.request_strategy_service(id, req, 5, 1.0, 0.0));
+        assert_eq!(w.car_compound_id(id), Some(1));
+        assert!(!w.request_strategy_service(id, req, 4, 1.0, 0.0));
+        for _ in 0..120 {
+            w.step_sim_tick_with(&[held]);
+            if w.vehicles()[0].vehicle.tyre_fits() == 0 { assert_eq!(w.car_compound_id(id), Some(1)); }
+            else { assert_eq!(w.car_compound_id(id), Some(5)); break; }
+        }
+        assert_eq!(w.vehicles()[0].vehicle.compound(), Some(&next));
+        assert_eq!(w.vehicles()[0].vehicle.tyre_fits(), 1);
+        assert_eq!(w.car_compound_id(id), Some(5));
+    }
+}

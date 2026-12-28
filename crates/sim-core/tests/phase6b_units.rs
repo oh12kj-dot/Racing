@@ -191,6 +191,7 @@ fn u4_service_needs_a_stationary_car_with_the_brake_held() {
         tyre_time_s: Some(2.0),
         refuel_kg: 7.5,
         fit_temp_c: 60.0,
+        compound: None,
     };
     // Settle first: the vehicle stops under the brake.
     let mut v = vehicle(30.0, 0.0);
@@ -235,6 +236,7 @@ fn u4_moving_car_gets_no_service_and_the_tank_clamps() {
         tyre_time_s: Some(0.1),
         refuel_kg: 0.0,
         fit_temp_c: 60.0,
+        compound: None,
     });
     hold_steps(
         &mut v,
@@ -253,6 +255,7 @@ fn u4_moving_car_gets_no_service_and_the_tank_clamps() {
         tyre_time_s: None,
         refuel_kg: 10.0,
         fit_temp_c: 60.0,
+        compound: None,
     });
     hold_steps(&mut v, STATIONARY_HOLD, 6.0);
     assert!(!v.service_active());
@@ -267,6 +270,7 @@ fn u4_service_is_ignored_with_consumables_off() {
         tyre_time_s: Some(0.1),
         refuel_kg: 1.0,
         fit_temp_c: 60.0,
+        compound: None,
     });
     assert!(!v.service_active());
     assert!(v.state().consumables.is_none());

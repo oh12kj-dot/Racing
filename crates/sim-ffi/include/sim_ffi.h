@@ -71,8 +71,9 @@
  * ドライバーの個性（`sim_persona_*`・`sim_race_create_with_personas`・
  * `sim_race_create_from_setup_with_personas`）を足して 8。
  * Combined persona and incident capture exports, version 9.
+ * Independent strategy opt-in and read-only strategy exports, version 10.
  */
-#define SIM_FFI_ABI_VERSION 9
+#define SIM_FFI_ABI_VERSION 10
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -454,6 +455,42 @@ typedef struct SimCarStatus {
      */
     double last_lap_s;
 } SimCarStatus;
+
+/**
+ * Version 1 read-only strategy record in vehicle-ID order. `size` is the record size in bytes.
+ * `first` and `last` are the car's actual mandatory-window bounds, zero when absent.
+ * `extra_stop_possible` is 0 or 1. `tick` is the observed simulation tick.
+ */
+typedef struct SimStrategyCarStatus {
+    uint32_t size;
+    uint32_t version;
+    uint32_t car;
+    uint32_t compound_id;
+    uint32_t stint_laps;
+    uint32_t stops;
+    uint32_t used_mask;
+    uint32_t pace_mode;
+    uint32_t first;
+    uint32_t last;
+    uint32_t window_state;
+    uint32_t extra_stop_possible;
+    uint64_t tick;
+} SimStrategyCarStatus;
+
+/**
+ * Version 1 append-only strategy event. `other` is event-specific; reserved is zero.
+ */
+typedef struct SimStrategyEvent {
+    uint32_t size;
+    uint32_t version;
+    uint64_t tick;
+    uint32_t car;
+    uint32_t kind;
+    uint32_t compound_id;
+    uint32_t stop_count;
+    uint32_t other;
+    uint32_t reserved;
+} SimStrategyEvent;
 
 /**
  * One tyre as the simulation holds it (display only). NaN when the car has no consumables model.
@@ -1241,6 +1278,43 @@ int32_t sim_race_create_from_setup_with_options(const char *track_json,
                                                 uint32_t incident_log,
                                                 uint32_t stewards,
                                                 struct SimRace **out);
+
+/**
+ * ABI 10: independent strategy opt-in in addition to persona/incident/steward flags.
+ * The V2 setup layout is unchanged. All boolean flags must be 0 or 1.
+ * Same pointer requirements as sim_race_create_from_setup.
+ */
+int32_t sim_race_create_from_setup_with_strategy(const char *track_json,
+                                                 const char *vehicle_spec_json,
+                                                 const char *pit_json,
+                                                 const struct SimRaceSetupV2 *setup,
+                                                 uint32_t persona,
+                                                 uint64_t roster_seed,
+                                                 uint32_t incident_log,
+                                                 uint32_t stewards,
+                                                 uint32_t strategy_enabled,
+                                                 struct SimRace **out);
+
+/**
+ * Current strategy-only state in vehicle-ID order. OFF sessions return
+ * SIM_ERR_INVALID_ARGUMENT with *written=0 (if non-null). The count is min(cap, cars).
+ * cap=0 may use null out; written may be null. Otherwise out has cap records of this version.
+ */
+int32_t sim_race_strategy_status(const struct SimRace *race,
+                                 struct SimStrategyCarStatus *out,
+                                 uint32_t cap,
+                                 uint32_t *written);
+
+/**
+ * Copy append-only events from the caller's committed prefix length, not a simulation tick.
+ * Offset equal to the event count succeeds with zero records. OFF and invalid offset return
+ * SIM_ERR_INVALID_ARGUMENT with *written=0 (if non-null). Same buffer contract as status.
+ */
+int32_t sim_race_strategy_events(const struct SimRace *race,
+                                 uint64_t offset,
+                                 struct SimStrategyEvent *out,
+                                 uint32_t cap,
+                                 uint32_t *written);
 
 /**
  * Copy incident views starting at the caller's committed prefix length.

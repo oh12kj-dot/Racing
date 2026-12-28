@@ -49,7 +49,7 @@ sim_snapshot::state_record!(PitPlan { 1 => stop_lap, 2 => tyre_time_s, 3 => box_
 
 sim_snapshot::state_record!(PitCarInput { 1 => laps, 2 => s, 3 => t, 4 => speed, 5 => services_done, 6 => retired });
 
-sim_snapshot::state_record!(Car { 1 => state, 2 => called_tick, 3 => stationary_from, 4 => stationary_ticks, 5 => released_tick, 6 => services_at_call, 7 => stopped_outside_ticks, 8 => stops, 9 => max_zone_speed, 10 => zone_entered, 11 => entry_lap, 12 => outcome, 13 => forced, 14 => progress_s, 15 => progress_tick, 16 => wants_retire, 17 => paused_at_call, 18 => paused_at_zone, 19 => paused_at_progress, 20 => unsafe_reported });
+sim_snapshot::state_record!(Car { 1 => state, 2 => called_tick, 3 => stationary_from, 4 => stationary_ticks, 5 => released_tick, 6 => services_at_call, 7 => stopped_outside_ticks, 8 => stops, 9 => max_zone_speed, 10 => zone_entered, 11 => entry_lap, 12 => outcome, 13 => forced, 14 => progress_s, 15 => progress_tick, 16 => wants_retire, 17 => paused_at_call, 18 => paused_at_zone, 19 => paused_at_progress, 20 => unsafe_reported, 21 => first_entry_lap });
 
 impl State for PitViolation {
     const KIND: Kind = Kind::Variant;

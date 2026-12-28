@@ -102,6 +102,7 @@ struct ServiceProgress {
     tyre_left_s: Option<f64>,
     fuel_left_kg: f64,
     fit_temp_c: f64,
+    compound: Option<crate::consumable::TyreCompoundParams>,
 }
 
 /// 車両。
@@ -259,11 +260,15 @@ impl Vehicle {
     /// car is stationary with the brake held; a lapse pauses it and does not reset it. Ignored
     /// when the consumables model is off.
     pub fn request_service(&mut self, req: crate::consumable::ServiceRequest) {
+        if let Some(p) = req.compound {
+            if self.compound.is_none() || p.validate().is_err() || !req.tyre_time_s.is_some_and(|t| t.is_finite() && t > 0.0) || !req.fit_temp_c.is_finite() { return; }
+        }
         if self.state.consumables.is_some() {
             self.service = Some(ServiceProgress {
                 tyre_left_s: req.tyre_time_s,
                 fuel_left_kg: req.refuel_kg.max(0.0),
                 fit_temp_c: req.fit_temp_c,
+                compound: req.compound,
             });
         }
     }
@@ -450,7 +455,7 @@ impl Vehicle {
         let tyre_snapshot = self.tyre;
         let powertrain_snapshot = self.powertrain;
         let slip_energy_snapshot = self.slip_energy_split_j;
-        let service_snapshot = (self.service, self.services_done, self.tyre_fits);
+        let service_snapshot = (self.service, self.services_done, self.tyre_fits, self.compound);
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
@@ -476,7 +481,7 @@ impl Vehicle {
             self.tyre = tyre_snapshot;
             self.powertrain = powertrain_snapshot;
             self.slip_energy_split_j = slip_energy_snapshot;
-            (self.service, self.services_done, self.tyre_fits) = service_snapshot;
+            (self.service, self.services_done, self.tyre_fits, self.compound) = service_snapshot;
             self.state.recovered_steps += 1;
             #[cfg(feature = "snapshot-tools")]
             {
@@ -853,6 +858,7 @@ impl Vehicle {
             let left = left - dt;
             if left <= 0.0 {
                 sv.tyre_left_s = None;
+                if let Some(compound) = sv.compound.take() { self.compound = Some(compound); }
                 if let Some(compound) = &self.compound {
                     for tyre in &mut c.tyres {
                         let energy = tyre.slip_energy_j;

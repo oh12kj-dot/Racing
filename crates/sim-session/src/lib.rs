@@ -69,6 +69,9 @@ pub mod personas;
 pub mod player;
 pub mod race_setup;
 pub mod strategy_tyres;
+mod strategy_planner;
+mod team_strategy_v2;
+pub use team_strategy_v2::{StrategyCarStatus, StrategyEvent};
 mod team_pit;
 pub use player::{
     PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
@@ -613,6 +616,7 @@ struct PitWiring {
     team_strategy: Option<team_pit::TeamPit>,
     /// The teams of the slower class in a race of two: they have their own window and service.
     second_class: Option<team_pit::TeamPit>,
+    strategy_v2: Option<team_strategy_v2::TeamStrategyV2>,
     /// Temperature of the fresh set, per car [deg C].
     fit_temp_c: Vec<f64>,
     refuel_kg: f64,
@@ -636,6 +640,7 @@ impl PitWiring {
             call_policy: PitCallPolicy::Legacy,
             team_strategy: None,
             second_class: None,
+            strategy_v2: None,
             fit_temp_c: vec![60.0; n],
             refuel_kg: 0.0,
             refuel: None,
@@ -653,6 +658,8 @@ impl PitWiring {
         green: Option<u64>,
         retired: &dyn Fn(usize) -> bool,
         cross: &[Vec<u64>],
+        global_green: bool,
+        hazards: &[bool],
     ) {
         let tick = world.sim_tick();
         let inputs: Vec<PitCarInput> = world
@@ -668,7 +675,9 @@ impl PitWiring {
                 retired: retired(i),
             })
             .collect();
-        if green.is_some() && self.race_running {
+        if let Some(mode) = self.strategy_v2.as_mut() {
+            mode.update(world, &mut self.ctl, &inputs, cross, green.is_some() && self.race_running, global_green, hazards);
+        } else if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
                 if let Some(second) = self.second_class.as_mut() {
@@ -742,19 +751,14 @@ impl PitWiring {
                             race_setup::refuel_kg(per_lap, to_go.max(0.0), fuel)
                         }
                     };
-                    world.request_service(
-                        id,
-                        ServiceRequest {
-                            tyre_time_s: Some(
-                                self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i] * refuel_kg,
-                            ),
-                            refuel_kg,
-                            fit_temp_c: self.fit_temp_c[i],
-                        },
-                    );
+                    let req=ServiceRequest { tyre_time_s: Some(self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i]*refuel_kg), refuel_kg, fit_temp_c:self.fit_temp_c[i], compound:None };
+                    if let Some(mode)=self.strategy_v2.as_mut() {
+                        if !mode.request(world,i,req) { self.requested[i]=false; }
+                    } else { world.request_service(id,req); }
                 }
             } else if self.held_call[i] {
                 world.set_pit_call(id, None);
+                if self.strategy_v2.is_some() { self.requested[i]=false; }
             }
             self.held_call[i] = called;
         }
@@ -2036,7 +2040,7 @@ impl RaceSession {
             PitCallPolicy::Disabled | PitCallPolicy::Optional { .. } => {
                 plan.stop_lap.fill(u32::MAX)
             }
-            PitCallPolicy::Laps { last, .. } if team_strategy => {
+            PitCallPolicy::Laps { last, .. } if team_strategy || config.strategy_v2 => {
                 // Race control keeps only the mandatory fallback, not a rival's plan.
                 plan.stop_lap.fill(last);
                 if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
@@ -2072,6 +2076,7 @@ impl RaceSession {
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
+        if config.strategy_v2 { pit.strategy_v2=Some(team_strategy_v2::TeamStrategyV2::new(race.expect("validated setup"),seed)); }
         // Fit a fresh set of the same compound: road tyres remain treaded in either weather.
         if rain || road_stop {
             pit.fit_temp_c.fill(consumables.start_tyre_temp_c);
@@ -2114,7 +2119,7 @@ impl RaceSession {
         pit.ctl
             .set_swept_release_forecast(brisk_pits || formula_stop);
         pit.ctl.set_accelerating_pit_traffic(formula_stop);
-        let strategy = (arm != StrategyArm::None && window.is_none()).then(|| {
+        let strategy = (!config.strategy_v2 && arm != StrategyArm::None && window.is_none()).then(|| {
             let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
                 StrategyAi::new(
@@ -2608,6 +2613,8 @@ impl RaceSession {
             self.green_tick,
             &|i| retired[i],
             &self.cross,
+            self.rc.state()==RaceState::Green,
+            &self.last_hazards,
         );
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
 
@@ -2844,6 +2851,7 @@ impl RaceSession {
             self.world.step_sim_tick_with_overrides(&overrides);
         }
 
+        if let Some(mode)=self.pit.strategy_v2.as_mut(){mode.record_fits(&self.world,&self.pit.ctl);}
         // Read-only observation: S/F crossings (for gaps and lap times).
         let now = self.world.sim_tick();
         let mut results = [None; CARS];
@@ -2886,6 +2894,7 @@ impl RaceSession {
                                 .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
+            if let Some(mode)=self.pit.strategy_v2.as_mut(){for (i,&seen) in self.results.seen.iter().enumerate().take(self.world.vehicles().len()){if seen{mode.record_checker(&self.world,&self.pit.ctl,i);}}}
             for (i, done) in self.results.order.iter().enumerate() {
                 if done.is_some() {
                     self.world.note_race_over(VehicleId(i));
@@ -3270,6 +3279,7 @@ impl RaceSession {
     /// Diagnostics: per car, the lap and the reason of its team's last decision about a stop.
     #[doc(hidden)]
     pub fn team_pit_decisions(&self) -> Vec<Option<(u32, String)>> {
+        if let Some(mode)=&self.pit.strategy_v2{return mode.decisions();}
         (0..self.cars())
             .map(|i| {
                 let own = |t: &team_pit::TeamPit| t.decisions[i];
@@ -3280,6 +3290,15 @@ impl RaceSession {
             .collect()
     }
 
+    /// Strategy-only scores with exact decision reason.
+    pub fn strategy_scores(&self)->Option<Vec<Option<(u32,String,f64,f64)>>> { self.pit.strategy_v2.as_ref().map(|m|m.scores()) }
+    /// Additive strategy state; None is the existing OFF product.
+    pub fn strategy_status(&self)->Option<Vec<StrategyCarStatus>> {self.pit.strategy_v2.as_ref().map(|m|m.status(&self.world,&self.pit.ctl))}
+    /// Recorded strategy facts in chronological order.
+    pub fn strategy_events(&self)->Option<&[StrategyEvent]> {self.pit.strategy_v2.as_ref().map(|m|m.events())}
+
+    /// Read-only existing pit-rule events for verification.
+    pub fn pit_violations(&self)->&[(u64,usize,sim_race::PitViolation)]{self.pit.ctl.violations()}
     /// Diagnostics: seconds the car has stood in its box.
     #[doc(hidden)]
     pub fn pit_stationary_s(&self, car: usize) -> f64 {
@@ -3288,6 +3307,7 @@ impl RaceSession {
 
     /// Status of every car, indexed by `VehicleId`.
     pub fn car_status(&self) -> Vec<CarStatus> {
+        let strategy_status = self.strategy_status();
         let order = self.classification();
         let mut position = [0u32; CARS];
         for (rank, &i) in order.iter().enumerate() {
@@ -3319,14 +3339,14 @@ impl RaceSession {
                 } else {
                     f64::NAN
                 };
-                let pace_mode = match self.strategy.as_ref() {
+                let pace_mode = if let Some(status)=&strategy_status {status[i].pace_mode} else {match self.strategy.as_ref() {
                     Some(w) if self.arm.has(i) => match w.mode[i] {
                         PaceMode::Normal => PACE_NORMAL,
                         PaceMode::Push => PACE_PUSH,
                         PaceMode::Save => PACE_SAVE,
                     },
                     _ => PACE_NONE,
-                };
+                }};
                 CarStatus {
                     car: i as u32,
                     position: position[i],

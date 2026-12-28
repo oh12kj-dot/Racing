@@ -773,7 +773,8 @@ pub mod ffi {
     /// ドライバーの個性（`sim_persona_*`・`sim_race_create_with_personas`・
     /// `sim_race_create_from_setup_with_personas`）を足して 8。
     /// Combined persona and incident capture exports, version 9.
-    pub const SIM_FFI_ABI_VERSION: u32 = 9;
+    /// Independent strategy opt-in and read-only strategy exports, version 10.
+    pub const SIM_FFI_ABI_VERSION: u32 = 10;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
     pub const SIM_ERR_INCIDENT: i32 = -10;
@@ -1207,7 +1208,7 @@ pub mod ffi {
             E::Pit(_) => SIM_ERR_PIT,
             E::IncidentCapture(_) => SIM_ERR_INCIDENT,
             E::Grid(_) => SIM_ERR_GRID,
-            E::WeatherNotSupported | E::ClassMismatch => SIM_ERR_INVALID_ARGUMENT,
+            E::WeatherNotSupported | E::ClassMismatch | E::StrategyTyre(_) => SIM_ERR_INVALID_ARGUMENT,
             E::World(_) | E::Wiring(_) | E::OvertakingLine(_) => SIM_ERR_WORLD,
         }
     }
@@ -2142,6 +2143,7 @@ pub mod ffi {
                 x => return Err(format!("unknown pit rule {x}")),
             },
             conditions,
+            strategy_v2: false,
             series: flag("series", v.series)?,
             mix: match v.mix {
                 _ if v.klass != 3 => sim_session::mixed::MixPair::default(),
@@ -2327,16 +2329,18 @@ pub mod ffi {
         out: *mut *mut SimRace,
     ) -> i32 {
         // SAFETY: by the caller's contract.
-        unsafe { create_from_setup(track_json, vehicle_spec_json, pit_json, setup, None, out) }
+        unsafe { create_from_setup(track_json, vehicle_spec_json, pit_json, setup, None, false, out) }
     }
 
-    /// The body of [`sim_race_create_from_setup`] and its personas form.
+    /// The body of [`sim_race_create_from_setup`] and its opt-in forms.
+    // The strategy flag is never inferred from the legacy setup structure.
     unsafe fn create_from_setup(
         track_json: *const c_char,
         vehicle_spec_json: *const c_char,
         pit_json: *const c_char,
         setup: *const SimRaceSetupV2,
         roster_seed: Option<u64>,
+        strategy_enabled: bool,
         out: *mut *mut SimRace,
     ) -> i32 {
         if out.is_null() {
@@ -2347,7 +2351,8 @@ pub mod ffi {
             let build = || -> Result<sim_session::RaceSession, (i32, String)> {
                 let bad = |e: String| (SIM_ERR_INVALID_ARGUMENT, e);
                 // SAFETY: by the caller's contract.
-                let (v, s) = unsafe { read_setup(setup) }.map_err(bad)?;
+                let (v, mut s) = unsafe { read_setup(setup) }.map_err(bad)?;
+                s.strategy_v2 = strategy_enabled;
                 let mut race = sim_session::race_setup::resolve(&s, v.seed)
                     .map_err(|r| bad(r.text().into()))?;
                 race.config.personas = roster_seed;
@@ -2439,11 +2444,36 @@ pub mod ffi {
         stewards: u32,
         out: *mut *mut SimRace,
     ) -> i32 {
+        // Legacy callers always use the OFF path.
+        unsafe { sim_race_create_from_setup_with_strategy(track_json, vehicle_spec_json, pit_json, setup, persona, roster_seed, incident_log, stewards, 0, out) }
+    }
+
+    /// ABI 10: independent strategy opt-in in addition to persona/incident/steward flags.
+    /// The V2 setup layout is unchanged. All booleans must be 0 or 1.
+    /// # Safety
+    /// Same handle, string, and setup requirements as [`sim_race_create_from_setup`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_from_setup_with_strategy(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        persona: u32,
+        roster_seed: u64,
+        incident_log: u32,
+        stewards: u32,
+        strategy_enabled: u32,
+        out: *mut *mut SimRace,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
         }
         unsafe { ptr::write(out, ptr::null_mut()) };
+        if strategy_enabled > 1 {
+            set_last_error("strategy_enabled must be 0 or 1");
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
         if persona > 1 || incident_log > 1 || stewards > 1 || (stewards == 1 && incident_log == 0) {
             set_last_error("invalid incident/stewards setup");
             return SIM_ERR_INVALID_ARGUMENT;
@@ -2457,6 +2487,7 @@ pub mod ffi {
                     pit_json,
                     setup,
                     (persona == 1).then_some(roster_seed),
+                    strategy_enabled == 1,
                     out,
                 )
             };
@@ -2471,6 +2502,150 @@ pub mod ffi {
                 };
                 set_last_error(format!("incident capture: {e:?}"));
                 return SIM_ERR_INCIDENT;
+            }
+            SIM_OK
+        })
+    }
+
+    /// Version 1 read-only strategy record in VehicleId order. `size` is the record size in bytes.
+    /// `first` and `last` are the car's actual mandatory-window bounds; zero when absent.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct SimStrategyCarStatus {
+        pub size: u32,
+        pub version: u32,
+        pub car: u32,
+        pub compound_id: u32,
+        pub stint_laps: u32,
+        pub stops: u32,
+        pub used_mask: u32,
+        pub pace_mode: u32,
+        pub first: u32,
+        pub last: u32,
+        pub window_state: u32,
+        /// 0 or 1.
+        pub extra_stop_possible: u32,
+        pub tick: u64,
+    }
+
+    /// Version 1 append-only strategy event. `other` is event-specific, `reserved` is zero.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct SimStrategyEvent {
+        pub size: u32,
+        pub version: u32,
+        pub tick: u64,
+        pub car: u32,
+        pub kind: u32,
+        pub compound_id: u32,
+        pub stop_count: u32,
+        pub other: u32,
+        pub reserved: u32,
+    }
+
+    /// A current snapshot of strategy-only state in VehicleId order.
+    /// An OFF session returns SIM_ERR_INVALID_ARGUMENT with written=0 (if non-null).
+    /// The output count is min(cap, number of cars); cap=0 may use a null output.
+    /// # Safety
+    /// Same pointer and capacity requirements as [`sim_race_car_status`]; `written` may be null.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_strategy_status(
+        race: *const SimRace,
+        out: *mut SimStrategyCarStatus,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if !written.is_null() {
+            unsafe { ptr::write(written, 0) };
+        }
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            let Some(status) = (unsafe { &*race }).inner.strategy_status() else {
+                set_last_error("strategy is disabled");
+                return SIM_ERR_INVALID_ARGUMENT;
+            };
+            let n = status.len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for (i, car) in status.iter().take(n).enumerate() {
+                unsafe { ptr::write(out.add(i), SimStrategyCarStatus {
+                    size: std::mem::size_of::<SimStrategyCarStatus>() as u32,
+                    version: 1,
+                    car: car.car,
+                    compound_id: car.compound_id,
+                    stint_laps: car.stint_laps,
+                    stops: car.stops,
+                    used_mask: car.used_mask,
+                    pace_mode: car.pace_mode,
+                    first: car.first,
+                    last: car.last,
+                    window_state: car.window_state,
+                    extra_stop_possible: u32::from(car.extra_stop_possible),
+                    tick: car.tick,
+                }) };
+            }
+            if !written.is_null() {
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
+    }
+
+    /// Copy strategy events from the caller's committed prefix length; this is a cursor,
+    /// not a simulation tick. Offset equal to length produces an empty successful result.
+    /// OFF sessions and invalid offsets return SIM_ERR_INVALID_ARGUMENT with written=0.
+    /// Only the suffix portion returned to the caller is copied.
+    /// # Safety
+    /// Same pointer and capacity requirements as [`sim_race_passes`]; `written` may be null.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_strategy_events(
+        race: *const SimRace,
+        offset: u64,
+        out: *mut SimStrategyEvent,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if !written.is_null() {
+            unsafe { ptr::write(written, 0) };
+        }
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            let Some(events) = (unsafe { &*race }).inner.strategy_events() else {
+                set_last_error("strategy is disabled");
+                return SIM_ERR_INVALID_ARGUMENT;
+            };
+            let Some(events) = usize::try_from(offset).ok().and_then(|i| events.get(i..)) else {
+                set_last_error("strategy event offset out of range");
+                return SIM_ERR_INVALID_ARGUMENT;
+            };
+            let n = events.len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            for (i, event) in events.iter().take(n).enumerate() {
+                unsafe { ptr::write(out.add(i), SimStrategyEvent {
+                    size: std::mem::size_of::<SimStrategyEvent>() as u32,
+                    version: 1,
+                    tick: event.tick,
+                    car: event.car,
+                    kind: event.kind,
+                    compound_id: event.compound_id,
+                    stop_count: event.stop_count,
+                    other: event.other,
+                    reserved: 0,
+                }) };
+            }
+            if !written.is_null() {
+                unsafe { ptr::write(written, n as u32) };
             }
             SIM_OK
         })
@@ -3016,6 +3191,7 @@ pub mod ffi {
                 pit_json,
                 setup,
                 Some(roster_seed),
+                false,
                 out,
             )
         }
@@ -3776,7 +3952,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 9);
+        assert_eq!(SIM_FFI_ABI_VERSION, 10);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -4794,6 +4970,71 @@ mod race_tests {
                 sim_persona_lineup(&legacy, 31, pl, pe, 24, &mut n),
                 SIM_ERR_INVALID_ARGUMENT
             );
+        }
+    }
+
+    #[test]
+    fn strategy_ffi_additive_layout_and_buffers() {
+        use std::mem::{offset_of, size_of, MaybeUninit};
+        assert_eq!(size_of::<SimStrategyCarStatus>(), 56);
+        assert_eq!(offset_of!(SimStrategyCarStatus, tick), 48);
+        assert_eq!(size_of::<SimStrategyEvent>(), 40);
+        assert_eq!(offset_of!(SimStrategyEvent, tick), 8);
+        assert_eq!(offset_of!(SimStrategyEvent, reserved), 36);
+        let (t, s, p) = cstrings();
+        let mut v = setup_v2(0, 8, 42);
+        v.field_size = 1;
+        let mut race = ptr::null_mut();
+        let mut row = MaybeUninit::<SimStrategyCarStatus>::uninit();
+        let mut event = MaybeUninit::<SimStrategyEvent>::uninit();
+        let mut written = 99;
+        unsafe {
+            assert_eq!(sim_race_strategy_status(ptr::null(), ptr::null_mut(), 0, &mut written), SIM_ERR_NULL_HANDLE);
+            assert_eq!(written, 0);
+            // Invalid flags fail before reading any of the setup/string pointers.
+            assert_eq!(sim_race_create_from_setup_with_strategy(ptr::null(), ptr::null(), ptr::null(), ptr::null(), 0, 0, 0, 0, 2, &mut race), SIM_ERR_INVALID_ARGUMENT);
+            assert!(race.is_null());
+            assert_eq!(sim_race_create_from_setup_with_strategy(ptr::null(), ptr::null(), ptr::null(), ptr::null(), 0, 0, 0, 1, 1, &mut race), SIM_ERR_INVALID_ARGUMENT);
+            assert!(race.is_null());
+            assert_eq!(sim_race_create_from_setup_with_strategy(ptr::null(), ptr::null(), ptr::null(), ptr::null(), 2, 0, 0, 0, 1, &mut race), SIM_ERR_INVALID_ARGUMENT);
+            assert!(race.is_null());
+            // ABI 9 constructor remains OFF, including with incident logging enabled.
+            assert_eq!(sim_race_create_from_setup_with_options(t.as_ptr(), s.as_ptr(), p.as_ptr(), &v, 0, 0, 1, 0, &mut race), SIM_OK, "{}", last_error());
+            assert_eq!(sim_race_strategy_status(race, row.as_mut_ptr(), 1, &mut written), SIM_ERR_INVALID_ARGUMENT);
+            assert_eq!(written, 0);
+            written = 99;
+            assert_eq!(sim_race_strategy_events(race, 0, event.as_mut_ptr(), 1, &mut written), SIM_ERR_INVALID_ARGUMENT);
+            assert_eq!(written, 0);
+            sim_race_destroy(race);
+            // ABI 10 strategy opt-in is independent of incident capture.
+            assert_eq!(sim_race_create_from_setup_with_strategy(t.as_ptr(), s.as_ptr(), p.as_ptr(), &v, 0, 0, 0, 0, 1, &mut race), SIM_OK, "{}", last_error());
+            assert_eq!(sim_race_strategy_status(race, ptr::null_mut(), 0, &mut written), SIM_OK);
+            assert_eq!(written, 0);
+            assert_eq!(sim_race_strategy_status(race, ptr::null_mut(), 1, &mut written), SIM_ERR_NULL_OUTPUT);
+            assert_eq!(written, 0);
+            assert_eq!(sim_race_strategy_status(race, row.as_mut_ptr(), 1, &mut written), SIM_OK);
+            assert_eq!(written, 1);
+            let status = row.assume_init();
+            assert_eq!(status.size, 56);
+            assert_eq!(status.version, 1);
+            assert_eq!(status.car, 0);
+            assert!(status.extra_stop_possible <= 1);
+            let len = (*race).inner_for_test().strategy_events().unwrap().len() as u64;
+            assert_eq!(sim_race_strategy_events(race, len, ptr::null_mut(), 1, &mut written), SIM_OK);
+            assert_eq!(written, 0);
+            assert_eq!(sim_race_strategy_events(race, len + 1, event.as_mut_ptr(), 1, &mut written), SIM_ERR_INVALID_ARGUMENT);
+            assert_eq!(written, 0);
+            if len > 0 {
+                assert_eq!(sim_race_strategy_events(race, len - 1, ptr::null_mut(), 1, &mut written), SIM_ERR_NULL_OUTPUT);
+                assert_eq!(written, 0);
+                assert_eq!(sim_race_strategy_events(race, len - 1, event.as_mut_ptr(), 1, &mut written), SIM_OK);
+                assert_eq!(written, 1);
+                let record = event.assume_init();
+                assert_eq!(record.size, 40);
+                assert_eq!(record.version, 1);
+                assert_eq!(record.reserved, 0);
+            }
+            sim_race_destroy(race);
         }
     }
 

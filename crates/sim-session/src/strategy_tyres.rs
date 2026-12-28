@@ -10,7 +10,7 @@ pub struct InitialCompound {
     pub source: String,
 }
 
-fn source(id: u32) -> Option<&'static str> {
+pub(crate) fn source(id: u32) -> Option<&'static str> {
     Some(match id {
         1 => include_str!("../../../assets/tyres/gt_slick_medium.tyre.json"),
         2 => include_str!("../../../assets/tyres/gt_rain.tyre.json"),
@@ -23,7 +23,7 @@ fn source(id: u32) -> Option<&'static str> {
         _ => return None,
     })
 }
-fn allowed(class: RaceClass, rain: bool, id: u32) -> bool {
+pub(crate) fn allowed(class: RaceClass, rain: bool, id: u32) -> bool {
     match (class, rain) {
         (RaceClass::Road, _) => id == 3,
         (RaceClass::Gt3 | RaceClass::Formula, true) => id == 2,
@@ -32,7 +32,7 @@ fn allowed(class: RaceClass, rain: bool, id: u32) -> bool {
         _ => false,
     }
 }
-fn rain(race: &Resolved) -> bool {
+pub(crate) fn rain(race: &Resolved) -> bool {
     race.config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets
 }
 impl Resolved {
@@ -47,14 +47,17 @@ impl Resolved {
             TyreCompoundFile::from_json_str(json).map_err(|e| e.to_string())?;
             recipes.push(InitialCompound { id, source: json.to_string() });
         }
+        self.strategy_catalog = Some((1..=8).map(|id| InitialCompound { id, source: source(id).expect("bundled catalog").to_string() }).collect());
         self.config.strategy_v2 = true;
+        for p in &mut self.parts { p.config.strategy_v2 = true; }
         self.initial_compounds = Some(recipes);
         Ok(())
     }
     pub(crate) fn check_initial_compounds(&self) -> Result<(), String> {
-        match (self.config.strategy_v2, &self.initial_compounds) {
-            (false, None) => Ok(()),
-            (true, Some(recipes)) if recipes.len() == self.field.len() => {
+        match (self.config.strategy_v2, &self.initial_compounds, &self.strategy_catalog) {
+            (false, None, None) => Ok(()),
+            (true, Some(recipes), Some(catalog)) if recipes.len() == self.field.len() && catalog.len()==8 => {
+                if catalog.iter().enumerate().any(|(i,p)| p.id!=(i+1) as u32 || source(p.id)!=Some(p.source.as_str())){return Err("stale replacement catalog".into());}
                 for (slot, recipe) in self.field.iter().zip(recipes) {
                     if !allowed(slot.class, rain(self), recipe.id) || source(recipe.id) != Some(recipe.source.as_str()) {
                         return Err("invalid or stale compound recipe".into());

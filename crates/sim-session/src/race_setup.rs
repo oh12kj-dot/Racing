@@ -104,6 +104,8 @@ pub struct RaceSetup {
     pub conditions: RaceConditions,
     /// The race belongs to a series.
     pub series: bool,
+    /// Opt in to the tyre and fuel strategy rules.
+    pub strategy_v2: bool,
 }
 
 impl Default for RaceSetup {
@@ -120,6 +122,7 @@ impl Default for RaceSetup {
             pit: PitChoice::Auto,
             conditions: RaceConditions::default(),
             series: false,
+            strategy_v2: false,
         }
     }
 }
@@ -210,6 +213,8 @@ pub struct Resolved {
     pub stop_lap: Option<u32>,
     /// Explicit initial tyres, only on the strategy_v2 path.
     pub initial_compounds: Option<Vec<crate::strategy_tyres::InitialCompound>>,
+    /// Exact bundled replacement catalog, included in ON snapshot identity.
+    pub strategy_catalog: Option<Vec<crate::strategy_tyres::InitialCompound>>,
 }
 
 /// The tyre and fuel scale of a race (contract, chapter 4b), per car.
@@ -609,10 +614,11 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
         PitChoice::Auto => default_pit(setup.laps),
         chosen => chosen,
     };
-    if setup.class == RaceClass::Mixed {
-        return crate::mixed::resolve_mixed(setup, pit, seed, scaled);
-    }
-    resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)
+    let mut resolved = if setup.class == RaceClass::Mixed {
+        crate::mixed::resolve_mixed(setup, pit, seed, scaled)?
+    } else { resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)? };
+    if setup.strategy_v2 { crate::team_strategy_v2::select_initial(&mut resolved, seed).map_err(|_| Reason::OutOfRange)?; }
+    Ok(resolved)
 }
 
 /// The race of one class: `setup.laps` laps of its own in a race of `race_laps`, with the pit rule
@@ -673,6 +679,7 @@ pub(crate) fn resolve_class(
         skill: None,
         stop_lap: None,
         initial_compounds: None,
+        strategy_catalog: None,
     };
     plan_tyres_and_fuel(
         &mut race,

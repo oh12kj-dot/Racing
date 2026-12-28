@@ -109,6 +109,7 @@ impl World {
             sim_tick,
             step_pool: _,
             contact_capture,
+            pending_compound_fits,
         } = self;
         Self {
             blue_flags: blue_flags.clone(),
@@ -134,6 +135,7 @@ impl World {
             last_aero_wakes: last_aero_wakes.clone(),
             last_vehicle_contact: last_vehicle_contact.clone(),
             contact_capture: contact_capture.clone(),
+            pending_compound_fits: pending_compound_fits.clone(),
             #[cfg(feature = "test-hooks")]
             battle_contact_samples: battle_contact_samples.clone(),
             contact_consequence: contact_consequence.clone(),
