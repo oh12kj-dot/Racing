@@ -12,6 +12,7 @@
 namespace
 {
 	const TCHAR* const ClassKeys[] = {TEXT("gt3"), TEXT("formula"), TEXT("road"), TEXT("mixed")};
+	const TCHAR* const MixKeys[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road")};
 	const TCHAR* const LineUpKeys[] = {TEXT("auto"), TEXT("auto_three"), TEXT("counts")};
 	const TCHAR* const OrderKeys[] = {TEXT("usual"), TEXT("shuffled")};
 	const TCHAR* const PitKeys[] = {TEXT("auto"), TEXT("none"), TEXT("optional"), TEXT("mandatory")};
@@ -107,21 +108,37 @@ TConstArrayView<FRaceSetup::FTime> FRaceSetup::Times()
 	return Table;
 }
 
-uint8* FRaceSetup::Counts()
+bool FRaceSetup::Has(ERaceClass Of) const
 {
-	return Class == GT3 ? GT3Counts : Class == Road ? RoadCounts : nullptr;
+	switch (Of)
+	{
+	case ERaceClass::GT3: return Class == GT3 || (Class == Mixed && Mix != FormulaRoad);
+	case ERaceClass::Formula: return Class == Formula || (Class == Mixed && Mix != GT3Road);
+	default: return Class == Road || (Class == Mixed && Mix != FormulaGT3);
+	}
+}
+
+ERaceClass FRaceSetup::FirstClass() const
+{
+	return Has(ERaceClass::Formula) ? ERaceClass::Formula : Has(ERaceClass::GT3) ? ERaceClass::GT3 : ERaceClass::Road;
+}
+
+const TCHAR* FRaceSetup::ModelName(int32 Model) const
+{
+	return Model < GT3Rows() ? GT3Roster::DisplayNames[Model] : RoadSportRoster::DisplayNames[Model - GT3Rows()];
 }
 
 int32 FRaceSetup::CountedCars() const
 {
 	int32 Sum = 0;
-	for (int32 I = 0; I < NumModels(); ++I) { Sum += Counts()[I]; }
+	for (int32 I = 0; I < NumModels(); ++I) { Sum += Count(I); }
 	return Sum;
 }
 
 void FRaceSetup::FitToClass()
 {
 	if (LineUp == AutoThree && Class != GT3) { LineUp = Auto; }
+	if (Class == Mixed) { Cars = FMath::Max(Cars, 2u); }
 	if (Class != Formula) { return; }
 	LineUp = Auto;
 	Order = 0;
@@ -129,8 +146,9 @@ void FRaceSetup::FitToClass()
 
 bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 {
-	return Class == O.Class && Cars == O.Cars && LineUp == O.LineUp && Order == O.Order
-		&& (LineUp != ByModel || !Counts() || FMemory::Memcmp(Counts(), O.Counts(), NumModels()) == 0);
+	if (Class != O.Class || (Class == Mixed && Mix != O.Mix) || Cars != O.Cars || LineUp != O.LineUp || Order != O.Order) { return false; }
+	for (int32 I = 0; LineUp == ByModel && I < NumModels(); ++I) { if (Count(I) != O.Count(I)) { return false; } }
+	return true;
 }
 
 bool FRaceSetup::operator==(const FRaceSetup& O) const
@@ -143,6 +161,7 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 {
 	const TSharedRef<FJsonObject> Json = Source ? MakeShared<FJsonObject>(*Source) : MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("class"), ClassKeys[Class]);
+	if (Class == Mixed) { Json->SetStringField(TEXT("mix"), MixKeys[Mix]); }
 	Json->SetNumberField(TEXT("field_size"), Cars);
 	Json->SetStringField(TEXT("lineup"), LineUpKeys[LineUp]);
 	const TSharedRef<FJsonObject> Models = MakeShared<FJsonObject>();
@@ -170,7 +189,8 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 	Out = FRaceSetup();
 	if (!Json) { return false; }
 	Out.Source = Json;
-	bool bOk = ReadWord(*Json, TEXT("class"), ClassKeys, Out.Class) && ReadNumber(*Json, TEXT("field_size"), 1, MostCars, Out.Cars)
+	bool bOk = ReadWord(*Json, TEXT("class"), ClassKeys, Out.Class) && ReadWord(*Json, TEXT("mix"), MixKeys, Out.Mix)
+		&& ReadNumber(*Json, TEXT("field_size"), 1, MostCars, Out.Cars)
 		&& ReadWord(*Json, TEXT("lineup"), LineUpKeys, Out.LineUp) && ReadCounts(*Json, Out)
 		&& ReadWord(*Json, TEXT("grid"), OrderKeys, Out.Order) && ReadNumber(*Json, TEXT("laps"), FewestLaps, MostLaps, Out.Laps)
 		&& ReadWord(*Json, TEXT("pit"), PitKeys, Out.Pit) && ReadFlag(*Json, TEXT("contact_damage"), Out.Damage)
@@ -192,6 +212,7 @@ SimRaceSetupV2 RaceSetupRules::Native(const FRaceSetup& Setup, uint64 Seed, SimR
 	SimRaceSetupV2 Out{};
 	Out.size = sizeof(Out);
 	Out.klass = Setup.Class;
+	Out.mix = Setup.Mix;
 	Out.field_size = Setup.Cars;
 	Out.lineup = Setup.LineUp;
 	Out.grid = Setup.Order;
@@ -231,26 +252,38 @@ bool RaceSetupRules::Facts(const FRaceSetup& Setup, SimRaceSetupFacts& Out)
 	return sim_race_setup_facts(&Race, &Out) == SIM_OK;
 }
 
-TArray<int32> RaceSetupRules::Grid(const FRaceSetup& Setup, uint64 Seed)
+TArray<RaceSetupRules::FCar> RaceSetupRules::Grid(const FRaceSetup& Setup, uint64 Seed)
 {
 	SimRaceConditions Conditions;
 	const SimRaceSetupV2 Race = Native(Setup, Seed, Conditions);
 	SimFieldSlot Slots[SimMaxCars];
 	uint32 Written = 0;
-	TArray<int32> Out;
+	TArray<FCar> Out;
 	if (sim_race_setup_field(&Race, Slots, SimMaxCars, &Written) != SIM_OK || Written > static_cast<uint32>(SimMaxCars)) { return Out; }
-	for (uint32 I = 0; I < Written; ++I) { Out.Add(static_cast<int32>(Slots[I].model)); }
+	for (uint32 I = 0; I < Written; ++I) { Out.Add({static_cast<ERaceClass>(Slots[I].klass), static_cast<int32>(Slots[I].model)}); }
 	return Out;
 }
 
 void RaceSetupRules::FillCounts(FRaceSetup& Setup)
 {
-	uint8* const Counts = Setup.Counts();
-	if (!Counts || Setup.CountedCars() > 0) { return; }
+	if (Setup.CountedCars() > 0) { return; }
 	FRaceSetup Usual = Setup;
 	Usual.LineUp = FRaceSetup::Auto;
 	Usual.Order = 0;
-	for (const int32 Model : Grid(Usual, 1)) { if (Model >= 0 && Model < Setup.NumModels()) { ++Counts[Model]; } }
+	for (const FCar& Car : Grid(Usual, 1))
+	{
+		const int32 Model = Setup.ModelIndex(Car.Class, Car.Model);
+		if (Model >= 0 && Model < Setup.NumModels()) { ++Setup.Count(Model); }
+	}
+}
+
+void RaceSetupRules::Fit(FRaceSetup& Setup, const FRaceSetup& Before)
+{
+	Setup.FitToClass();
+	if (Setup.LineUp != FRaceSetup::ByModel) { return; }
+	const bool bOthers = Setup.Class != Before.Class || (Setup.Class == FRaceSetup::Mixed && Setup.Mix != Before.Mix);
+	if (bOthers && Reason(Setup) == CountsDoNotAddUp) { for (int32 I = 0; I < Setup.NumModels(); ++I) { Setup.Count(I) = 0; } }
+	FillCounts(Setup);
 }
 
 FString RaceSetupRules::CarsTitle(uint32 Cars)
@@ -262,6 +295,8 @@ FString RaceSetupRules::PitTitle(const FRaceSetup& Setup)
 {
 	SimRaceSetupFacts F;
 	if (!Facts(Setup, F) || F.pit == FRaceSetup::NoStops) { return TEXT("NO PIT STOPS"); }
+	// The window follows from the laps a class drives: two classes, two windows.
+	if (Setup.Class == FRaceSetup::Mixed) { return F.pit == FRaceSetup::MandatoryStop ? TEXT("MANDATORY STOP   /   EACH CLASS IN ITS OWN WINDOW") : TEXT("OPTIONAL STOP"); }
 	return FString::Printf(TEXT("%s   /   LAPS %u–%u"), F.pit == FRaceSetup::MandatoryStop ? TEXT("MANDATORY STOP") : TEXT("OPTIONAL STOP"), F.window_first, F.window_last);
 }
 
@@ -270,14 +305,16 @@ FString RaceSetupRules::PitWords(const FRaceSetup& Setup)
 	SimRaceSetupFacts F;
 	if (!Facts(Setup, F)) { return FString(); }
 	if (F.pit == FRaceSetup::NoStops) { return Setup.Laps <= 5 ? TEXT("Sprint  /  no pit stops") : TEXT("No pit stops"); }
+	if (Setup.Class == FRaceSetup::Mixed) { return F.pit == FRaceSetup::MandatoryStop ? TEXT("One required stop  /  each class in its own window") : TEXT("Optional stop"); }
 	return FString::Printf(TEXT("%s  /  laps %u-%u"), F.pit == FRaceSetup::MandatoryStop ? TEXT("One required stop") : TEXT("Optional stop"),
 		F.window_first, F.window_last);
 }
 
 FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 {
-	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("FORMULA AX-26"), TEXT("ROAD SPORT"), TEXT("MIXED CLASSES")};
-	FString Out = Classes[Setup.Class];
+	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("FORMULA AX-26"), TEXT("ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("FORMULA AX-26 + GT3"), TEXT("FORMULA AX-26 + ROAD SPORT")};
+	FString Out = Setup.Class == FRaceSetup::Mixed ? Pairs[Setup.Mix] : Classes[Setup.Class];
 	const auto Add = [&Out](const FString& Text) { Out += TEXT("  /  ") + Text; };
 	if (Setup.Cars != FRaceSetup::MostCars) { Add(CarsTitle(Setup.Cars)); }
 	if (Setup.LineUp == FRaceSetup::AutoThree) { Add(TEXT("THREE MODELS")); }

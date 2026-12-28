@@ -200,7 +200,7 @@ void FCourseSmoke::Events(const FSimRecording& Rec,int64 F,TArray<FEvent>& Out) 
             if(!Surface) continue; // in the air, or hardly loaded
             const float Load=((Code>>3)&63)/63.f*5200.f,Slip=(Code>>9)*.45f/127.f;
             const FVector Hub=SimCoords::ToUeLocation(K.Wheel[C*4+W].position);
-            const double Radius=TyreRadiusCm(Class,W);
+            const double Radius=TyreRadiusCm(RaceLineup::ClassOf(C,Class),W);
             FVector Foot=Hub-FVector(0,0,Radius)+Right*((W&1) ? 10. : -10.);
             EKind Kind=KindCount;
             float Level=0.f;
@@ -289,10 +289,6 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
     constexpr int32 MaxCars=10,MaxSpray=512,MaxWake=256;
     constexpr int32 WakeStep=9; // frames between mist sheets: large and overlapping, so their number is what costs
     constexpr double Reach=20000.;
-    // Height of the column at speed (cm) and its strength: open wide tyres and the upwash of a Formula car
-    // throw the most; treaded tyres under full arches the least.
-    const double Tall=Class==ECourseCar::Formula ? 215. : Class==ECourseCar::Road ? 85. : 165.;
-    const float Strong=Class==ECourseCar::Formula ? 1.1f : Class==ECourseCar::Road ? .62f : 1.f;
     const FSimFrame& Now=Rec.Get(Frame);
     struct FNear { int32 Car; double D; };
     TArray<FNear,TInlineAllocator<SimMaxCars>> Cars;
@@ -309,6 +305,11 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
     for(const FNear& Near:Cars)
     {
         const int32 C=Near.Car;
+        const ECourseCar Kind=RaceLineup::ClassOf(C,Class);
+        // Height of the column at speed (cm) and its strength: open wide tyres and the upwash of a Formula car
+        // throw the most; treaded tyres under full arches the least.
+        const double Tall=Kind==ECourseCar::Formula ? 215. : Kind==ECourseCar::Road ? 85. : 165.;
+        const float Strong=Kind==ECourseCar::Formula ? 1.1f : Kind==ECourseCar::Road ? .62f : 1.f;
         const float Fade=float(1.-FMath::SmoothStep(Edge*.80,Edge,Near.D));
         if(Fade<=.01f) continue;
         for(int64 F=Frame;F>=2 && Frame-F<int64(2.4*SimFrameHz);--F)
@@ -342,7 +343,7 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
                 const double H=Tall*(bRear ? 1. : .38)*(.35+.65*Power)*(.30+.95*Unit(Key+1));
                 const double R=(18.+(bRear ? .46 : .20)*Tall*(.4+.6*Power)*(1.-FMath::Exp(-Age/.16)))*(.75+.5*Unit(Key));
                 constexpr double Drag=.16;
-                FVector At=SimCoords::ToUeLocation(K.Wheel[C*4+W].position)-FVector(0,0,TyreRadiusCm(Class,W))-Along*30.;
+                FVector At=SimCoords::ToUeLocation(K.Wheel[C*4+W].position)-FVector(0,0,TyreRadiusCm(Kind,W))-Along*30.;
                 At+=Vel*(.40*(.75+.5*Unit(Key+2))*Drag*(1.-FMath::Exp(-Age/Drag)));
                 At+=Side*((Unit(Key+3)-.5)*(20.+R*.9)+((W&1) ? 1. : -1.)*(bRear ? 5. : 26.)*FMath::Min(1.,Age*8.));
                 At+=Wind*(Age*.5);
@@ -359,7 +360,7 @@ void FCourseSmoke::Water(const FSimRecording& Rec,int64 Frame,const FVector& Eye
             if(!bWake || !OnRoad || Speed<16. || NumWake>=MaxWake) continue;
             const uint32 Key=Mix(uint32(F)*0x9e3779b1u+uint32(C)*0xc2b2ae35u+0x771du);
             const double L=Age/2.4,Lift=FMath::Clamp((Speed-16.)/45.,0.,1.);
-            const double R=(140.+220.*(1.-FMath::Exp(-L/.45)))*(.8+.4*Unit(Key))*(Class==ECourseCar::Road ? .8 : 1.);
+            const double R=(140.+220.*(1.-FMath::Exp(-L/.45)))*(.8+.4*Unit(Key))*(Kind==ECourseCar::Road ? .8 : 1.);
             FVector At=Body-Along*(200.+120.*Unit(Key+1))+Vel*(.12*(1.-FMath::Exp(-Age/.6)))+Side*((Unit(Key+2)-.5)*170.)+Wind*Age;
             At.Z=Body.Z-20.+Tall*(.30+.45*(1.-FMath::Exp(-Age/.7)))*(.75+.5*Unit(Key+3));
             const double Far=FVector::Dist(At,Eye);

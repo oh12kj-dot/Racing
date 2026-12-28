@@ -67,7 +67,7 @@ void FRaceAudio::DispatchQuiet(int64 Frame,const FSimFrame& B,int32 Lead,int32 S
     {
         int32 Front=OnAir.Car, Back=OnAir.Car2;
         if(B.Status[Front].position>B.Status[Back].position) Swap(Front,Back);
-        const double G=B.Status[Back].position==B.Status[Front].position+1 ? GapFact(Front,Back,B.SimTick) : -1.;
+        const double G=B.Status[Back].position==B.Status[Front].position+1 && SameClass(Front,Back) ? GapFact(Front,Back,B.SimTick) : -1.;
         if(G>0. && G<1. && AskBattleCount<3 && Frame-LastAskBattleAt>=90*SimFrameHz &&
             Say(ECall::CastAskBattle,Back,INDEX_NONE,G,Front)) { ++AskBattleCount; LastAskBattleAt=Frame; return; }
         const int32 Slot=CastGapSlot(G);
@@ -171,7 +171,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
     {
         int32 Front=OnAir.Car, Back=OnAir.Car2;
         if(B.Status[Front].position>B.Status[Back].position) Swap(Front,Back);
-        if(B.Status[Back].position==B.Status[Front].position+1)
+        if(B.Status[Back].position==B.Status[Front].position+1 && SameClass(Front,Back))
         {
             const double G=GapFact(Front,Back,B.SimTick);
             double Then=-1.;
@@ -336,7 +336,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     {
         Front=OnAir.Car; Back=OnAir.Car2;
         if(B.Status[Front].position>B.Status[Back].position) Swap(Front,Back);
-        if(B.Status[Back].position==B.Status[Front].position+1)
+        if(B.Status[Back].position==B.Status[Front].position+1 && SameClass(Front,Back))
         {
             G=GapFact(Front,Back,B.SimTick);
             const FLineCross& Older=LineCross[Back][1];
@@ -900,7 +900,7 @@ bool FRaceAudio::DispatchBio(int64 Frame,const FSimFrame& B,uint32 RaceLaps)
     {
         int32 Front=Car, Back=Other;
         if(B.Status[Front].position>B.Status[Back].position) Swap(Front,Back);
-        if(B.Status[Back].position==B.Status[Front].position+1)
+        if(B.Status[Back].position==B.Status[Front].position+1 && SameClass(Front,Back))
         {
             const double G=GapFact(Front,Back,B.SimTick);
             if(G>=0. && G<1.) return false;

@@ -32,7 +32,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
         for(int32 C=0;C<Cars;++C)
         {
             // A box without a car keeps its lift: any family's measures will do.
-            const int32 Id=C<RaceLineup::Num() ? RoadSportRoster::FamilyBySlot(C) : 0;
+            const int32 Id=C<RaceLineup::Num() && Serves(C) ? RoadSportRoster::FamilyBySlot(C) : 0;
             if(!RoadSportRoster::IsFamily(Id)) return false;
             RoadDimensions[C]=Family[Id];
         }
@@ -59,7 +59,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
     BoxCount=int32(Count);
     Geometry=&Track;
     FActorSpawnParameters Params;
-    Params.Name=TEXT("AoyamaAnimatedPitCrew");
+    if(bPeople) Params.Name=TEXT("AoyamaAnimatedPitCrew");
     Owner=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);
     if(auto* Actor=Owner.Get())
     {
@@ -72,6 +72,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
             {
                 for(int32 Bay=0;Bay<BoxCount;++Bay)
                 {
+                    if(!Serves(Bay)) continue;
                     auto& Signal=FormulaSignals[Bay];
                     const double S=BoxFirst+Bay*BoxSpacing+3.20;
                     const FVector Centre=Track.ToUe(S,BoxT);
@@ -94,6 +95,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
             if(bRoadSport)
                 for(int32 Bay=0;Bay<BoxCount;++Bay)
                 {
+                    if(!Serves(Bay)) continue;
                     for(int32 Side=0;Side<2;++Side)
                     {
                         RoadLifts[Bay].Rails[Side]=BuildProp(Actor,Mat,18);
@@ -108,6 +110,7 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
                     const FVector Origin=Center-Fwd*((RoadDimensions[Bay].FrontFraction-.5)*RoadDimensions[Bay].Wheelbase);
                     SetRoadLift(Bay,Origin,Fwd,Left,0.,0.);
                 }
+            if(!bPeople) return true;
             const auto Person=[&](double S,double T,double Offset,int32 Team,double Phase)
             {
                 const FVector C=Track.ToUe(S,T,0.);
@@ -157,6 +160,7 @@ void FPitCrewPlayback::Scan(const FSimRecording& Recording,int64 Through)
         const auto& F=Recording.Get(++Scanned);
         for(int32 Car=0;Car<FMath::Min(int32(F.CarCount),Cars);++Car)
         {
+            if(!Serves(Car)) continue;
             const int32 Bay=ParkedBay(F,Car);
             auto& V=Stops[Car];
             if(V.Num() && V.Last().End==MAX_int64)
@@ -204,6 +208,7 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
 
 bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) const
 {
+    if(Partner && !bProbe && !Serves(Car)) return Partner->Camera(Car,At,Look,false);
     if(bProbe && ProbeCar!=INDEX_NONE)
     {
         if(!bFixedProbe && bWideCamera[ProbeCar])
@@ -292,6 +297,8 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
 
 void FPitCrewPlayback::Stop()
 {
+    if(Partner) Partner->Stop();
+    Partner.Reset();
     if(auto* A=Owner.Get()) A->Destroy();
     Owner.Reset();
     for(auto& Signal:FormulaSignals) Signal=FFormulaSignal{};

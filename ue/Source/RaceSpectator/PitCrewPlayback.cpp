@@ -157,8 +157,8 @@ void FPitCrewPlayback::SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVec
 
 void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
-    auto* Actor=Owner.Get();
-    if(!Actor) return;
+    if(Partner) Partner->Apply(Recording,Frame,Next,Alpha);
+    auto* Actor=Owner.Get(); if(!Actor) return;
     Scan(Recording,Frame+FMath::CeilToInt64(CrewLead*SimFrameHz));
     const FSimFrame& A=Recording.Get(Frame);
     const FSimFrame& B=Recording.Get(Next);
@@ -180,7 +180,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
     {
         const auto& T=A.Status[Car];
-        if(T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
+        if(!Serves(Car) || T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
         const int32 Actual=ParkedBay(A,Car);
         StageByCar[Car]=1.;
         const auto& Timeline=Stops[Car];
@@ -448,7 +448,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const auto& V=Sample.Status[Other];
                 if(V.run_state!=SIM_RUN_WITHDRAWN)
                     Adjacent.Add(ChassisHull(Sample,Sample,Other,0.,Geometry->ToUe(V.s,V.t),Left,0.,false,
-                        bRoadSport ? &RoadDimensions[Other] : nullptr));
+                        bRoadSport && Serves(Other) ? &RoadDimensions[Other] : nullptr));
             };
             AddShell(A);
             AddShell(B);

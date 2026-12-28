@@ -31,6 +31,7 @@ public:
 	void ToggleHelp();
 	void ToggleBoard();
 	void ToggleTower();
+	void NextClass();
 	void TickControlsAutoHide();
 	bool ControlsShown() const;
 	void NoteHudActivity();
