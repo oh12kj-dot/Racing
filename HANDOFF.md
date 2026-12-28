@@ -1,3 +1,7 @@
+## 接触とペナルティ 実機重点確認（2026-12-28 23:34〜23:54）
+
+snapshot strict ON復元 d9ef273c（独立重点gate済）を専用枝0de68d15へ統合、ASCII専用worktreeでShipping package6分45秒成功。正規RaceSetupのGT3 seed42 5周を205.30秒で実機完走、実画像でINV/rewind/結果Pending→正式結果、#4 +5秒で順位P2→P3/シリーズ点保存を確認。3530全音声素材同梱・通常英語実況/日英字幕/録音/実裁定facts29・checker合格。ただし専用裁定・正式勝者発話はSaid0、短場面では実声未確認。UEがAndroidFileServer SecurityToken1行自動生成しpackage provenanceは-dirty（Shipping非該当）：検証限定、製品配布不可。性能中央値/HUD p95、現OFF全7実走等は未確認。詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。master/desktop・既定OFF未変更。
+
 ## 接触とペナルティ 第6段 重点最終確認（2026-12-28 23:12 KJ承認）
 
 専用枝で公式 product digest ON7/7完全一致（429.86秒、全tick到達・未決定0）、全件ログ保持。過去OFF7/3クラスshort ON/OFFと既存CSV/fixturesを再利用。最新OFF全7、原契約全seed・性能中央値/HUD p95・UE実機、Chatterbox新声・完全bank配布は未確認。snapshot ON復元は別担当、現行fail-closed。成果 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。製品既定OFF、desktop未反映。最終承認まで有効化・配布しない。
