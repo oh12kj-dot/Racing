@@ -507,7 +507,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、CLAUDE.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
