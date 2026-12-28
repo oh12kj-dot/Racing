@@ -8,6 +8,9 @@
 //!   zero-order hold）。`Driver::update` を物理 tick ごとに呼ぶと実時間あたりの
 //!   操舵レートが 4 倍になり T-AI-02 の構造的保証が壊れる（TASK-2-3 契約 Part B）。
 
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint;
+
 use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
@@ -31,6 +34,23 @@ use sim_vehicle::{
     CombinedSlip, ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError,
     PHYSICS_DT,
 };
+
+// The five large construction-only values are wrapped only in proof builds.
+// Their concrete structures contain owned scalars/Vecs and immutable shared
+// data, with no interior mutable or externally mutable storage.
+#[cfg(feature = "snapshot-tools")]
+type ProofConstruction<T> = sim_snapshot::FrozenValue<T>;
+#[cfg(not(feature = "snapshot-tools"))]
+type ProofConstruction<T> = T;
+
+#[cfg(feature = "snapshot-tools")]
+fn proof_construction<T>(value: T) -> ProofConstruction<T> {
+    sim_snapshot::FrozenValue::new(value)
+}
+#[cfg(not(feature = "snapshot-tools"))]
+fn proof_construction<T>(value: T) -> ProofConstruction<T> {
+    value
+}
 
 // Forecast and steering use nominal asphalt grip. Do not pass these params to the solver.
 fn forecast_params(
@@ -82,6 +102,7 @@ pub struct VehicleId(pub usize);
 
 /// One spec's pit line (Phase 6B, `docs/phase-6b-pits.md` section 3): equal to its racing line
 /// outside the road, and the profiles carry the lane limiter.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 struct PitLine {
     corridor: Corridor,
     trajectory: Trajectory,
@@ -93,6 +114,7 @@ struct PitLine {
 ///
 /// Driver AI はここに入れない（`VehicleEntry` は物理の記録であって AI ではない。
 /// また `&self.vehicles` を読みつつ `&mut driver` を取るために借用を分ける必要がある）。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct VehicleEntry {
     /// 車両本体。状態を変えるのは [`Vehicle::step`] だけ。
     pub vehicle: Vehicle,
@@ -239,7 +261,7 @@ struct ContactCapture {
 /// （Driver の乱数系列は呼び出し側が作って [`World::spawn_with_driver`] へ渡す）。
 pub struct World {
     blue_flags: Vec<Option<BlueFlagSignal>>,
-    track: Track,
+    track: ProofConstruction<Track>,
     surface_condition: SurfaceCondition,
     venue_walls: Option<crate::venue_wall::VenueWalls>,
     divider_recovery: bool,
@@ -249,10 +271,10 @@ pub struct World {
     /// 長さは常に `vehicles.len()` と一致する。
     drivers: Vec<Option<Driver>>,
     /// 起動時に 1 回だけ生成して取り付ける走行計画。
-    racing_line: Option<RacingLine>,
+    racing_line: ProofConstruction<Option<RacingLine>>,
     /// 車種別の走行計画 cache（`VehicleParams::name` をキーとする。ADR-0010）。既定は空で、
     /// 空の間は全車が `racing_line` を使う（単一 spec の World は従来とビット同一）。
-    spec_lines: Vec<(String, RacingLine)>,
+    spec_lines: ProofConstruction<Vec<(String, RacingLine)>>,
     /// `vehicles` と並行。`Some(k)` ならその車の Driver は `spec_lines[k]` を使う。
     car_line: Vec<Option<usize>>,
     /// Driver フェーズが書き、物理フェーズが読む入力バッファ。毎 tick 再確保しない。
@@ -376,11 +398,11 @@ pub struct World {
     car_compound: Vec<u32>,
     /// Per-spec `ProfileFamily` cache (keyed by `VehicleParams::name`, like `spec_lines`).
     /// Built lazily at spawn, only when consumables are on.
-    families: Vec<(String, ProfileFamily)>,
+    families: ProofConstruction<Vec<(String, ProfileFamily)>>,
     /// `vehicles`-parallel. `Some(k)` is `families[k]` for that car's Driver.
     car_family: Vec<Option<usize>>,
     /// Per-spec pit lines (keyed by `VehicleParams::name`). Empty without a pit lane.
-    pit_lines: Vec<(String, PitLine)>,
+    pit_lines: ProofConstruction<Vec<(String, PitLine)>>,
     /// `vehicles`-parallel. `Some(k)` is `pit_lines[k]` for that car.
     car_pit_line: Vec<Option<usize>>,
     /// `vehicles`-parallel. The current pit call.
@@ -498,12 +520,12 @@ impl World {
     pub fn with_surface_condition(track: Track, surface_condition: SurfaceCondition) -> Self {
         World {
             blue_flags: Vec::new(),
-            track,
+            track: proof_construction(track),
             surface_condition,
             vehicles: Vec::new(),
             drivers: Vec::new(),
-            racing_line: None,
-            spec_lines: Vec::new(),
+            racing_line: proof_construction(None),
+            spec_lines: proof_construction(Vec::new()),
             car_line: Vec::new(),
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
@@ -559,9 +581,9 @@ impl World {
             consumables: None,
             dash_held: Vec::new(),
             car_compound: Vec::new(),
-            families: Vec::new(),
+            families: proof_construction(Vec::new()),
             car_family: Vec::new(),
-            pit_lines: Vec::new(),
+            pit_lines: proof_construction(Vec::new()),
             car_pit_line: Vec::new(),
             pit_calls: Vec::new(),
             withdrawn: Vec::new(),
@@ -621,7 +643,7 @@ impl World {
     ///
     /// 2 回目以降の呼び出しは前の計画を置き換える（スポーン済みの車がいなければ安全）。
     pub fn attach_racing_line(&mut self, line: RacingLine) {
-        self.racing_line = Some(line);
+        self.racing_line = proof_construction(Some(line));
     }
 
     /// 取り付け済みの走行計画（読み出し）。
@@ -2866,5 +2888,33 @@ mod observer_tests {
             assert_ne!(previous_output, next_output, "fixture must move");
             previous_output = next_output;
         }
+        #[cfg(feature = "snapshot-tools")]
+        {
+            use sim_snapshot::{Decoder, Encoder, OwnerCodec};
+            let mut checkpoint = Vec::new();
+            WorldCheckpointCodec::write(&world, &mut Encoder::new(&mut checkpoint)).unwrap();
+            let mut decoder = Decoder::new(&checkpoint);
+            let mut restored = WorldCheckpointCodec::read(&mut decoder).unwrap();
+            decoder.finish().unwrap();
+            let mut bytes = Vec::new();
+            WorldCheckpointCodec::write(&restored, &mut Encoder::new(&mut bytes)).unwrap();
+            assert_eq!(bytes, checkpoint);
+            let wake = restored
+                .last_aero_wakes
+                .iter_mut()
+                .find(|wake| **wake != sim_vehicle::AeroWake::NEUTRAL)
+                .expect("fixture must generate at least one non-neutral wake");
+            *wake = sim_vehicle::AeroWake::NEUTRAL;
+            bytes.clear();
+            WorldCheckpointCodec::write(&restored, &mut Encoder::new(&mut bytes)).unwrap();
+            assert!(bytes != checkpoint, "wake reset escaped the fingerprint");
+        }
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::{WorldCheckpointCodec, WorldProofCodec};

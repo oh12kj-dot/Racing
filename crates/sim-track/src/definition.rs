@@ -112,3 +112,6 @@ impl fmt::Display for TrackError {
 }
 
 impl std::error::Error for TrackError {}
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

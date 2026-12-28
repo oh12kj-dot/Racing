@@ -182,6 +182,15 @@ fn the_driver_does_not_read_the_true_consumable_state() {
             0,
             "{name} reads `friction_limit`"
         );
+        // The snapshot-only owner schema serializes this already-perceived confidence
+        // sample. It is not an additional truth reader or grip-estimation input.
+        if name == "perception/checkpoint_schema.rs" {
+            assert_eq!(
+                count(&code, "7 => grip_usage_max"),
+                1,
+                "checkpoint may encode only the named PerceivedSelf field"
+            );
+        }
         let n = count(&code, "grip_usage");
         if n > 0 {
             grip_usage_hits.push((name, n));
@@ -195,7 +204,11 @@ fn the_driver_does_not_read_the_true_consumable_state() {
     let names: Vec<&str> = grip_usage_hits.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["driver.rs", "perception.rs"],
+        [
+            "driver.rs",
+            "perception.rs",
+            "perception/checkpoint_schema.rs"
+        ],
         "unexpected `grip_usage` users: {grip_usage_hits:?}"
     );
     let driver_hits = grip_usage_hits[0].1;
@@ -203,6 +216,10 @@ fn the_driver_does_not_read_the_true_consumable_state() {
     assert_eq!(
         grip_usage_hits[1].1, 2,
         "perception.rs grip_usage sites changed"
+    );
+    assert_eq!(
+        grip_usage_hits[2].1, 1,
+        "perception checkpoint grip_usage sites changed"
     );
 }
 

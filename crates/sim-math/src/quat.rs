@@ -232,3 +232,6 @@ impl Mul<Vec3> for Quat {
         self.rotate_vec3(rhs)
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

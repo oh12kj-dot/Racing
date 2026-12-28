@@ -232,3 +232,6 @@ mod tests {
         assert_eq!(run(9.0, true, |b| vec![car(1, 1.0 + b, 9.0, 0.0)]).0, 0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

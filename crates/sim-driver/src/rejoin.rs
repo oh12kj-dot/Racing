@@ -2131,3 +2131,6 @@ mod tests {
         assert_eq!(crawls_at_latch, Some(1));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

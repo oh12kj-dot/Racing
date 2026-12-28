@@ -68,3 +68,7 @@ pub use sim_track::{LapCrossing, LineCounter, PitLaneDef, Track, TrackCoord, Tra
 pub use sim_vehicle::{
     ContactWrench, ControlInput, GroundHit, GroundProbe, Vehicle, VehicleParams, PHYSICS_DT,
 };
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use world::{WorldCheckpointCodec, WorldProofCodec};

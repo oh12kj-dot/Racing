@@ -41,6 +41,7 @@ struct Pair {
 
 /// The state of every pair.
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct PassWatch {
     pairs: Vec<Pair>,
     /// Race distance of every car at the last look [m].
@@ -158,3 +159,6 @@ mod tests {
         assert!(run(back, 3600).is_empty(), "{:?}", run(back, 3600));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

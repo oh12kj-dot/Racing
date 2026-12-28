@@ -112,6 +112,7 @@ pub(crate) struct G1Counts {
 
 /// The obligations a driver holds as a defender.
 #[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct RoomTracker {
     entries: Vec<Entry>,
     /// Overtaking v2 6.21 M: room only while the attacker's front axle is at the defender's mirror.
@@ -347,3 +348,6 @@ pub(crate) fn room_violated(t: f64, bounds: (f64, f64)) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

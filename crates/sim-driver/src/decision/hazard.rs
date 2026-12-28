@@ -651,3 +651,6 @@ mod ov1_tests {
 
 #[cfg(all(test, feature = "serde"))]
 mod tests;
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

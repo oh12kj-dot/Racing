@@ -62,3 +62,6 @@ pub struct TrackFrame {
     /// センターラインから右端までの距離 [m]（正）。
     pub width_right: f64,
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

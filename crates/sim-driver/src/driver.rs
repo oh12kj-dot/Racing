@@ -368,6 +368,7 @@ impl PedalRestrictions {
 }
 
 /// Driver AI 本体。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Driver {
     blue_flag: BlueFlagTransport,
     model: DriverModel,
@@ -5273,3 +5274,10 @@ mod start_yield_tests {
         .is_none());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
+
+#[cfg(feature = "snapshot-tools")]
+#[doc(hidden)]
+pub use checkpoint_schema::DriverCheckpointCodec;

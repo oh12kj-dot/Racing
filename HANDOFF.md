@@ -574,3 +574,35 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 未実証: RT 経路の材質バインディング。HWRTMaterial 試験は枠組みが黒を返す（標準 PMC でも同じ）ため Disabled。コード上は描画と同じ MaterialRenderProxy を使用。
 - 詳細: target/crowd-isolated-2d2d2ff2882b45188fc86948002ca397/verification-resume-20261216.md
 - 次: master への統合（ユーザー指示待ち）。
+
+## 途中から再開（2026-12-28、第2段重点の実証合格・統合未実施）
+
+- 隔離branch `snapshot-20261228` HEAD `afd64c66`、中断した同タスクの継続。
+  KJ承認の重点ゲートは残5caseの1回実行16分27秒で合格。全7製品digest一致、
+  実600tick窓36、代表GT3_8 46,632tick全車結果確定までの独立A/B一致、
+  実Formula World壁復帰1817点、横断9事象。旧証拠の資格再使用で不要な再走を回避。
+- 構築入力、正規状態・全動的値と不変構築bindingの厳密な同一性、T/end全文照合。
+  重点条件・省略・実ログは
+  [第2段引継ぎ結果](docs/snapshot/2026-12-28/02-stage2-takeover.md)、
+  [設計契約](docs/snapshot/2026-12-28/DESIGN-CONTRACT.md) に記録。
+- 独立Astra high実証照合でPASSと矛盾なし。通常workspace全ターゲット・
+  snapshot-tools全ターゲットcompile、対象clippy、WASMターゲットcompile、
+  git diff --check合格。fmtには既存・snapshot追加の書式差分、通常全releaseテストと
+  WASM/native実行一致は未確認。保存ファイル・CLIは後段WIP。全段完了ではない。
+- 問題のない証明済み差分・ログを隔離branchで保全、master/remote/UE/デスクトップ
+  は操作していない。別担当の本線作業とは合流させない。長期の証明済みゲートの
+  重複実行をしない。第2段以降はKJの判断を得る。
+## 途中から再開（2026-12-28、第3段重点実証合格・統合未実施）
+
+- KJ18:48承認により第3段へ。実ファイルの厳密identity、破損・構造拒否、carry-over印、
+  原子的非上書き。別3processの新規短例＋旧実3窓のcold復元で毎tick2404点／T/end全文一致。
+  82.39秒、24台約28MB、write424–522ms/read+resume417–508ms。独立Astra再監査
+  APPROVED WITH NOTES。原因・省略・実ログは [第3段引継ぎ結果](docs/snapshot/2026-12-28/03-stage3-takeover.md)。
+- 第2段の7製品digestと長期証拠は再走せず保持。全release、WASM/native実行bit照合、
+  全面fmtはKJ承認により最終段。実用CLI・場面型・区間診断・高速化測定は第4段の残作業。
+  隔離branchの未コミット差分のみ。master/push/配布なし。KJ判断を待つ。
+## Snapshot resume — Stage 4 (2026-12-28)
+- KJ approved Stage 4; native save/info/run/verify/verify-file/checkpoints/scenario and diagnostics --from/--for are implemented on the isolated snapshot branch. Actual overtake (8s prior), pit entry (10s prior through Done+5s), start and road checkpoints passed. 30s measurements: 2.37x / 6.73x / 8.04x quicker using saved state. F5 real wall scene absent for the specified seed, no new seed search; single-car World witness remains distinct.
+- Retained Stage2 seven product digests/36 windows/46632-tick representative proof, and Stage3 independent-process 4×601 exact points. Native/WASM actual parity 7/7 points PASS. Normal release test ran once, 1245 PASS, 1 schema-whitelist assertion FAIL, 154 ignored, two FFI tests timed out (FFI source unchanged), not all tests passed.
+- More evidence and qualifications: [Stage4 takeover report](docs/snapshot/2026-12-28/04-stage4-takeover.md) and [contract](docs/snapshot/2026-12-28/DESIGN-CONTRACT.md). No commit/PR/push/master modification/deployment; preserve uncommitted work, stop for KJ direction.
+- Final U11 targeted correction 3/3 passed + independent Astra APPROVED; final snapshot-feature all-targets check/clippy/diff exit 0, fmt only preexisting 7 vehicle files after scoped U11 formatting. FFI 27 OK / 2 ignored / 2 timeouts remain unresolved, not a complete normal release pass. Stage4 ready for decision, no further runs.

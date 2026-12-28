@@ -444,3 +444,6 @@ mod tests {
         assert_eq!(fitted((8.0, 4.0), 9.0), (6.0, 3.0));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

@@ -155,6 +155,7 @@ fn worth_a_stop(o: OptionalStop) -> bool {
 
 /// Per-entrant planning state. Decisions do not read each other, and can
 /// coincide when the public information and own constraints justify it.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct TeamPit {
     def: PitLaneDef,
     first: u32,
@@ -514,3 +515,6 @@ mod tests {
         assert_eq!(lap_pace(&[130, 6130, 11950, 19510], 100.), (97., 126.));
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

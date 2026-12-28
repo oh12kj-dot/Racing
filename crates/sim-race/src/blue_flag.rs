@@ -457,6 +457,7 @@ struct Active {
 }
 
 /// Race-owned detection, with fixed O(N²) completed-pair history.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct BlueFlagAuthority {
     length: f64,
     sf: f64,
@@ -745,3 +746,6 @@ impl BlueFlagAuthority {
         Ok(())
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

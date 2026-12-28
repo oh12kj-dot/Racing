@@ -107,6 +107,7 @@ impl TrafficView {
 }
 
 /// Low-passed perception noise of the other cars, one state per car id.
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub(crate) struct TrafficNoise {
     sigma: [f64; COMPONENTS],
     state: Vec<[f64; COMPONENTS]>,
@@ -310,3 +311,6 @@ mod tests {
         assert!(view.car(7, &track).is_none());
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

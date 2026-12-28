@@ -47,7 +47,10 @@ TIMED = {
 # Detected by the elapsed+assert scan but intentionally not TIMED:
 # pb2_acceptance only reports wall time (println); its asserts are on digests,
 # not on elapsed values, so a parallel-load failure is a real failure.
-TIMED_EXCLUDED = {"pb2_acceptance"}
+# snapshot_long_resume is feature-gated. Its long proof is ignored by default;
+# elapsed is reporting/optional measurement (and a deadline in that ignored
+# gate), not a wall-clock assertion. Its equality failures must not be retried.
+TIMED_EXCLUDED = {"pb2_acceptance", "snapshot_long_resume"}
 
 
 def check_timed():

@@ -325,3 +325,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

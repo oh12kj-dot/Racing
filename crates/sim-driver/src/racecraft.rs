@@ -2656,3 +2656,6 @@ mod tests {
         assert!(follow_speed(0.2, lead, 0.2) < lead);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

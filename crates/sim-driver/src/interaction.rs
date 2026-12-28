@@ -2329,3 +2329,6 @@ mod tests {
         assert!((look_ahead(40.0) - (40.0 * 40.0 / 8.0 + 20.0)).abs() < 1e-12);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

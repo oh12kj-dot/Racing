@@ -9,6 +9,7 @@ description = "Race session wiring layer (Phase 6D): the accepted pb2 race orche
 # 依存は sim-core と sim-race の両方を知る唯一の層（docs/phase-6d-viewer-wiring.md section 2）。
 # sim-race と sim-core は互いを知らない。
 [dependencies]
+sim-snapshot = { path = "../sim-snapshot", optional = true }
 sim-math = { path = "../sim-math" }
 sim-track = { path = "../sim-track" }
 sim-vehicle = { path = "../sim-vehicle" }
@@ -16,3 +17,12 @@ sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-core = { path = "../sim-core" }
 sim-race = { path = "../sim-race" }
+
+[features]
+snapshot-tools = ["dep:sim-snapshot", "sim-core/snapshot-tools", "sim-race/snapshot-tools"]
+snapshot-file-tools = ["snapshot-tools"]
+
+
+[[example]]
+name = "snapshot"
+required-features = ["snapshot-file-tools"]

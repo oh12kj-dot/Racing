@@ -152,3 +152,6 @@ mod tests {
         assert_eq!(quantise(69.76, 0.5), 70.0);
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;

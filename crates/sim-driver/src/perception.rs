@@ -158,6 +158,7 @@ pub struct PerceivedCar {
 }
 
 /// リングバッファ遅延 + 低域ノイズで [`PerceivedSelf`] と [`TrafficView`] を作る。
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
 pub struct Perception {
     buffer: VecDeque<PerceivedSelf>,
     capacity: usize,
@@ -257,3 +258,6 @@ impl Perception {
         self.latest
     }
 }
+
+#[cfg(feature = "snapshot-tools")]
+mod checkpoint_schema;
