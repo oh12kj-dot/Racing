@@ -9,10 +9,14 @@
 //! Per-tick vehicle evidence is retained here; duration, event transitions,
 //! and the rest of the responsibility features are still supplied later.
 
+#[path = "incident_csv.rs"]
+mod incident_csv;
 #[path = "incident_vehicle.rs"]
 mod incident_vehicle;
 
-pub(crate) use incident_vehicle::{BlueYieldObservation, VehicleEvidence, VehicleObservation};
+pub(crate) use incident_vehicle::{
+    BlueYieldObservation, Evidence, VehicleEvidence, VehicleObservation,
+};
 
 /// One positive-force sample, in existing solver pair order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -347,6 +351,38 @@ impl IncidentLog {
         &self.vehicle_evidence
     }
 
+    /// Whether the 45-tick stopped condition is known to hold at `tick`.
+    /// Missing history is unknown, and future samples are never consulted.
+    /// This is a query of recorded evidence, not a published incident event.
+    pub(crate) fn stopped_at(&self, tick: u64, car: usize) -> Evidence {
+        if car >= self.car_count || self.tick.is_none_or(|last| tick > last) {
+            return Evidence::Unknown;
+        }
+        let mut missing = false;
+        for offset in 0..45 {
+            let Some(t) = tick.checked_sub(offset) else {
+                missing = true;
+                continue;
+            };
+            match self
+                .vehicle_evidence
+                .binary_search_by_key(&(t, car), |e| (e.observation.tick, e.observation.car))
+            {
+                Ok(index) => match self.vehicle_evidence[index].stopped_candidate {
+                    Evidence::No => return Evidence::No,
+                    Evidence::Unknown => missing = true,
+                    Evidence::Yes => {}
+                },
+                Err(_) => missing = true,
+            }
+        }
+        if missing {
+            Evidence::Unknown
+        } else {
+            Evidence::Yes
+        }
+    }
+
     pub(crate) fn active(&self) -> impl Iterator<Item = &ContactEpisode> {
         self.active.iter().flatten()
     }
@@ -471,6 +507,153 @@ mod tests {
         log.prepare_vehicle_tick(2).unwrap();
         log.observe_with_vehicles(2, &[], &[vehicle(2, 0), vehicle(2, 1)])
             .unwrap();
+    }
+
+    #[test]
+    fn stopped_query_requires_45_known_ticks_without_future_information() {
+        let mut log = IncidentLog::new(1).unwrap();
+        for tick in 0..47 {
+            let mut v = vehicle(tick, 0);
+            v.speed_mps = if tick == 1 { None } else { Some(2.49) };
+            log.prepare_vehicle_tick(tick).unwrap();
+            log.observe_with_vehicles(tick, &[], &[v]).unwrap();
+        }
+        assert_eq!(log.stopped_at(43, 0), Evidence::Unknown);
+        assert_eq!(log.stopped_at(44, 0), Evidence::Unknown);
+        assert_eq!(log.stopped_at(45, 0), Evidence::Unknown);
+        assert_eq!(log.stopped_at(46, 0), Evidence::Yes);
+        assert_eq!(log.stopped_at(100, 0), Evidence::Unknown);
+        assert_eq!(log.stopped_at(46, 1), Evidence::Unknown);
+        let mut v = vehicle(47, 0);
+        v.speed_mps = Some(2.5);
+        log.prepare_vehicle_tick(47).unwrap();
+        log.observe_with_vehicles(47, &[], &[v]).unwrap();
+        assert_eq!(log.stopped_at(47, 0), Evidence::No);
+        assert_eq!(log.stopped_at(46, 0), Evidence::Yes);
+        assert_eq!(log.stopped_at(48, 0), Evidence::Unknown);
+    }
+
+    #[test]
+    fn stopped_query_keeps_vehicle_histories_separate() {
+        let mut log = IncidentLog::new(2).unwrap();
+        for tick in 0..45 {
+            let mut a = vehicle(tick, 0);
+            let mut b = vehicle(tick, 1);
+            a.speed_mps = Some(1.0);
+            b.speed_mps = Some(3.0);
+            log.prepare_vehicle_tick(tick).unwrap();
+            log.observe_with_vehicles(tick, &[], &[a, b]).unwrap();
+        }
+        assert_eq!(log.stopped_at(44, 0), Evidence::Yes);
+        assert_eq!(log.stopped_at(44, 1), Evidence::No);
+    }
+
+    #[test]
+    fn csv_exports_raw_samples_and_preserves_unknown_fields() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let a = vehicle(0, 0);
+        let mut b = vehicle(0, 1);
+        b.blue_yield = BlueYieldObservation::YieldingTo(0);
+        log.prepare_vehicle_tick(0).unwrap();
+        log.observe_with_vehicles(0, &[sample(0, 1, 10.0, 1.0)], &[a, b])
+            .unwrap();
+        let mut contacts = Vec::new();
+        let mut vehicles = Vec::new();
+        incident_csv::write_contacts(&mut contacts, &log).unwrap();
+        incident_csv::write_vehicles(&mut vehicles, &log).unwrap();
+        let contacts = String::from_utf8(contacts).unwrap();
+        let vehicles = String::from_utf8(vehicles).unwrap();
+        let rows: Vec<Vec<&str>> = vehicles.lines().map(|r| r.split(',').collect()).collect();
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|r| r.len() == 21));
+        assert_eq!(&rows[1][9..13], &["", "", "", ""]);
+        assert_eq!((&rows[1][15], &rows[1][16]), (&"unknown", &""));
+        assert_eq!((&rows[2][15], &rows[2][16]), (&"yes", &"0"));
+        assert!(contacts.lines().all(|r| r.split(',').count() == 23));
+        assert!(contacts
+            .lines()
+            .nth(1)
+            .unwrap()
+            .starts_with("0,0,1,10,1,0.1,"));
+    }
+
+    #[test]
+    fn csv_write_errors_are_not_suppressed() {
+        struct Fails;
+        impl std::io::Write for Fails {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("failure"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = IncidentLog::new(1).unwrap();
+        assert!(incident_csv::write_contacts(Fails, &log).is_err());
+        assert!(incident_csv::write_vehicles(Fails, &log).is_err());
+    }
+
+    #[test]
+    fn contact_csv_round_trips_distinct_floats_and_late_errors() {
+        let mut log = IncidentLog::new(2).unwrap();
+        let mut s = sample(0, 1, 1.0, -0.0);
+        s.point = [f64::MIN_POSITIVE, -0.0, f64::MAX];
+        s.normal = [0.1, 0.2, 0.3];
+        s.force_a = [1.1, 1.2, 1.3];
+        s.force_b = [2.1, 2.2, 2.3];
+        s.local_x_a = -3.1;
+        s.local_x_b = 3.2;
+        s.length_a = 4.1;
+        s.length_b = 4.2;
+        s.signed_delta_s = -5.1;
+        log.prepare_vehicle_tick(0).unwrap();
+        log.observe_with_vehicles(0, &[s], &[vehicle(0, 0), vehicle(0, 1)])
+            .unwrap();
+        let mut bytes = Vec::new();
+        incident_csv::write_contacts(&mut bytes, &log).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let row: Vec<_> = text.lines().nth(1).unwrap().split(',').collect();
+        let expected = [
+            s.force_n,
+            s.closing_mps,
+            s.depth_m,
+            s.point[0],
+            s.point[1],
+            s.point[2],
+            s.normal[0],
+            s.normal[1],
+            s.normal[2],
+            s.force_a[0],
+            s.force_a[1],
+            s.force_a[2],
+            s.force_b[0],
+            s.force_b[1],
+            s.force_b[2],
+            s.local_x_a,
+            s.local_x_b,
+            s.length_a,
+            s.length_b,
+            s.signed_delta_s,
+        ];
+        for (cell, value) in row[3..].iter().zip(expected) {
+            assert_eq!(cell.parse::<f64>().unwrap().to_bits(), value.to_bits());
+        }
+        struct Limited(usize);
+        impl std::io::Write for Limited {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::Error::other("full"));
+                }
+                let n = data.len().min(self.0);
+                self.0 -= n;
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let header_len = text.lines().next().unwrap().len() + 1;
+        assert!(incident_csv::write_contacts(Limited(header_len + 3), &log).is_err());
     }
 
     #[test]
