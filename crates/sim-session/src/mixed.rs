@@ -499,7 +499,8 @@ impl RaceSession {
             order.sort_by_key(|&car| match self.checker_crossing(car) {
                 Some((laps, _)) => (false, Reverse(laps), true),
                 None => {
-                    let out = self.rc.is_retired(car);
+                    // Over the line without a result (no required stop): behind, like a retired car.
+                    let out = self.rc.is_retired(car) || self.results.seen[car];
                     let laps = self.world.vehicles()[car].laps_completed;
                     (out, Reverse(if out { 0 } else { laps }), false)
                 }
