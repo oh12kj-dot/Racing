@@ -598,7 +598,7 @@ void SRaceSetupScreen::Construct(const FArguments&, FRaceSetupActions InActions)
 		[
 			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 			[
-				SNew(SBox).WidthOverride(1160).HeightOverride(660)
+				SNew(SBox).WidthOverride(1440).HeightOverride(960)
 				[
 					SNew(SBorder).BorderImage(&Card).Padding(FMargin(20, 14))
 					[
@@ -651,7 +651,7 @@ bool SRaceSetupScreen::RunShowRulesCheck()
     const int32 At=Stops.IndexOfByPredicate([](const FStop& S){ return S.Kind==EKind::Feature; });
     if (At==INDEX_NONE) return false;
     Stop=At;
-    ScrollSelected();
+    if (ScrollArea && StopWidgets.IsValidIndex(At)) ScrollArea->ScrollDescendantIntoView(StopWidgets[At],true,EDescendantScrollDestination::TopOrLeft);
     return true;
 }
 

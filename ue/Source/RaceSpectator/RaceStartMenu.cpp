@@ -80,15 +80,24 @@ void SRaceGarageOverlay::Construct(const FArguments&, TFunction<FText()> InTitle
     if (Actions.bBrowse)
     {
         SetVisibility(EVisibility::SelfHitTestInvisible);
+        const TSharedRef<bool> CatalogShown=MakeShared<bool>(true);
         ChildSlot
         [
             SNew(SVerticalBox).Visibility(EVisibility::SelfHitTestInvisible)
             + SVerticalBox::Slot().FillHeight(1.f).Padding(18,14,18,0)
             [SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible)
                 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top)
-                [SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-                    [SNew(SBox).WidthOverride(310.f).HeightOverride(570.f)
-                        [SNew(SBorder).BorderImage(&BrowseShade).Padding(FMargin(14,12))[MakeCatalog()]]]]
+                [SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,0,0,4)
+                    [SNew(SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(9,6))
+                        .OnClicked_Lambda([CatalogShown](){ *CatalogShown=!*CatalogShown; return FReply::Handled(); })
+                        [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                            .Text_Lambda([CatalogShown](){ return FText::FromString(*CatalogShown ? TEXT("Hide catalog") : TEXT("Show catalog")); })]]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+                        .Visibility_Lambda([CatalogShown](){ return *CatalogShown ? EVisibility::Visible : EVisibility::Collapsed; })
+                        [SNew(SBox).WidthOverride(480.f).HeightOverride(880.f)
+                            [SNew(SBorder).BorderImage(&BrowseShade).Padding(FMargin(14,12))[MakeCatalog()]]]]]
                 + SHorizontalBox::Slot().FillWidth(1.f)
                 [SNew(SBox).Visibility(EVisibility::HitTestInvisible).HAlign(HAlign_Right).VAlign(VAlign_Top)
                     [SNew(SBorder).BorderImage(&BrowseShade).Padding(FMargin(16,10))
@@ -138,7 +147,7 @@ void SRaceGarageOverlay::Construct(const FArguments&, TFunction<FText()> InTitle
 TSharedRef<SWidget> SRaceGarageOverlay::MakeCatalog()
 {
     using RaceSettingsWidgets::TextButton;
-    static const TCHAR* Labels[]={TEXT("GT3 [1]"),TEXT("F1 [2]"),TEXT("Road [3]")};
+    static const TCHAR* Labels[]={TEXT("GT3 [1]"),TEXT("F1 [2]"),TEXT("Road Sport [3]")};
     const auto Always=[](){return true;};
     const auto Never=[](){return false;};
     auto Classes=SNew(SHorizontalBox);
@@ -152,9 +161,14 @@ TSharedRef<SWidget> SRaceGarageOverlay::MakeCatalog()
     auto Rows=SNew(SVerticalBox);
     for (int32 I=0; I<Actions.Entries.Num(); ++I)
     {
-        auto Button=TextButton(9.f,[this,I](){ return Actions.Entries[I].ToString(); },
-            [this,I](){ return Actions.Selected && Actions.Selected()==I; },Always,
-            [this,I](){ if(Actions.Select) Actions.Select(I); },false,Lime);
+        const auto Selected=[this,I](){ return Actions.Selected && Actions.Selected()==I; };
+        const auto Button=SNew(SButton).IsFocusable(false).HAlign(HAlign_Left).ClickMethod(EButtonClickMethod::MouseDown)
+            .ContentPadding(FMargin(10,8)).ToolTipText(Actions.Entries[I])
+            .ButtonColorAndOpacity_Lambda([Selected](){ return FSlateColor(Selected() ? RaceSettingsWidgets::Active : RaceSettingsWidgets::Idle); })
+            .OnClicked_Lambda([this,I](){ if(Actions.Select) Actions.Select(I); return FReply::Handled(); })
+            [SNew(STextBlock).Text(Actions.Entries[I]).AutoWrapText(true)
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold",14))
+                .ColorAndOpacity_Lambda([Selected](){ return FSlateColor(Selected() ? Lime : Paper); })];
         VehicleChoices.Add(Button);
         Rows->AddSlot().AutoHeight().Padding(0,0,0,4)[Button];
     }

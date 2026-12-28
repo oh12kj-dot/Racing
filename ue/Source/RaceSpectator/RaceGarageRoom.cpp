@@ -177,7 +177,9 @@ void FRaceGarageRoom::GarageBegin(TFunction<void()> Back, TFunction<void()> Sett
     BuildGarageSlots();
     GarageIndex = GarageSlots.IsValidIndex(Host.Run.GarageStartIndex) ? Host.Run.GarageStartIndex : 0;
     UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP garage begin class=%s entries=%d"), Host.Run.bRoadRace ? TEXT("road") : Host.Run.bFormulaRace ? TEXT("formula") : TEXT("gt3"), GarageSlots.Num());
-    GarageDist = Host.Run.bFormulaRace ? 720. : 820.;
+    // In the interactive catalog keep the entire body inside the viewport; scripted and photo QA retain their calibrated distance.
+    const bool bCatalogView = !Host.Run.bScripted && !Host.Run.GaragePhotoCamera.bEnabled;
+    GarageDist = Host.Run.bFormulaRace ? (bCatalogView ? 1080. : 720.) : (bCatalogView ? 1180. : 820.);
     // Explicit QA capture options only; absent options leave the normal viewer untouched.
     bool bQaPose = false;
     auto QaValue = [&](const TSimAppValue<double>& Option, const TCHAR* Key, double Min, double Max, double& Out) {
@@ -360,7 +362,9 @@ void FRaceGarageRoom::GarageChooseClass(uint32 Class)
 void FRaceGarageRoom::GarageResetView()
 {
     if (!TakesKeys()) return;
-    GarageYaw = 35.; GaragePitch = 12.; GarageDist = Host.Run.bFormulaRace ? 720. : 820.;
+    GarageYaw = 35.; GaragePitch = 12.;
+    const bool bCatalogView = !Host.Run.bScripted && !Host.Run.GaragePhotoCamera.bEnabled;
+    GarageDist = Host.Run.bFormulaRace ? (bCatalogView ? 1080. : 720.) : (bCatalogView ? 1180. : 820.);
     bGarageQaFocus = bGarageQaFocal = bGarageQaPitch = bGarageQaDistance = false;
     GarageView = 0; GarageSeatYaw = GarageSeatPitch = 0.;
     bGarageAuto = true; GarageIdleUntil = 0.;
