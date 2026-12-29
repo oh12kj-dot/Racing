@@ -208,7 +208,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // manual reach without extra hard-cabin crossings or moving the chair.
     // Neutral posture is unchanged. Other manual car reach remains unvalidated.
     const double ManualLean=&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?7.:3.;
-    const FQuat Lean=FRotator(FMath::Clamp(-Load.X*.12,-1.8,1.8)-(Fit.IsManual()?ManualLean*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
+    // Acceleration is measured in car-local forward +X. UE positive pitch
+    // moves the torso rearward; braking must flex forward, acceleration is
+    // restrained by the backrest (one fifth of free response).
+    const double LoadPitch=FMath::Clamp(Load.X*(Load.X>=0.?.024:.12),-1.8,.36);
+    const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
