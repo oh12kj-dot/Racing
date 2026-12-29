@@ -1,6 +1,6 @@
 ## 3 クラスまでの混合レース (2026-12-29)
 
-ブランチ `three-class-20261229`（`build/wt-three-class`）。Mixed の Classes に All three を追加。確認は合格、**push・master・配布版は未反映（KJ の指示待ち）**。このブランチの 229f45be は、配布版の不具合（F1＋Road の予選が失敗する）の修正も含む。詳細 [RESULTS](docs/three-class/RESULTS.md)。
+ブランチ `three-class-20261229`（`build/wt-three-class`）。Mixed の Classes に All three を追加。**KJ の指示で 2026-12-29 に push・master・配布版へ反映済み**（配布版 `560b3d23`、CI 合格、直前版は `dist/RaceSpectator-rollback-f0b3258b-20261229-224953`）。229f45be は F1＋Road の予選が失敗する不具合の修正。配布版の直接起動で 3 クラスと F1＋Road の予選を確認。共有 `ue/Content` の試作 50 ファイルは前回と同じく追加分だけを許した（配布物には入っていない）。詳細 [RESULTS](docs/three-class/RESULTS.md)。
 
 ## レースの前の予選 (2026-12-29)
 
