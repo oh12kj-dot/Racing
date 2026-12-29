@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release -p sim-session --example setup_probe -- OUT_DIR key=value ...`
 //!
-//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
+//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road|formula+gt3+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
 //! gt3=a,b,.. road=a,b,.. (cars per model) shuffled=0|1 three=0|1
 //! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
 //! until_leader=N (stops when the first car has finished racing lap N) log=1 (log.csv, 10 Hz, every car)
@@ -59,7 +59,9 @@ fn main() {
         class: match get("class").as_deref() {
             Some("formula") => RaceClass::Formula,
             Some("road") => RaceClass::Road,
-            Some("gt3+road" | "formula+gt3" | "formula+road") => RaceClass::Mixed,
+            Some("gt3+road" | "formula+gt3" | "formula+road" | "formula+gt3+road") => {
+                RaceClass::Mixed
+            }
             _ => RaceClass::Gt3,
         },
         laps: num("laps").unwrap_or(5.0) as u32,
@@ -75,6 +77,7 @@ fn main() {
     setup.mix = match get("class").as_deref() {
         Some("formula+gt3") => MixPair::FormulaGt3,
         Some("formula+road") => MixPair::FormulaRoad,
+        Some("formula+gt3+road") => MixPair::FormulaGt3Road,
         _ => MixPair::Gt3Road,
     };
     setup.conditions.rain = on("rain");

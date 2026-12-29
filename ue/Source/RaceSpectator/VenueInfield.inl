@@ -10,7 +10,7 @@ FLinearColor TerrainTint(const FTerrainGrid& Grid,const FMesh& Turf,const FVecto
     return B<=A ? SW+(SE-SW)*A+(NE-SE)*B : SW+(NE-NW)*A+(NW-SW)*B;
 }
 
-// Grass behind the hairpin wall (-SimAppGroundSeams=v2). The two walls stand up to 86 cm above the terrain there and close
+// Grass behind the hairpin wall (-SimAppLegacyGroundSeams: before). The two walls stand up to 86 cm above the terrain there and close
 // to each other, so the terrain between them read as holes and ledges. One sheet from wall foot to wall foot replaces
 // that; at its open end it runs down into the terrain. It carries the terrain's own colours and material.
 void AddHairpinInfield(const FTrackGeometry& Track,const FVenueScene& Scene,const FTerrainGrid& Grid,FMesh& Turf)

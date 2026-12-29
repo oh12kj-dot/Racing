@@ -1,4 +1,4 @@
-// Seams between the ground layers (-SimAppGroundSeams=v2, docs/course-ground/2026-12-29). Drawing only: the wheel
+// Seams between the ground layers (-SimAppLegacyGroundSeams: before; docs/course-ground/2026-12-29). Drawing only: the wheel
 // surface, collision and heights the cars use are not touched. Included by TrackMesh.cpp after VenueRoadEdge.inl.
 namespace GroundSeams
 {

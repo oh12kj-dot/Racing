@@ -2,6 +2,10 @@
 
 作業ブランチ `course-ground-20261229`（作業フォルダ `build/wt-course-ground-2`、push なし、master に未反映）。舗装・芝・砂利の境目を直した見た目は `-SimAppGroundSeams=v2` で出る。**既定は前の見た目**。枯れた芝は演出なので残す。まわりに物を足す案は、KJ の決定でやらない。残りは、v2 を既定にして master に入れるかの KJ の判断（取り込みとビルドの許可が要る）。記録は [notes.md](docs/course-ground/2026-12-29/notes.md)。
 
+## 3 クラスまでの混合レース (2026-12-29)
+
+ブランチ `three-class-20261229`（`build/wt-three-class`）。Mixed の Classes に All three を追加。**KJ の指示で 2026-12-29 に push・master・配布版へ反映済み**（配布版 `560b3d23`、CI 合格、直前版は `dist/RaceSpectator-rollback-f0b3258b-20261229-224953`）。229f45be は F1＋Road の予選が失敗する不具合の修正。配布版の直接起動で 3 クラスと F1＋Road の予選を確認。共有 `ue/Content` の試作 50 ファイルは前回と同じく追加分だけを許した（配布物には入っていない）。詳細 [RESULTS](docs/three-class/RESULTS.md)。
+
 ## レースの前の予選 (2026-12-29)
 
 作業ブランチ `qualifying-20261229`（作業フォルダ `build/wt-qualifying`、push なし）。構成の画面の Qualifying を On にすると予選のタイムでグリッドを決める。**製品の既定は off**、ABI 11。予選 off の製品ダイジェスト 7 種と S1 は一致。スタートの接触は 3 種で GT3・F1 が超過したが 14 種では 1.5 倍以内。「遅いクラスが前」は総合順位を争うハンデ戦（KJ 2026-12-29）なので、クラス別順位が前提の混走基準は当てない。`sim-driver` は未変更。S2〜S4・画面・速さ・clippy は未確認。#99 と `sim-ffi`／`SimWorker` で衝突する見込み。配布版の直接起動で予選の結果表を確認（メニュー経由と実際の Enter キーは未確認）。詳細 [REPORT](docs/qualifying/2026-12-29/REPORT.md)。

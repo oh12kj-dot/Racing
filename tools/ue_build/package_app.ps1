@@ -46,10 +46,9 @@ if ($Config -eq "Shipping" -and ((Test-Path -LiteralPath $Archive) -or (Test-Pat
     throw "New Shipping archive/stage unexpectedly exists: $Archive"
 }
 if ($Plan) {
-    [pscustomobject]@{Paths=$Paths;Config=$Config;ArchiveRoot=$PackageRoot;ReuseVerified=($Config -eq "Shipping" -and $NoMirror -and -not $Fresh);ExternalUeApprovalRequired=$true} | ConvertTo-Json -Depth 5
+    [pscustomobject]@{Paths=$Paths;Config=$Config;ArchiveRoot=$PackageRoot;ReuseVerified=($Config -eq "Shipping" -and $NoMirror -and -not $Fresh);ExternalUeApprovalRequired=$false} | ConvertTo-Json -Depth 5
     exit 0
 }
-Assert-RacingUePermission ([bool]$AllowStandardUeExternalFiles)
 $PreviousEnvironment = Save-RacingBuildEnvironment
 try {
 Initialize-RacingBuildEnvironment $Paths
@@ -162,6 +161,7 @@ if ($Code -ne 0) {
     Write-Output "package exit=$Code log=$Log"
     exit $Code
 }
+Assert-RacingExternalBudget $Paths "uat-complete" $EngineDir
 # UAT can return success after silently substituting the checkerboard default
 # material. Treat failures of the authored track materials as package failures.
 if (Select-String -LiteralPath $Log -Pattern 'Failed to compile Material /Game/Spike/Materials/(M_AoyamaGround|M_AoyamaGroundVaried|M_VenueScreen|M_AoyamaCanopy|M_AoyamaCanopySway|Aoyama/M_AoyamaSurface|Aoyama/M_AoyamaGravelVaried)' -Quiet) {
@@ -311,6 +311,7 @@ if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
 $UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
 & $Python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Assert-RacingExternalBudget $Paths "package-audit-complete" $EngineDir
 # Never stamp a package with a source key that changed while it was built.
 if ((Get-SourceKey) -ne $SourceKey) { throw 'Source changed during package; archive not verified for reuse/mirror' }
 # The known UAT-only SecurityToken is ignored by run_checks.py too.

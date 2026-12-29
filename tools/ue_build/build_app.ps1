@@ -15,7 +15,6 @@ $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 . (Join-Path $PSScriptRoot "build_environment.ps1")
 $Paths = Get-RacingBuildPaths $Repo (Get-RacingRunName "ubt")
 if ($Plan) { $Paths | ConvertTo-Json; exit 0 }
-Assert-RacingUePermission ([bool]$AllowStandardUeExternalFiles)
 $PreviousEnvironment = Save-RacingBuildEnvironment
 try {
 Initialize-RacingBuildEnvironment $Paths
@@ -43,6 +42,7 @@ try {
 & $BuildBat @ArgList | Out-File -Encoding utf8 -Append $Log
 $Code = $LASTEXITCODE
 "exit=$Code" | Out-File -Encoding utf8 -Append $Log
+Assert-RacingExternalBudget $Paths "ubt-complete" $EngineDir
 Write-Output "build exit=$Code log=$Log"
 exit $Code
 } finally { Write-RacingExternalFootprint $Paths "after" $EngineDir }

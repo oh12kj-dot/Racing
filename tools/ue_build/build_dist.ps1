@@ -18,10 +18,9 @@ $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Paths = Get-RacingBuildPaths $Repo (Get-RacingRunName "dist")
 $Regenerate = $RegenerateAssets -or $SkipBlender -or $SkipImport
 if ($Plan) {
-    [pscustomobject]@{Paths=$Paths;RegenerateAssets=$Regenerate;ReuseVerified=($NoMirror -and -not $Fresh);ExternalUeApprovalRequired=$true} | ConvertTo-Json -Depth 5
+    [pscustomobject]@{Paths=$Paths;RegenerateAssets=$Regenerate;ReuseVerified=($NoMirror -and -not $Fresh);ExternalUeApprovalRequired=$false} | ConvertTo-Json -Depth 5
     exit 0
 }
-Assert-RacingUePermission ([bool]$AllowStandardUeExternalFiles)
 $PreviousEnvironment = Save-RacingBuildEnvironment
 Push-Location $Repo
 try {
@@ -76,6 +75,7 @@ Step "cargo build sim-ffi (incremental worktree-local target)" {
 Step "build editor module (incremental)" {
     & (Join-Path $PSScriptRoot "build_app.ps1") -EngineDir $EngineDir -ExtraArgs "-CompilerVersion=$CompilerVersion" -AllowStandardUeExternalFiles:$AllowStandardUeExternalFiles
 }
+Assert-RacingExternalBudget $Paths "editor-build-complete" $EngineDir
 # build_app sets its own per-invocation environment; restore this run's paths.
 Initialize-RacingBuildEnvironment $Paths
 if ($Regenerate) {
@@ -87,6 +87,7 @@ if ($Regenerate) {
         & $Python -B @StepArgs
     }
 }
+Assert-RacingExternalBudget $Paths "pre-package" $EngineDir
 Step "package and audit Shipping before mirroring (reuse verified same inputs)" {
     & (Join-Path $PSScriptRoot "package_app.ps1") -Config Shipping -EngineDir $EngineDir -CompilerVersion $CompilerVersion -NoMirror:$NoMirror -Fresh:$Fresh -AllowStandardUeExternalFiles:$AllowStandardUeExternalFiles
 }

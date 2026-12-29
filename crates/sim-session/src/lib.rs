@@ -389,7 +389,8 @@ fn race_drivers(
     let seats = Rng::from_seed(config.personas.unwrap_or(seed));
     match mixed {
         Some(race) => {
-            drivers = mixed::share_drivers(&drivers, race.parts[0].cars.end);
+            let sizes: Vec<usize> = race.parts.iter().map(|p| p.cars.len()).collect();
+            drivers = mixed::share_drivers(&drivers, &sizes);
             for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
                 let part = &mut drivers[p.cars.clone()];
                 road_seats(&seats, part);
@@ -615,8 +616,8 @@ struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
     team_strategy: Option<team_pit::TeamPit>,
-    /// The teams of the slower class in a race of two: they have their own window and service.
-    second_class: Option<team_pit::TeamPit>,
+    /// The teams of the slower classes of a mixed race: each class has its own window and service.
+    other_classes: Vec<team_pit::TeamPit>,
     strategy_v2: Option<team_strategy_v2::TeamStrategyV2>,
     /// Temperature of the fresh set, per car [deg C].
     fit_temp_c: Vec<f64>,
@@ -640,7 +641,7 @@ impl PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
             call_policy: PitCallPolicy::Legacy,
             team_strategy: None,
-            second_class: None,
+            other_classes: Vec::new(),
             strategy_v2: None,
             fit_temp_c: vec![60.0; n],
             refuel_kg: 0.0,
@@ -689,8 +690,8 @@ impl PitWiring {
         } else if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
-                if let Some(second) = self.second_class.as_mut() {
-                    second.update(&mut self.ctl, world, &inputs, cross);
+                for other in &mut self.other_classes {
+                    other.update(&mut self.ctl, world, &inputs, cross);
                 }
             } else if let PitCallPolicy::Laps { first, last } = self.call_policy {
                 // One extra early stop per lap, only for a team with a
@@ -1789,6 +1790,8 @@ impl RaceSession {
         });
         let formula = foundation
             && !config.spectator_gt3
+            // A road car qualifying beside Formula cars is handed the Formula spec.
+            && !config.spectator_road
             && !config.mixed
             && spec_json
                 .lines()
@@ -3352,7 +3355,7 @@ impl RaceSession {
             .map(|i| {
                 let own = |t: &team_pit::TeamPit| t.decisions[i];
                 let d = (self.pit.team_strategy.as_ref().and_then(own))
-                    .or_else(|| self.pit.second_class.as_ref().and_then(own))?;
+                    .or_else(|| self.pit.other_classes.iter().find_map(own))?;
                 Some((d.lap, format!("{:?}", d.reason)))
             })
             .collect()

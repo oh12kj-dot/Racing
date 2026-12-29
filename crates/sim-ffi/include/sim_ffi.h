@@ -634,8 +634,8 @@ typedef struct SimRaceSetupV2 {
      */
     const struct SimRaceConditions *conditions;
     /**
-     * The two classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
-     * Road Sport. Not read for one class.
+     * The classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
+     * Road Sport, 3 all three. Not read for one class.
      */
     uint32_t mix;
     /**

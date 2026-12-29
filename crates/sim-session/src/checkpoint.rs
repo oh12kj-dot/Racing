@@ -120,7 +120,7 @@ impl SessionState {
         if let Some(p) = &race.pit.team_strategy {
             p.snapshot_validate_structure(n)?;
         }
-        if let Some(p) = &race.pit.second_class {
+        for p in &race.pit.other_classes {
             p.snapshot_validate_structure(n)?;
         }
         if let Some(s) = &race.strategy {

@@ -36,8 +36,9 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
   project-local filesystem DDC, counted against the build budget; never
   purge it just to make a validation clean. Worktree-local Cargo target and
   UBA are retained until that worktree is safely removed. Do not automatically
-  migrate/delete the previous global UE cache. Standard external UE files
-  require the invocation-specific approval described in [worktrees.md](worktrees.md).
+  migrate/delete the previous global UE cache. Only unavoidable small UE standard logs/traces/markers are the
+  standing exception; no per-build approval. Controlled outputs stay inside
+  Racing. See [worktrees.md](worktrees.md) for bounded growth monitoring.
 - **Debug symbols stay in the archive** (`package_Shipping_*/Symbols`, since 2026-12-24); `dist/` ships
   without the `.pdb`. Keep the archive whose `Symbols/SOURCE_COMMIT.txt` matches the deployed build: a
   crash of that build cannot be read without it, and a rebuild does not give the same file.

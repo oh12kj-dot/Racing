@@ -12,14 +12,14 @@ class FJsonObject;
 struct FRaceSetup
 {
 	enum EClass : uint32 { GT3, Formula, Road, Mixed };
-	enum EMix : uint32 { GT3Road, FormulaGT3, FormulaRoad }; // the faster class first
+	enum EMix : uint32 { GT3Road, FormulaGT3, FormulaRoad, FormulaGT3Road }; // the faster class first
 	enum ELineUp : uint32 { Auto, AutoThree, ByModel };
 	enum EPit : uint32 { ByLaps, NoStops, OptionalStops, MandatoryStop };
 	static constexpr int32 GT3Models = UE_ARRAY_COUNT(GT3Roster::DisplayNames), RoadModels = RoadSportRoster::FamilyCount;
 	static constexpr uint32 MostCars = 24, FewestLaps = 3, MostLaps = 30;
 
 	uint32 Class = GT3;
-	uint32 Mix = GT3Road;   // the two classes of Mixed
+	uint32 Mix = GT3Road;   // the classes of Mixed
 	uint32 Cars = MostCars;
 	uint32 LineUp = Auto;
 	uint32 Order = 0;       // 1: shuffled by the seed

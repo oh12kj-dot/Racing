@@ -25,10 +25,9 @@ $Here = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $HerePaths = Get-RacingBuildPaths $Here
 $DistRoot = Assert-RacingOutputPath $HerePaths.Main $DistRoot
 if ($Plan) {
-    [pscustomobject]@{Main=$HerePaths.Main;ReleaseTree=(Join-Path $HerePaths.Main "build\release-trunk");DistRoot=$DistRoot;ReuseVerified=(-not $Fresh);NoBuild=[bool]$NoBuild;ExternalUeApprovalRequired=(-not $NoBuild)} | ConvertTo-Json
+    [pscustomobject]@{Main=$HerePaths.Main;ReleaseTree=(Join-Path $HerePaths.Main "build\release-trunk");DistRoot=$DistRoot;ReuseVerified=(-not $Fresh);NoBuild=[bool]$NoBuild;ExternalUeApprovalRequired=$false} | ConvertTo-Json
     exit 0
 }
-if (-not $NoBuild) { Assert-RacingUePermission ([bool]$AllowStandardUeExternalFiles) }
 $PreviousEnvironment = Save-RacingBuildEnvironment
 Push-Location $Here
 try {
@@ -153,6 +152,7 @@ try {
             $p.ExitCode
         }
         if ((& $Smoke (Join-Path $Win "RaceSpectator.exe") @("-SimAppNoVenueWalls")) -ne 0) { Write-Error "package smoke start failed"; exit 6 }
+        Assert-RacingExternalBudget $Paths "pre-mirror"
         $Dist = Assert-RacingOutputPath $Paths.Main (Join-Path $DistRoot "dist\RaceSpectator")
         # Avoid another full rollback/mirror when the installed immutable file
         # set already equals this verified package. Logs and Saved stay put.

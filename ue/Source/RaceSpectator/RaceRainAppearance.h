@@ -26,7 +26,7 @@ namespace RaceRain
      *  a limit on single bright rays), which has no outline to leave behind.
      *  The short-range occlusion took anything up to 30 % of the distance nearer as touching: a dark grain round a car
      *  seen through a long lens.
-     *  Without any history the light of posts, spectators and wet road flickered. With -SimAppGroundSeams=v2 the pixels keep
+     *  Without any history the light of posts, spectators and wet road flickered. Now (not with -SimAppLegacyGroundSeams) the pixels keep
      *  theirs, except where a moving car changes the light: there it is dropped and held to the brightness around it, so no
      *  car-shaped step is left either (docs/course-ground/2026-12-29).
      *  Console variables outlive a race, so a dry one puts them back. */

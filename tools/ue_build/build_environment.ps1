@@ -96,16 +96,6 @@ function Get-RacingRunName([string]$Kind) {
     return "$Kind-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 }
 
-function Assert-RacingUePermission([bool]$Allowed) {
-    # UE 5.8 UBT/Editor/UAT have hard-coded standard paths (e.g. UBT's
-    # KnownFolder Trace.uba and its temporary engine UbtRuns marker). Redirect
-    # all supported paths, but never assert that these tools write 0 bytes
-    # externally. Permission is invocation-specific; no global flag is saved.
-    if (-not $Allowed) {
-        throw 'UE may create standard logs/cache/markers outside Racing. Obtain KJ approval for this invocation, track only its own deltas, then pass -AllowStandardUeExternalFiles. No tool was launched.'
-    }
-}
-
 function Get-RacingCookerOptions($Paths) {
     # InstalledNoZenLocalFallback uses the filesystem InstalledLocal node.
     # Explicit command options beat the editor's user preference fallback.
@@ -145,19 +135,63 @@ function Write-RacingExternalFootprint($Paths, [string]$Phase, [string]$EngineDi
         (Join-Path $env:APPDATA 'Unreal Engine\AutomationTool\Logs'),
         (Join-Path $EngineDir 'Engine\Intermediate\UbtRuns')
     )
+    # Only named standard directories, no reparse traversal, at most 512
+    # entries per directory; UAT's per-engine log directory gets one extra level.
     $Rows = foreach ($Dir in $Watch) {
         if (Test-Path -LiteralPath $Dir) {
-            Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue |
-                ForEach-Object { [pscustomobject]@{path=$_.FullName;directory=$_.PSIsContainer;bytes=if($_.PSIsContainer){$null}else{$_.Length};modifiedUtc=$_.LastWriteTimeUtc.ToString('o')} }
+            $Top = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
+            if ($Top.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                [pscustomobject]@{path=$Dir;directory=$true;unobserved=$true;modifiedUtc=$Top.LastWriteTimeUtc.ToString('o')}
+                continue
+            }
+            $Items = @(Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue | Select-Object -First 513)
+            if ($Items.Count -gt 512) { [pscustomobject]@{path=$Dir;directory=$true;unobserved=$true} }
+            foreach ($Item in ($Items | Select-Object -First 512)) {
+                [pscustomobject]@{path=$Item.FullName;directory=$Item.PSIsContainer;bytes=if($Item.PSIsContainer){$null}else{$Item.Length};modifiedUtc=$Item.LastWriteTimeUtc.ToString('o')}
+                if ($Dir -like '*AutomationTool\Logs' -and $Item.PSIsContainer -and -not ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    Get-ChildItem -LiteralPath $Item.FullName -File -Force -ErrorAction SilentlyContinue | Select-Object -First 128 |
+                        ForEach-Object { [pscustomobject]@{path=$_.FullName;directory=$false;bytes=$_.Length;modifiedUtc=$_.LastWriteTimeUtc.ToString('o')} }
+                }
+            }
         } else { [pscustomobject]@{path=$Dir;missing=$true} }
     }
     $Free = (Get-PSDrive -Name $Paths.Main.Substring(0,1)).Free
     $File = Assert-RacingOutputPath $Paths.Main (Join-Path $Paths.RunRoot "external-$Phase.json")
-    [IO.File]::WriteAllText($File, (ConvertTo-Json -InputObject @{observedUtc=[DateTime]::UtcNow.ToString('o');freeBytes=$Free;topLevelOnly=$true;paths=@($Rows)} -Depth 6), [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($File, (ConvertTo-Json -InputObject @{observedUtc=[DateTime]::UtcNow.ToString('o');freeBytes=$Free;boundedMetadataOnly=$true;paths=@($Rows)} -Depth 6), [Text.UTF8Encoding]::new($false))
+}
+
+# A conservative tripwire, not attribution: other concurrent UE processes can
+# update these shared paths too. 256 MiB of positive observed file growth is
+# far beyond small standard logs/markers. Stop this pipeline before more work,
+# never delete these files or claim they belong to this invocation.
+function Assert-RacingExternalBudget($Paths, [string]$Phase, [string]$EngineDir = 'C:\Program Files\Epic Games\UE_5.8', [long]$LimitBytes = 256MB) {
+    Write-RacingExternalFootprint $Paths $Phase $EngineDir
+    $Before = Get-Content -LiteralPath (Join-Path $Paths.RunRoot 'external-before.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $After = Get-Content -LiteralPath (Join-Path $Paths.RunRoot "external-$Phase.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $Old = @{}
+    foreach ($Row in $Before.paths) { $Old[$Row.path] = $Row }
+    $Growth = [long]0
+    $Changes = @()
+    foreach ($Row in $After.paths) {
+        $Prior = $Old[$Row.path]
+        if ($Row.missing) { continue }
+        if ($Row.directory -or $Row.unobserved) {
+            if ($Row.unobserved -or -not $Prior -or $Prior.modifiedUtc -ne $Row.modifiedUtc) {
+                $Changes += $Row.path
+            }
+            continue
+        }
+        $Delta = [long]$Row.bytes - [long]$Prior.bytes
+        if ($Delta -gt 0) { $Growth += $Delta }
+    }
+    $Summary = @{positiveObservedGrowthBytes=$Growth;limitBytes=$LimitBytes;unattributedDirectoryChanges=$Changes;attribution='unknown; concurrent UE activity possible';phase=$Phase}
+    $SummaryPath = Assert-RacingOutputPath $Paths.Main (Join-Path $Paths.RunRoot "external-budget-$Phase.json")
+    [IO.File]::WriteAllText($SummaryPath,(ConvertTo-Json -InputObject $Summary -Depth 5),[Text.UTF8Encoding]::new($false))
+    if ($Changes.Count) { Write-Warning "Standard external directory changes observed (ownership unknown; no deletion): $($Changes.Count). See $SummaryPath" }
+    if ($Growth -gt $LimitBytes) { throw "Unexpected standard external UE file growth ($Growth bytes > $LimitBytes); ownership unknown. Further build steps stopped. Inspect $SummaryPath; do not delete shared files." }
 }
 
 function Invoke-RacingScopedCommand([string]$Repo, [scriptblock]$Body, [switch]$AllowStandardUeExternalFiles) {
-    Assert-RacingUePermission ([bool]$AllowStandardUeExternalFiles)
     $Paths = Get-RacingBuildPaths $Repo (Get-RacingRunName 'manual')
     $Saved = Save-RacingBuildEnvironment
     Push-Location $Paths.Repo
@@ -165,6 +199,7 @@ function Invoke-RacingScopedCommand([string]$Repo, [scriptblock]$Body, [switch]$
         Initialize-RacingBuildEnvironment $Paths
         Write-RacingExternalFootprint $Paths 'before'
         & $Body $Paths
+        Assert-RacingExternalBudget $Paths 'manual-complete'
     } finally {
         try { if (Test-Path -LiteralPath $Paths.RunRoot) { Write-RacingExternalFootprint $Paths 'after' } }
         finally {

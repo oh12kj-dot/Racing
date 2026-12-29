@@ -47,7 +47,7 @@
 ## ビルドの再利用と書込み範囲（KJ 2026-12-29）
 
 - 差分ビルドを優先する。Rust の target と UE の Intermediate/UBA は作業フォルダごとに保持し、同じ作業中に clean・作り直しを繰り返さない。Rust は `--locked --offline` を使い、依存関係の追加は必要性を確認してから行う。
-- UE の共有 DDC は Racing 内 `build/shared/ue-ddc` を使う（AppData へ新規キャッシュを作らない）。新規作業フォルダの `.session-env.ps1` は Racing 専用のパス情報だけを設定し、標準ビルド入口は実行中のみ実際の環境変数を適用・復元する。他プロジェクトや Windows/UE のグローバル設定に効かせない。ログ・TEMP も Racing 内に置く。UE 標準の不可避な外部ログ等は、その実行に限り KJ の許可を得て `-AllowStandardUeExternalFiles`（`run_checks.py` のビルドは `--allow-standard-ue-external-files`）を指定し、記録・整理する。包括的な許可にしない。
+- UE の共有 DDC は Racing 内 `build/shared/ue-ddc` を使う（AppData へ新規キャッシュを作らない）。新規作業フォルダの `.session-env.ps1` は Racing 専用のパス情報だけを設定し、標準ビルド入口は実行中のみ実際の環境変数を適用・復元する。他プロジェクトや Windows/UE のグローバル設定に効かせない。ログ・TEMP も Racing 内に置く。UE/UBT/UAT が強制的に作る小さな標準ログ・一時トレース・マーカーのみ例外とし、毎回の許可は不要。標準入口が前後の限定計測を記録し、外部の観測済みファイル増加が256 MiBを超えたら次の処理を止める。外部 DDC・大容量キャッシュ・独自生成物は例外にしない。所有不明の外部物は削除しない。
 - 変更した場面の短い確認には既存の `run_checks.py` の差分・証拠を使う。Cook/Shipping は素材・設定の変更で必要なとき、または配布直前のみ。`build_dist.ps1` は既存の目録一致素材が標準で、素材再生成は `-RegenerateAssets` を明示する。配布時は `reflect_to_desktop.ps1` の release-trunk と検証済み同一入力の archive を再利用する。合格基準・実機確認を省かない。
 - 作業完了時に自分の不要な生成物だけ整理する。必要なキャッシュ、証拠、現行配布・復旧、他セッションの物を消さない。出力先・再利用条件・許可については [docs/worktrees.md](docs/worktrees.md) と [配布手順](tools/ue_build/README-distribution.md) を参照。
 

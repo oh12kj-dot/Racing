@@ -22,10 +22,8 @@ def main():
     parser.add_argument("--glb-dir",type=Path,default=ROOT/"build/distribution/vehicles")
     parser.add_argument("--ue",type=Path,default=ROOT/"ue",help="isolated Unreal project folder for QA")
     parser.add_argument("--allow-standard-ue-external-files", action="store_true",
-                        help="KJ approved the unavoidable UE standard external files for this invocation")
+                        help="Compatibility option; unavoidable standard UE files are permitted by default")
     args=parser.parse_args()
-    if not args.allow_standard_ue_external_files:
-        parser.error("UE may write unavoidable standard logs/cache outside Racing. Obtain KJ approval and run build_dist.ps1 -RegenerateAssets -AllowStandardUeExternalFiles.")
     main_root = content_lock.main_checkout(ROOT).resolve()
     def local_output(path):
         actual = Path(path).resolve()

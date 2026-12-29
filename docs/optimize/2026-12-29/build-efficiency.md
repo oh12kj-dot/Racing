@@ -86,3 +86,7 @@ archive. If a materialized bank/config changes while creating the package, no
 reuse proof is published until inputs are stable.
 
 No main/master modification, GitHub push, dist or Desktop reflection.
+
+### 21:31 JST correction (KJ approved)
+
+The original per-run approval described above is superseded: only unavoidable small UE standard logs, temporary traces and markers are permitted by default. All configurable outputs remain project-local. No global settings changed. Bounded external snapshots record unknown ownership; at build checkpoints positive observed file growth over 256 MiB stops further work, without deleting external files. No actual UE build or SSD reduction measurement was run.
