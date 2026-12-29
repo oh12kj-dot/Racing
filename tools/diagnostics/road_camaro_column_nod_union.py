@@ -33,7 +33,7 @@ def main():
   print('nod',roll,gate,nod,flush=True)
   best=next((x for x in nod if x['head_hard']==0),None)
   if best is None:results.append(dict(roll=roll,gate=gate,nod=nod,status='head not clear'));continue
-  R=rot_y(best['pitch']);n=upper('neck');ps['neck']=(R,n);ps['head']=(R,n+R@(rest['head']-rest['neck']));v=deform_skin(m,ps);tri=v[m.triangles];wc=wheel_local@Q.T+C;kc=knob_local@KQ.T+KC;counts={k:len(g.intersection_pairs(tri)) for k,g in [('hard',hard),('back',back),('cushion',cush),('knob',TriangleHash(kc,5.))]};wpairs=TriangleHash(wc,5.).intersection_pairs(tri);counts['wheel']=len(wpairs);bone={} 
+  R=rot_y(best['pitch']);n=upper('neck');ps['neck']=(R,n);ps['head']=(R,n+R@(rest['head']-rest['neck']));v=deform_skin(m,ps);tri=v[m.triangles];wc=wheel_local@Q.T+C;kc=knob_local@KQ.T+KC;counts={k:len(g.intersection_pairs(tri)) for k,g in [('hard',hard),('back',back),('cushion',cush),('knob',TriangleHash(kc,5.))]};wpairs=TriangleHash(wc,5.).intersection_pairs(tri);counts['wheel']=len(wpairs);bone={}
   if len(wpairs): u0,n0=np.unique(dom[m.triangles[np.unique(wpairs[:,0])]],return_counts=True);bone={str(k):int(v) for k,v in zip(u0,n0)}
   print('counts',counts,'wheel bone',bone,flush=True);results.append(dict(roll=roll,gate=gate,nod=nod,selected=best,counts=counts,wheel_bones=bone));poses.append(tri);allv.append(v)
  # One exact source local back contour against all accepted static torso poses.
