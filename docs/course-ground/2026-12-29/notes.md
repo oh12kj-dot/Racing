@@ -43,3 +43,17 @@
 | R1 ちらつき | 一時停止の連番で、隣のコマとの明るさの差の平均。晴れの同じ視点との比 | 1.5 倍以内 |
 | R2 | R1 の差が、明るい点と暗い面のどちらに出るか | （原因の判断用） |
 | 色の物差し | `metrics.py measure docs/course-vfx/masks.json` | 前のプロンプトの範囲のまま |
+
+## 第0段の結果（21:15）
+
+原因と直し方の案は [00-patchwork.md](00-patchwork.md)。UE の起動 28 回、Development 版のビルド 3 回。
+KJ が見た所はヘアピンの塀の内側（2026-12-29）。枯れた芝は演出なので残す。
+
+- 雨の基準の連番（019）は 600 秒の上限で切れ、最後の視点 fast の再生中だけ欠けた（1970/2160 枚）。ほかの視点には影響しない。
+- 層の色分けは、日の強い所で白く飛ぶ（nearverge、rig13 の一部、at_3700）。その数は使っていない。
+- 次は KJ の返事待ち（第1段に進むか、ピットの建物のまわりを何にするか、ドライバーの作業との順番）。
+- `run_checks.py --level quick --changed`（18 秒）: options、structure、cpp-tests、python-tests は合格。**build、digest-s1、visual-quick は未実施**（道具の表示は FAIL。比べる元のパッケージがこの PC に記録されていない）。
+  記録には Development と Shipping の 2 つのパッケージと撮影が要り、1 回 10 分の上限を超えるので KJ に聞く。Development 版のビルドと起動は、撮影のたびに終了コード 0。
+  基準のコミットの画像とも比べていない（同じビルドの 2 回の撮影が揺れの範囲であることだけ確かめた）。足したのは、スイッチが無ければ動かない QA の部品だけ。
+- 21:15 に見ると、master は `17703f31` に進み、予選が入っていた（`SimAppOptionTable.inl` と `RaceSpectatorQa.cpp` が重なる）。第1段の前に取り込む。
+- ドライバーの作業（`wt-driver-redesign`）はまだ master に無い。第1段の案は `RaceField.cpp` を触らない見込み。
