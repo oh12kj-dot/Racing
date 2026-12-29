@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+try:
+    from PIL import Image
+    import scipy  # noqa: F401  (ground.py needs it)
+except ImportError as e:  # CI has numpy only; the pictures are taken and measured on the PC
+    raise unittest.SkipTest(f"no {e.name} here")
 
 SPEC = importlib.util.spec_from_file_location("ground", Path(__file__).parent / "diagnostics/course_ground/ground.py")
 G = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(G)
