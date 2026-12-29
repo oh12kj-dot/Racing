@@ -6,9 +6,11 @@ No runtime edits or body/leg/cabin proof.
 from road_exact_pedal_face_fit import *
 
 def main():
- ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--input',required=True,type=Path);ap.add_argument('--out',required=True,type=Path);a=ap.parse_args();root=Path(__file__).resolve().parents[2];p=root/'target/driver-redesign-20261229';wp=p/'runtime-road-v2-fit-export-null';m=load_v15(p/'driver-crest-v17-anatomical.glb',None);fits=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');ns=np.array(m.names);dom=ns[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]];data=json.loads(a.input.read_text());out=[];start=time.monotonic()
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--input',required=True,type=Path);ap.add_argument('--out',required=True,type=Path);ap.add_argument('--families',nargs='+',type=int);a=ap.parse_args();root=Path(__file__).resolve().parents[2];p=root/'target/driver-redesign-20261229';wp=p/'runtime-road-v2-fit-export-null';m=load_v15(p/'driver-crest-v17-anatomical.glb',None);fits=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');ns=np.array(m.names);dom=ns[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]];data=json.loads(a.input.read_text());out=[];start=time.monotonic()
  for car in data['results']:
-  id=car['family_id'];f=fits[id];_,parts=load_export(wp/f'cockpit.txt.fit-export.{id:02}.bin');pedals=[]
+  id=car['family_id'];
+  if a.families is not None and id not in a.families:continue
+  f=fits[id];_,parts=load_export(wp/f'cockpit.txt.fit-export.{id:02}.bin');pedals=[]
   for k in (0,1,2):
    rr=[x for x in car['results'] if x['pedal']==k];
    if len(rr)!=2 or not all(x['pass_active_contact'] for x in rr):continue
