@@ -1145,6 +1145,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     if(bV2 && Family==RoadSportRoster::R8)GripAt+=FVector(1.,0.,3.);
     if(bV2 && Family==RoadSportRoster::Mc20)GripAt+=FVector(-2.,0.,3.);
     if(bV2 && Family==RoadSportRoster::Db11)GripAt+=FVector(-2.,0.,0.);
+    if(bV2 && Family==RoadSportRoster::Gtr)GripAt+=FVector(-2.,0.,0.);
     const double RoadInput=A.bSteeringValid&&B.bSteeringValid?.5*FMath::Lerp(A.Steering[Index],B.Steering[Index],Alpha):Steer;
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp((bV2?RoadInput:Steer)*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
@@ -1185,7 +1186,13 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         const double Brake=FMath::Clamp(double(FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)),0.,1.);
         const double Gas=FMath::Clamp(double(FMath::Lerp(A.Pedals[Index].throttle,B.Pedals[Index].throttle,Alpha)),0.,1.);
-        const double Travel[]={ManualPose.Clutch,Brake,Gas};FVector Pads[3];
+        double ClutchTravel=ManualPose.Clutch;
+        if(Family==RoadSportRoster::Charger)
+        {
+            const double Press=FMath::Clamp((ClutchTravel-.2)/.8,0.,1.);
+            ClutchTravel=Press*Press*(3.-2.*Press);
+        }
+        const double Travel[]={ClutchTravel,Brake,Gas};FVector Pads[3];
         for(int32 K=0;K<3;++K)
         {
             if(auto* Pedal=Car.Pedals[K].Get())
