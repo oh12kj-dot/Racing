@@ -34,6 +34,7 @@ namespace RoadArt
 #include "Road296LowSeat.inl"
 #include "RoadMC20LowSeat.inl"
 #include "RoadMC20Footrest.inl"
+#include "RoadMoldedSeatArt.inl"
     // Exact prototype support surfaces, sampled from the adult skin and
     // verified against the existing immutable body/trim/glass. Separate from
     // the legacy vehicle seat. Closed thin upholstered shells with actual
@@ -902,6 +903,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                 else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
                             }
                             if(Id==RoadFamily::Camaro||Id==RoadFamily::R8||Id==RoadFamily::Ferrari||Id==RoadFamily::Mc20)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8,Id==RoadFamily::Ferrari,Id==RoadFamily::Mc20);
+                            else if(Id==RoadFamily::M2||Id==RoadFamily::Cayman)Candidate=RoadArt::MeasuredMoldedSeat(J!=0,Id==RoadFamily::Cayman);
+                            else if(Id==RoadFamily::Charger&&J==1&&!RoadArt::AdjustChargerLumbarCandidate(Candidate))UE_LOG(LogTemp,Warning,TEXT("RoadChargerLumbar calibration mismatch"));
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
