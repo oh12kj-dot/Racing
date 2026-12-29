@@ -69,12 +69,13 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - **KJ の指示で、次を確かめないまま配布した（2026-12-28）**: 固定視点と効果の全部（`visual-all`。小雨と効果は見比べていない）、8 周のピット（`pit-race`）、速さの予算と HUD の p95（前の版との比較）、混走の Rust の 1 ステップ、`HdrTest`。長いものは走らせる前に KJ に聞く。
 - ドライバーの個性の作業は、これが master に入ったら始められる。
 
-## F1 の車を実在の11チームに（2026-12-29、KJ の指示で `master` と配布版へ反映。push なし）
+## F1 の車を実在の11チームに（2026-12-29、KJ の指示で `master`・配布版・GitHub へ反映）
 - 0〜21番は11チームの車、22・23番は架空車体（ノーズの番号の裏返しだけ KJ の指示で直した）。画面の名前は「F1」。契約は [DESIGN-CONTRACT.md](docs/car-references/f1/measurements/DESIGN-CONTRACT.md)、測り方は [MEASURE-F1.md](docs/car-references/f1/MEASURE-F1.md)、ロゴの出典は [README-F1.md](docs/car-references/f1/README-F1.md)。ロゴを全部外すのは `FormulaTeamBody.h` の `TeamMarks`。
 - `collision.height` を 1.02 m にした。S1〜S4 と製品7種のダイジェストは変わらない。**DLL とパッケージ内の `SimAssets/vehicles/formula_x.spec.json` は必ず一緒に入れ替える**（片方だけだと F1 のレースが始まらない）。
 - F1 の24台はレイトレーシング用メモリを 409 MB 使い、既定の枠 400 MB を超える。`DefaultEngine.ini` で 512 MB にした（設定から効くこと、`evicted` のエラー0件を確認）。
 - **ビデオメモリは不合格のまま、KJ が受け入れた（2026-12-29）**: S3 で 3,870 MB（上限 3,685、前の配布版 3,677）。上限の値は変えていない。GPU 平均 11.40 ms（上限 11.4、前の版 11.16）、p95 13.32 ms（上限 13.7）、パッケージ 1,064 MB。
-- 合格: 取り込み後の製品7種と S3 のダイジェスト、自己テスト16種、混走（F1+GT3）の画面。S1・S2・S4・S5 の速さ、`visual-quick`、Rust の全試験は取り込み後に走らせていない。強いブレーキの光と排気の炎は、画像で未確認。
+- 合格: 取り込み後の製品7種と S3 のダイジェスト、自己テスト16種、混走（F1+GT3）の画面。S1・S2・S4・S5 の速さ、`visual-quick` は取り込み後に走らせていない。Rust の試験は GitHub の CI で合格（`382387fc`、`long-gates` は対象外）。
+- ブレーキの光は、11チームと架空車体の前後のホイールで正しい位置に出る（画像で確認）。**F1 に排気の炎は無い**（`RoadHotParts.h` の `Formula`、前からの作り。あるのは熱のゆらぎだけ）。チーム名の読み上げは、8本の録音で出た10回とも正しいチームの声（7チーム。Mercedes・Ferrari・Williams・Alpine は出番なし）。
 - 混走では、チーム名・色・視点・読み上げを車ごとのクラス（`ClassOf`）で選ぶ。`bFormulaRace` は速いほうのクラスだけを言う。
 - 音声は共有の `build/race-speech-generated` にチーム名22本を足して 3,522 本。**`package_app.ps1` が 3,522 を知らない古いブランチは、先に master を取り込む**（取り込まないとパッケージが止まる）。
 - KJ は配布の予定なし（2026-12-29）。配布するときは、先に各社のロゴと名前の許諾を確かめる。
