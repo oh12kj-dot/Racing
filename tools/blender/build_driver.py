@@ -341,15 +341,25 @@ def main():
         assert len(obj.modifiers)==1 and obj.modifiers[0].type=="ARMATURE"
         assert all(abs(sum(g.weight for g in x.groups)-1)<1e-4 for x in obj.data.vertices),obj.name
     args.out.parent.mkdir(parents=True,exist_ok=True)
-    # Only model+rig exported, not showroom geometry. Deterministic geometry.
+    # Unreal imports one skeletal mesh rather than one skin asset for every
+    # piece of clothing. Preserve original material slots and vertex weights;
+    # the connected cloth and separate protective equipment share one rig.
+    source_objects=len(objects)
     bpy.ops.object.select_all(action="DESELECT")
-    arm.select_set(True)
     for obj in objects:obj.select_set(True)
+    bpy.context.view_layer.objects.active=suit
+    bpy.ops.object.join()
+    model=bpy.context.object;model.name="DriverCrestAdult";objects=[model]
+    assert len(model.modifiers)==1 and model.modifiers[0].type=="ARMATURE"
+    assert all(abs(sum(g.weight for g in v.groups)-1)<1e-4 for v in model.data.vertices)
+    assert sum(len(f.vertices)-2 for f in model.data.polygons)==triangles
+    bpy.ops.object.select_all(action="DESELECT")
+    arm.select_set(True);model.select_set(True)
     bpy.context.view_layer.objects.active=arm
     bpy.ops.export_scene.gltf(filepath=str(args.out),export_format="GLB",use_selection=True,export_animations=False,export_yup=True)
     summary={"ok":True,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],
              "bones":[{"name":n,"head":list(a),"tail":list(b),"parent":p} for n,a,b,p in bones],"bone_count":len(bones),
-             "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),
+             "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),"authored_parts":source_objects,
              "fitted":fitted,"body_mesh":suit.name,"body_faces":len(suit.data.polygons),
              "limitations":["Independent asset, proposed lower pedal and footwell only, no UE import or actual car fit yet.","Bone geometry is seated rest pose; skin weights are adjacent bone interpolation; deform and collision tests pending."],
              "seconds":round(time.monotonic()-started,3)}
