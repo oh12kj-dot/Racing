@@ -383,12 +383,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         Debug.Deviation[Side]=FMath::RadiansToDegrees(FMath::Atan2(Along.Dot(Across),Along.Dot(PalmAxis)));
 #endif
         if(RootError>2.)return Reject(Side?TEXT("arm_reach_positive"):TEXT("arm_reach_negative"));
-        // Steering comfort uses 150 degrees. A brief calibrated manual
-        // knob reach may retain at least 25 degrees of elbow flexion.
-        // Do not relax the opposite steering arm or any wrist/mesh gate.
-        const double Hold=FixedKnob&&Family==RoadSportRoster::Gr86?FMath::Clamp((Reach-.85)/.15,0.,1.):0.;
-        const double ElbowLimit=150.+5.*Hold*Hold*(3.-2.*Hold);
-        if(LastElbow[Side]<15.||LastElbow[Side]>ElbowLimit)return Reject(Side?TEXT("elbow_positive"):TEXT("elbow_negative"));
+        if(LastElbow[Side]<15.||LastElbow[Side]>150.)return Reject(Side?TEXT("elbow_positive"):TEXT("elbow_negative"));
         if(LastWrist[Side]>60.)return Reject(Side?TEXT("wrist_positive"):TEXT("wrist_negative"));
         FTransform UP=Aim(Reference[U],At(L),Solve.Root,Solve.Joint),LP=Aim(Reference[L],At(Hand),Solve.Joint,Wrist);
         const FQuat LD=(LP.GetRotation()*Reference[L].GetRotation().Inverse()).GetNormalized();
