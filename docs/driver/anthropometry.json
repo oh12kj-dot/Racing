@@ -14,8 +14,8 @@
     "eye_height_sitting": 805, "knee_height_sitting": 554
   },
   "rig_dimensions_m": {
-    "shoulder_joint_breadth": 0.4217, "upper_arm_joint": 0.345,
-    "forearm_joint": 0.280, "hip_to_shoulder": 0.485,
+    "shoulder_joint_breadth": 0.4217, "upper_arm_joint": 0.339,
+    "forearm_joint": 0.272, "hip_to_shoulder": 0.485,
     "hip_to_head_center": 0.705, "hip_above_seat": 0.110,
     "head_top_above_center": 0.115, "thigh_joint": 0.435,
     "shin_joint": 0.430, "hip_joint_breadth": 0.180,

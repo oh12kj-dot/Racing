@@ -5,6 +5,20 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Actor.h"
 
+#if !UE_BUILD_SHIPPING
+namespace
+{
+    struct FWristReadback { double Values[8]={}; };
+    // Development only; actual pose output per bound driver, not production state.
+    TMap<const FHumanDriverV2*,FWristReadback> WristReadback;
+}
+void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8])
+{
+    FMemory::Memzero(Out,sizeof(Out));
+    if(const auto* Sample=WristReadback.Find(&Driver))FMemory::Memcpy(Out,Sample->Values,sizeof(Out));
+}
+#endif
+
 namespace
 {
     // All 50 authored joints, taken from deterministic v9 export summary.
@@ -18,48 +32,48 @@ namespace
     {TEXT("head"),TEXT("neck"),FVector(-18.3880,0.0000,53.3751)},
     {TEXT("clavicle_L"),TEXT("chest"),FVector(-16.5880,0.0000,45.5751)},
     {TEXT("upperarm_L"),TEXT("clavicle_L"),FVector(-16.5880,-21.0850,45.5751)},
-    {TEXT("forearm_L"),TEXT("upperarm_L"),FVector(14.3374,-19.9028,30.3279)},
-    {TEXT("hand_L"),TEXT("forearm_L"),FVector(30.0500,-13.2500,52.5282)},
+    {TEXT("forearm_L"),TEXT("upperarm_L"),FVector(10.6893,-17.2008,25.8248)},
+    {TEXT("hand_L"),TEXT("forearm_L"),FVector(25.7583,-15.8211,48.4271)},
     {TEXT("thigh_L"),TEXT("pelvis"),FVector(0.0000,-9.0000,0.0000)},
     {TEXT("shin_L"),TEXT("thigh_L"),FVector(38.2291,-13.5522,20.2500)},
     {TEXT("foot_L"),TEXT("shin_L"),FVector(61.0000,-9.5000,-16.0000)},
-    {TEXT("finger_0_1_L"),TEXT("hand_L"),FVector(33.8757,-12.9298,52.5282)},
-    {TEXT("finger_0_2_L"),TEXT("finger_0_1_L"),FVector(35.7670,-14.4931,52.5282)},
-    {TEXT("finger_0_3_L"),TEXT("finger_0_2_L"),FVector(38.2766,-13.8079,52.5282)},
-    {TEXT("finger_1_1_L"),TEXT("hand_L"),FVector(34.5724,-12.9294,54.6282)},
-    {TEXT("finger_1_2_L"),TEXT("finger_1_1_L"),FVector(36.4461,-14.4779,54.6282)},
-    {TEXT("finger_1_3_L"),TEXT("finger_1_2_L"),FVector(38.9297,-13.7988,54.6282)},
-    {TEXT("finger_2_1_L"),TEXT("hand_L"),FVector(35.2288,-12.8188,56.7282)},
-    {TEXT("finger_2_2_L"),TEXT("finger_2_1_L"),FVector(37.1137,-14.3767,56.7282)},
-    {TEXT("finger_2_3_L"),TEXT("finger_2_2_L"),FVector(39.6136,-13.6937,56.7282)},
-    {TEXT("finger_3_1_L"),TEXT("hand_L"),FVector(35.8988,-11.6819,58.8282)},
-    {TEXT("finger_3_2_L"),TEXT("finger_3_1_L"),FVector(37.3689,-13.5164,58.8282)},
-    {TEXT("finger_3_3_L"),TEXT("finger_3_2_L"),FVector(39.9288,-13.2292,58.8282)},
-    {TEXT("thumb_1_L"),TEXT("hand_L"),FVector(34.3500,-9.1500,51.6282)},
-    {TEXT("thumb_2_L"),TEXT("thumb_1_L"),FVector(33.3500,-9.5500,53.4282)},
-    {TEXT("thumb_3_L"),TEXT("thumb_2_L"),FVector(33.9500,-10.4500,55.2282)},
+    {TEXT("finger_0_1_L"),TEXT("hand_L"),FVector(36.7685,-16.2221,54.0401)},
+    {TEXT("finger_0_2_L"),TEXT("finger_0_1_L"),FVector(37.5096,-14.1391,52.5282)},
+    {TEXT("finger_0_3_L"),TEXT("finger_0_2_L"),FVector(38.6715,-12.8214,52.5282)},
+    {TEXT("finger_1_1_L"),TEXT("hand_L"),FVector(35.3842,-15.6611,55.3701)},
+    {TEXT("finger_1_2_L"),TEXT("finger_1_1_L"),FVector(38.2993,-14.2351,54.8782)},
+    {TEXT("finger_1_3_L"),TEXT("finger_1_2_L"),FVector(39.6322,-12.4074,54.8782)},
+    {TEXT("finger_2_1_L"),TEXT("hand_L"),FVector(34.0000,-15.1000,56.7002)},
+    {TEXT("finger_2_2_L"),TEXT("finger_2_1_L"),FVector(37.7293,-14.3884,56.7282)},
+    {TEXT("finger_2_3_L"),TEXT("finger_2_2_L"),FVector(39.8005,-13.3772,56.7282)},
+    {TEXT("finger_3_1_L"),TEXT("hand_L"),FVector(32.6158,-14.5389,58.0303)},
+    {TEXT("finger_3_2_L"),TEXT("finger_3_1_L"),FVector(36.1031,-12.6717,58.3282)},
+    {TEXT("finger_3_3_L"),TEXT("finger_3_2_L"),FVector(38.0206,-13.8011,58.3282)},
+    {TEXT("thumb_1_L"),TEXT("hand_L"),FVector(29.0998,-14.6760,55.1808)},
+    {TEXT("thumb_2_L"),TEXT("thumb_1_L"),FVector(32.8000,-13.2000,55.8282)},
+    {TEXT("thumb_3_L"),TEXT("thumb_2_L"),FVector(34.8000,-11.2000,56.4282)},
     {TEXT("clavicle_R"),TEXT("chest"),FVector(-16.5880,0.0000,45.5751)},
     {TEXT("upperarm_R"),TEXT("clavicle_R"),FVector(-16.5880,21.0850,45.5751)},
-    {TEXT("forearm_R"),TEXT("upperarm_R"),FVector(14.3374,19.9028,30.3279)},
-    {TEXT("hand_R"),TEXT("forearm_R"),FVector(30.0500,13.2500,52.5282)},
+    {TEXT("forearm_R"),TEXT("upperarm_R"),FVector(10.6893,17.2008,25.8248)},
+    {TEXT("hand_R"),TEXT("forearm_R"),FVector(25.7583,15.8211,48.4271)},
     {TEXT("thigh_R"),TEXT("pelvis"),FVector(0.0000,9.0000,0.0000)},
     {TEXT("shin_R"),TEXT("thigh_R"),FVector(38.2291,13.5522,20.2500)},
     {TEXT("foot_R"),TEXT("shin_R"),FVector(61.0000,9.5000,-16.0000)},
-    {TEXT("finger_0_1_R"),TEXT("hand_R"),FVector(33.8757,12.9298,52.5282)},
-    {TEXT("finger_0_2_R"),TEXT("finger_0_1_R"),FVector(35.7670,14.4931,52.5282)},
-    {TEXT("finger_0_3_R"),TEXT("finger_0_2_R"),FVector(38.2766,13.8079,52.5282)},
-    {TEXT("finger_1_1_R"),TEXT("hand_R"),FVector(34.5724,12.9294,54.6282)},
-    {TEXT("finger_1_2_R"),TEXT("finger_1_1_R"),FVector(36.4461,14.4779,54.6282)},
-    {TEXT("finger_1_3_R"),TEXT("finger_1_2_R"),FVector(38.9297,13.7988,54.6282)},
-    {TEXT("finger_2_1_R"),TEXT("hand_R"),FVector(35.2288,12.8188,56.7282)},
-    {TEXT("finger_2_2_R"),TEXT("finger_2_1_R"),FVector(37.1137,14.3767,56.7282)},
-    {TEXT("finger_2_3_R"),TEXT("finger_2_2_R"),FVector(39.6136,13.6937,56.7282)},
-    {TEXT("finger_3_1_R"),TEXT("hand_R"),FVector(35.8988,11.6819,58.8282)},
-    {TEXT("finger_3_2_R"),TEXT("finger_3_1_R"),FVector(37.3689,13.5164,58.8282)},
-    {TEXT("finger_3_3_R"),TEXT("finger_3_2_R"),FVector(39.9288,13.2292,58.8282)},
-    {TEXT("thumb_1_R"),TEXT("hand_R"),FVector(34.3500,9.1500,51.6282)},
-    {TEXT("thumb_2_R"),TEXT("thumb_1_R"),FVector(33.3500,9.5500,53.4282)},
-    {TEXT("thumb_3_R"),TEXT("thumb_2_R"),FVector(33.9500,10.4500,55.2282)},
+    {TEXT("finger_0_1_R"),TEXT("hand_R"),FVector(36.7685,16.2221,54.0401)},
+    {TEXT("finger_0_2_R"),TEXT("finger_0_1_R"),FVector(37.5096,14.1391,52.5282)},
+    {TEXT("finger_0_3_R"),TEXT("finger_0_2_R"),FVector(38.6715,12.8214,52.5282)},
+    {TEXT("finger_1_1_R"),TEXT("hand_R"),FVector(35.3842,15.6611,55.3701)},
+    {TEXT("finger_1_2_R"),TEXT("finger_1_1_R"),FVector(38.2993,14.2351,54.8782)},
+    {TEXT("finger_1_3_R"),TEXT("finger_1_2_R"),FVector(39.6322,12.4074,54.8782)},
+    {TEXT("finger_2_1_R"),TEXT("hand_R"),FVector(34.0000,15.1000,56.7002)},
+    {TEXT("finger_2_2_R"),TEXT("finger_2_1_R"),FVector(37.7293,14.3884,56.7282)},
+    {TEXT("finger_2_3_R"),TEXT("finger_2_2_R"),FVector(39.8005,13.3772,56.7282)},
+    {TEXT("finger_3_1_R"),TEXT("hand_R"),FVector(32.6158,14.5389,58.0303)},
+    {TEXT("finger_3_2_R"),TEXT("finger_3_1_R"),FVector(36.1031,12.6717,58.3282)},
+    {TEXT("finger_3_3_R"),TEXT("finger_3_2_R"),FVector(38.0206,13.8011,58.3282)},
+    {TEXT("thumb_1_R"),TEXT("hand_R"),FVector(29.0998,14.6760,55.1808)},
+    {TEXT("thumb_2_R"),TEXT("thumb_1_R"),FVector(32.8000,13.2000,55.8282)},
+    {TEXT("thumb_3_R"),TEXT("thumb_2_R"),FVector(34.8000,11.2000,56.4282)},
     };
     constexpr double CrownRings[][4]={{-13.9,7.3,8.9,1.2},{-12.5,10.1,12.4,2.4},
         {-10.1,11.6,14.5,2.6},{-6.9,12.2,14.7,1.6},{-2.7,12.4,14.3,.4},
@@ -165,7 +179,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     // A belted adult cannot retain the old miniature's full torso lean at
     // extreme steering: reduce the requested motion only as the joint reach
     // demands, never relocate the wheel, stretch limbs or move contact targets.
-    const double ReachMax=FMath::Sqrt(34.5*34.5+28.*28.-2.*34.5*28.*FMath::Cos(FMath::DegreesToRadians(150.)));
+    const double ReachMax=FMath::Sqrt(33.9*33.9+27.2*27.2-2.*33.9*27.2*FMath::Cos(FMath::DegreesToRadians(150.)));
     const int32 Head=HeadBone;
     const FVector Neck=RefComponent[Head].GetLocation(),HeadCentre=ReferenceHeadCentre;
     const FVector SpinePivot=At(SpineLowerBone),NeckBase=At(NeckBone);
@@ -325,29 +339,132 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     // Rotate about the actual neck joint so helmet and torso cannot separate.
     const FVector HeadPoint=HeadPointAt();
     Set(Head,FTransform(SafeGaze*RefComponent[Head].GetRotation(),HeadPoint,RefComponent[Head].GetScale3D()));
+    // Static names avoid any string formatting or allocations at render cadence;
+    // the authored rig's complete parent/position contract was validated in Bind.
+    static const FName FingerNames[2][4]={{FName(TEXT("finger_0_1_R")),FName(TEXT("finger_1_1_R")),FName(TEXT("finger_2_1_R")),FName(TEXT("finger_3_1_R"))},{FName(TEXT("finger_0_1_L")),FName(TEXT("finger_1_1_L")),FName(TEXT("finger_2_1_L")),FName(TEXT("finger_3_1_L"))}};
+    static const FName ClavicleNames[2]={FName(TEXT("clavicle_R")),FName(TEXT("clavicle_L"))};
+    static const FName ThumbNames[2][3]={{FName(TEXT("thumb_1_R")),FName(TEXT("thumb_2_R")),FName(TEXT("thumb_3_R"))},{FName(TEXT("thumb_1_L")),FName(TEXT("thumb_2_L")),FName(TEXT("thumb_3_L"))}};
+    #if !UE_BUILD_SHIPPING
+    FWristReadback WristSample;
+    #endif
     // Exact rendered wheel/pedal transformations are the limb contact targets.
     // Keep the hand and boot transforms rigid; solve the intervening bones.
     for(int32 I=0;I<2;++I)
     {
         const double Sign=I?1.:-1.;
         const int32 Upper=UpperBone[I],Lower=ForearmBone[I],Hand=HandBone[I];
-        const FVector Shoulder=UpperPoint(At(Upper));
-        const FVector Wrist=Wrists[I];
-        // Measured near-neutral arm skin crossed the existing side console and
-        // door trim by its outward elbow bow. A tucked racing posture reduces
-        // that bow ~3 cm at neutral while preserving wrist, reach and lengths.
-        // Open elbows progressively at large wheel angles (the proven range).
+        FVector Shoulder=UpperPoint(At(Upper));
+        // On large steering angles the lower hand draws the outside shoulder
+        // forward naturally off its seat wing. Rotate the real clavicle about
+        // its chest attachment, never slide or scale the arm. 5 degrees moves
+        // the 21.085 cm shoulder radius at most 1.84 cm. The other side and
+        // mild steering remain unchanged; the smooth factor is pose-derived.
         const double WheelAngle=FMath::RadiansToDegrees(Turn.AngularDistance(FQuat::Identity));
-        const double ElbowOut=bArticulated?FMath::Lerp(.10,.26,FMath::Clamp((WheelAngle-15.)/30.,0.,1.)):.26;
-        const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*ElbowOut,-1.),34.5,28.0);
-        if(FVector::Distance(Arm.Root,Shoulder)>2.) return false; // no unbounded scapular travel
-        const FVector Grip=W+Turn.RotateVector(FVector(.45,Sign*12.05,1.4));
+        const double LowerHand=FMath::Clamp((At(Hand).Z-Wrists[I].Z-3.)/8.,0.,1.);
+        const double Demand=FMath::Clamp((WheelAngle-35.)/18.,0.,1.)*LowerHand;
+        const double Protraction=Demand*Demand*(3.-2.*Demand);
+        if(bArticulated && Protraction>0.)
+        {
+            const int32 Clavicle=Bones.FindChecked(ClavicleNames[I]);
+            const FVector ClavicleRoot=UpperPoint(At(Clavicle));
+            const FQuat Scapula(BodyLean.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(5.*Protraction));
+            Shoulder=ClavicleRoot+Scapula.RotateVector(Shoulder-ClavicleRoot);
+            Set(Clavicle,FTransform(Scapula*BodyLean*RefComponent[Clavicle].GetRotation(),ClavicleRoot,RefComponent[Clavicle].GetScale3D()));
+        }
+        int32 FingerRoots[4],ThumbBones[3];
+        for(int32 K=0;K<4;++K)FingerRoots[K]=Bones.FindChecked(FingerNames[I][K]);
+        for(int32 K=0;K<3;++K)ThumbBones[K]=Bones.FindChecked(ThumbNames[I][K]);
+        const FVector RefMcp=At(FingerRoots[2]);
+        const FVector RefU=(RefMcp-At(Hand)).GetSafeNormal();
+        const FVector RefV=(At(FingerRoots[3])-At(FingerRoots[0])).GetSafeNormal();
+        const FVector Mid=W+Turn.RotateVector(RefMcp-W);
+        const FVector Across=Turn.RotateVector(RefV);
+        const FVector U0=Turn.RotateVector(RefU);
+
+        // A seated race driver tucks the upper arms beside the torso at low steer,
+        // then opens them modestly as the wheel turns. Keep fixed bone lengths.
+        const double ElbowOut=FMath::Lerp(-.35,.10,FMath::Clamp((WheelAngle-15.)/30.,0.,1.));
+        const FVector Pole(-.42,Sign*ElbowOut,-1.);
+        const auto SolveArm=[&](const FVector& P){return RaceAnatomy::Arm(Shoulder,P,Pole,33.9,27.2);};
+        const auto Flex=[&](const FVector& F,const FVector& U){return FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(F,U.Cross(Across)),FVector::DotProduct(F,U)));};
+        FVector Wrist=Wrists[I];const auto RestArm=SolveArm(Wrist);
+        const double RawFlex=Flex((Wrist-RestArm.Joint).GetSafeNormal(),U0);
+        double PalmAngle=bArticulated?FMath::Clamp(-.80*RawFlex,-20.,20.):0.;
+        // MCP row is a real articulation line: fingers stay wrapped and their
+        // roots remain on this axis. The thumb base moves with the palm;
+        // the remaining thumb chain reaches the retained distal contact.
+        const int32 T0=ThumbBones[0],T1=ThumbBones[1],T2=ThumbBones[2];
+        const double ThumbA=FVector::Distance(At(T0),At(T1)),ThumbB=FVector::Distance(At(T1),At(T2));
+        const FVector ThumbEndRest=W+Turn.RotateVector(At(T2)-W);
+        // A real thumb can slide along the grip circumference as the wrist
+        // rolls over. Preserve the measured cross-section centre and allow
+        // at most 20 degrees (about 1.06 cm at this rim). Do not scale bones.
+        const double ThumbZ=At(T2).Z-W.Z;
+        const double GripY=Sign*(12.18-1.55*FMath::Pow(FMath::Abs(ThumbZ+.25)/5.87,4.));
+        const FVector ThumbPivot=W+Turn.RotateVector(FVector(.32*ThumbZ,GripY,ThumbZ));
+        const FVector ThumbAxis=Turn.RotateVector(FVector::UpVector);
+        const auto Slide=[&](double Deg){return ThumbPivot+FQuat(ThumbAxis,FMath::DegreesToRadians(-Sign*Deg)).RotateVector(ThumbEndRest-ThumbPivot);};
+        FQuat Palm=FQuat::Identity,ThumbRoll=FQuat::Identity;FVector ThumbRoot=FVector::ZeroVector,ThumbEnd=ThumbEndRest;
+        const double ThumbReach=ThumbA+ThumbB-.05;
+        for(int32 Trial=0;Trial<5;++Trial)
+        {
+            Palm=FQuat(Across,FMath::DegreesToRadians(PalmAngle));
+            ThumbRoot=Mid+Palm.RotateVector(W+Turn.RotateVector(At(T0)-W)-Mid);
+            double SlideAngle=0.;
+            if(FVector::Distance(ThumbRoot,ThumbEndRest)>ThumbReach)
+            {
+                if(FVector::Distance(ThumbRoot,Slide(20.))>ThumbReach){PalmAngle*=.50;continue;}
+                double Lo=0.,Hi=20.;for(int32 K=0;K<6;++K){const double A=(Lo+Hi)*.5;if(FVector::Distance(ThumbRoot,Slide(A))<=ThumbReach)Hi=A;else Lo=A;}SlideAngle=Hi;
+            }
+            ThumbEnd=Slide(SlideAngle);ThumbRoll=FQuat(ThumbAxis,FMath::DegreesToRadians(-Sign*SlideAngle));break;
+        }
+        Wrist=Mid+Palm.RotateVector(Wrists[I]-Mid);Wrists[I]=Wrist;
+        const FVector U=Palm.RotateVector(U0),N=U.Cross(Across);
+        const auto Arm=SolveArm(Wrist);
+        if(FVector::Distance(Arm.Root,Shoulder)>2.)return false;
+        const FVector F=(Wrist-Arm.Joint).GetSafeNormal();
         LastElbowDeg[I]=AngleDeg(Arm.Root-Arm.Joint,Wrist-Arm.Joint);
-        LastWristDeg[I]=AngleDeg(Wrist-Arm.Joint,Grip-Wrist);
+        LastWristDeg[I]=AngleDeg(F,U);
+        #if !UE_BUILD_SHIPPING
+        WristSample.Values[I]=Flex(F,U);WristSample.Values[2+I]=FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(F,Across),FVector::DotProduct(F,U)));
+        WristSample.Values[4+I]=PalmAngle;
+        #endif
         if(LastElbowDeg[I]<15. || LastElbowDeg[I]>150. || LastWristDeg[I]>60.)return false;
-        Set(Upper,Aim(RefComponent[Upper],At(Lower),Arm.Root,Arm.Joint));
-        Set(Lower,Aim(RefComponent[Lower],At(Hand),Arm.Joint,Wrist));
-        Set(Hand,FTransform(Turn*RefComponent[Hand].GetRotation(),Wrist,RefComponent[Hand].GetScale3D()));
+        FTransform UpperPose=Aim(RefComponent[Upper],At(Lower),Arm.Root,Arm.Joint);
+        FTransform LowerPose=Aim(RefComponent[Lower],At(Hand),Arm.Joint,Wrist);
+        // Forearm axial rotation follows the true hand transversal, with a
+        // bounded human pronation/supination rather than a shortest-arc snap.
+        const FQuat Delta=(LowerPose.GetRotation()*RefComponent[Lower].GetRotation().Inverse()).GetNormalized();
+        const auto Project=[&](const FVector& V){return (V-F*V.Dot(F)).GetSafeNormal();};
+        const FVector V0=Project(Delta.RotateVector(RefV)),V1=Project(Across);
+        const double Twist=FMath::Clamp(FMath::Atan2(F.Dot(V0.Cross(V1)),V0.Dot(V1)),-FMath::DegreesToRadians(70.),FMath::DegreesToRadians(70.));
+        #if !UE_BUILD_SHIPPING
+        WristSample.Values[6+I]=FMath::RadiansToDegrees(Twist);
+        #endif
+        // Align the elbow bending plane through the real humeral axis, rather
+        // than treating upper-arm axial rotation as a fixed shortest arc.
+        // The shoulder contributes to the hand/forearm axial movement, reducing
+        // excessive isolated forearm twist. The joint positions stay unchanged.
+        const FVector HumerusAxis=(Arm.Joint-Arm.Root).GetSafeNormal();
+        const FQuat UpperDelta=(UpperPose.GetRotation()*RefComponent[Upper].GetRotation().Inverse()).GetNormalized();
+        const FVector RefElbowNormal=FVector::CrossProduct(At(Lower)-At(Upper),At(Hand)-At(Lower)).GetSafeNormal();
+        const FVector ElbowNormal=FVector::CrossProduct(Arm.Joint-Arm.Root,Wrist-Arm.Joint).GetSafeNormal();
+        const FVector RefAligned=UpperDelta.RotateVector(RefElbowNormal);
+        const double PlaneRoll=FMath::Atan2(HumerusAxis.Dot(RefAligned.Cross(ElbowNormal)),RefAligned.Dot(ElbowNormal));
+        const double ShoulderRoll=FMath::Clamp(PlaneRoll-.45*Twist,-FMath::DegreesToRadians(45.),FMath::DegreesToRadians(45.));
+        UpperPose.SetRotation((FQuat(HumerusAxis,ShoulderRoll)*UpperPose.GetRotation()).GetNormalized());Set(Upper,UpperPose);
+        LowerPose.SetRotation((FQuat(F,Twist)*LowerPose.GetRotation()).GetNormalized());Set(Lower,LowerPose);
+        Set(Hand,FTransform(Palm*Turn*RefComponent[Hand].GetRotation(),Wrist,RefComponent[Hand].GetScale3D()));
+        for(int32 K=0;K<4;++K)
+        {
+            const int32 Id=FingerRoots[K];
+            Set(Id,FTransform(Turn*RefComponent[Id].GetRotation(),W+Turn.RotateVector(At(Id)-W),RefComponent[Id].GetScale3D()));
+        }
+        const auto Thumb=RaceAnatomy::Arm(ThumbRoot,ThumbEnd,Turn.RotateVector(At(T1)-At(T0)),ThumbA,ThumbB);
+        if(FVector::Distance(Thumb.Root,ThumbRoot)>.3)return false;
+        Set(T0,Aim(RefComponent[T0],At(T1),Thumb.Root,Thumb.Joint));
+        Set(T1,Aim(RefComponent[T1],At(T2),Thumb.Joint,ThumbEnd));
+        Set(T2,FTransform(ThumbRoll*Turn*RefComponent[T2].GetRotation(),ThumbEnd,RefComponent[T2].GetScale3D()));
         const int32 Thigh=ThighBone[I],Shin=ShinBone[I],Foot=FootBone[I];
         const FVector Hip=bArticulated?At(Thigh):Shift+BodyLean.RotateVector(At(Thigh));
         const FVector Pivot=PedalPivot[I]-Pelvis;
@@ -392,6 +509,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     }
     C->BoneSpaceTransforms=Local;C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();
     #if !UE_BUILD_SHIPPING
+    WristReadback.FindOrAdd(this)=WristSample;
     LastHandTargetError=0.;
     for(int32 I=0;I<2;++I)LastHandTargetError=FMath::Max(LastHandTargetError,FVector::Distance(C->GetBoneTransform(HandBone[I],FTransform::Identity).GetLocation(),Wrists[I]));
     LastBodyLean=BodyLean.Rotator();LastNeckPoint=HeadPoint;
@@ -415,6 +533,7 @@ void FHumanDriverV2::SetPoseVisible(bool bVisible)
 #if !UE_BUILD_SHIPPING
 void FHumanDriverV2::ResetMotionQA()
 {
+    WristReadback.Remove(this);
     SeekSamples.Reset();SeekRepeated=0;SeekMaxCm=SeekMaxDeg=0.;
     MotionSamples=NonzeroRequested=0;FMemory::Memzero(BodyScaleCounts,sizeof(BodyScaleCounts));FMemory::Memzero(InitialLimitCounts,sizeof(InitialLimitCounts));
     MaxRequestedShift=MaxActualShift=MaxRequestedLeanDeg=MaxActualLeanDeg=BodyScaleSum=ForeScaleSum=LateralScaleSum=0.;

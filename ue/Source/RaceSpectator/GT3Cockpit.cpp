@@ -2,6 +2,9 @@
 #include "SimAppOptions.h"
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
+#if !UE_BUILD_SHIPPING
+void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8]);
+#endif
 #include "DriverPlayback.h"
 #include "HumanDriverMotion.h"
 #include "SimRecording.h"
@@ -1227,11 +1230,12 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             if(A.QAMotionRows.Num()<1600)
             {
                 const double RenderError=FMath::RadiansToDegrees(A.Rim->GetRelativeRotation().Quaternion().AngularDistance(Turn));
-                A.QAMotionRows.Add(FString::Printf(TEXT("%lld,%.5f,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
+                double WristQA[8];ReadHumanDriverWristQA(A.Human,WristQA);
+                A.QAMotionRows.Add(FString::Printf(TEXT("%lld,%.5f,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
                     Frame,Alpha,Car+1,bHumanMotion?2:1,Now.bSteeringValid?1:0,Now.bSteeringValid?double(Now.Steering[Car]):0.,
                     FMath::RadiansToDegrees(Road)*8.4,Degrees,RenderError,A.Human.LastHandTargetError,Now.Pedals[Car].brake,Now.Pedals[Car].throttle,
                     Shift.Side,Shift.Pull,G.X,G.Y,G.Z,Yaw,Lean.Rotator().Pitch,A.Human.LastBodyLean.Pitch,A.Human.LastBodyLean.Roll,
-                    A.Human.LastNeckPoint.X,Surface));
+                    A.Human.LastNeckPoint.X,Surface,WristQA[0],WristQA[1],WristQA[2],WristQA[3],WristQA[4],WristQA[5],WristQA[6],WristQA[7]));
             }
         }
         #endif
@@ -1333,7 +1337,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     #endif
     #if !UE_BUILD_SHIPPING
     bool bFullBodyProbed=false;
-    FString MotionCsv=TEXT("frame,alpha,car,mode,steer_valid,steer_input,wheel_road_deg,wheel_command_deg,wheel_render_error_deg,hand_error_cm,brake,throttle,paddle_side,pull,gx,gy,gz,yaw,requested_pitch,actual_pitch,actual_roll,head_x,surface\n");
+    FString MotionCsv=TEXT("frame,alpha,car,mode,steer_valid,steer_input,wheel_road_deg,wheel_command_deg,wheel_render_error_deg,hand_error_cm,brake,throttle,paddle_side,pull,gx,gy,gz,yaw,requested_pitch,actual_pitch,actual_roll,head_x,surface,wrist_flex_l,wrist_flex_r,wrist_dev_l,wrist_dev_r,palm_art_l,palm_art_r,forearm_twist_l,forearm_twist_r\n");
     #endif
     for(int32 J=0;J<Seats.Num();++J)
     {
@@ -1606,6 +1610,9 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 J+1,S.Human.LastElbowDeg[0],S.Human.LastElbowDeg[1],S.Human.LastWristDeg[0],S.Human.LastWristDeg[1],
                 S.Human.LastKneeDeg[0],S.Human.LastKneeDeg[1],S.Human.SeekSamples.Num(),S.Human.SeekRepeated,S.Human.SeekMaxCm,S.Human.SeekMaxDeg,
                 S.Human.SeekRepeated>0 && S.Human.SeekMaxCm<=.01 && S.Human.SeekMaxDeg<=.01 && S.HumanPoseFailures==0 ? 1:0);
+            double WristQA[8];ReadHumanDriverWristQA(S.Human,WristQA);
+            Aux+=FString::Printf(TEXT("human_v2_wrist car=%d flex_deg=%.4f,%.4f deviation_deg=%.4f,%.4f palm_art_deg=%.4f,%.4f forearm_twist_deg=%.4f,%.4f\n"),
+                J+1,WristQA[0],WristQA[1],WristQA[2],WristQA[3],WristQA[4],WristQA[5],WristQA[6],WristQA[7]);
             Aux+=FString::Printf(TEXT("human_v2_motion car=%d samples=%d nonzero_requested=%d scale_full=%d scale_ge75=%d scale_ge50=%d scale_lt50_nonzero=%d scale_0=%d scale_mean=%.6f requested_shift_cm=%.4f actual_shift_cm=%.4f requested_lean_deg=%.4f actual_lean_deg=%.4f\n"),
                 J+1,S.Human.MotionSamples,S.Human.NonzeroRequested,S.Human.BodyScaleCounts[0],S.Human.BodyScaleCounts[1],S.Human.BodyScaleCounts[2],
                 S.Human.BodyScaleCounts[3],S.Human.BodyScaleCounts[4],S.Human.MotionSamples?S.Human.BodyScaleSum/S.Human.MotionSamples:0.,S.Human.MaxRequestedShift,S.Human.MaxActualShift,S.Human.MaxRequestedLeanDeg,S.Human.MaxActualLeanDeg);

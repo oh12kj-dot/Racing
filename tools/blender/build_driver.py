@@ -260,12 +260,30 @@ def helmet(head,arm,bones,mat,visor,trim):
 # Its centerline moves in x/y with z. Model the actual existing profile, not
 # a circular torus; solve gloved finger centers outside the source section.
 GRIP_Z=(-.061,-.056,-.048,-.036,-.020,0.,.017,.034,.0465,.0522,.0557)
-FINGER_RADII=(.0093,.0086,.0078,.0053)
-FINGER_ANGLES=(2.85,1.85,.75,-.15)
-def finger_angles(i):
-    # Upper index finger clears the real paddle at rest. The other fingers
-    # retain the proven stock-rim wrap.
-    return (3.05,2.05,.90,.13) if i==3 else FINGER_ANGLES
+# Anatomical palm and graduated curved digits, fit to the measured stock rim.
+# Pinky/ring/middle/index: radii in metres; three joint angles following rim.
+FINGER_RADII=((.0070,.0064,.0055,.0043),(.0083,.0076,.0068,.0048),(.0088,.0079,.0070,.0050),(.0084,.0077,.0068,.0049))
+FINGER_CURVE=((-0.017,1.1,.3,-.4),(.0065,1.1,.1,-.7),(.025,1.6,.6,-.2),(.041,2.7,1.7,1.0))
+def palm_layout(wheel,side):
+    # True MCP row is perpendicular to the wrist-middle ray. The middle MCP
+    # is outside the stock grip, with realistic palm length and finger spacing.
+    u=norm(V((.70441603,-side*.06162842,.70710678)))
+    across=V((-.69212001,-side*.28052843,.66503661))
+    across=norm(across-u*across.dot(u))
+    middle=wheel+V((-.030,side*.151,.02472))
+    wrist=middle-u*.117
+    return wrist,middle,u,across
+
+def finger_chain(wheel,side,i):
+    wrist,middle,u,across=palm_layout(wheel,side)
+    root=middle+across*((i-2)*.020)
+    z,*angles=FINGER_CURVE[i];r=FINGER_RADII[i]
+    return [root]+[finger_point(wheel,side,z,a,r[j+1]) for j,a in enumerate(angles)]
+
+def thumb_chain(wheel,side):
+    wrist,middle,u,across=palm_layout(wheel,side)
+    root=middle-u*.045+across*.025
+    return [root,wheel+V((-.042,side*.132,.016)),wheel+V((-.022,side*.112,.022)),finger_point(wheel,side,.025,3.85,.0062)]
 def grip_section(z,side):
     def row(z):
         end=(abs(z+.0025)/.0587)**4;r=.0135+.0031*(z/.059)**2-.0057*end
@@ -301,35 +319,30 @@ def fit_glove_surface(obj,wheel,side):
 
 def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim):
     suffix="R" if side>0 else "L";hand="hand_"+suffix
-    # Palm from wrist to knuckles, full adult breadth. Fingers curl around the
-    # wheel's tubular grip independently rather than a mitten-like sphere.
-    palm=wrist+V((.043,side*.002,.014))
-    knuckle=grip+V((-.022,side*.014,.006))
-    rows=[(wrist,.035,.026,0),(wrist+V((.02,0,.007)),.038,.027,.025),
-          (palm,.045,.030,.03),(knuckle,.041,.022,0),(knuckle+V((.009,0,0)),.038,.018,0)]
-    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=V((0,0,1)));uv(obj)
+    wrist,middle,u,across=palm_layout(wheel,side)
+    # ANSUR II 176–180cm male: hand width 8.9cm, circumference 21.4cm,
+    # wrist circumference 17.7cm. Authored thin glove allowances, not a fist balloon.
+    rows=[(lerp(wrist,middle,t),a,b,0.) for t,a,b in [(0.,.030,.0235),(.20,.033,.023),(.45,.038,.022),(.70,.044,.020),(.90,.043,.017),(1.02,.039,.013)]]
+    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=across);uv(obj)
     shifts=[fit_glove_surface(obj,wheel,side)];bind(obj,arm,bones,rigid=hand)
-    for i,z0 in enumerate([-0.031,-.010,.011,.032]):
-        key=f"finger_{i}_"
-        pts=[next(b[1] for b in bones if b[0]==f"{key}1_{suffix}")]
-        pts += [next(b[2] for b in bones if b[0]==f"{key}{j}_{suffix}") for j in range(1,4)]
-        # Sample curved finger skin between the three anatomical phalanges so
-        # a straight bone chord never cuts through the wheel.
-        z=grip.z-wheel.z+z0;centers=[];radii=[]
-        for j in range(3):
+    for i in range(4):
+        key=f"finger_{i}_"; pts=finger_chain(wheel,side,i);rad=FINGER_RADII[i]
+        z,*angles=FINGER_CURVE[i];centers=[];radii=[]
+        # MCP -> PIP has its own genuine proximal phalanx length; PIP/DIP
+        # continue around the physical rim section rather than a sphere.
+        for k in range(4):
+            f=k/4;centers.append(lerp(pts[0],pts[1],f));radii.append(rad[0]+(rad[1]-rad[0])*f)
+        for j in range(2):
             for k in range(4):
-                f=k/4;angles=finger_angles(i);angle=angles[j]+(angles[j+1]-angles[j])*f
-                radius=FINGER_RADII[j]+(FINGER_RADII[j+1]-FINGER_RADII[j])*f
-                centers.append(finger_point(wheel,side,z,angle,radius));radii.append(radius)
-        centers.append(pts[-1]);radii.append(FINGER_RADII[-1])
-        obj=tube(f"Glove_Finger_{i}_{suffix}",centers,radii,glove_mat,n=12)
+                f=k/4;a=angles[j]+(angles[j+1]-angles[j])*f
+                r=rad[j+1]+(rad[j+2]-rad[j+1])*f
+                centers.append(finger_point(wheel,side,z,a,r));radii.append(r)
+        centers.append(pts[-1]);radii.append(rad[-1]);obj=tube(f"Glove_Finger_{i}_{suffix}",centers,radii,glove_mat,n=12)
         shifts.append(fit_glove_surface(obj,wheel,side))
         bind(obj,arm,bones,allowed={f"{key}{j}_{suffix}" for j in range(1,4)})
-    pts=[next(b[1] for b in bones if b[0]==f"thumb_1_{suffix}")]
-    pts += [next(b[2] for b in bones if b[0]==f"thumb_{j}_{suffix}") for j in range(1,4)]
-    obj=tube("Glove_Thumb_"+suffix,pts,[.0115,.0105,.009,.0065],glove_mat,n=14);shifts.append(fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
+    pts=thumb_chain(wheel,side)
+    obj=tube("Glove_Thumb_"+suffix,pts,[.0100,.0090,.0076,.0062],glove_mat,n=14);shifts.append(fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
     return max(shifts)
-
 def boot(ankle,foot_axis,suffix,arm,bones,mat,sole):
     # Low racing boot: long heel/forefoot, flat sole, tapered rounded toe.
     f=norm(foot_axis);up=V((0,0,1));front=ankle+f*.045
@@ -370,8 +383,8 @@ def main():
     for side,suf in [(-1,"L"),(1,"R")]:
         sh=shoulder+V((0,side*d["shoulder_joint_breadth"]/2,0))
         grip=wheel+V((.0045,side*.1205,.014))
-        wrist=grip+V((-.074,side*.012,-.031))
-        elbow=joint(sh,wrist,d["upper_arm_joint"],d["forearm_joint"],V((-.42,side*.26,-1.)))
+        wrist,_,_,_=palm_layout(wheel,side)
+        elbow=joint(sh,wrist,d["upper_arm_joint"],d["forearm_joint"],V((-.42,side*.03,-1.)))
         hip=pelvis+V((0,side*d["hip_joint_breadth"]/2,0))
         # PROPOSED ergonomic v2-only pedal package, not current cabin.
         # Existing foot anchor follows the miniature H and raises the ankle
@@ -384,9 +397,9 @@ def main():
         bones += [segmented_bone("clavicle_"+suf,shoulder,sh,"chest"),segmented_bone("upperarm_"+suf,sh,elbow,"clavicle_"+suf),segmented_bone("forearm_"+suf,elbow,wrist,"upperarm_"+suf),segmented_bone("hand_"+suf,wrist,grip,"forearm_"+suf),
                   segmented_bone("thigh_"+suf,hip,knee,"pelvis"),segmented_bone("shin_"+suf,knee,ankle,"thigh_"+suf),segmented_bone("foot_"+suf,ankle,toe,"shin_"+suf)]
         for i,z in enumerate([-.031,-.010,.011,.032]):
-            pts=[finger_point(wheel,side,grip.z-wheel.z+z,a,r) for a,r in zip(finger_angles(i),FINGER_RADII)]
+            pts=finger_chain(wheel,side,i)
             for j in range(3):bones.append(segmented_bone(f"finger_{i}_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"finger_{i}_{j}_{suf}"))
-        pts=[grip+V((-.031,-side*.029,-.040)),grip+V((-.041,-side*.025,-.022)),grip+V((-.035,-side*.016,-.004)),grip+V((-.026,-side*.010,.013))]
+        pts=thumb_chain(wheel,side)
         for j in range(3):bones.append(segmented_bone(f"thumb_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"thumb_{j}_{suf}"))
         fitted[suf]={"shoulder":list(sh),"elbow":list(elbow),"wrist":list(wrist),"grip":list(grip),"hip":list(hip),"knee":list(knee),"ankle":list(ankle),"bone_lengths_m":[(elbow-sh).length,(wrist-elbow).length,(knee-hip).length,(ankle-knee).length]}
     arm=create_armature(bones)

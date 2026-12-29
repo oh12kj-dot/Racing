@@ -19,7 +19,7 @@ def seg(x,y,a,b):
     return math.hypot(x-a[0]-t*dx,y-a[1]-t*dy),t
 # The color design is original, not ref-photo pixels or trademarks.
 BODY=(-.27,.66,-.20,.57)
-GLOVE=(.28,.42,.48,.61)
+GLOVE=(.23,.42,.45,.615)
 BOOT=(.55,.84,-.23,-.08)
 HELM=(-.39,-.05,.51,.82)
 BOUNDS={0:BODY,3:GLOVE,4:BOOT,5:BOOT,6:HELM,7:HELM}
@@ -30,7 +30,7 @@ def body(x,y,i,j):
     ep=1-smooth(.79,1.01,shoulder);col=mix(col,(145,153,163),ep)
     shoulder_seam=ring(shoulder,.94,.038)
     # Dark, ribbed flex inserts at measured elbow and knee joint centres.
-    e=oval(x,y,.1434,.3033,.074,.064);k=oval(x,y,.3823,.2025,.095,.075)
+    e=oval(x,y,.1069,.2582,.074,.064);k=oval(x,y,.3823,.2025,.095,.075)
     flex=max(1-smooth(.72,1.0,e),1-smooth(.72,1.0,k))
     col=mix(col,(47,53,63),flex)
     rib=math.sin((x*.75+y)*2*math.pi/.011)
@@ -40,7 +40,7 @@ def body(x,y,i,j):
     col=mix(col,(130,137,145),thigh*.82)
     seam=ring(d,.047,.0045)*smooth(0,.12,t)*(1-smooth(.88,1,t))
     # Cuff and lower leg construction, restrained burgundy color bands.
-    d2,t2=seg(x,y,(.1434,.3033),(.3005,.5253))
+    d2,t2=seg(x,y,(.1069,.2582),(.2576,.4843))
     cuff=(1-smooth(.052,.065,d2))*smooth(.80,.87,t2)
     col=mix(col,(120,34,39),cuff*.8)
     waist=1-smooth(.023,.035,abs(y-.09))* (1 if x<.095 else 0)
@@ -58,7 +58,7 @@ def glove(x,y,i,j):
     # Broad sewn handback patch, gauntlet cuff and dark grippy fingertips.
     patch=1-smooth(.75,1.,oval(x,y,.339,.548,.044,.041))
     c=mix(c,(86,96,106),patch)
-    cuff=1-smooth(.310,.324,x);c=mix(c,(137,43,49),cuff)
+    cuff=1-smooth(.260,.280,x);c=mix(c,(137,43,49),cuff)
     seam=ring(oval(x,y,.339,.548,.044,.041),.89,.10)
     dots=(1 if (i%7 in (1,2) and j%7 in (1,2)) else 0)
     c=mix(c,(183,183,173),seam*.45);c=mix(c,(33,39,44),dots*.55*(1-patch))
@@ -113,7 +113,7 @@ def texture(kind,bounds,n):
 def main():
     ap=argparse.ArgumentParser()
     for key in ('source','out','report'):ap.add_argument('--'+key,type=Path,required=True)
-    a=ap.parse_args();src=a.source.read_bytes();assert sha(src) in ('157c0e9c1debfd63c29fdd2a47496edcee8d6e1e8bb428c7bb98b09c7a8514e1','fe455633980afaf848448e48b35f2c9e015d4796147e94b74b4ee7e92e1d2549','844b5f63983cc3478cbcb23e75689d3374d6f0c2f103f86ddd69491727a8cc9f','fcf3ed591b1f30a9bafd057b1c97361551598eb8c16456268f3b71fb753e9dde','86812f7d2b4aff011bc5c44767b5f1909c7b2d5698dbd44bb83db6b155448eeb')
+    a=ap.parse_args();src=a.source.read_bytes();assert sha(src) in ('157c0e9c1debfd63c29fdd2a47496edcee8d6e1e8bb428c7bb98b09c7a8514e1','fe455633980afaf848448e48b35f2c9e015d4796147e94b74b4ee7e92e1d2549','844b5f63983cc3478cbcb23e75689d3374d6f0c2f103f86ddd69491727a8cc9f','fcf3ed591b1f30a9bafd057b1c97361551598eb8c16456268f3b71fb753e9dde','86812f7d2b4aff011bc5c44767b5f1909c7b2d5698dbd44bb83db6b155448eeb','79e33c0e4420ffcf79a0624916ad1eb4f0d2705cac71c5ff77d3590f4db51281')
     jl=struct.unpack_from('<I',src,12)[0];doc=json.loads(src[20:20+jl]);bl=struct.unpack_from('<I',src,20+jl)[0];data=bytearray(src[28+jl:28+jl+bl]);original=bytes(data)
     def view(buf,target=None):
         while len(data)%4:data.append(0)
