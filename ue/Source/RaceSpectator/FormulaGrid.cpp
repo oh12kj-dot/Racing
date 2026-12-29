@@ -71,7 +71,7 @@ namespace
     {
         FString Report,Directory;
         const auto& Opt=FSimAppOptions::Get();
-        if(!Opt.GT3CockpitReport.Read(Report)||!(Report.EndsWith(TEXT("formula-fit-export"))||Report.EndsWith(TEXT("formula-candidate-fit-export"))||Report.EndsWith(TEXT("formula-turn-candidate-fit-export")))
+        if(!Opt.GT3CockpitReport.Read(Report)||!(Report.EndsWith(TEXT("formula-fit-export"))||Report.EndsWith(TEXT("formula-candidate-fit-export"))||Report.EndsWith(TEXT("formula-turn-candidate-fit-export"))||Report.EndsWith(TEXT("formula-paddle-fit-export")))
             ||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
         Directory=FPaths::ConvertRelativePathToFull(Directory);
         FPaths::NormalizeDirectoryName(Directory);
@@ -86,11 +86,16 @@ namespace
         const FBox Near(Cockpit+FVector(-95,-48,5),Cockpit+FVector(145,48,100));
         const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(bCandidate?44.:34.,0.,56.8));
         FBufferArchive Archive;uint32 Magic=0x54494652u,Version=1;
-        int32 Parts=Interior?6:2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
+        const bool bPaddle=Report.EndsWith(TEXT("formula-paddle-fit-export"));
+        // Actual separate moving blade source, exported in its neutral
+        // wheel-local mounting pose, not the already baked wheel control trim.
+        const FormulaArt::FMesh Blades[]={bPaddle?RaceDriver::PaddleBlade(-1.):FormulaArt::FMesh{},
+                                         bPaddle?RaceDriver::PaddleBlade(1.):FormulaArt::FMesh{}};
+        int32 Parts=(Interior?6:2)+(bPaddle?2:0),Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
         for(int32 PartIndex=0;PartIndex<Parts;++PartIndex)
         {
-            const int32 Kind=PartIndex==0?1:PartIndex==1?7:PartIndex==2?4:PartIndex==3?5:PartIndex==4?2:6;
-            const auto& Mesh=PartIndex==0?Tub:PartIndex==1?Wheel:Interior[PartIndex-2];
+            const int32 Kind=PartIndex==0?1:PartIndex==1?7:PartIndex==2?4:PartIndex==3?5:PartIndex==4?2:PartIndex==5?6:PartIndex==6?12:13;
+            const auto& Mesh=PartIndex==0?Tub:PartIndex==1?Wheel:PartIndex>=6?Blades[PartIndex-6]:Interior[PartIndex-2];
             TArray<FVector> Points;
             for(int32 K=0;K+2<Mesh.I.Num();K+=3)
             {
@@ -99,6 +104,13 @@ namespace
                 {
                     V[J]=Mesh.P[Mesh.I[K+J]];
                     if(Kind==7)V[J]=Grip.TransformPosition(V[J]);
+                    if(Kind==12||Kind==13)
+                    {
+                        const double S=Kind==12?-1.:1.;
+                        // FArm::Pose uses contact(0,14*S,-.65) + blade
+                        // offset(2.5,-7*S,2.74). Pull rotates about local Z.
+                        V[J]=Grip.TransformPosition(V[J]+FVector(2.5,7.*S,2.09));
+                    }
                     Bounds+=V[J];
                 }
                 if(Kind==1&&!Near.Intersect(Bounds))continue;
@@ -108,6 +120,7 @@ namespace
             for(const FVector& V:Points)
             { float X=float(V.X),Y=float(V.Y),Z=float(V.Z);Archive<<X;Archive<<Y;Archive<<Z; }
         }
+        if(bPaddle)UE_LOG(LogTemp,Display,TEXT("FormulaPaddleFitExport slot=%d right_tri=%d left_tri=%d neutral_local_pivot_x=2.5 pivot_y=+/-7 pivot_z=2.09 pull_deg=+/-10.6 diagnostic_only=1"),Slot,Blades[0].I.Num()/3,Blades[1].I.Num()/3);
         const bool Ok=FFileHelper::SaveArrayToFile(Archive,*Out);
         UE_LOG(LogTemp,Display,TEXT("FormulaFitExport slot=%d bytes=%lld ok=%d"),Slot,int64(Archive.Num()),Ok?1:0);
     }
@@ -150,11 +163,11 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING
         FString FitReport;
-        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))))
+        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"))))
         {
             FMesh Interior[4];
             const bool bTurn=FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"));
-            const bool bCandidate=bTurn||FitReport.EndsWith(TEXT("formula-candidate-fit-export"));
+            const bool bCandidate=bTurn||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"));
             if(!bCandidate||!Team)
             {
             FormulaAdultTurn::FContext Turn;
