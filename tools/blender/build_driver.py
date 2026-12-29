@@ -1,0 +1,364 @@
+"""Original adult racing driver: connected suit skin, explicit bone centers,
+curled gloves and separate fitted protective equipment. Blender 5.x.
+No external assets, no texture downloads. Inputs/output only inside Racing.
+Usage: blender-launcher.exe --background --factory-startup --python build_driver.py -- --profile ... --fit ... --out ... --summary ...
+"""
+from __future__ import annotations
+import argparse,json,math,sys,time
+from pathlib import Path
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+V=Vector
+TAU=2*math.pi
+def v(x):return V(x)
+def lerp(a,b,t):return a+(b-a)*t
+def norm(q):return q.normalized()
+
+def joint(a,b,l1,l2,bend):
+    u=b-a;d=u.length
+    if not abs(l1-l2)<d<l1+l2:raise ValueError(f"unreachable limb {d:.4f} vs {l1:.3f}+{l2:.3f}")
+    u.normalize()
+    q=bend-u*bend.dot(u)
+    if q.length<1e-6:raise ValueError("degenerate bend axis")
+    x=(l1*l1-l2*l2+d*d)/(2*d)
+    return a+u*x+norm(q)*math.sqrt(max(0,l1*l1-x*x))
+
+def make_mesh(name,verts,faces,mat):
+    data=bpy.data.meshes.new(name);data.from_pydata(verts,[],faces);data.update()
+    obj=bpy.data.objects.new(name,data);bpy.context.collection.objects.link(obj)
+    if mat:data.materials.append(mat)
+    for p in data.polygons:p.use_smooth=True
+    return obj
+
+def frame(tangent,hint):
+    u=hint-tangent*hint.dot(tangent)
+    if u.length<1e-5:u=V((0,1,0))-tangent*tangent.y
+    u.normalize();return u,tangent.cross(u).normalized()
+
+def loft(name,rows,mat,n=32,hint=V((0,1,0)),wrinkle=0.0,cap=True):
+    # Each row: center, lateral/secondary radii, fold amplitude. Normal frames
+    # preserve true length; gently asymmetric muscle and cloth cross sections.
+    verts=[];faces=[]
+    for j,(c,a,b,fold) in enumerate(rows):
+        if j==0:t=norm(rows[1][0]-c)
+        elif j==len(rows)-1:t=norm(c-rows[j-1][0])
+        else:t=norm(rows[j+1][0]-rows[j-1][0])
+        u,w=frame(t,hint)
+        for k in range(n):
+            th=TAU*k/n
+            # Three broad cloth gathers, tapering at joints. No random state.
+            wave=1+fold*(.62*math.sin(3*th+j*.83)+.25*math.sin(7*th-j*.27))
+            v0=c+u*(a*math.cos(th)*wave)+w*(b*math.sin(th)*(1+wrinkle*math.cos(2*th)))
+            verts.append(v0)
+    for j in range(len(rows)-1):
+        for k in range(n):
+            a=j*n+k;b=j*n+(k+1)%n;faces.append((a,b,b+n,a+n))
+    if cap:faces += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
+    return make_mesh(name,verts,faces,mat)
+
+def tube(name,points,radii,mat,n=10):
+    return loft(name,[(v(p),r,r,0) for p,r in zip(points,radii)],mat,n=n)
+
+def span_rows(a,b,radii):
+    return [(lerp(a,b,t),r1,r2,w) for t,r1,r2,w in radii]
+
+def material(name,base,roughness,metal=0.0,coat=0.0):
+    m=bpy.data.materials.new(name);m.use_nodes=True;m.diffuse_color=(*base,1)
+    b=m.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value=(*base,1);b.inputs["Roughness"].default_value=roughness
+    b.inputs["Metallic"].default_value=metal;b.inputs["Coat Weight"].default_value=coat
+    return m
+
+def textile(name,color):
+    m=material(name,color,.80)
+    # Embedded repeating micro-weave; all procedural pixels self-authored.
+    N=128
+    image=bpy.data.images.new(name+"_woven",width=N,height=N,alpha=True)
+    pix=[]
+    for y in range(N):
+        for x in range(N):
+            yarn=.86+.075*math.cos(TAU*x/8)+.055*math.cos(TAU*y/8)+.02*math.sin(TAU*(x+y)/16)
+            pix.extend([max(0,min(1,c*yarn)) for c in color]+[1.])
+    image.pixels.foreach_set(pix);image.pack()
+    nd=m.node_tree.nodes;node=nd.new("ShaderNodeTexImage");node.image=image
+    m.node_tree.links.new(node.outputs["Color"],nd.get("Principled BSDF").inputs["Base Color"])
+    return m
+
+def uv(obj,scale=18.):
+    layer=obj.data.uv_layers.new(name="UVMap")
+    for poly in obj.data.polygons:
+        n=poly.normal
+        for idx in poly.loop_indices:
+            p=obj.data.vertices[obj.data.loops[idx].vertex_index].co
+            if abs(n.z)>.7:u,w=p.x,p.y
+            elif abs(n.x)>abs(n.y):u,w=p.y,p.z
+            else:u,w=p.x,p.z
+            layer.data[idx].uv=(u*scale,w*scale)
+
+def segmented_bone(name,a,b,parent=None):return (name,a,b,parent)
+
+def create_armature(bones):
+    datab=bpy.data.armatures.new("DriverSkeleton");arm=bpy.data.objects.new("DriverRig",datab)
+    bpy.context.collection.objects.link(arm);bpy.context.view_layer.objects.active=arm;arm.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name,a,b,parent in bones:
+        e=datab.edit_bones.new(name);e.head=a;e.tail=b
+        if parent:
+            e.parent=datab.edit_bones[parent]
+            e.use_connect=(e.parent.tail-e.head).length<1e-5
+    bpy.ops.object.mode_set(mode="OBJECT");arm.select_set(False)
+    return arm
+
+def point_segment(p,a,b):
+    d=b-a;t=max(0.,min(1.,(p-a).dot(d)/d.length_squared))
+    return (p-a-d*t).length
+
+def bind(obj,arm,bones,rigid=None,allowed=None):
+    mod=obj.modifiers.new("Skin","ARMATURE");mod.object=arm;obj.parent=arm
+    bones=[b for b in bones if allowed is None or b[0] in allowed]
+    groups={b[0]:obj.vertex_groups.new(name=b[0]) for b in bones}
+    if rigid:
+        groups[rigid].add(range(len(obj.data.vertices)),1.,"REPLACE");return
+    parents={b[0]:b[3] for b in bones}
+    for vertex in obj.data.vertices:
+        scores=sorted((point_segment(vertex.co,a,b),name) for name,a,b,_ in bones)
+        d,n=scores[0]; weights=[(n,1.)]
+        # Blend only adjacent bones around joints, not spatially close unrelated limbs.
+        for e,m in scores[1:]:
+            if parents.get(m)==n or parents.get(n)==m:
+                if e-d<.07:
+                    blend=.5*max(0.,1-(e-d)/.07)
+                    weights=[(n,1-blend),(m,blend)]
+                break
+        for name,w in weights:groups[name].add([vertex.index],w,"REPLACE")
+
+def apply(obj,mod):
+    bpy.context.view_layer.objects.active=obj;obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=mod.name);obj.select_set(False)
+
+def merge_suit(parts,cloth,accent,bones,arm):
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in parts:obj.select_set(True)
+    bpy.context.view_layer.objects.active=parts[0];bpy.ops.object.join()
+    obj=bpy.context.object;obj.name="Continuous_FireSuit_Skin"
+    # Fuse shoulder/hip/elbow/knee overlapping cross-sections into one continuous
+    # surface, then smooth only the voxel micro steps and reduce triangulation.
+    obj.data.remesh_voxel_size=.0085
+    bpy.ops.object.voxel_remesh()
+    mod=obj.modifiers.new("SurfaceRelax","SMOOTH");mod.factor=.7;mod.iterations=4;apply(obj,mod)
+    mod=obj.modifiers.new("SuitBudget","DECIMATE");mod.ratio=min(1.,25000/max(1,len(obj.data.polygons)*2));apply(obj,mod)
+    obj.data.materials.clear();obj.data.materials.append(cloth);obj.data.materials.append(accent)
+    # A continuous textile surface. Do not assign face-by-face color
+    # bands on a remesh: it produces serrated cloth boundaries.
+    for f in obj.data.polygons:
+        f.use_smooth=True
+    uv(obj)
+    bind(obj,arm,bones,allowed={n for n,_,_,_ in bones if not any(s in n for s in ("finger","thumb","hand","head","foot","toe"))})
+    return obj
+
+def suit_detail(suit,arm,bones,limbs,shoulder,pelvis,trim,accent):
+    # Stitch/zipper landmarks projected to the actual continuous cloth surface.
+    # Nearest surface is sampled on the final mesh, not primitive envelopes.
+    bvh=BVHTree.FromPolygons([p.co for p in suit.data.vertices],[tuple(f.vertices) for f in suit.data.polygons],all_triangles=False)
+    def project(p):
+        q,n,_,d=bvh.find_nearest(p)
+        if q is None or d>.09:raise ValueError("unreachable garment seam")
+        return q+n*.0015
+    def seam(name,pts,mat,r=.0018,allow=None):
+        path=[project(p) for p in pts]
+        obj=tube(name,path,[r]*len(path),mat,n=6)
+        bind(obj,arm,bones,allowed=allow)
+    spine={"pelvis","spine_lower","spine_upper","chest"}
+    # Front zipper on the upper torso; no strap spanning free air.
+    seam("Front_Zipper",[lerp(pelvis,shoulder,.51+.49*i/23)+V((.135,0,0)) for i in range(24)],trim,.0037,spine)
+    for suf,(side,sh,elbow,wrist,grip,hip,knee,ankle,toe) in limbs.items():
+        # Long stitched outer seams and contrasting shoulder piping.
+        upper=[lerp(sh,elbow,i/14)+V((0,side*(.065-.019*i/14),0)) for i in range(15)]
+        lower=[lerp(elbow,wrist,i/14)+V((0,side*(.047-.02*i/14),0)) for i in range(1,15)]
+        seam("Sleeve_Outer_Seam_"+suf,upper+lower,accent,.0025,{"clavicle_"+suf,"upperarm_"+suf,"forearm_"+suf})
+        thigh=[lerp(hip,knee,.18+.82*i/14)+V((0,side*(.097-.044*i/14),0)) for i in range(15)]
+        shin=[lerp(knee,ankle,i/14)+V((0,side*(.054-.020*i/14),0)) for i in range(1,15)]
+        seam("Trouser_Outer_Seam_"+suf,thigh+shin,trim,.0021,{"pelvis","thigh_"+suf,"shin_"+suf})
+
+def helmet(head,arm,bones,mat,visor,trim):
+    # Full-face helmet with elliptical skull, purpose-shaped chin/jaw and a
+    # swept rear crown. No exposed facial geometry, no logos.
+    rows=[(-.139,.073,.089,.012),(-.125,.101,.124,.024),(-.101,.116,.145,.026),
+          (-.069,.122,.147,.016),(-.027,.124,.143,.004),(.018,.123,.143,-.002),
+          (.059,.114,.137,-.002),(.096,.093,.115,-.008),(.125,.061,.081,-.018),(.144,.009,.013,-.030)]
+    rings=[];verts=[];faces=[];n=48
+    for z,w,x,shift in rows:
+        rr=[]
+        for j in range(n):
+            a=TAU*j/n
+            # Cosine asymmetry chin at front, broad face and rounded rear.
+            xx=shift+x*math.cos(a)*(1.04 if math.cos(a)>0 else .93)
+            rr.append(head+V((xx,w*math.sin(a),z)))
+        rings.append(rr);verts+=rr
+    for i in range(len(rows)-1):
+        for k in range(n):a=i*n+k;b=i*n+(k+1)%n;faces.append((a,b,b+n,a+n))
+    faces += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
+    shell=make_mesh("Helmet_Shell",verts,faces,mat);bind(shell,arm,bones,rigid="head")
+    # Visor panel conforms to crown and cheeks; shape defined by temple angle.
+    pts=[];fs=[]
+    for i in range(7):
+        t=i/6
+        for j in range(39):
+            a=-1.29+2.58*j/38
+            z=-.043+.099*t+.012*math.cos(a)-.008*(1-math.cos(a))*t
+            # Offset the exact interpolated shell surface instead of intersecting it.
+            j0=next(k for k in range(len(rows)-1) if rows[k][0]<=z<=rows[k+1][0])
+            r0,r1=rows[j0],rows[j0+1];q=(z-r0[0])/(r1[0]-r0[0])
+            w,rx,shift=[r0[k]+(r1[k]-r0[k])*q for k in range(1,4)]
+            x=shift+(rx*1.04+.0035)*math.cos(a)
+            y=(w+.0035)*math.sin(a)
+            pts.append(head+V((x,y,z)))
+    for i in range(6):
+        for j in range(38):k=i*39+j;fs.append((k,k+1,k+40,k+39))
+    panel=make_mesh("Smoked_Optical_Visor",pts,fs,visor)
+    # Dark perimeter gasket follows the visor surface.
+    bind(panel,arm,bones,rigid="head")
+    for k,edge in enumerate([pts[:39],pts[-39:],pts[::39],pts[38::39]]):
+        obj=tube("Visor_Gasket_"+str(k),edge,[.0022]*len(edge),trim,n=8);bind(obj,arm,bones,rigid="head")
+    for s in [-1,1]:
+        center=head+V((.011,s*.125,.011))
+        # Small fastener and visor pivot, not a head-joint sphere.
+        obj=loft("Visor_Pivot_"+str(s),[(center+V((0,s*d,0)),r,r,0) for d,r in [(0,.012),(.005,.013),(.007,.008)]],trim,n=20,hint=V((1,0,0)))
+        bind(obj,arm,bones,rigid="head")
+
+def glove(side,wrist,grip,arm,bones,glove_mat,trim):
+    suffix="R" if side>0 else "L";hand="hand_"+suffix
+    # Palm from wrist to knuckles, full adult breadth. Fingers curl around the
+    # wheel's tubular grip independently rather than a mitten-like sphere.
+    palm=wrist+V((.043,side*.002,.014))
+    knuckle=grip+V((-.022,side*.014,.006))
+    rows=[(wrist,.035,.026,0),(wrist+V((.02,0,.007)),.038,.027,.025),
+          (palm,.045,.030,.03),(knuckle,.041,.022,0),(knuckle+V((.009,0,0)),.038,.018,0)]
+    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=V((0,0,1)));uv(obj);bind(obj,arm,bones,rigid=hand)
+    for i,z0 in enumerate([-0.031,-.010,.011,.032]):
+        key=f"finger_{i}_"
+        pts=[next(b[1] for b in bones if b[0]==f"{key}1_{suffix}")]
+        pts += [next(b[2] for b in bones if b[0]==f"{key}{j}_{suffix}") for j in range(1,4)]
+        radii=[.0093,.0086,.0078,.0053]
+        obj=tube(f"Glove_Finger_{i}_{suffix}",pts,radii,glove_mat,n=12)
+        bind(obj,arm,bones,allowed={f"{key}{j}_{suffix}" for j in range(1,4)})
+    pts=[next(b[1] for b in bones if b[0]==f"thumb_1_{suffix}")]
+    pts += [next(b[2] for b in bones if b[0]==f"thumb_{j}_{suffix}") for j in range(1,4)]
+    obj=tube("Glove_Thumb_"+suffix,pts,[.0115,.0105,.009,.0065],glove_mat,n=14);bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
+
+def boot(ankle,foot_axis,suffix,arm,bones,mat,sole):
+    # Low racing boot: long heel/forefoot, flat sole, tapered rounded toe.
+    f=norm(foot_axis);up=V((0,0,1));front=ankle+f*.045
+    rows=[(ankle-f*.052,.04,.035,0),(ankle-f*.025,.052,.05,0),(front,.054,.065,.01),
+          (ankle+f*.12,.052,.043,.012),(ankle+f*.19,.046,.028,.008),(ankle+f*.218,.025,.017,0)]
+    obj=loft("Boot_Upper_"+suffix,rows,mat,n=26);bind(obj,arm,bones,rigid="foot_"+suffix)
+    rows=[(c-up*.030,a*1.02,.010,0) for c,a,b,w in rows]
+    obj=loft("Boot_Sole_"+suffix,rows,sole,n=24);bind(obj,arm,bones,rigid="foot_"+suffix)
+
+def main():
+    ap=argparse.ArgumentParser()
+    for k in ("profile","fit","out","summary"):ap.add_argument("--"+k,type=Path,required=True)
+    ap.add_argument("--preview",type=Path,default=None)
+    args=ap.parse_args(sys.argv[sys.argv.index("--")+1:])
+    started=time.monotonic()
+    profile=json.loads(args.profile.read_text(encoding="utf-8-sig"));d=profile["rig_dimensions_m"]
+    data=json.loads(args.fit.read_text());crest=next(x for x in data if x["source"]=="gt_grid_crest.glb")
+    candidate=min((x for x in crest["adult_trials"] if x["reach_ok"] and x["occupant_above_original_floor"]),key=lambda x:abs(x["pelvis"][0]-crest["legacy"]["hip"][0]))
+    origin=v(candidate["pelvis"])/100.;legacy=v(crest["legacy"]["hip"])/100.
+    wheel=v(crest["legacy"]["wheel"])/100.-origin
+    head=v(candidate["head"])/100.-origin
+    shoulder=v(candidate["shoulder_mid"])/100.-origin
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.unit_settings.system="METRIC";bpy.context.scene.unit_settings.scale_length=1.
+    cloth=textile("Graphite_Aramid",(0.085,.103,.134));accent=textile("Scarlet_Aramid",(.52,.045,.037))
+    glove_mat=material("Glove_Leather",(.038,.042,.048),.67)
+    boot_mat=material("Boot_Suede",(.045,.047,.052),.88);sole=material("Boot_Rubber",(.018,.019,.020),.91)
+    shell=material("Helmet_Ceramic",(.81,.82,.84),.24,.05,.36)
+    visor=material("Dark_Visor",(.012,.028,.043),.18,.32,.5);trim=material("Helmet_Trim",(.024,.026,.031),.58)
+    pelvis=V((0,0,0));low=lerp(pelvis,shoulder,.26);mid=lerp(pelvis,shoulder,.56);upper=lerp(pelvis,shoulder,.86)
+    neck=shoulder+V((-.018,0,.078))
+    bones=[segmented_bone("pelvis",pelvis,low),segmented_bone("spine_lower",low,mid,"pelvis"),segmented_bone("spine_upper",mid,upper,"spine_lower"),
+           segmented_bone("chest",upper,shoulder,"spine_upper"),segmented_bone("neck",shoulder,neck,"chest"),segmented_bone("head",neck,head+V((0,0,.11)),"neck")]
+    limbs={};fitted={}
+    for side,suf in [(-1,"L"),(1,"R")]:
+        sh=shoulder+V((0,side*d["shoulder_joint_breadth"]/2,0))
+        grip=wheel+V((.0045,side*.1205,.014))
+        wrist=grip+V((-.074,side*.012,-.031))
+        elbow=joint(sh,wrist,d["upper_arm_joint"],d["forearm_joint"],V((-.42,side*.26,-1.)))
+        hip=pelvis+V((0,side*d["hip_joint_breadth"]/2,0))
+        # PROPOSED ergonomic v2-only pedal package, not current cabin.
+        # Existing foot anchor follows the miniature H and raises the ankle
+        # 19.58 cm above adult pelvis. Lower it to a physically seated pose;
+        # preserve 61 cm reach and the measured adult bone lengths.
+        ankle=V((.61,side*.095,-.16))
+        knee=joint(hip,ankle,d["thigh_joint"],d["shin_joint"],V((0,side*.14,1.)))
+        toe=ankle+V((.224,0,.012))
+        limbs[suf]=(side,sh,elbow,wrist,grip,hip,knee,ankle,toe)
+        bones += [segmented_bone("clavicle_"+suf,shoulder,sh,"chest"),segmented_bone("upperarm_"+suf,sh,elbow,"clavicle_"+suf),segmented_bone("forearm_"+suf,elbow,wrist,"upperarm_"+suf),segmented_bone("hand_"+suf,wrist,grip,"forearm_"+suf),
+                  segmented_bone("thigh_"+suf,hip,knee,"pelvis"),segmented_bone("shin_"+suf,knee,ankle,"thigh_"+suf),segmented_bone("foot_"+suf,ankle,toe,"shin_"+suf)]
+        for i,z in enumerate([-.031,-.010,.011,.032]):
+            pts=[grip+V((-.024,side*.018,z)),grip+V((.003,side*.025,z)),grip+V((.027,side*.008,z-.002)),grip+V((.016,-side*.018,z-.003))]
+            for j in range(3):bones.append(segmented_bone(f"finger_{i}_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"finger_{i}_{j}_{suf}"))
+        pts=[grip+V((-.031,-side*.029,-.040)),grip+V((-.010,-side*.042,-.023)),grip+V((.014,-side*.033,-.003)),grip+V((.021,-side*.012,.007))]
+        for j in range(3):bones.append(segmented_bone(f"thumb_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"thumb_{j}_{suf}"))
+        fitted[suf]={"shoulder":list(sh),"elbow":list(elbow),"wrist":list(wrist),"grip":list(grip),"hip":list(hip),"knee":list(knee),"ankle":list(ankle),"bone_lengths_m":[(elbow-sh).length,(wrist-elbow).length,(knee-hip).length,(ankle-knee).length]}
+    arm=create_armature(bones)
+    axis=norm(shoulder-pelvis)
+    torso_rows=[]
+    for t,w,h,fold in [(-.11,.125,.103,0),(-.07,.168,.128,.015),(0,.174,.139,.025),(.12,.169,.128,.025),
+                       (.25,.153,.112,.028),(.34,.151,.112,.03),(.44,.158,.123,.02),(.56,.169,.133,.02),
+                       (.68,.178,.135,.016),(.80,.185,.123,.02),(.91,.192,.105,.02),(1.0,.168,.092,.012),
+                       (1.09,.108,.073,0),(1.14,.060,.052,0)]:
+        torso_rows.append((pelvis+(shoulder-pelvis)*t,w,h,fold))
+    parts=[loft("Torso_Pelvis",torso_rows,cloth,n=48)]
+    for suf,(side,sh,elbow,wrist,grip,hip,knee,ankle,toe) in limbs.items():
+        # Arm and leg clothing: muscle-shaped cross sections, narrowing toward
+        # joints; gathers around bent elbow/knee; union forms continuous skin.
+        u=span_rows(lerp(sh,shoulder,.24),elbow,[(-.03,.032,.039,0),(.02,.066,.075,.02),(.14,.070,.078,.02),(.35,.066,.068,.025),(.56,.057,.060,.018),(.73,.051,.053,.035),(.88,.052,.056,.09),(.98,.044,.047,.05)])
+        f=span_rows(elbow,wrist,[(0,.044,.046,.045),(.13,.051,.054,.06),(.28,.053,.052,.035),(.48,.043,.047,.03),(.68,.036,.039,.02),(.88,.031,.029,.04),(1.05,.030,.027,0)])
+        parts += [loft("Arm_"+suf,u+f,cloth,n=32)]
+        t=span_rows(hip,knee,[(-.17,.071,.082,.0),(-.08,.099,.108,.02),(.14,.096,.102,.025),(.36,.089,.092,.025),(.57,.077,.085,.03),(.76,.067,.075,.04),(.92,.058,.065,.09),(1.0,.053,.058,.04)])
+        l=span_rows(knee,ankle,[(0.06,.054,.060,.045),(.20,.061,.063,.03),(.36,.063,.065,.02),(.58,.051,.054,.015),(.78,.040,.041,.02),(.94,.034,.033,.03),(1.04,.034,.031,0)])
+        parts += [loft("Leg_"+suf,t+l,cloth,n=36)]
+    suit=merge_suit(parts,cloth,accent,bones,arm)
+    suit_detail(suit,arm,bones,limbs,shoulder,pelvis,trim,accent)
+    # Collar sleeve and neck-protection yoke, chest harness (cloth/webbing).
+    collar=loft("High_Collar",[(shoulder+axis*.018,.083,.066,0),(neck,.061,.052,0),(neck+V((0,0,.036)),.059,.051,0)],trim,n=32);bind(collar,arm,bones,allowed={"neck","chest"})
+    for side,suf in [(-1,"L"),(1,"R")]:
+        sh=limbs[suf][1];a=shoulder+V((.04,side*.116,.012));b=mid+V((.121,side*.083,0));c=pelvis+V((.13,side*.043,.035))
+        strap=loft("Shoulder_Webbing_"+suf,[(a,.027,.004,0),(lerp(a,b,.48),.027,.004,0),(b,.025,.004,0),(c,.024,.004,0)],trim,n=8)
+        bind(strap,arm,bones,allowed={"pelvis","spine_lower","spine_upper","chest"})
+        glove(side,limbs[suf][3],limbs[suf][4],arm,bones,glove_mat,trim)
+        boot(limbs[suf][7],limbs[suf][8]-limbs[suf][7],suf,arm,bones,boot_mat,sole)
+    helmet(head,arm,bones,shell,visor,trim)
+    # Count exact exported triangulation and skin validity.
+    objects=[o for o in bpy.context.scene.objects if o.type=="MESH"]
+    triangles=sum(sum(len(f.vertices)-2 for f in o.data.polygons) for o in objects)
+    assert triangles<=40000,(triangles,len(bones));assert len(bones)<=70
+    for obj in objects:
+        assert len(obj.modifiers)==1 and obj.modifiers[0].type=="ARMATURE"
+        assert all(abs(sum(g.weight for g in x.groups)-1)<1e-4 for x in obj.data.vertices),obj.name
+    args.out.parent.mkdir(parents=True,exist_ok=True)
+    # Only model+rig exported, not showroom geometry. Deterministic geometry.
+    bpy.ops.object.select_all(action="DESELECT")
+    arm.select_set(True)
+    for obj in objects:obj.select_set(True)
+    bpy.context.view_layer.objects.active=arm
+    bpy.ops.export_scene.gltf(filepath=str(args.out),export_format="GLB",use_selection=True,export_animations=False,export_yup=True)
+    summary={"ok":True,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],
+             "bones":[{"name":n,"head":list(a),"tail":list(b),"parent":p} for n,a,b,p in bones],"bone_count":len(bones),
+             "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),
+             "fitted":fitted,"body_mesh":suit.name,"body_faces":len(suit.data.polygons),
+             "limitations":["Independent asset, proposed lower pedal and footwell only, no UE import or actual car fit yet.","Bone geometry is seated rest pose; skin weights are adjacent bone interpolation; deform and collision tests pending."],
+             "seconds":round(time.monotonic()-started,3)}
+    args.summary.write_text(json.dumps(summary,indent=2),encoding="utf8")
+if __name__=="__main__":
+    try:main()
+    except Exception as e:
+        import traceback
+        argv=sys.argv[sys.argv.index("--")+1:]
+        if "--summary" in argv:
+            Path(argv[argv.index("--summary")+1]).write_text(json.dumps({"ok":False,"error":str(e),"trace":traceback.format_exc()},indent=2),encoding="utf8")
+        raise
