@@ -562,6 +562,22 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
     Line+=FString::Printf(TEXT(" fallback=%d reason=%s gate=%.3f,%.3f"),C->IsVisible()?0:1,D?*D->Failure:TEXT("no_sample"),Shift.Gate.X,Shift.Gate.Y);
     if(D)Line+=FString::Printf(TEXT(" reach_err=%.3f,%.3f flex=%.3f,%.3f deviation=%.3f,%.3f pronation=%.3f,%.3f"),D->ReachError[0],D->ReachError[1],D->Flex[0],D->Flex[1],D->Deviation[0],D->Deviation[1],D->Twist[0],D->Twist[1]);
     const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());const auto* Data=Asset?Asset->GetResourceForRendering():nullptr;
+    // Actual exported arm transforms to reproduce cuff/forearm collisions
+    // independently without a second render or guessed loaded torso pose.
+    if(C->IsVisible()&&Asset&&!Cabin.IsEmpty())
+    {
+        const FTransform FrameRef=Cabin[0]->GetComponentTransform(),Component=C->GetComponentTransform();
+        Line+=FString::Printf(TEXT(" wheel_rotation=%s"),*Wheel.GetRotation().ToString());
+        for(int32 Side=0;Side<2;++Side)
+        {
+            const int32 Bones[]={Clavicle[Side],Arm[Side][0],Arm[Side][1],Arm[Side][2],Leg[Side][0],Leg[Side][1],Leg[Side][2]};
+            for(int32 Bone:Bones)
+            {
+                const auto Actual=(C->GetBoneTransform(Bone,FTransform::Identity)*Component).GetRelativeTransform(FrameRef);
+                Line+=FString::Printf(TEXT(" pose_bone_%s_refP=%s refQ=%s actP=%s actQ=%s"),*Asset->GetRefSkeleton().GetBoneName(Bone).ToString(),*Reference[Bone].GetLocation().ToString(),*Reference[Bone].GetRotation().ToString(),*Actual.GetLocation().ToString(),*Actual.GetRotation().ToString());
+            }
+        }
+    }
     if(C->IsVisible() && Data && !Data->LODRenderData.IsEmpty() && !Cabin.IsEmpty())
     {
         TArray<FFinalSkinVertex> V;C->GetCPUSkinnedVertices(V,0);TArray<uint32> I;Data->LODRenderData[0].MultiSizeIndexContainer.GetIndexBuffer(I);
@@ -619,7 +635,8 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                 for(int32 Side=0;Side<2;++Side)
                 {
                     const double Reach=Fit->IsManual()&&Side==Shifting?Shift.Reach:0.;
-                    if((bWheel&&Reach>.001)||(bSelector&&Reach<.999))continue;
+                    const bool bExpectedContact=(bWheel&&Reach<=.001)||(bSelector&&Reach>=.999);
+                    if(bSelector&&Side!=Shifting)continue;
                     const FVector Grip=bSelector?Knob:Wheel.TransformPosition(FQuat(FVector::ForwardVector,(Side?1.:-1.)*FMath::DegreesToRadians(GripStation(*Fit))).RotateVector(FVector(0.,(Side?1.:-1.)*Fit->WheelRadiusCm,0.)));
                     const FBox NearControl(Grip-FVector(8.),Grip+FVector(8.));
                     FBox HandBounds(ForceInit);
@@ -657,6 +674,30 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                     FString NearbyIds;
                     for(int32 Hit=0;Hit<FMath::Min(8,NearbyHits.Num());++Hit)NearbyIds+=FString::Printf(TEXT("%d:%d,"),NonHandIds[NearbyHits[Hit].X],NearbyHits[Hit].Y);
                     Line+=FString::Printf(TEXT(" %s_h%d_exact_skin=%d,%d,%d ids=%s nearby_nonhand=%d,%d ids=%s"),bWheel?TEXT("wheel"):TEXT("knob"),Side,WeightHand.Num(),Other.Num(),SkinResult.Crossings,*HitIds,NonHand.Num(),NearbyResult.Crossings,*NearbyIds);
+                    // Preserve the original live UE triangle/weight evidence;
+                    // importer triangle ordering is not a GLB source ID.
+                    for(int32 Hit=0;Hit<FMath::Min(6,NearbyHits.Num());++Hit)
+                    {
+                        const auto& Pair=NearbyHits[Hit];const int32 BodyId=NonHandIds[Pair.X],OperatorId=Pair.Y;
+                        const auto& A0=NonHand[Pair.X];const auto& B0=Other[OperatorId];
+                        Line+=FString::Printf(TEXT(" hit_nonhand_%d_%d=%d:%d"),Side,Hit,BodyId,OperatorId);
+                        for(int32 Corner=0;Corner<3;++Corner)
+                        {
+                            const uint32 VI=I[BodyId*3+Corner];const auto Source=LOD0.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VI);
+                            Line+=FString::Printf(TEXT(" [v=%u actual=%s ref=%s weights="),VI,*A0.V[Corner].ToString(),*FVector(Source).ToString());
+                            if(Weights0)for(const auto& Sec:LOD0.RenderSections)if(VI>=Sec.BaseVertexIndex&&VI<Sec.BaseVertexIndex+Sec.NumVertices)
+                            {
+                                for(uint32 Inf=0;Inf<Weights0->GetMaxBoneInfluences();++Inf)
+                                {
+                                    const uint32 Wt=Weights0->GetBoneWeight(VI,Inf),LocalBone=Weights0->GetBoneIndex(VI,Inf);
+                                    if(Wt&&Sec.BoneMap.IsValidIndex(int32(LocalBone)))Line+=FString::Printf(TEXT("%s:%u,"),*Asset->GetRefSkeleton().GetBoneName(Sec.BoneMap[LocalBone]).ToString(),Wt);
+                                }
+                                break;
+                            }
+                            Line+=FString::Printf(TEXT("] control=%s"),*B0.V[Corner].ToString());
+                        }
+                    }
+                    if(!bExpectedContact)continue; // full-surface crossings above also cover reach/release
                     const double Gap=HumanRuntimeQA::NearestGap(Glove,Control,0,Control.Num());
                     Line+=FString::Printf(TEXT(" %s_hand%d_glove_tri=%d control_tri=%d gap=%.4f crossings=%d grip_plane_span=%.4f"),bWheel?TEXT("wheel"):TEXT("knob"),Side,Glove.Num(),Control.Num(),Gap,GripHit.Crossings,GripSpan);
                     // A single closest point can hide a floating palm or fingers buried in
