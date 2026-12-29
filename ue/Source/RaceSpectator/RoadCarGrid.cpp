@@ -1206,7 +1206,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
         double FootBlend=0.;
-        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11||Family==RoadSportRoster::Gtr)
+        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11)
         {
             // Causal finite history; deterministic direct seek, no future
             // actuator or invisible clutch. Transfer takes up to .25s and
