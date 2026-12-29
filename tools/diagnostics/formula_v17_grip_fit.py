@@ -65,5 +65,3 @@ def main():
         print(side,'whole',whole,'self',selfn,flush=True)
     (p/'formula-v17-exact-grip-candidate.json').write_text(json.dumps(dict(limits='full RFIT wheel and controls exact static cross test; candidate body tilt and wrist reach only; no runtime motion, chassis/body clearance or signed depth proof',results=out),indent=2))
 if __name__=='__main__':main()
-
-
