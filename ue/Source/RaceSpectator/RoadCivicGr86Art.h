@@ -125,7 +125,7 @@ struct FCivicGr86Coach
     // from the centre to the wing. Z and every return depth are in cm.
     double JoinX() const { return D.Axle+D.FrontR+(Civic?4.24:4.02); }
 
-    void Cabin()
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
     {
         const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
         const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
@@ -436,13 +436,19 @@ struct FCivicGr86Coach
             M.Rod({Q,0.,44.8},{Q,0.,46.28},4.68,Hide,22);
             M.Rod({Q,0.,46.25},{Q,0.,46.42},3.98,Black,22);
         }
+        // Optional v2 components use the physical RHD pedal order.
+        // The null path retains the original geometry (including its pedal shape).
+        int32 PedalIndex=0;
         for(double U:{25.7,36.8,47.7})
         {
-            const double PedalZ=U<30.?25.1:29.36;
-            M.Rod({59.,U,PedalZ-3.},{56.2,U,PedalZ+5.},.82,Hide,10);
-            M.Oval({55.8,U,PedalZ},{.81,2.79,U<30.?5.76:3.38},Steel,20);
+            FMesh& Pedal=Pedals?Pedals[PedalIndex]:M;
+            const bool Throttle=Pedals?PedalIndex==2:U<30.;
+            const double PedalZ=Throttle?25.1:29.36;
+            Pedal.Rod({59.,U,PedalZ-3.},{56.2,U,PedalZ+5.},.82,Hide,10);
+            Pedal.Oval({55.8,U,PedalZ},{.81,2.79,Throttle?5.76:3.38},Steel,20);
             for(int I=-2;I<=2;++I)
-                M.Line({55.1,U-2.02,PedalZ+I*1.14},{55.1,U+2.02,PedalZ+I*1.14},-X,.26,Hide);
+                Pedal.Line({55.1,U-2.02,PedalZ+I*1.14},{55.1,U+2.02,PedalZ+I*1.14},-X,.26,Hide);
+            ++PedalIndex;
         }
         const FVector S0=Roof(.877,0.);
         M.Rod(S0-Z*.57,S0+FVector(6.26,0.,-9.5),1.17,Black,10);
@@ -451,15 +457,16 @@ struct FCivicGr86Coach
             Black,.40,22);
         M.Loft({{A.X-1.94,10.86,A.Z-2.67,A.Z+2.58},{A.X-1.66,10.8,A.Z-2.67,A.Z+2.58}},
             FColor(80,105,119,124),.38,22);
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
         for(double Side:{-1.,1.})
         {
-            M.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
-            M.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
-            M.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
+            Legs.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
+            Legs.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
+            Legs.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
         }
     }
 
-    int32 Build()
+    int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
     {
         FSculptedShell Form;
         const FSculptBody& Body=Civic?RoadSculptData::Civic:RoadSculptData::Gr86;
@@ -467,8 +474,12 @@ struct FCivicGr86Coach
         PlatePos=Body.Plate;
         CabinMirror(M,Glazing(true,.952,0.)-Z*2.4,Civic?7:8);
         const int32 CabinStart=M.P.Num();
-        Cabin();
+        const int32 LegStart=LegacyLegs?LegacyLegs->P.Num():0;
+        const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
+        Cabin(LegacyLegs,Pedals);
         Form.Tuck(M,CabinStart,Civic?17.6:0.);
+        if(LegacyLegs) Form.Tuck(*LegacyLegs,LegStart,Civic?17.6:0.);
+        if(Pedals) for(int32 K=0;K<3;++K) Form.Tuck(Pedals[K],PedalStart[K],Civic?17.6:0.);
         return CabinStart;
     }
 };

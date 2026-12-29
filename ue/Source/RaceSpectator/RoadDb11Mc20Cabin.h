@@ -221,7 +221,7 @@ namespace EuroRoad
             }
         }
     }
-    inline void Cabin(FMesh& M,const FSkin& S)
+    inline void Cabin(FMesh& M,const FSkin& S,FMesh* Pedals=nullptr)
     {
         const bool Mc=S.Mc;
         const double Z0=Mc?71.:78.;
@@ -302,7 +302,7 @@ namespace EuroRoad
         for(int K=0;K<2;++K)
         {
             const FVector C(70.,-31.-K*13.3,27.+K*2.1);
-            RoundedPanel(M,C,1.38,3.2,5.3,.85,Satin,Soft);
+            RoundedPanel(Pedals?Pedals[2-K]:M,C,1.38,3.2,5.3,.85,Satin,Soft);
         }
     }
 }

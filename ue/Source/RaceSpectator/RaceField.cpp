@@ -226,7 +226,7 @@ bool FRaceField::BindCarModels()
         }
         if(!RaceLineup::IsChosen() && RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
         { Host.Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return false; }
-        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain))
+        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain,Host.Run.bDriverFigureV2))
         {
             Host.Fail(TEXT("Could not assemble the Road Sport grid"),3);
             return false;

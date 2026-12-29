@@ -7,7 +7,7 @@ struct FEuroCoach
     bool Mc;
     FColor Paint;
     FEuroCoach(bool Mc20,FColor C):Mc(Mc20),Paint(C){}
-    int32 Build()
+    int32 Build(FMesh* Pedals=nullptr)
     {
         const FSculptBody& Body=Mc?RoadSculptData::Mc20:RoadSculptData::Db11;
         FSculptedShell Form;
@@ -17,7 +17,8 @@ struct FEuroCoach
         const EuroRoad::FSkin Skin(Mc);
         CabinMirror(M,Mc?FVector(31.,0.,118.4):FVector(14.,0.,120.2),5);
         const int32 Start=M.P.Num();
-        EuroRoad::Cabin(M,Skin);
+        const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
+        EuroRoad::Cabin(M,Skin,Pedals);
         if(Mc)
         {
             // Engine bay seen through the glazed lid.
@@ -30,6 +31,7 @@ struct FEuroCoach
             }
         }
         Form.Tuck(M,Start,Mc?16.4:19.6);
+        if(Pedals) for(int32 K=0;K<3;++K) Form.Tuck(Pedals[K],PedalStart[K],Mc?16.4:19.6);
         return Start;
     }
 };

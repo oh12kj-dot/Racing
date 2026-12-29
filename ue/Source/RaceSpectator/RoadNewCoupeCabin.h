@@ -58,7 +58,7 @@ void FNewCoach::ArchVent(double V,FColor Leather)
     }
 }
 
-void FNewCoach::Cabin()
+void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals)
 {
     // Leave the seating volume hollow. Roof, rear bulkhead and sill
     // closures are distinct from the seats, pedals and centre tunnel.
@@ -266,14 +266,17 @@ void FNewCoach::Cabin()
         M.Rod(P-X*.48,P+X*.06,2.22,Black,18);
         ConsoleArt::Rotary(M,P-X*.534,2.20,V<0.?-1:1);
     }
+    int32 PedalIndex=0;
     for(double V:{-48.,-37.,-26.})
     {
         // Separated pedal pads, shafts and grip ribs behind the driver's feet.
+        FMesh& Pedal=Pedals?Pedals[PedalIndex]:M;
         const double H=V==-26.?27.:32.;
-        M.Rod({55.,V,H-9.},{52.4,V,H+2.1},1.08,Black,8);
-        M.Oval({51.7,V,H},{1.2,3.24,V==-26.?5.8:3.5},Steel,16);
+        Pedal.Rod({55.,V,H-9.},{52.4,V,H+2.1},1.08,Black,8);
+        Pedal.Oval({51.7,V,H},{1.2,3.24,V==-26.?5.8:3.5},Steel,16);
         for(int K=-1;K<=1;++K)
-            M.Rod({50.52,V-2.6,H+K*1.58},{50.52,V+2.6,H+K*1.58},.26,Black,6);
+            Pedal.Rod({50.52,V-2.6,H+K*1.58},{50.52,V+2.6,H+K*1.58},.26,Black,6);
+        ++PedalIndex;
     }
     for(double S:{-1.,1.})
     {
@@ -291,9 +294,10 @@ void FNewCoach::Cabin()
             M.Rod(Seam(P),Seam(Q),.145,Stitch,6);
         }
     }
+    FMesh& Legs=LegacyLegs?*LegacyLegs:M;
     for(double S:{-1.,1.}){
-        M.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
-        M.Rod({5.,-37.+S*10.,53.},{45.,-37.+S*9.,24.},6.3,Fabric,10);
-        M.Oval({47.,-37.+S*9.,24.},{10.,5.,5.},Black,10);
+        Legs.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
+        Legs.Rod({5.,-37.+S*10.,53.},{45.,-37.+S*9.,24.},6.3,Fabric,10);
+        Legs.Oval({47.,-37.+S*9.,24.},{10.,5.,5.},Black,10);
     }
 }

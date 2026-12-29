@@ -1013,7 +1013,7 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
         Host.Field.GT3Cockpit.SetHumanMotionBaseline(Arg==TEXT("baseline"));
         return EScriptStep::Done;
     }
-    if(Op==TEXT("gt3motionseek"))
+    if(Op==TEXT("gt3motionseek")||Op==TEXT("roadmotionseek"))
     {
         TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
         if(Fields.Num()!=3)return EScriptStep::Done;
@@ -1044,6 +1044,17 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
         const int64 Frame=FMath::Clamp<int64>(Target+Offset,0,R.NumPublished()-1);
         Host.Desk.SelectCar(Car);Host.Controls.SeekSeconds(double(Frame)/SimFrameHz);
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP driver motion event car=%d kind=%s event=%lld frame=%lld peak=%.5f"),Car+1,*Kind,Target,Frame,Peak);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("roadmotionreport"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        FString Base;FSimAppOptions::Get().GT3CockpitReport.Read(Base);
+        if(Fields.Num()==2&&!Base.IsEmpty()&&Fields[0].IsNumeric())
+        {
+            bool Safe=!Fields[1].IsEmpty()&&Fields[1].Len()<=30;for(TCHAR C:Fields[1])Safe &= FChar::IsAlnum(C)||C==TEXT('-')||C==TEXT('_');
+            if(Safe)Host.Field.RoadGrid.WriteDriverReport(Base+TEXT(".")+Fields[1],FCString::Atoi(*Fields[0])-1,Host.Playback.ShownFrame(),0.);
+        }
         return EScriptStep::Done;
     }
     if(Op==TEXT("gt3motionreport"))

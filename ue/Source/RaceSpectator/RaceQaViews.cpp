@@ -3,6 +3,7 @@
 #include "FormulaGrid.h"
 #include "GT3Cockpit.h"
 #include "RoadCarGrid.h"
+#include "RoadDriverFitV2.h"
 #include "TrackMesh.h"
 
 namespace RaceQaViews
@@ -91,6 +92,14 @@ void RoadCar(const FScene& S, FPose& P)
             Target=FVector(91.,-27.,63.);
         }
         P.Focal=S.Name==TEXT("roadcabin") ? 13.5f : 32.f;
+        if(const auto* Fit=RoadFitV2::Find(RoadSportRoster::FamilyBySlot(S.ShotCar)))
+        {
+            const double Side=FMath::Sign(Fit->Wheel.Y);
+            if(S.Name==TEXT("roadhuman")){Eye=FVector(Fit->PelvisCandidate.X+43.,-Side*25.,Fit->PelvisCandidate.Z+48.);Target=Fit->PelvisCandidate+FVector(17.,0.,35.);P.Focal=15.f;}
+            if(S.Name==TEXT("roadshift")){Eye=FVector(Fit->Selector.X-29.,-Side*34.,Fit->Wheel.Z+20.);Target=Fit->Selector+FVector(6.,Side*10.,5.);P.Focal=20.f;}
+            if(S.Name==TEXT("roadfeet")){Eye=FVector(Fit->Wheel.X+20.,Fit->Wheel.Y-Side*10.,Fit->FloorTopCm+22.);Target=FVector(Fit->Wheel.X+43.,Fit->Wheel.Y,Fit->FloorTopCm+9.);P.Focal=12.f;}
+        }
+
         // Script-only fixture for press photos. Match perspective by changing
         // the physical camera, never by squeezing or skewing a render.
         // roadphoto / roadphotorear, range cm, height cm, yaw deg, aim height, mm.

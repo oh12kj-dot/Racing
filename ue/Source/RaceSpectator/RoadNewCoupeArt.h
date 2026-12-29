@@ -1156,12 +1156,12 @@ struct FNewCoach
     void RearFascia();
     void ArchVent(double V,FColor Leather);
 
-    void Cabin();
-    int32 Build()
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr);
+    int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
     {
         Shell(); Canopy(); RearFascia();
         const int32 CabinStart=M.P.Num();
-        Cabin();
+        Cabin(LegacyLegs,Pedals);
         return CabinStart;
     }
 };

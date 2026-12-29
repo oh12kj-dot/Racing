@@ -62,13 +62,13 @@ namespace Add4Road
         for(int J=0;J<6;++J)
             M.Line({30.-.57*J,Side*68.72,40.5+.8*J},{35.+.39*J,Side*68.72,40.5+.8*J},-Y*Side,.33,Matrix);
     }
-    inline void Column(FMesh& M,const FVector& Grip)
+    inline void Column(FMesh& M,const FVector& Grip,FMesh* Pedals=nullptr)
     {
         M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
-        for(int K=0;K<2;++K) RoundedPanel(M,{70.,-31.-K*13.3,27.+K*2.1},1.38,3.2,5.3,.85,Satin,Soft);
+        for(int K=0;K<2;++K) RoundedPanel(Pedals?Pedals[2-K]:M,{70.,-31.-K*13.3,27.+K*2.1},1.38,3.2,5.3,.85,Satin,Soft);
     }
 
-    inline void FerrariCabin(FMesh& M)
+    inline void FerrariCabin(FMesh& M,FMesh* Pedals=nullptr)
     {
         const FSkin S(true);
         Tub(M,S,127.);
@@ -108,7 +108,7 @@ namespace Add4Road
             const double U=1.-2.*K/26.,T=J/6.;
             return G+FVector(-3.6+15.*T,U*(15.5-1.2*T),6.55-1.1*FMath::Pow(FMath::Abs(U),6.)-1.2*T);
         },Soft);
-        Column(M,{22.,-37.,72.5});
+        Column(M,{22.,-37.,72.5},Pedals);
     }
 
     inline FMesh FerrariSteering()
@@ -212,7 +212,7 @@ namespace Add4Road
     }
 
     inline FVector McLarenGauge() { return {42.,-37.,78.6}; }
-    inline void McLarenCabin(FMesh& M)
+    inline void McLarenCabin(FMesh& M,FMesh* Pedals=nullptr)
     {
         const FSkin S(true);
         const FColor Sewn(120,124,130,160);
@@ -242,7 +242,7 @@ namespace Add4Road
         const FVector G=McLarenGauge();
         M.Loft({{G.X+.3,13.6,G.Z-3.6,G.Z+3.4,G.Y},{G.X+6.,14.6,G.Z-4.6,G.Z+3.6,G.Y},{G.X+13.,11.5,G.Z-6.,G.Z+1.6,G.Y}},Carbon,.78,30);
         HexPanel(M,G,1.6,12.6,2.75,.4,.16,Under,Screen);
-        Column(M,{22.,-37.,72.});
+        Column(M,{22.,-37.,72.},Pedals);
     }
     inline FMesh McLarenSteering()
     {
@@ -287,7 +287,7 @@ namespace Add4Road
     }
 
     inline FVector LamboGauge() { return {44.,-37.,80.4}; }
-    inline void LamboCabin(FMesh& M)
+    inline void LamboCabin(FMesh& M,FMesh* Pedals=nullptr)
     {
         const FSkin S(true);
         const FColor RedFlap(186,18,28,96);
@@ -336,7 +336,7 @@ namespace Add4Road
             const double U=1.-2.*K/26.,T=J/6.;
             return G+FVector(-2.4+14.*T,U*(14.4-1.*T),7.3-1.*FMath::Pow(FMath::Abs(U),4.)-1.4*T);
         },Soft);
-        Column(M,{22.,-37.,72.});
+        Column(M,{22.,-37.,72.},Pedals);
     }
     inline FMesh LamboSteering()
     {
@@ -388,7 +388,7 @@ namespace Add4Road
             M.Line({-32.+4.2*K,Y0-15.5,47.05+.29*K},{-32.+4.2*K,Y0+15.5,47.05+.29*K},Z,.5,Under);
         for(double S:{-1.,1.}) M.Rod({-47.,Y0+S*21.4,35.},{-34.,Y0+S*23.,36.},.8,Chrome,10);
     }
-    inline void ChargerCabin(FMesh& M)
+    inline void ChargerCabin(FMesh& M,FMesh* Pedals=nullptr)
     {
         // Carpet, toe board, sills.
         M.Loft({{-150.,60.,24.,30.},{-96.,66.,22.,28.},{-60.,72.,22.,26.5},{30.,72.,22.,26.5},{66.,64.,24.,29.},{80.,60.,30.,44.}},Fabric,.9,26);
@@ -484,8 +484,9 @@ namespace Add4Road
         for(int K=0;K<3;++K)
         {
             const double Y0=-24.-11.*K;
-            M.Rod({72.,Y0,52.},{63.,Y0,K==0?31.:36.},.8,Steel,8);
-            M.Oval({62.,Y0,K==0?33.:37.},{1.6,K==0?2.6:4.,K==0?8.:3.},Under,16);
+            FMesh& Pedal=Pedals?Pedals[2-K]:M;
+            Pedal.Rod({72.,Y0,52.},{63.,Y0,K==0?31.:36.},.8,Steel,8);
+            Pedal.Oval({62.,Y0,K==0?33.:37.},{1.6,K==0?2.6:4.,K==0?8.:3.},Under,16);
         }
     }
     inline FMesh ChargerSteering()
@@ -550,14 +551,14 @@ inline double Add4Rim(int32 Family)
 {
     return Family==RoadSportRoster::Charger?18.6:Family==RoadSportRoster::McLaren?16.:Family==RoadSportRoster::Lamborghini?15.9:15.65;
 }
-inline void Add4Cabin(FMesh& M,int32 Family)
+inline void Add4Cabin(FMesh& M,int32 Family,FMesh* Pedals=nullptr)
 {
     switch(Family)
     {
-        case RoadSportRoster::McLaren: Add4Road::McLarenCabin(M); break;
-        case RoadSportRoster::Lamborghini: Add4Road::LamboCabin(M); break;
-        case RoadSportRoster::Charger: Add4Road::ChargerCabin(M); break;
-        default: Add4Road::FerrariCabin(M);
+        case RoadSportRoster::McLaren: Add4Road::McLarenCabin(M,Pedals); break;
+        case RoadSportRoster::Lamborghini: Add4Road::LamboCabin(M,Pedals); break;
+        case RoadSportRoster::Charger: Add4Road::ChargerCabin(M,Pedals); break;
+        default: Add4Road::FerrariCabin(M,Pedals);
     }
 }
 inline FMesh Add4Steering(int32 Family)

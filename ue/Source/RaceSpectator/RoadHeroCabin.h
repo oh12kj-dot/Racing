@@ -508,7 +508,7 @@ namespace HeroRoad
         }
     }
 
-    inline void Cabin(FMesh& M,const FCoachSkin& Skin)
+    inline void Cabin(FMesh& M,const FCoachSkin& Skin,FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
     {
         const bool R8=Skin.R8();
         const double Y0=R8?36.2:38.;
@@ -525,13 +525,13 @@ namespace HeroRoad
         Tunnel(M,R8);
         // Both road trims use a dual-clutch transmission. One fixed
         // footrest on the left and two tread plates, not three upright sticks.
-        const auto Tread=[&](FVector Centre,double HalfW,double HalfH,double Cant,
+        const auto Tread=[&](FMesh& Into,FVector Centre,double HalfW,double HalfH,double Cant,
             bool Fixed,FColor Finish,int32 Flutes)
         {
             const auto Point=[&](double U,double V,double D){
                 return Centre+FVector(Cant*V+D,U,V);
             };
-            M.Skin(5,24,[&](int J,double A){
+            Into.Skin(5,24,[&](int J,double A){
                 constexpr double Scale[]={.894,.991,1.,.984,.926};
                 constexpr double D[]={-.29,-.12,.16,.57,.91};
                 return Point(Scale[J]*HalfW*FMesh::Round(FMath::Cos(A),.53),
@@ -541,7 +541,7 @@ namespace HeroRoad
             for(int J=0;J<Flutes;++J)
             {
                 const double V=HalfH*(.73-1.46*J/FMath::Max(1,Flutes-1));
-                M.Line(Point(-HalfW*.727,V,-.333),Point(HalfW*.727,V,-.333),Normal,
+                Into.Line(Point(-HalfW*.727,V,-.333),Point(HalfW*.727,V,-.333),Normal,
                     J%3==0?.55:.39,Seal);
             }
             // Offset brackets are behind the player-facing tread plate.
@@ -549,23 +549,24 @@ namespace HeroRoad
             // brake have different attachment points, all below the cowl.
             if(Fixed) {
                 const double Toe=Point(0.,-HalfH,.37).X;
-                M.Loft({{Toe,HalfW*.72,Centre.Z-HalfH-.77,Centre.Z-HalfH+1.64,Centre.Y},
+                Into.Loft({{Toe,HalfW*.72,Centre.Z-HalfH-.77,Centre.Z-HalfH+1.64,Centre.Y},
                     {Toe+7.07,HalfW*.72,Centre.Z-HalfH-.65,Centre.Z-HalfH+2.02,Centre.Y}},
                     Lower,.55,14);
             } else {
                 const FVector Pivot=Point(0.,HalfH+7.76,6.1);
-                M.Rod(Point(0.,.49*HalfH,.59),Pivot,HalfW*.27,Lower,12,.70);
-                M.Rod(Pivot,Pivot+Z*12.73-X*1.8,HalfW*.25,Lower,12,1.31);
-                M.Rod(Pivot+Z*10.38-Y*2.14-X*1.50,Pivot+Z*10.38+Y*2.14-X*1.50,1.62,Seal,14);
+                Into.Rod(Point(0.,.49*HalfH,.59),Pivot,HalfW*.27,Lower,12,.70);
+                Into.Rod(Pivot,Pivot+Z*12.73-X*1.8,HalfW*.25,Lower,12,1.31);
+                Into.Rod(Pivot+Z*10.38-Y*2.14-X*1.50,Pivot+Z*10.38+Y*2.14-X*1.50,1.62,Seal,14);
             }
         };
         // Relative placement from the LHD cockpit images. The lower edge
         // of the dead pedal ends in the mat; the footplates stay separated.
-        Tread({76.1,-Y0-20.7,34.0},R8?4.02:4.33,11.90,.38,true,Satin,10);
-        Tread({72.9,-Y0-2.82,32.97},R8?4.52:4.31,R8?4.15:3.86,.31,false,Satin,5);
-        Tread({74.9,-Y0+9.10,31.1},R8?2.77:2.75,8.26,.37,true,Satin,8);
+        Tread(M,{76.1,-Y0-20.7,34.0},R8?4.02:4.33,11.90,.38,true,Satin,10);
+        Tread(Pedals?Pedals[1]:M,{72.9,-Y0-2.82,32.97},R8?4.52:4.31,R8?4.15:3.86,.31,false,Satin,5);
+        Tread(Pedals?Pedals[2]:M,{74.9,-Y0+9.10,31.1},R8?2.77:2.75,8.26,.37,true,Satin,8);
         const FHeroDriverPose Rig=HeroDriverRig(Skin.Model);
         const FVector Head=Rig.Helmet;
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
         for(double Sign:{-1.,1.})
         {
             // Continue from the seat cushion through a bent knee and
@@ -574,15 +575,15 @@ namespace HeroRoad
             const double Pelvis=-Y0+Sign*8.25, Knee=-Y0+Sign*10.74;
             const double Shoe=-Y0+(Sign<0.?-20.7:9.10);
             const double L=R8?0.:2.1;
-            M.Loft({{-43.,6.9,34.,Head.Z-38.3,Pelvis},{-30.,9.25,33.,51.+L,Pelvis},
+            Legs.Loft({{-43.,6.9,34.,Head.Z-38.3,Pelvis},{-30.,9.25,33.,51.+L,Pelvis},
                 {-5.,7.4,36.8,52.5+L,Knee},{11.9,6.33,39.5,52.0+L,Knee},
                 {19.4,5.78,38.9,50.5+L,Knee},{23.1,5.47,37.3,47.2+L,Knee},
                 {49.,4.8,24.1,34.4,FMath::Lerp(Knee,Shoe,.68)},
                 {57.,4.25,22.3,30.5,Shoe}},Fabric,.81,14);
-            M.Loft({{53.,3.41,21.,30.,Shoe},{56.8,4.32,20.2,31.5,Shoe},
+            Legs.Loft({{53.,3.41,21.,30.,Shoe},{56.8,4.32,20.2,31.5,Shoe},
                 {65.7,4.66,21.,32.65,Shoe},{72.1,4.48,26.2,35.35,Shoe},
                 {73.66,3.41,29.,34.1,Shoe}},Hide,.76,16);
-            M.Rod({57.2,Shoe,20.17},{70.71,Shoe,27.76},3.83,Seal,12,.26);
+            Legs.Rod({57.2,Shoe,20.17},{70.71,Shoe,27.76},3.83,Seal,12,.26);
 
         }
     }

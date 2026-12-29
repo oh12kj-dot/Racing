@@ -159,7 +159,7 @@ struct FGmRoadCoach
                 if(J*J+K*K<14) M.Oval({43.+2.66*K,S*70.,50.+2.2*J},{.17,.16,.17},Steel,6);
         }
     }
-    void Cabin()
+    void Cabin(FMesh* Pedals=nullptr)
     {
         DoorCards();
         const double F=Zr?55.:46.,R=Zr?-94.:-118.;
@@ -302,12 +302,13 @@ struct FGmRoadCoach
             {Gauge.X+5.2,14.4,Gauge.Z-7.3,Gauge.Z+8.0,Gauge.Y},
             {Gauge.X+15.,15.1,Gauge.Z-13.,Gauge.Z+3.8,Gauge.Y}},Black,.53,25);
         M.Rod(Rig.Grip+X*1.6,Rig.Grip+X*25.+Z*3.4,3.61,Black,17,.79);
-        const int Pedals=Zr?2:3;
-        for(int J=0;J<Pedals;++J)
+        const int PedalCount=Zr?2:3;
+        for(int J=0;J<PedalCount;++J)
         {
-            const double Y0=Rig.Grip.Y+(J-.5*(Pedals-1))*8.;
-            M.Rod({F+7.,Y0,47.},{F-4.1,Y0,30.},.79,Steel,8);
-            M.Oval({F-4.4,Y0,30.5},{1.48,2.75,J==Pedals-1?5.1:3.4},Steel,13);
+            FMesh& Pedal=Pedals?Pedals[J+(Zr?1:0)]:M;
+            const double Y0=Rig.Grip.Y+(J-.5*(PedalCount-1))*8.;
+            Pedal.Rod({F+7.,Y0,47.},{F-4.1,Y0,30.},.79,Steel,8);
+            Pedal.Oval({F-4.4,Y0,30.5},{1.48,2.75,J==PedalCount-1?5.1:3.4},Steel,13);
         }
         // Engine must not invade the C8 two-seat compartment. The two
         // plenums are visible beneath the split hatch, aft of the bulkhead.
@@ -331,15 +332,17 @@ struct FGmRoadCoach
             }
         }
     }
-    int32 Build()
+    int32 Build(FMesh* Pedals=nullptr)
     {
         FSculptedShell Shell;
         const auto& Form=Zr?RoadSculptData::Zr1:RoadSculptData::Camaro;
         if(!Shell.Unpack(Form,Paint,M,Glass,Stop,Optics)) return INDEX_NONE;
         PlatePos=Form.Plate;
         const int32 I=M.P.Num();
-        Cabin();
+        const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
+        Cabin(Pedals);
         Shell.Tuck(M,I);
+        if(Pedals) for(int32 K=0;K<3;++K) Shell.Tuck(Pedals[K],PedalStart[K]);
         return I;
     }
 };
