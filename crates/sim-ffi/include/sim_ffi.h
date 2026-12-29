@@ -457,42 +457,6 @@ typedef struct SimCarStatus {
 } SimCarStatus;
 
 /**
- * Version 1 read-only strategy record in vehicle-ID order. `size` is the record size in bytes.
- * `first` and `last` are the car's actual mandatory-window bounds, zero when absent.
- * `extra_stop_possible` is 0 or 1. `tick` is the observed simulation tick.
- */
-typedef struct SimStrategyCarStatus {
-    uint32_t size;
-    uint32_t version;
-    uint32_t car;
-    uint32_t compound_id;
-    uint32_t stint_laps;
-    uint32_t stops;
-    uint32_t used_mask;
-    uint32_t pace_mode;
-    uint32_t first;
-    uint32_t last;
-    uint32_t window_state;
-    uint32_t extra_stop_possible;
-    uint64_t tick;
-} SimStrategyCarStatus;
-
-/**
- * Version 1 append-only strategy event. `other` is event-specific; reserved is zero.
- */
-typedef struct SimStrategyEvent {
-    uint32_t size;
-    uint32_t version;
-    uint64_t tick;
-    uint32_t car;
-    uint32_t kind;
-    uint32_t compound_id;
-    uint32_t stop_count;
-    uint32_t other;
-    uint32_t reserved;
-} SimStrategyEvent;
-
-/**
  * One tyre as the simulation holds it (display only). NaN when the car has no consumables model.
  */
 typedef struct SimTyreState {
@@ -727,6 +691,44 @@ typedef struct SimRaceSetupFacts {
      */
     double recording_seconds;
 } SimRaceSetupFacts;
+
+/**
+ * Version 1 read-only strategy record in VehicleId order. `size` is the record size in bytes.
+ * `first` and `last` are the car's actual mandatory-window bounds; zero when absent.
+ */
+typedef struct SimStrategyCarStatus {
+    uint32_t size;
+    uint32_t version;
+    uint32_t car;
+    uint32_t compound_id;
+    uint32_t stint_laps;
+    uint32_t stops;
+    uint32_t used_mask;
+    uint32_t pace_mode;
+    uint32_t first;
+    uint32_t last;
+    uint32_t window_state;
+    /**
+     * 0 or 1.
+     */
+    uint32_t extra_stop_possible;
+    uint64_t tick;
+} SimStrategyCarStatus;
+
+/**
+ * Version 1 append-only strategy event. `other` is event-specific, `reserved` is zero.
+ */
+typedef struct SimStrategyEvent {
+    uint32_t size;
+    uint32_t version;
+    uint64_t tick;
+    uint32_t car;
+    uint32_t kind;
+    uint32_t compound_id;
+    uint32_t stop_count;
+    uint32_t other;
+    uint32_t reserved;
+} SimStrategyEvent;
 
 /**
  * Unknown u64 fields are UINT64_MAX, unknown car/opponent/substep is -1, unknown floats NaN.
@@ -1281,9 +1283,11 @@ int32_t sim_race_create_from_setup_with_options(const char *track_json,
 
 /**
  * ABI 10: independent strategy opt-in in addition to persona/incident/steward flags.
- * The V2 setup layout is unchanged. All boolean flags must be 0 or 1.
- * Same pointer requirements as sim_race_create_from_setup.
+ * The V2 setup layout is unchanged. All booleans must be 0 or 1.
+ * # Safety
+ * Same handle, string, and setup requirements as [`sim_race_create_from_setup`].
  */
+
 int32_t sim_race_create_from_setup_with_strategy(const char *track_json,
                                                  const char *vehicle_spec_json,
                                                  const char *pit_json,
@@ -1296,20 +1300,27 @@ int32_t sim_race_create_from_setup_with_strategy(const char *track_json,
                                                  struct SimRace **out);
 
 /**
- * Current strategy-only state in vehicle-ID order. OFF sessions return
- * SIM_ERR_INVALID_ARGUMENT with *written=0 (if non-null). The count is min(cap, cars).
- * cap=0 may use null out; written may be null. Otherwise out has cap records of this version.
+ * A current snapshot of strategy-only state in VehicleId order.
+ * An OFF session returns SIM_ERR_INVALID_ARGUMENT with written=0 (if non-null).
+ * The output count is min(cap, number of cars); cap=0 may use a null output.
+ * # Safety
+ * Same pointer and capacity requirements as [`sim_race_car_status`]; `written` may be null.
  */
+
 int32_t sim_race_strategy_status(const struct SimRace *race,
                                  struct SimStrategyCarStatus *out,
                                  uint32_t cap,
                                  uint32_t *written);
 
 /**
- * Copy append-only events from the caller's committed prefix length, not a simulation tick.
- * Offset equal to the event count succeeds with zero records. OFF and invalid offset return
- * SIM_ERR_INVALID_ARGUMENT with *written=0 (if non-null). Same buffer contract as status.
+ * Copy strategy events from the caller's committed prefix length; this is a cursor,
+ * not a simulation tick. Offset equal to length produces an empty successful result.
+ * OFF sessions and invalid offsets return SIM_ERR_INVALID_ARGUMENT with written=0.
+ * Only the suffix portion returned to the caller is copied.
+ * # Safety
+ * Same pointer and capacity requirements as [`sim_race_passes`]; `written` may be null.
  */
+
 int32_t sim_race_strategy_events(const struct SimRace *race,
                                  uint64_t offset,
                                  struct SimStrategyEvent *out,
