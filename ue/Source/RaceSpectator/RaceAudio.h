@@ -227,6 +227,7 @@ private:
         CastSeriesOpen, CastSeriesFinale, CastSeriesPole, CastSeriesGrid, CastSeriesTight, CastSeriesRivals,
         CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
         CastStewardReview, CastStewardWarning, CastStewardFive, CastStewardTen, CastFinishPending,
+        CastStrategyGridChoice, CastStrategySecondCompound, CastStrategyOldTyres, CastStrategyUndercutFailed,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -597,6 +598,14 @@ private:
     static uint32 CompareKey(const RaceCompare::FZone& Z,int32 Kind,int32 Sign)
     { return RaceCommentary::FactKey(RaceCommentary::EFact::CornerCompare,Z.Corner*8+Z.Part,Kind*4+Sign+1); }
     int32 CompareCount=0;
+    // Strategy v2 commentary budget is race-owned, not seek-owned. Pending facts expire;
+    // heard event ids survive rewind, and no future events are read at the playhead.
+    int32 StrategyV2Lines=0;
+    bool bStrategyGridHeard=false,bStrategyOldHeard=false;
+    TSet<uint64> StrategyV2HeardEvents;
+    TSet<int64> StrategyV2PitHeard;
+    struct FStrategySpeechPending { ECall Cue=ECall::Count; int32 Car=INDEX_NONE; uint64 Event=0; int64 Frame=-1; } StrategyV2Pending;
+    void DispatchStrategyV2(const FSimRecording& Rec,int64 I,const FSimFrame& A,const FSimFrame& B,uint32 RaceLaps,bool bGreen);
     struct FPaceNews { int32 Car=INDEX_NONE; uint32 Mode=0; int64 Frame=0; } PaceNews;   // the car on screen changed pace
     void JudgePrediction(int64 Frame,const FSimFrame& B);
     // Stage 4 S: the series.

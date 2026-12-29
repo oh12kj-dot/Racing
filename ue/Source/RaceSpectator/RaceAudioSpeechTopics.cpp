@@ -549,7 +549,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     }
     // Strategy (design-contract-2.md 3), in the formats with a stop: the fresher tyres of the pair on screen, and a
     // change of pace of the car on screen unless its radio call is on the way.
-    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8;
+    const bool bStrategy=bStrategyTalk && !bNoNameOnly && bLegacyOk && RaceLaps>=8 && (!Recording || !Recording->GetStrategyFrame(Frame));
     int32 Fresher=INDEX_NONE;
     if(bStrategy && Front!=INDEX_NONE && Facts.LastAt(FactKey(EFact::FresherTyres,Front,Back))<0 && HasCue(ECall::CastFresherTyres,BroadcastMask))
     {

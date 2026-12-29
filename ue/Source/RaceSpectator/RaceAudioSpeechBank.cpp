@@ -70,6 +70,8 @@ namespace
         {2,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
         // 202-206: recorded stewards, neutral flag (no speculative winner).
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        // 207-210: strategy v2 factual choices.
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
     };
 }
 
@@ -206,6 +208,7 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenal
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
+    StrategyV2Lines=0; bStrategyGridHeard=bStrategyOldHeard=false; StrategyV2HeardEvents.Reset(); StrategyV2PitHeard.Reset(); StrategyV2Pending={};
     PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};StewardCamera={};OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
     ResetBroadcastHistory();
     VoiceTrace.Reset();
@@ -413,6 +416,7 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastGridBio:
     case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
     case ECall::CastStewardReview: case ECall::CastStewardWarning: case ECall::CastStewardFive: case ECall::CastStewardTen:
+    case ECall::CastStrategySecondCompound: case ECall::CastStrategyOldTyres: case ECall::CastStrategyUndercutFailed:
         return true;
     default:
         return false;

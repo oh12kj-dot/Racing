@@ -208,6 +208,7 @@ void FRaceAudio::StartQueued()
 
 void FRaceAudio::ResetSpeech()
 {
+    StrategyV2Pending={};
     FadeOut.Reset(); FadeIndex=0;
     Clip=INDEX_NONE; ClipIndex=0; ClipPriority=0; SpeechDuck=0.f; BroadcastBedPower=0.f;
     ActiveVoice=nullptr; TailVoice=nullptr; SquelchTailIndex=0; ClipGain=1.f; PendingParts={};

@@ -39,7 +39,7 @@ def read(path, end):
                                          "voice_replay", "voice_replay_end", "voice_history_reset",
                                          # docs/commentary/design-contract.md
                                          "voice_topic_score", "voice_predict", "voice_storyline", "voice_project",
-                                         "voice_strategy", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence",
+                                         "voice_strategy", "voice_strategy_v2", "voice_corner_compare", "voice_driver_of_day", "voice_heard_saved", "voice_silence",
                                          # docs/commentary/design-contract-2.md
                                          "voice_intensity", "voice_grid", "voice_grid_cut",
                                          "voice_series", "voice_series_state", "voice_series_past", "voice_series_pair", "voice_series_order",
@@ -669,10 +669,24 @@ def validate_compare(data, events, name):
                            s["changed"] <= e["tick"] <= s["tick"] for e in events), ("the radio had said it", s)
         e = said.get((s["tick"], cue))
         assert e and e["car"] == car == s["car"], ("strategy line disagrees with its trace", s, cue)
+    strategy_v2 = data.get("voice_strategy_v2", [])
+    assert len(strategy_v2) <= 6, ("too many strategy v2 lines", strategy_v2)
+    seen_v2 = set()
+    for i, r in enumerate(strategy_v2, 1):
+        cue = name[r["cue"]]
+        e = said.get((r["tick"], cue))
+        assert r["count"] == i and e and e["car"] == r["car"], ("strategy v2 trace mismatch", r)
+        key = (r["kind"], r["event"] if r["kind"] in (2, 4) else 0)
+        assert key not in seen_v2, ("strategy v2 repeated fact", r)
+        seen_v2.add(key)
+        assert (r["kind"] == 1 and cue == "CastStrategyGridChoice") or (r["kind"] == 2 and cue == "CastStrategySecondCompound") or (r["kind"] == 3 and cue == "CastStrategyOldTyres") or (r["kind"] == 4 and r["verified"] == 1 and r["before"] < 0 and ((cue == "CastUndercut" and r["after"] > 0) or (cue == "CastStrategyUndercutFailed" and r["after"] < 0))), ("strategy v2 fact disagrees", r)
+    v2_said = {(r["tick"], name[r["cue"]]) for r in strategy_v2}
     for (tick, cue), e in said.items():
         if cue in COMPARE_CUES:
             assert any(r["tick"] == tick for r in rows), ("comparison without its trace", e)
-        if cue in STRATEGY_CUES:
+        if cue in ("CastStrategyGridChoice", "CastStrategySecondCompound", "CastStrategyOldTyres", "CastStrategyUndercutFailed"):
+            assert (tick, cue) in v2_said, ("strategy v2 speech without its recorded fact", e)
+        if cue in STRATEGY_CUES and (tick, cue) not in v2_said:
             assert any(s["tick"] == tick and s["kind"] == STRATEGY_CUES[cue] for s in strategy), ("strategy without its trace", e)
     return dict(comparisons=len(rows), comparison_kinds=sorted(int(r["kind"]) for r in rows),
                 strategy=dict(sorted(collections.Counter(int(s["kind"]) for s in strategy).items())))
@@ -1118,6 +1132,16 @@ def self_test(indices):
     assert talk_ok(dict(stops, car=3, before=.8, both_m=-20., after=-.5), "CastOvercut", 3), "overcut rejected"
     assert not talk_ok(dict(stops, apart=.004), "CastUndercut"), "two cars in together told as a strategy"
     assert talk_ok(dict(stops, before=.8), "CastPitSame"), "unchanged order rejected"
+    # Strategy v2 uses the new verified two-lap record; no legacy immediate-exit trace is inferred.
+    v2 = dict(tick=9000, kind=4, cue=indices["CastUndercut"], car=5, event=7, before=-.8, after=.5, verified=1, count=1)
+    assert variety_accepted(voice_cast=[scored(9000, "CastUndercut", car=5)], voice_strategy_v2=[v2]), "verified strategy v2 rejected"
+    assert not variety_accepted(voice_cast=[scored(9000, "CastUndercut", car=5)], voice_strategy_v2=[dict(v2, verified=0)]), "unverified strategy v2 accepted"
+    assert not variety_accepted(voice_cast=[scored(9000, "CastUndercut", car=5), scored(9100, "CastUndercut", car=5)], voice_strategy_v2=[v2, dict(v2,tick=9100,count=2)]), "same v2 event again after seek accepted"
+    fit = dict(tick=9000, kind=2, cue=indices["CastStrategySecondCompound"], car=5, event=11, count=1)
+    assert variety_accepted(voice_cast=[scored(9000, "CastStrategySecondCompound", car=5)], voice_strategy_v2=[fit]), "actual fit v2 rejected"
+    assert not variety_accepted(voice_cast=[scored(9000, "CastStrategySecondCompound", car=5)]), "strategy v2 cue without trace accepted"
+    seven = [dict(fit,tick=9000+i*1200,event=11+i,count=i+1) for i in range(7)]
+    assert not variety_accepted(voice_cast=[scored(r["tick"], "CastStrategySecondCompound", car=5) for r in seven], voice_strategy_v2=seven), "seventh strategy line accepted"
     fresh = dict(tick=9000, kind=2, cue=0, car=5, other=3, stint=1, other_stint=4)
     assert talk_ok(fresh, "CastFresherTyres") and not talk_ok(dict(fresh, stint=2), "CastFresherTyres"), "tyre laps"
     pace = dict(tick=9000, kind=3, cue=0, car=5, mode=2, changed=8400, now_mode=2, push=1)

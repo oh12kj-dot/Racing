@@ -426,8 +426,19 @@ STEWARD_CUES = [(name, [_cast(en, ja) for en, ja in takes]) for name, takes in s
 LIVELY += STEWARD_CUES
 CUE_NAMES += [name for name, _ in STEWARD_CUES]
 CUES += [takes[0] for _, takes in STEWARD_CUES]
+STRATEGY_FIRST = 207
+assert len(CUES) == len(CUE_NAMES) == STRATEGY_FIRST
+STRATEGY_CUES = [
+    ("CastStrategyGridChoice", [_cast("There are different tyre compounds on the grid. The teams have made different choices.", "グリッドでは異なるタイヤが選ばれています。チームによって作戦が分かれました。")]),
+    ("CastStrategySecondCompound", [_cast("A different compound fitted at that stop.", "今のピットストップで別のコンパウンドに交換しました。")]),
+    ("CastStrategyOldTyres", [_cast("Still holding the place on the older tyres.", "古いタイヤで順位を守っています。")]),
+    ("CastStrategyUndercutFailed", [_cast("The earlier stop hasn't put that car ahead.", "早めのピットストップでしたが、前には出られませんでした。")]),
+]
+LIVELY += STRATEGY_CUES
+CUE_NAMES += [name for name, _ in STRATEGY_CUES]
+CUES += [takes[0] for _, takes in STRATEGY_CUES]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 207
+assert CALL_COUNT == len(CUE_NAMES) == 211
 # Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
 # leaves a cue without a clip out of the draw.
 UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
@@ -988,6 +999,7 @@ def main():
     p.add_argument("--opening-overlay",action="store_true",
                    help="Render only the 64 new opening WAVs and a merged manifest against --reuse")
     p.add_argument("--steward-only",action="store_true",help="Render only cues 202-206 and their standalone manifest; no old bank copied")
+    p.add_argument("--strategy-only",action="store_true",help="Render only cues 207-210 into a standalone overlay; no old bank copied")
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
@@ -997,8 +1009,8 @@ def main():
         return
     if a.model_dir is None or a.out is None:
         p.error("--model-dir and --out are required")
-    if a.steward_only and (a.opening_overlay or a.reuse):
-        p.error("--steward-only cannot be combined with opening overlay or reuse")
+    if (a.steward_only or a.strategy_only) and (a.opening_overlay or a.reuse or (a.steward_only and a.strategy_only)):
+        p.error("standalone cue overlays cannot be combined with opening overlay, reuse or each other")
     content_lock.require(a.out)
     import onnxruntime as ort
     from kokoro_onnx import Kokoro
@@ -1141,7 +1153,7 @@ def main():
         print(f"{file} {len(y)/RATE:.2f}s {voice}",flush=True)
 
     if a.steward_only:
-        for i in range(STEWARD_FIRST, CALL_COUNT):
+        for i in range(STEWARD_FIRST, STRATEGY_FIRST):
             render(i, CUES[i])
             for variant, (take, scale) in enumerate(wordings(i), start=1):
                 render(i, take, variant, scale)
@@ -1149,6 +1161,12 @@ def main():
         (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
         return
 
+    if a.strategy_only:
+        for i in range(STRATEGY_FIRST, CALL_COUNT):
+            render(i, CUES[i])
+        assert len(manifest)==8
+        (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        return
     if a.opening_overlay:
         for i, lines in enumerate(CUES[OPENING_FIRST:OPENING_FIRST+len(OPENING_DECK)],start=OPENING_FIRST):
             render(i,lines)
