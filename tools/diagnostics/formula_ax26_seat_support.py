@@ -11,7 +11,7 @@ def patch_grid(rows, cols, fn):
    if np.isfinite(q).all():out.extend([(q[0],q[1],q[2]),(q[2],q[1],q[3])])
  return pts,np.array(out).reshape(-1,3,3)
 def main():
- ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--floor',type=float,default=21.);ap.add_argument('--out',type=Path,required=True);args=ap.parse_args();p=Path(__file__).resolve().parents[2]/'target/driver-redesign-20261229';m=load_v15(p/'driver-crest-v17-anatomical.glb',None);proof=json.loads((p/'formula-v17-vertical-grip-final.json').read_text())['hands'];H,ps,_=pose(m,proof,floor=args.floor);v=deform_skin(m,ps);tri=v[m.triangles];body=TriangleHash(tri,4);ns=np.array(m.names);dom=ns[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]]
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--floor',type=float,default=21.);ap.add_argument('--px',type=float,default=144.);ap.add_argument('--out',type=Path,required=True);args=ap.parse_args();p=Path(__file__).resolve().parents[2]/'target/driver-redesign-20261229';m=load_v15(p/'driver-crest-v17-anatomical.glb',None);proof=json.loads((p/'formula-v17-vertical-grip-final.json').read_text())['hands'];H,ps,_=pose(m,proof,floor=args.floor,px=args.px);v=deform_skin(m,ps);tri=v[m.triangles];body=TriangleHash(tri,4);ns=np.array(m.names);dom=ns[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]]
  torso=v[m.triangles[np.all(np.isin(dom[m.triangles],['pelvis','spine_lower','spine_upper','chest','clavicle_R','clavicle_L']),axis=1)]]
  gz=TriangleHash(tri,3);gx=TriangleHash(tri[:,:,[1,2,0]],3);torso_x=TriangleHash(torso[:,:,[1,2,0]],3)
  def surface(g,a,b,top):
@@ -20,7 +20,7 @@ def main():
   for delta in (margin,margin+.3,margin+.6,margin+.9):
    def fn(a,b):
     h=surface(g,a,b,top);
-    hs=[surface(g,a+da,b+db,top) for da in (-.5,0.,.5) for db in (-.5,0.,.5)]
+    hs=[surface(g,a+da,b+db,top) for da in (-.25,0.,.25) for db in (-.25,0.,.25)]
     if np.isfinite(h):h=np.nanmax(hs) if top else np.nanmin(hs)
     k=h+(delta if top else -delta)
     return (a,b,k) if axis==2 else (k,a,b)
@@ -32,16 +32,16 @@ def main():
  # underside, back supports the measured posterior torso, not solid ovals.
  cushion=make('cushion',np.arange(32.,60.,1.),np.arange(-12.,13.,1.),gz,False,2)
  # gx query is (Y,Z) rather than (Z,Y).
- back=make('back',np.arange(-10.,11.,1.),np.arange(27.,45.,1.),gx,False,0)
+ back=make('back',np.arange(-10.,10.1,.5),np.arange(27.,44.1,.5),gx,False,0,margin=.15)
  # Local support contact refinement from measured neutral proof. Move only
  # support surface toward skin, undo on exact intersecting corners.
- for label,support,axis,shift in [('cushion',cushion,2,.15),('back',back,0,.25)]:
+ for label,support,axis,shift in [('cushion',cushion,2,.15),('back',back,0,.10)]:
   if support['crossings']:continue
   base=np.array(support['triangles']);points,ix=np.unique(base.reshape(-1,3),axis=0,return_inverse=True);ix=ix.reshape(-1,3);off=np.full(len(points),shift)
   for _ in range(3):
    q=points.copy();q[:,axis]+=off;t=q[ix];pair=body.intersection_pairs(t)
    if not len(pair):break
-   off[np.unique(ix[pair[:,0]])]=.0 if label=='cushion' else .1
+   off[np.unique(ix[pair[:,0]])]=0.
   if not len(pair):
    pts=v[np.all(v>=t.min((0,1))-2,1)&np.all(v<=t.max((0,1))+2,1)];ds=point_surface_dist(pts,t)
    support['triangles']=t.tolist();support['contact_min_cm']=float(ds.min());support['near_le_0_3']=int(sum(ds<=.3));support['crossings']=0

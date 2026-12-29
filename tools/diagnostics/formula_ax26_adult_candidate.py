@@ -26,16 +26,16 @@ def source_shapes():
  'belt':np.concatenate([rod([-10,7*s,61],[10,5*s,35],2.3,9,.56) for s in (-1,1)]),
  'column':rod([50,0,49],[35,0,55],2.5,9,1.),
  }
-def pose(m,proof,head=(-10,0,62.5),tilt=55,px=144,floor=21,steer=0):
+def pose(m,proof,head=(-10,0,62.5),tilt=55,px=144,floor=21,steer=0,poles=(-.45,-.2,.12),wheel_x=34,wheel_z=56.8):
  r=m.rest;idx=m.names.index('head');hv=m.vertices[((m.joints==idx)*m.weights).sum(1)>.95];off=(hv.max(0)+hv.min(0))/2-r['head']
- R=rot_y(-tilt);hn=R@r['neck']+r['head']-r['neck'];H=np.array(head)-off-hn;ps={n:(R,H+R@r[n]) for n in r};ps['head']=(np.eye(3),H+hn);ps['neck']=(np.eye(3),H+R@r['neck']);ps['pelvis']=(np.eye(3),H);Q=rot_y(-9)@axis_rot([1,0,0],steer);W=np.array([34,0,56.8]);metrics=[]
+ R=rot_y(-tilt);hn=R@r['neck']+r['head']-r['neck'];H=np.array(head)-off-hn;ps={n:(R,H+R@r[n]) for n in r};ps['head']=(np.eye(3),H+hn);ps['neck']=(np.eye(3),H+R@r['neck']);ps['pelvis']=(np.eye(3),H);Q=rot_y(-9)@axis_rot([1,0,0],steer);W=np.array([wheel_x,0,wheel_z]);metrics=[]
  for side,sg in [('R',-1),('L',1)]:
   u,l,w=[z+'_'+side for z in ('upperarm','forearm','hand')];cl='clavicle_'+side
   for n,d in proof[side]['wheel_local_joints'].items():ps[n]=(Q@np.array(d['rotation_from_reference']),W+Q@np.array(d['position_cm']))
   D,wr=ps[w];refU=unit(r['finger_2_1_'+side]-r[w]);refV=unit(r['finger_3_1_'+side]-r['finger_0_1_'+side]);sh=H+R@r[u];cr=H+R@r[cl];opts=[]
   for pro in (0,5):
    sq=axis_rot(R@np.array([0,0,1]),-sg*pro);root=cr+sq@(sh-cr)
-   for pole in(-.45,-.2,.12):
+   for pole in poles:
     sol=bounded_chain(root,wr,np.array([-.42,sg*pole,-1]),33.9,27.2)
     if sol and sol[3]<.3:opts.append((angle(wr-sol[1],D@refU),sol[0],sol[1],sol[2],sol[3],sq))
   if not opts:raise ValueError('arm unreachable')
