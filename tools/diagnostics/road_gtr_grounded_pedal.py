@@ -33,6 +33,80 @@ def main():
  def nok(x):return x['hard']+x['seat']+sum(x['wheel'])+sum(x['upper'])
  def groundok(q):return q['samples']>=.8*q['expected'] and q['gap_min']>=0. and q['near']>0
  data=json.loads((wp/'exact-road-pedal-travel-priority-v17.json').read_text());gtr=next(x for x in data['results'] if x['family_id']==6);P={x['pedal']:x for x in gtr['pedals']};checks={};stages=[]
+ if '--locate' in __import__('sys').argv:
+  from road_molded_seat import pair_relief
+  A=np.asarray(P[1]['full']['ankle_cm']);t,ang=leg('L',A,0.);ii,ix=tr['L'];hits=[]
+  for name,source in seats.items():
+   q=TriangleHash(source,3.).intersection_pairs(t)
+   for a,b in q:
+    vv=t[a];ss=source[b];d=pair_relief(ss,vv,2) if name=='Cushion' else pair_relief(ss,vv,0);ids=ii[ix[a]];hits.append(dict(part=name,skin_tri=int(a),seat_tri=int(b),skin=vv.tolist(),seat=ss.tolist(),bones=dom[ids].tolist(),projected_depth_cm=d))
+  print(hits,flush=True);(p/'road-gtr-brake-seat-local-contact.json').write_text(json.dumps(hits,indent=2));return
+ if '--coupled' in __import__('sys').argv:
+  from road_molded_seat import pair_relief,load_skin
+  gsrc=(p/'RoadGtrMoldedSeatCandidate.inl').read_text();tag='GtrMoldedCushion';nr,nc=map(int,re.search(tag+r'Rows=(\d+), '+tag+r'Cols=(\d+)',gsrc).groups());g=np.array([list(map(float,q)) for q in re.findall(r'FVector\(('+NUM+r'),('+NUM+r'),('+NUM+r')\)',re.search(tag+r'Surface\[\]=\{(.*?)\};',gsrc,re.S)[1])]).reshape(nr,nc,3);v,ix=closed_grid(g,[0,0,-1],2.5);mesh=v[ix];assert np.array_equal(mesh,seats['Cushion']);A=np.asarray(P[1]['full']['ankle_cm']);t,ang=leg('L',A,0.);pairs=TriangleHash(mesh,3.).intersection_pairs(t);assert len(pairs)==1
+  local=np.zeros(nr*nc)
+  # One rectangular cell, both exact constituent faces, not a repeated
+  # projection of only one triangular half. Last proof showed the second
+  # half contacts identical thigh face at 95/100 percent pressure.
+  for pr in (.95,1.):
+   A=(1-pr)*np.asarray(P[1]['neutral']['ankle_cm'])+pr*np.asarray(P[1]['full']['ankle_cm']);tt,_=leg('L',A,0.)
+   for a,b in ((4849,2432),(4849,2433)):
+    d=pair_relief(mesh[b],tt[a],2)+.06
+    for i in ix[b]%(nr*nc):local[i]=max(local[i],d)
+  assert local.max()<.3;delta=local.reshape(nr,nc);pp=np.pad(delta,1,mode='edge');sm=(pp[:-2,1:-1]+pp[2:,1:-1]+pp[1:-1,:-2]+pp[1:-1,2:])/4;delta=np.maximum(delta,.5*sm);g[:,:,2]-=delta;v,ix=closed_grid(g,[0,0,-1],2.5);mesh=v[ix];ch=TriangleHash(mesh,3.);oldmesh=seats['Cushion'];seats['Cushion']=mesh;seat=TriangleHash(np.concatenate(list(seats.values())),3.)
+  live=[load_skin(f0) for f0 in sorted((p/'runtime-road-seat-exact-skin').glob('cockpit.txt.skin-export-gtr-*.bin'))];states=[*live,*skins];defects=[hit(ch,s) for s in states];hard_cushion=hit(hard,mesh);changed=np.nonzero(delta);bounds=[g[changed].min(0).tolist(),g[changed].max(0).tolist()]
+  if '--local-after' in __import__('sys').argv:
+   hits=[]
+   for pr in (.95,1.):
+    A=(1-pr)*np.asarray(P[1]['neutral']['ankle_cm'])+pr*np.asarray(P[1]['full']['ankle_cm']);t,ang=leg('L',A,0.)
+    for name,source in seats.items():
+     q=TriangleHash(source,3.).intersection_pairs(t)
+     for a,b in q:
+      vv=t[a];ss=source[b];depth=pair_relief(ss,vv,2 if name=='Cushion' else 0);hits.append(dict(pressure=pr,part=name,seat_tri=int(b),skin_tri=int(a),depth_cm=depth,seat=ss.tolist(),skin=vv.tolist()))
+   print('after',hits,flush=True);(p/'road-gtr-pedal-residual-contact.json').write_text(json.dumps(hits,indent=2));return
+  # Preserve exact central load support; calculate polygon area of skin faces
+  # whose vertices remain within .3 cm, before and after local correction.
+  def support(s,tri):
+   v,i=np.unique(s.reshape(-1,3),axis=0,return_inverse=True);i=i.reshape(-1,3);sel=(abs(v[:,1]+38)<=13)&(v[:,2]<H[2])&(v[:,0]>H[0]-15)&(v[:,0]<H[0]+23);h=TriangleHash(tri,3.);near=np.zeros(len(v),dtype=bool)
+   for j in np.where(sel)[0]:
+    q=v[j];k=h.query(q-2,q+2)
+    if len(k):near[j]=float(point_surface_dist(q[None,:],tri[k])[0])<=.3
+   t=v[i[np.all(near[i],axis=1)]];return float(np.linalg.norm(np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]),axis=1).sum()/2.) if len(t) else 0.
+  supports=[[support(s,oldmesh),support(s,mesh)] for s in live];proof=dict(local_max_relief_cm=float(delta.max()),changed_grid_nodes=int(np.count_nonzero(delta)),bounds=bounds,prior_body=defects,hard_cushion=hard_cushion,actual_support_before_after_cm2=supports);print('Relief',proof,flush=True)
+  parkA=np.array([46.201,-58.7,28.36144528831164]);parkT,parkAngle=leg('R',parkA,0.);parkH=TriangleHash(parkT,2.5);parkRec=geom(parkT);parkRec.update(floor=floor_support('R',parkA),ankle=parkA.tolist(),theta=0.,angle=parkAngle);print('Park',parkRec,flush=True)
+  op={};faces={};hashes={};src={};angles={};pivots={};masks={}
+  bootv,bootix=vv['L'];
+  for k in (1,2):
+   centre,half,pivot=nominal(f,k);source=parts[9+k];src[k]=source;pivots[k]=pivot;angles[k]=8. if centre[2]>pivot[2] else -12.;c=source.mean(1);masks[k]=(abs(c[:,1]-centre[1])<=half[1]+.7)&(abs(c[:,2]-centre[2])<=half[2]+.7)
+  def operator(k,pr):
+   key=(k,round(pr,4))
+   if key not in op:
+    a=pivots[k]+(src[k]-pivots[k])@rot_y(angles[k]*pr).T;op[key]=a;faces[key]=a[masks[k]];hashes[key]=TriangleHash(a,2.)
+   return faces[key],hashes[key]
+  def anchor(k,t):return (1.-t)*np.asarray(P[k]['neutral']['ankle_cm'])+t*np.asarray(P[k]['full']['ankle_cm'])
+  def assess(A,b,g,active=None):
+   t,ang=leg('L',A,0.);r=geom(t);r.update(floor=floor_support('L',A),ankle=A.tolist(),angle=ang,interleg=hit(parkH,t));boot=(bootv+A)[bootix];r['pedals']={}
+   for k,pr in ((1,b),(2,g)):
+    face,h=operator(k,pr);r['pedals'][str(k)]=dict(cross=hit(h,boot),gap=float(point_surface_dist(rel['L']+A,face).min()))
+   r['pass']=bool(nok(r)==0 and r['interleg']==0 and groundok(r['floor']) and not any(x['cross'] for x in r['pedals'].values()) and (active is None or r['pedals'][str(active)]['gap']<=.30));return r
+  active=[];transfer=[]
+  for k in (1,2):
+   for pr in np.linspace(0.,1.,21):
+    r=assess(anchor(k,pr),pr if k==1 else 0.,pr if k==2 else 0.,k);r.update(pedal=k,pressure=float(pr));active.append(r)
+   print('Active',k,'pass',sum(r['pass'] for r in active if r['pedal']==k),'/21',flush=True)
+  # Three independent recorded pressure endpoint pairs, heel retained and
+  # longitudinal withdrawal before lateral crossing (same causal path as R8).
+  safe=min(anchor(1,0.)[0],anchor(2,0.)[0])-.75;smooth=lambda t:np.clip(t,0.,1.)**2*(3.-2.*np.clip(t,0.,1.))
+  for b,gp in ((0.,0.),(1.,0.),(0.,1.)):
+   B=anchor(1,b);G=anchor(2,gp)
+   for u in np.linspace(0.,1.,21):
+    x=G[0]+(safe-G[0])*smooth(u/.25) if u<.25 else safe+(B[0]-safe)*smooth((u-.75)/.25) if u>.75 else safe;y=G[1]+(B[1]-G[1])*smooth((u-.25)/.5);A=np.array([x,y,G[2]-.02*np.sin(np.pi*u)]);r=assess(A,b,gp,2 if u==0 else 1 if u==1 else None);r.update(brake=b,gas=gp,progress=float(u));transfer.append(r)
+   print('Transfer',b,gp,'pass',sum(r['pass'] for r in transfer if r['brake']==b and r['gas']==gp),'/21',flush=True)
+  proof.update(park=parkRec,active=active,transfer=transfer,safe_X=float(safe),pass_all=not(any(defects) or hard_cushion or nok(parkRec)) and all(r['pass'] for r in active+transfer));(p/'road-gtr-pedal-local-coupled-proof.json').write_text(json.dumps(proof,indent=2));print('FINAL',proof['pass_all'],'active',sum(r['pass'] for r in active),'transfer',sum(r['pass'] for r in transfer),flush=True)
+  if not proof['pass_all']:return
+  n,k=g.shape[:2]
+  # g is overwritten by pressure? Preserve grid in variable from surface above.
+  lines=['// Exact local GT-R left thigh contact relief; replace only GtrMoldedCushion.',f'static constexpr int32 GtrMoldedCushionRows={nr}, GtrMoldedCushionCols={nc};','static constexpr double GtrMoldedCushionThickness=2.5;','static const FVector GtrMoldedCushionDirection=FVector(0,0,-1);','static const FVector GtrMoldedCushionSurface[]={']+['    FVector('+','.join(f'{z:.7f}' for z in q)+'),' for q in g.reshape(-1,3)]+['};'];(p/'RoadGtrPedalCushionLocal.inl').write_text('\n'.join(lines)+'\n');return
  # Old exact neutral/full contact anchor proof, verify current RFIT face bytes
  # and actual parked heel floor. Do not move actual pedal/hub, only ankle.
  for k in (1,2):
