@@ -670,8 +670,8 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                 uint32 Best=0;int32 Bone=INDEX_NONE;
                 for(uint32 Inf=0;Inf<Skin->GetMaxBoneInfluences();++Inf)
                 {
-                    const uint32 W=Skin->GetBoneWeight(Vertex,Inf),Local=Skin->GetBoneIndex(Vertex,Inf);
-                    if(W>Best&&Section.BoneMap.IsValidIndex(int32(Local))){Best=W;Bone=Section.BoneMap[Local];}
+                    const uint32 W=Skin->GetBoneWeight(Vertex,Inf),LocalSkinBone=Skin->GetBoneIndex(Vertex,Inf);
+                    if(W>Best&&Section.BoneMap.IsValidIndex(int32(LocalSkinBone))){Best=W;Bone=Section.BoneMap[LocalSkinBone];}
                 }
                 if(Bone<0)continue;
                 const FString Name=Asset->GetRefSkeleton().GetBoneName(Bone).ToString().ToLower();
