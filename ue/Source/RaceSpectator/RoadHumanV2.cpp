@@ -367,10 +367,10 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             // Exact signed measured source package endpoints. Interpolate the
             // operator's shoulder/elbow plane, never stretch or move the grip.
-            const double U=FMath::Clamp(-Wheel.GetRotation().Rotator().Roll/29.0295,0.,1.);
-            const double W=U*U*(3.-2.*U);
-            ProChoices[0]=Side?5.*W:0.;
-            PoleChoices[0]=Side?FMath::Lerp(-.45,.30,W):FMath::Lerp(-.20,-.45,W);
+            const double SupraSignedTurnWeight=FMath::Clamp(-Wheel.GetRotation().Rotator().Roll/29.0295,0.,1.);
+            const double SupraSignedTurnBlend=SupraSignedTurnWeight*SupraSignedTurnWeight*(3.-2.*SupraSignedTurnWeight);
+            ProChoices[0]=Side?5.*SupraSignedTurnBlend:0.;
+            PoleChoices[0]=Side?FMath::Lerp(-.45,.30,SupraSignedTurnBlend):FMath::Lerp(-.20,-.45,SupraSignedTurnBlend);
             ProCount=PoleCount=1;
         }
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
