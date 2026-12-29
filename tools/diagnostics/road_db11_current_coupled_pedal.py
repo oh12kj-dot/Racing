@@ -30,7 +30,7 @@ def main():
     if len(hh)<len(heel)*.8:continue
     zz=max(hh)+.1;gaps=zz-np.array(hh)
     for theta in (5.,10.,15.,20.):
-     g=leg('R',np.array([xx,yy,zz]),theta); 
+     g=leg('R',np.array([xx,yy,zz]),theta);
      if g is None:continue
      rec,t,ps=g;rec.update(heel_gap_min=float(gaps.min()),heel_gap_max=float(gaps.max()),heel_near=int(sum(gaps<=.3)),interleg=[len(TriangleHash(q[1],2.5).intersection_pairs(t)) for _,_,q in best]);opts.append((rec,t,ps))
   opts.sort(key=lambda x:(x[0]['hard']+sum(x[0]['wheel'])+sum(x[0]['interleg']),-x[0]['heel_near'],abs(x[0]['theta'])));park=opts[0] if opts else None;whole=[]

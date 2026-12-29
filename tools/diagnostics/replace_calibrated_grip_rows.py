@@ -11,7 +11,7 @@ out=root/'ue/Source/RaceSpectator/RoadCalibratedGrip.inl'
 src=out.read_text()
 for spec in sys.argv[1:]:
  family,raw=spec.split('=',1);path=Path(raw).resolve()
- if family not in ('Ferrari','Mc20') or not path.is_relative_to(root):raise ValueError('unapproved exact row')
+ if family not in ('Ferrari','Mc20','Zr1') or not path.is_relative_to(root):raise ValueError('unapproved exact row')
  p=json.loads(path.read_text());lines=[f'    // {family}: {path.name} SHA256 {hashlib.sha256(path.read_bytes()).hexdigest()}']
  for side in ('R','L'):
   d=p['hands'][side];assert d['wheel_crossings']==0 and not any(d['self'].values())
