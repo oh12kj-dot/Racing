@@ -203,8 +203,21 @@ void FRoadHumanV2::UpdateLODCamera(const FVector& Eye,bool bCabin,bool bCloseUp)
 void FRoadHumanV2::ReportLOD(int32 Slot,int64 Frame) const
 {
     auto* C=Figure.Get();if(!C){UE_LOG(LogTemp,Error,TEXT("DriverLODCameraQA slot=%d frame=%lld unbound"),Slot+1,(long long)Frame);return;}
-    UE_LOG(LogTemp,Display,TEXT("DriverLODCameraQA slot=%d frame=%lld camera_cm=%.3f cabin=%d forced=%d predicted=%d recently_rendered=%d visible=%d"),
-        Slot+1,(long long)Frame,LODCameraDistance,bLODCameraCabin?1:0,C->GetForcedLOD(),C->GetPredictedLODLevel(),C->WasRecentlyRendered(.1f)?1:0,C->IsVisible()?1:0);
+    // Public last-frame renderer cache: SkeletalRenderPublic.h explicitly
+    // documents MinDesiredLODLevel and MaxDistanceFactor as game-thread reads.
+    // Do not inspect render-thread Working* state or call render GetLOD().
+    const auto* Object=C->GetMeshObject();
+    const auto* Asset=C->GetSkinnedAsset();
+    const int32 Count=C->GetNumLODs();
+    const auto* Info=Asset&&Count>1?Asset->GetLODInfo(1):nullptr;
+    const float ObjectScreen=Object&&Count>1?Object->GetScreenSize(1):-1.f;
+    const float DistanceFactor=Object?Object->MaxDistanceFactor:-1.f;
+    const double LastScreen=FMath::IsFinite(DistanceFactor)&&DistanceFactor>=0.f?2.*FMath::Sqrt(DistanceFactor):-1.;
+    const FVector Extent=C->Bounds.BoxExtent;
+    UE_LOG(LogTemp,Display,TEXT("DriverLODCameraQA slot=%d frame=%lld camera_cm=%.3f cabin=%d forced=%d predicted=%d recently_rendered=%d visible=%d lod_count=%d tick=%d radius_cm=%.3f box_cm=%.3f/%.3f/%.3f asset_screen=%.6f object_screen=%.6f last_desired=%d last_dist_factor=%.8f last_screen=%.6f"),
+        Slot+1,(long long)Frame,LODCameraDistance,bLODCameraCabin?1:0,C->GetForcedLOD(),C->GetPredictedLODLevel(),C->WasRecentlyRendered(.1f)?1:0,C->IsVisible()?1:0,
+        Count,C->IsComponentTickEnabled()?1:0,C->Bounds.SphereRadius,Extent.X,Extent.Y,Extent.Z,Info?Info->ScreenSize.Default:-1.f,ObjectScreen,
+        Object?Object->MinDesiredLODLevel:-1,DistanceFactor,LastScreen);
 }
 #endif
 
