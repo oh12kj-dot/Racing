@@ -120,6 +120,7 @@ bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
 	Rc = sim_race_gears(Race, F->Gear, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_gears"), Rc); return false; }
 	if (!RecordTyres(Race, *F)) { return false; }
+    if (Inputs.bStrategy && (!ReadPasses(Race,F->SimTick) || !RecordStrategy(Race,*F))) { return false; }
 	for (uint32 C=0; C<F->CarCount; ++C)
 	{
 		const bool bRacing=F->SimTick>=F->GreenTick && F->Status[C].run_state==SIM_RUN_RUNNING;
@@ -142,7 +143,7 @@ bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
         return false;
     }
     const bool bFieldDone=Inputs.bStopAtFieldFinish && FieldFinish.Add(*F);
-    const bool bPassesOk=ReadPasses(Race);
+    const bool bPassesOk=Inputs.bStrategy || ReadPasses(Race);
     if (bPassesOk && bFieldDone && Penalty && Batch.Status.status==RacePenalty::Final)
         Recording.SealOfficial();
     return bPassesOk && (!bFieldDone || (Penalty && Batch.Status.status!=RacePenalty::Final));
@@ -169,6 +170,55 @@ bool FSimWorker::RecordTyres(SimRace* Race, FSimFrame& F)
 			? static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(100.0 * (1.0 - T.wear)), 0, 100)) : SimNoTyreRemain;
 	}
 	return true;
+}
+
+bool FSimWorker::RecordStrategy(SimRace* Race,const FSimFrame& F)
+{
+    FSimStrategyFrame Frame{};
+    SimStrategyCarStatus Cars[SimMaxCars]{};
+    uint32 Written=0;
+    const int32 Rc=Inputs.StrategyApi.Status(Race,Cars,SimMaxCars,&Written);
+    auto Fail=[this](){SetError(TEXT("invalid strategy readback; recording stopped at last complete frame"),SIM_ERR_INVALID_ARGUMENT);return false;};
+    if(Rc!=SIM_OK||Written!=F.CarCount)return Fail();
+    bool bNewWindow=false;
+    uint32 Seen=0;
+    for(uint32 I=0;I<Written;++I)
+    {
+        const auto& S=Cars[I];
+        if(S.size!=sizeof(S)||S.version!=1||S.tick!=F.SimTick||S.car>=F.CarCount||(Seen&(1u<<S.car))
+            ||S.compound_id<1||S.compound_id>8||S.stint_laps>255||S.stops>3||S.pace_mode>2
+            ||S.first>30||S.last>30||S.window_state>3||S.extra_stop_possible>1
+            ||S.compound_id!=F.Status[S.car].compound_id)return Fail();
+        Seen|=1u<<S.car;
+        Frame.Cars[S.car]={uint8(S.compound_id),uint8(S.stint_laps),uint8(S.stops),uint8(S.pace_mode),
+            uint8(S.first),uint8(S.last),uint8(S.window_state),uint8(S.extra_stop_possible)};
+        bNewWindow|=!Recording.HasStrategyTyreWindow(S.compound_id);
+    }
+    if(bNewWindow)
+    {
+        SimTyreWindow Windows[SimMaxCars]{};
+        if(sim_race_tyre_windows(Race,Windows,SimMaxCars,&Written)!=SIM_OK||Written!=F.CarCount)return Fail();
+        for(uint32 I=0;I<Written;++I)
+            if(!Recording.SetStrategyTyreWindow(Frame.Cars[I].Compound,Windows[I]))return Fail();
+    }
+    // The event export is a committed-prefix cursor, not a tick. Read suffix only.
+    SimStrategyEvent Events[256];
+    do
+    {
+        if(Inputs.StrategyApi.Events(Race,Recording.StrategyEventCount(),Events,UE_ARRAY_COUNT(Events),&Written)!=SIM_OK
+            ||Written>UE_ARRAY_COUNT(Events))return Fail();
+        for(uint32 I=0;I<Written;++I)
+        {
+            const auto& E=Events[I];
+            if(E.size!=sizeof(E)||E.version!=1||E.tick>F.SimTick||E.car>=F.CarCount||E.kind<1||E.kind>8
+                ||E.compound_id>8||E.stop_count>3||E.reserved!=0||!Recording.RecordStrategyEvent(E))return Fail();
+        }
+    }while(Written==UE_ARRAY_COUNT(Events));
+    Frame.EventEnd=Recording.StrategyEventCount();
+    Frame.PassEnd=StrategyPassEnd;
+    Frame.PassThroughTick=F.SimTick;
+    Frame.bIncidentCoverage=Inputs.bPenaltyRecording; // publish only after incident ReadAfter+Commit
+    return Recording.RecordStrategyFrame(Frame)?true:Fail();
 }
 
 void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
@@ -297,7 +347,7 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
     }
 }
 
-bool FSimWorker::ReadPasses(SimRace* Race)
+bool FSimWorker::ReadPasses(SimRace* Race,uint64 ThroughTick)
 {
 	if (PassScratch.Num() == 0)
 	{
@@ -308,13 +358,43 @@ bool FSimWorker::ReadPasses(SimRace* Race)
 	{
 		const int32 Rc = sim_race_passes(Race, PassScratch.GetData(), static_cast<uint32>(PassScratch.Num()), &Written);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_passes"), Rc); return false; }
+        if (Inputs.bStrategy && Written>static_cast<uint32>(PassScratch.Num()))
+        {
+            SetError(TEXT("invalid strategy pass prefix length"),SIM_ERR_INVALID_ARGUMENT);return false;
+        }
 		if (Written < static_cast<uint32>(PassScratch.Num()))
 		{
 			break;
 		}
 		PassScratch.SetNumZeroed(PassScratch.Num() * 2); // full: there may be more, read again
 	}
-	FScopeLock Lock(&PassLock);
+    FScopeLock Lock(&PassLock);
+    if (Inputs.bStrategy)
+    {
+        if (Written<static_cast<uint32>(Passes.Num()))
+        {
+            SetError(TEXT("strategy pass prefix shrank"),SIM_ERR_INVALID_ARGUMENT);return false;
+        }
+        if (Passes.Num())
+        {
+            const auto& Old=Passes.Last(); const auto& Read=PassScratch[Passes.Num()-1];
+            if (Old.tick!=Read.tick||Old.car!=Read.car||Old.opponent!=Read.opponent)
+            {
+                SetError(TEXT("strategy pass prefix changed"),SIM_ERR_INVALID_ARGUMENT);return false;
+            }
+        }
+        uint64 Previous=Passes.Num()?Passes.Last().tick:0;
+        for (int32 I=Passes.Num();I<static_cast<int32>(Written);++I)
+        {
+            const auto& P=PassScratch[I];
+            if (P.tick<Previous||P.tick>ThroughTick||P.car>=SimMaxCars||P.opponent<-1||P.opponent>=SimMaxCars)
+            {
+                SetError(TEXT("invalid strategy pass timestamp or participant"),SIM_ERR_INVALID_ARGUMENT);return false;
+            }
+            Previous=P.tick;
+        }
+        StrategyPassEnd=Written;
+    }
 	for (int32 I = Passes.Num(); I < static_cast<int32>(Written); ++I)
 	{
 		Passes.Add(PassScratch[I]);
@@ -325,16 +405,24 @@ bool FSimWorker::ReadPasses(SimRace* Race)
 void FSimWorker::CopyPasses(int32 From, TArray<SimPassEvent>& Out) const
 {
 	FScopeLock Lock(&PassLock);
-	for (int32 I = FMath::Max(0, From); I < Passes.Num(); ++I)
+	const int32 Limit=PublishedPassCountLocked();
+	for (int32 I = FMath::Max(0, From); I < Limit; ++I)
 	{
 		Out.Add(Passes[I]);
 	}
 }
 
+int32 FSimWorker::PublishedPassCountLocked() const
+{
+    if (!Inputs.bStrategy) return Passes.Num();
+    const auto* Frame=Recording.GetStrategyFrame(Recording.NumPublished()-1);
+    return Frame?FMath::Min(Passes.Num(),static_cast<int32>(Frame->PassEnd)):0;
+}
+
 int32 FSimWorker::NumPasses() const
 {
-	FScopeLock Lock(&PassLock);
-	return Passes.Num();
+    FScopeLock Lock(&PassLock);
+    return PublishedPassCountLocked();
 }
 
 int32 FSimWorker::CreateRace(SimRace*& Race)
@@ -345,7 +433,9 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	if (Inputs.bFromSetup)
 	{
 		Inputs.Chosen.conditions = &Inputs.Conditions; // the inputs were moved here
-		const int32 Rc = Inputs.bPenaltyRecording
+		const int32 Rc = Inputs.bStrategy
+            ? Inputs.StrategyApi.Create(Track,Spec,Pit,&Inputs.Chosen,Inputs.bPersona?1:0,Inputs.RosterSeed,Inputs.bPenaltyRecording?1:0,Inputs.bPenaltyRecording?1:0,1,&Race)
+            : Inputs.bPenaltyRecording
             ? Inputs.PenaltyApi.Create(Track,Spec,Pit,&Inputs.Chosen,Inputs.bPersona?1:0,Inputs.RosterSeed,1,1,&Race)
             : Inputs.bPersona
 			? Inputs.PersonaApi.CreateFromSetup(Track, Spec, Pit, &Inputs.Chosen, Inputs.RosterSeed, &Race)
@@ -368,9 +458,14 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
-    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || Abi!=9))
+    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi!=9 && Abi!=10)))
     {
         SetError(TEXT("invalid penalty mode/ABI"),SIM_ERR_INCIDENT);
+        return 1;
+    }
+    if (Inputs.bStrategy && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.StrategyApi.Complete() || Abi!=10))
+    {
+        SetError(TEXT("invalid strategy mode/ABI"),SIM_ERR_INVALID_ARGUMENT);
         return 1;
     }
     SimRace* Race = nullptr;
@@ -423,6 +518,12 @@ uint32 FSimWorker::Run()
     if (Penalty && !Recording.EnablePenaltyRecording(sim_race_vehicle_count(Race)))
     {
         SetError(TEXT("penalty recording initialization failed"),SIM_ERR_INCIDENT);
+        sim_race_destroy(Race);
+        return 1;
+    }
+    if (Inputs.bStrategy && !Recording.EnableStrategyRecording())
+    {
+        SetError(TEXT("strategy recording initialization failed"),SIM_ERR_INVALID_ARGUMENT);
         sim_race_destroy(Race);
         return 1;
     }

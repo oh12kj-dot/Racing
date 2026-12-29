@@ -31,11 +31,51 @@ namespace
 		}
 		const SimCarStatus& S = In.Stepped->Status[In.Index];
 		// stint_laps counts crossings of the line: from the grid it is already the lap in progress, after a stop it is one less.
-		const uint32 TyreLap = S.stops == 0 ? FMath::Max(1u, S.stint_laps) : S.stint_laps + 1;
-		const TCHAR* Name = S.compound_id == 1 ? TEXT("MEDIUM") : S.compound_id == 2 ? TEXT("RAIN") : S.compound_id == 3 ? TEXT("ROAD") : TEXT("TYRE");
-		Out.Compound.Set((static_cast<int64>(S.compound_id) << 32) | TyreLap,
-			[Name, TyreLap]() { return FString::Printf(TEXT("%s\n%u %s"), Name, TyreLap, TyreLap == 1 ? TEXT("LAP") : TEXT("LAPS")); });
+		const uint32 TyreLap = In.Strategy ? In.Strategy->StintLaps
+            : S.stops == 0 ? FMath::Max(1u, S.stint_laps) : S.stint_laps + 1;
+        const uint32 Id = In.Strategy ? In.Strategy->Compound : S.compound_id;
+        const TCHAR* Name = RaceCarPanel::CompoundName(Id);
+        Out.Compound.Set((static_cast<int64>(Id) << 32) | (In.Strategy ? (1ll << 40) : 0ll) | TyreLap,
+            [Name, TyreLap]() { return FString::Printf(TEXT("%s\n%u %s"), Name, TyreLap, TyreLap == 1 ? TEXT("LAP") : TEXT("LAPS")); });
+        Out.bStrategy = In.Strategy != nullptr;
+        const uint32 Pace = In.Strategy ? In.Strategy->PaceMode : SIM_PACE_NONE;
+        Out.Pace.Set(Pace, [Pace]()
+        {
+            return FString(Pace == SIM_PACE_PUSH ? TEXT("PUSH") : Pace == SIM_PACE_SAVE ? TEXT("SAVE") : Pace == SIM_PACE_NORMAL ? TEXT("NORMAL") : TEXT(""));
+        });
 	}
+}
+
+const TCHAR* RaceCarPanel::CompoundName(uint32 Id)
+{
+    switch(Id) {
+    case 1: case 7: return TEXT("MEDIUM");
+    case 2: return TEXT("RAIN");
+    case 3: return TEXT("ROAD");
+    case 4: case 6: return TEXT("SOFT");
+    case 5: case 8: return TEXT("HARD");
+    default: return TEXT("TYRE");
+    }
+}
+const TCHAR* RaceCarPanel::CompoundMark(uint32 Id)
+{
+    switch(Id) {
+    case 1: case 7: return TEXT("M");
+    case 2: return TEXT("W");
+    case 3: return TEXT("R");
+    case 4: case 6: return TEXT("S");
+    case 5: case 8: return TEXT("H");
+    default: return TEXT("-");
+    }
+}
+FLinearColor RaceCarPanel::CompoundColor(uint32 Id)
+{
+    switch(Id) {
+    case 1: case 7: return FLinearColor(1.f,.8f,.08f);
+    case 2: return FLinearColor(.25f,.65f,1.f);
+    case 4: case 6: return FLinearColor(1.f,.22f,.18f);
+    default: return FLinearColor::White;
+    }
 }
 
 FString RaceCarPanel::ModelName(ERaceClass Class, int32 Slot, int32 GT3Style)

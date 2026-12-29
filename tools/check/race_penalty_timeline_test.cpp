@@ -1,5 +1,7 @@
 // No engine, no race or assets. Tests the actual header-only recording adapter.
 #include "RacePenaltyAbi.h"
+#include "RaceStrategyAbi.h"
+#include "RacePersonaPolicy.h"
 #include "RaceStewardSpeech.h"
 #include <cassert>
 #include <cstdio>
@@ -177,6 +179,34 @@ static void* Resolve(const char* name){
 #undef RESOLVE
     return nullptr;
 }
+static void StrategyAbiTest(){
+    using S=RaceStrategy::Api; S api;
+    for(uint32_t v=7;v<=9;++v){
+        assert(RacePersonaPolicy::AcceptAbi(v,10));
+        assert(api.Load(v,[](const char*)->void*{assert(false);return nullptr;})==S::Mode::Legacy);
+        assert(!api.Complete()&&RaceStrategy::DecideLaunch(S::Mode::Legacy,false,true)==RaceStrategy::LaunchDecision::Legacy);
+        assert(RaceStrategy::DecideLaunch(S::Mode::Legacy,true,true)==RaceStrategy::LaunchDecision::Unsupported);
+    }
+    assert(RacePersonaPolicy::AcceptAbi(10,10)&&!RacePersonaPolicy::AcceptAbi(11,10));
+    for(uint32_t v=8;v<=10;++v){
+        assert(RacePersonaPolicy::Available(v,10,true,true,true,true,true));
+        assert(!RacePersonaPolicy::Available(v,10,true,true,false,true,true));
+    }
+    auto Complete=[](const char*)->void*{static int fake;return &fake;};
+    assert(api.Load(10,Complete)==S::Mode::Ready&&api.Complete());
+    assert(RaceStrategy::DecideLaunch(S::Mode::Ready,false,true)==RaceStrategy::LaunchDecision::Legacy);
+    assert(RaceStrategy::DecideLaunch(S::Mode::Ready,true,true)==RaceStrategy::LaunchDecision::Enabled);
+    assert(RaceStrategy::DecideLaunch(S::Mode::Ready,true,false)==RaceStrategy::LaunchDecision::Unsupported);
+    for(const char* Missing:{"sim_race_create_from_setup_with_strategy","sim_race_strategy_status","sim_race_strategy_events"}){
+        assert(api.Load(10,[&](const char* n){return std::strcmp(n,Missing)==0?nullptr:Complete(n);})==S::Mode::Incompatible);
+        assert(RaceStrategy::DecideLaunch(S::Mode::Incompatible,false,true)==RaceStrategy::LaunchDecision::Incompatible);
+    }
+    assert(api.Load(11,Complete)==S::Mode::Incompatible&&!api.Complete());
+    RacePenalty::Api penalty;
+    assert(penalty.Load(9,Resolve)==RacePenalty::Api::Mode::Ready);
+    assert(penalty.Load(10,Resolve)==RacePenalty::Api::Mode::Ready);
+    assert(penalty.Load(10,[](const char* n){return std::strcmp(n,"sim_race_official_classification")==0?nullptr:Resolve(n);})==RacePenalty::Api::Mode::Incompatible);
+}
 static void AbiTest(){
     Api api;assert(api.Load(7,Resolve)==Api::Mode::Legacy&&!api.Complete());assert(api.Load(6,Resolve)==Api::Mode::Incompatible);
     assert(api.Load(9,[](const char* n){return std::strcmp(n,"sim_race_penalty_status")==0?nullptr:Resolve(n);})==Api::Mode::Incompatible);
@@ -263,4 +293,4 @@ static void ActualEvidence(const char* viewsPath,const char* penaltiesPath){
     for(const auto& penalty:ps){const auto t=penalty.decision_tick;assert(!MarksAt(*timeline.Read(frames[t],t),penalty.car,t).WarningVisible);assert(MarksAt(*timeline.Read(frames[t+1],t+1),penalty.car,t+1).WarningVisible);assert(!MarksAt(*timeline.Read(frames[t+180],t+180),penalty.car,t+180).WarningVisible);}
     std::puts("PASS 80 actual GT3 views / 3 actual warnings / 8 completions; no future at pre-decision frame");
 }
-int main(int argc,char** argv){TimelineTest();StewardSpeechPolicy();SealOfficialAfterNormalEnd();DelayedThresholdReplay();CapacityAndReaders();InvalidEvidence();AbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8/9 suffix readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}
+int main(int argc,char** argv){TimelineTest();StewardSpeechPolicy();SealOfficialAfterNormalEnd();DelayedThresholdReplay();CapacityAndReaders();InvalidEvidence();AbiTest();StrategyAbiTest();std::puts("PASS timeline/seek, capacity/retry, immutable concurrent readers, invalid evidence, ABI7/8/9 suffix readback");if(argc==3)ActualEvidence(argv[1],argv[2]);}

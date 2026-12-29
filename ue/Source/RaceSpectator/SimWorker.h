@@ -10,6 +10,7 @@
 #include "FieldFinish.h"
 #include "RacePersonaPolicy.h"
 #include "RacePenaltyAbi.h"
+#include "RaceStrategyAbi.h"
 #include <atomic>
 #include <string>
 
@@ -61,6 +62,8 @@ struct FSimRaceInputs
 	FSimPersonaApi PersonaApi;
     RacePenalty::Api PenaltyApi;
     bool bPenaltyRecording=false;
+    RaceStrategy::Api StrategyApi;
+    bool bStrategy=false;
 	uint64 RosterSeed = 0;
 	bool bWet = false;
 	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
@@ -118,8 +121,11 @@ private:
 	int32 CreateRace(SimRace*& Race);
 	bool RecordFrame(SimRace* Race, RacePenalty::Readback* Penalty=nullptr);
     bool PreparePenaltyFrame(SimRace* Race,RacePenalty::Readback& Penalty);
-	bool ReadPasses(SimRace* Race);
+	bool ReadPasses(SimRace* Race,uint64 ThroughTick=0);
+    int32 PublishedPassCountLocked() const;
+    uint32 StrategyPassEnd=0; // writer-private exact prefix for next frame
     bool RecordTyres(SimRace* Race, FSimFrame& F);
+    bool RecordStrategy(SimRace* Race,const FSimFrame& F);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;

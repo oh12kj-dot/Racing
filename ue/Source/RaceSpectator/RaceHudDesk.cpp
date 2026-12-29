@@ -336,6 +336,8 @@ void FRaceHudDesk::UpdateHud()
 	if (FrameIdx < 0)
 	{
 		M.NumRows = 0;
+		M.bShowStrategy=false;
+		for(FString& Window:M.PitWindows) { Window.Reset(); }
 		M.Header = TEXT("RACE");
 		M.Banner.Reset();
 		M.bPanelVisible = false;
@@ -460,7 +462,11 @@ void FRaceHudDesk::FillRowTimes(FHudModel& M, const FSimFrame& F, int64 FrameIdx
 {
 	// Use the shown recording frame, not the live worker or the car being filmed.
 	// This also supplies the speed for finished cars still on their cooling lap.
-	for (int32 I = 0; I < Row; ++I)
+    const FSimStrategyFrame* Strategy=Host.Playback.Recording->GetStrategyFrame(FrameIdx);
+    M.bShowStrategy=Strategy!=nullptr;
+    for(FString& Window:M.PitWindows) { Window.Reset(); }
+    bool SeenClass[3]={false,false,false};
+    for (int32 I = 0; I < Row; ++I)
 	{
 		FTowerRow& R = M.Rows[I];
 		const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
@@ -468,6 +474,23 @@ void FRaceHudDesk::FillRowTimes(FHudModel& M, const FSimFrame& F, int64 FrameIdx
 			? FString::Printf(TEXT("%.0f"), 3.6 * FMath::Max(0.0, S->speed_mps))
 			: FString(TEXT("-"));
 		R.LapTime = LapClock(Host.Facts.LastLapAt(R.Car, FrameIdx));
+        R.CompoundMark.Reset(); R.StopCount.Reset(); R.CompoundColor=FLinearColor::White;
+        if(Strategy && S && R.Car>=0 && R.Car<SimMaxCars)
+        {
+            const auto& C=Strategy->Cars[R.Car];
+            R.CompoundMark=RaceCarPanel::CompoundMark(C.Compound);
+            R.CompoundColor=RaceCarPanel::CompoundColor(C.Compound);
+            R.StopCount=FString::Printf(TEXT("P%u"),uint32(C.Stops));
+            const int32 Class=int32(Host.Run.ClassOf(R.Car));
+            if(Class>=0 && Class<3 && !SeenClass[Class])
+            {
+                SeenClass[Class]=true;
+                const TCHAR* Phase=C.WindowState==1 ? TEXT("AHEAD") : C.WindowState==2 ? TEXT("OPEN") : C.WindowState==3 ? TEXT("CLOSED") : TEXT("NONE");
+                M.PitWindows[Class]=C.WindowState!=0
+                    ? FString::Printf(TEXT("%s LEADER PIT %u-%u | %s"), RaceCarPanel::ClassName(Class), uint32(C.First), uint32(C.Last), Phase)
+                    : FString::Printf(TEXT("%s LEADER | NO PIT PLAN"), RaceCarPanel::ClassName(Class));
+            }
+        }
 	}
 }
 
@@ -581,7 +604,9 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 	In.CurrentLap = Host.Facts.CurrentLapAt(Car, Stepped);
 	In.LimiterRpm = LimiterRpm(Car);
 	In.Color = M.CarColors.IsValidIndex(Car) ? M.CarColors[Car] : FLinearColor::Transparent;
-	In.Window = Host.Playback.Recording->TyreWindow[Index];
+	In.Window = Host.Playback.Recording->GetTyreWindow(Stepped,Index);
+    if(const auto* Strategy=Host.Playback.Recording->GetStrategyFrame(Stepped))
+        if(Car>=0 && Car<SimMaxCars) { In.Strategy=&Strategy->Cars[Car]; }
 	RaceCarPanel::Fill(M.Car, In);
 }
 
@@ -678,7 +703,9 @@ void FRaceHudDesk::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame
         }
         else
         {
-            M.StoryLabel=TEXT("PIT STRATEGY | BOTH STOPS COMPLETE");
+            M.StoryLabel=PC.Undercut==FPitComparison::EUndercut::Succeeded ? TEXT("UNDERCUT | SUCCESS")
+                : PC.Undercut==FPitComparison::EUndercut::Failed ? TEXT("UNDERCUT | FAILED")
+                : PC.bStrategy ? TEXT("PIT STRATEGY | +2 LAP COMPARISON") : TEXT("PIT STRATEGY | BOTH STOPS COMPLETE");
             M.StoryMetric=TEXT("BEFORE: ")+Before+TEXT("   /   AFTER: ")+LeadText(PC.A,PC.B,PC.After,TEXT("s"));
         }
         return;

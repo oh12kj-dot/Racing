@@ -69,6 +69,20 @@ struct FSimFrame
     uint8 TyreRemainPct[SimMaxCars][4];
 };
 
+/** Optional (strategy ON only), compact immutable render facts. */
+struct FSimStrategyCar
+{
+    uint8 Compound=0, StintLaps=0, Stops=0, PaceMode=0, First=0, Last=0, WindowState=0, ExtraStopPossible=0;
+};
+struct FSimStrategyFrame
+{
+    FSimStrategyCar Cars[SimMaxCars]{};
+    uint64 EventEnd=0;
+    uint64 PassThroughTick=0;
+    uint32 PassEnd=0;
+    bool bIncidentCoverage=false; // only with complete incident capture in this published frame
+};
+
 /** Stored in TyreTempC / TyreRemainPct for a car without a tyre model. */
 constexpr int16 SimNoTyreTemp = MIN_int16;
 constexpr uint8 SimNoTyreRemain = MAX_uint8;
@@ -98,6 +112,17 @@ public:
 	FSimFrame* BeginAppend();
 	/** Writer only. Makes the frame returned by the last BeginAppend() visible. */
 	bool Publish();
+
+    /** Strategy recording has no per-frame allocation or data in legacy mode. */
+    bool EnableStrategyRecording();
+    bool RecordStrategyEvent(const SimStrategyEvent& Event);
+    bool RecordStrategyFrame(const FSimStrategyFrame& Frame);
+    bool SetStrategyTyreWindow(uint32 Compound,const SimTyreWindow& Window);
+    bool HasStrategyTyreWindow(uint32 Compound) const; // writer only
+    uint64 StrategyEventCount() const; // writer-only committed prefix
+    const FSimStrategyFrame* GetStrategyFrame(int64 Index) const;
+    const SimStrategyEvent* GetStrategyEvent(uint64 Index,int64 FrameIndex) const;
+    const SimTyreWindow& GetTyreWindow(int64 FrameIndex,uint32 Car) const;
 
     /** Writer setup only, before frame 0. OFF retains the original fixed path. */
     bool EnablePenaltyRecording(uint32 Cars);
@@ -129,6 +154,11 @@ private:
 	TArray<FSimFrame*> Chunks; // sized once; entries written by the writer before the count that covers them is published
 	std::atomic<int64> Published{0};
     // Allocated only for opt-in new ABI races; pointer lifetimes equal Recording.
+    RacePenalty::ChunkStore<FSimStrategyFrame,FramesPerChunk>* StrategyFrames=nullptr;
+    RacePenalty::ChunkStore<SimStrategyEvent>* StrategyEvents=nullptr;
+    SimTyreWindow StrategyWindows[9]{};
+    bool StrategyWindowKnown[9]{};
+    std::atomic<bool> bStrategyEnabled{false};
     RacePenalty::ChunkStore<FSimFrame,FramesPerChunk>* ExtendedFrames=nullptr;
     RacePenalty::ChunkStore<RacePenalty::Cursor,FramesPerChunk>* PenaltyCursors=nullptr;
     RacePenalty::Timeline* PenaltyState=nullptr;

@@ -28,6 +28,7 @@ struct FRaceSetup
 	uint32 Weather = 0;     // 1: light rain
 	uint32 Time = 0;        // row of Times()
 	uint32 Damage = 0;
+	uint32 Strategy = 0; // opt-in; missing old setups remain OFF
 	uint32 Series = 0;
 	// Missing in an older v1 setup: use the launch default; explicit false wins.
 	TOptional<bool> DriverPersonality, Penalties;

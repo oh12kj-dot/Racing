@@ -138,6 +138,18 @@ void SRaceSetupScreen::Refresh()
 			State.Note = Row.Min ? TEXT("Individual driving styles and ability; spectator only.") : TEXT("Incident reviews and official results; spectator only.");
 		if (State.bWarning || !bFacts) { continue; }
 		if (Row.Value == &FRaceSetup::Pit) { State.Note = RaceSetupRules::PitWords(Shown); }
+        if (Row.Value == &FRaceSetup::Strategy)
+        {
+            if (!Shown.Strategy) State.Note = TEXT("Optional compound choices and team tactics. Off by default.");
+            else
+            {
+                State.Note = RaceSetupRules::PitWords(Shown);
+                if (Facts.pit == FRaceSetup::MandatoryStop && Shown.Laps >= 15 && !Shown.Weather && Shown.Class != FRaceSetup::Road)
+                    State.Note += Shown.Class == FRaceSetup::Mixed ? TEXT(" / two compounds where required by class") : TEXT(" / two compounds");
+                if (Facts.pit != FRaceSetup::NoStops && Shown.Laps >= 10) State.Note += TEXT(" / extra stops when beneficial");
+                if (Shown.Weather || Shown.Class == FRaceSetup::Road) State.Note += TEXT(" / fixed tyre type");
+            }
+        }
 		if (Row.Value == &FRaceSetup::Laps)
 		{
 			State.Note = Facts.fuel_plan ? TEXT("Tyres wear out, and cars start with different amounts of fuel") : Facts.tyre_wear ? TEXT("Tyres wear out during the race") : TEXT("");

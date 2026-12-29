@@ -278,7 +278,16 @@ namespace
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Side(0, 2)]
 			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			[B.Text(B.D->Compound, 14, false, Dim)]
+			[
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                [B.Text(B.D->Compound, 14, false, Dim)]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                [
+                    SNew(SBox).Visibility_Lambda([M=B.Model,P=B.D]() { return P->bStrategy && !P->Pace.Text.IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+                    [B.Text(B.D->Pace, 14, true, Yellow)]
+                ]
+            ]
 			+ SHorizontalBox::Slot().AutoWidth()[Side(1, 3)];
 	}
 

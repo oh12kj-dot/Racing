@@ -428,7 +428,7 @@ bool FRaceStartup::LoadSimulation()
 		return false;
 	}
 	const uint32 Abi = sim_ffi_abi_version();
-	// ABI7 is legacy, ABI8 is persona-only, and ABI9 adds combined steward capture.
+	// ABI7 is legacy, ABI8 adds personas, ABI9 adds stewards and ABI10 adds strategy.
 	if (!RacePersonaPolicy::AcceptAbi(Abi, SIM_FFI_ABI_VERSION))
 	{
 		Host.Fail(FString::Printf(TEXT("%s is of another version (%u, not %u)"), *SimLibrary::Path(), sim_ffi_abi_version(), SIM_FFI_ABI_VERSION), 3);
@@ -459,17 +459,30 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
         Inputs.bFromSetup && !Inputs.bPlayerDrive && !Host.Run.bGarage);
     if (Decision==RacePenalty::LaunchDecision::Incompatible)
     {
-        Host.Fail(TEXT("Incompatible steward exports in simulation DLL (ABI9 required in full)"),3);
+        Host.Fail(TEXT("Incompatible steward exports in simulation DLL (ABI9/10 required in full)"),3);
         return false;
     }
     if (Decision==RacePenalty::LaunchDecision::Unsupported)
     {
-        Host.Fail(TEXT("SimAppPenalties requires an ABI9 DLL and a configured spectator race (menu or -SimAppRaceSetup=; no garage/test drive)"),3);
+        Host.Fail(TEXT("SimAppPenalties requires an ABI9 or ABI10 DLL and a configured spectator race (menu or -SimAppRaceSetup=; no garage/test drive)"),3);
         return false;
     }
     Inputs.bPenaltyRecording=Decision==RacePenalty::LaunchDecision::Enabled;
     Host.Run.bRacePenalties=Inputs.bPenaltyRecording;
     if (Inputs.bPenaltyRecording) Inputs.bStopAtFieldFinish=true;
+    const auto StrategyMode=Inputs.StrategyApi.Load(sim_ffi_abi_version(),[this](const char* Name)->void* {
+        return FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,UTF8_TO_TCHAR(Name));
+    });
+    const bool bStrategyRequested=RacePenalty::RequestedForRace(Inputs.bFromSetup && Host.Setup.Chosen.Strategy!=0,Host.Run.bGarage,Inputs.bPlayerDrive);
+    const bool bSetupSpectator=Inputs.bFromSetup && !Inputs.bPlayerDrive && !Host.Run.bGarage;
+    const auto StrategyDecision=RaceStrategy::DecideLaunch(StrategyMode,bStrategyRequested,bSetupSpectator);
+    if (StrategyDecision==RaceStrategy::LaunchDecision::Incompatible || StrategyDecision==RaceStrategy::LaunchDecision::Unsupported)
+    {
+        Host.Fail(TEXT("Race Strategy requires complete ABI10 strategy exports and a configured spectator race"),3);
+        return false;
+    }
+    Inputs.bStrategy=StrategyDecision==RaceStrategy::LaunchDecision::Enabled;
+    Host.Run.bRaceStrategy=Inputs.bStrategy;
     Host.Run.TotalLaps = Plan.Laps;
 	return true;
 }
@@ -615,15 +628,20 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
     Inputs.PersonaApi = FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle);
+    if (sim_ffi_abi_version()==10 && !Inputs.PersonaApi.Ready())
+    {
+        Host.Fail(TEXT("Incomplete ABI10 personality exports"),3);
+        return false;
+    }
     const bool bRequested = RacePenalty::RequestedForRace(Inputs.bFromSetup ? Host.Setup.FeatureRequested(true) : FSimAppOptions::Get().bPersona,
         Host.Run.bGarage, Inputs.bPlayerDrive);
     Inputs.bPersona = bRequested && Inputs.PersonaApi.Ready();
     Host.Run.bRacePersona = Inputs.bPersona;
     if (bRequested && !Inputs.bPersona)
     {
-        if (Inputs.bPenaltyRecording)
+        if (Inputs.bPenaltyRecording || Inputs.bStrategy)
         {
-            Host.Fail(TEXT("Combined steward/personality mode lacks the complete personality exports"),3);
+            Host.Fail(TEXT("Requested combined race mode lacks the complete personality exports"),3);
             return false;
         }
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP personality exports unavailable: using the original lineup and driving"));
@@ -710,6 +728,7 @@ void FRaceStartup::SaveLastRaceSetup(const FRacePlan& Plan) const
             Again.Seed = Host.Run.Seed;
             Again.DriverPersonality = Host.Run.bRacePersona;
             Again.Penalties = Host.Run.bRacePenalties;
+            Again.Strategy = Host.Run.bRaceStrategy;
             Reproduction += TEXT("setup=") + FRaceSetupFile::OneLine(Again) + TEXT("\n");
         }
         if (FFileHelper::SaveStringToFile(Reproduction, *Draft, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))

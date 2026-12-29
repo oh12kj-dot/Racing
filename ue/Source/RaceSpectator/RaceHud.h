@@ -22,6 +22,8 @@ struct FTowerRow
 	FString Lap;
 	FString LapTime; // last completed lap ("1:23.4") or "-"
 	FString SpeedKmh;
+	FString CompoundMark, StopCount; // strategy-only, from shown frame
+	FLinearColor CompoundColor = FLinearColor::White;
     FString Penalty; // localized marks; independent of PIT/DNF/FIN
     FString OriginalResult; // original finish place and seconds, official result only
 	int32 Car = INDEX_NONE;
@@ -42,6 +44,8 @@ struct FHudModel
 	static constexpr int32 MaxRows = 24;
 
 	FString Header;        // "LAP 3 / 5", "FINAL RESULT"
+	bool bShowStrategy = false;
+	FString PitWindows[3]; // one per class, shown class leader's published window state
 	FString Banner;        // centre-top replay notice, empty = hidden
     FString RacePhase;     // recorded grid/green/finish context, empty = hidden
     int32 RedLights = 0;

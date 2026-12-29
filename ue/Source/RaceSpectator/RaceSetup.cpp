@@ -168,7 +168,7 @@ bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
-	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage
+	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy
 		&& Series == O.Series && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 
@@ -193,6 +193,7 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 	Conditions->SetStringField(TimeKey, Times()[Time].Key);
 	Json->SetObjectField(TEXT("conditions"), Conditions);
 	Json->SetBoolField(TEXT("contact_damage"), Damage != 0);
+	Json->SetBoolField(TEXT("strategy_v2"), Strategy != 0);
 	if (Seed) { Json->SetStringField(TEXT("seed"), FString::Printf(TEXT("%llu"), Seed)); }
 	else { Json->SetField(TEXT("seed"), MakeShared<FJsonValueNull>()); }
 	Json->SetBoolField(TEXT("series"), Series != 0);
@@ -213,7 +214,8 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 		&& ReadWord(*Json, TEXT("pit"), PitKeys, Out.Pit) && ReadFlag(*Json, TEXT("contact_damage"), Out.Damage)
 		&& ReadSeed(*Json, Out.Seed) && ReadFlag(*Json, TEXT("series"), Out.Series)
 		&& ReadOptionalFlag(*Json, TEXT("driver_personality"), Out.DriverPersonality)
-		&& ReadOptionalFlag(*Json, TEXT("penalties"), Out.Penalties);
+		&& ReadOptionalFlag(*Json, TEXT("penalties"), Out.Penalties)
+		&& (!Json->HasField(TEXT("strategy_v2")) || (Json->HasTypedField<EJson::Boolean>(TEXT("strategy_v2")) && ReadFlag(*Json, TEXT("strategy_v2"), Out.Strategy)));
 	const TSharedPtr<FJsonObject>* Conditions = nullptr;
 	if (!bOk || !Json->HasField(TEXT("conditions"))) { return bOk; }
 	if (!Json->TryGetObjectField(TEXT("conditions"), Conditions)) { return false; }
