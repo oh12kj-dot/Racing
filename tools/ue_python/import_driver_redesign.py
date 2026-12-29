@@ -19,8 +19,8 @@ if not asset.is_relative_to(root.parent/'target') or not report.is_relative_to(r
     raise RuntimeError('GLB/report must stay in this worktree target')
 try:
     variant=os.environ.get('RACE_DRIVER_VARIANT','')
-    if variant not in ('','anatomical'):raise RuntimeError('Invalid private asset variant')
-    folder='/Game/DriverRedesign20261229'+('/Anatomical' if variant else '')
+    if variant not in ('','anatomical','mc20-pad'):raise RuntimeError('Invalid private asset variant')
+    folder='/Game/DriverRedesign20261229'+{'':'','anatomical':'/Anatomical','mc20-pad':'/AnatomicalMC20'}[variant]
     task=u.AssetImportTask()
     task.filename=str(asset);task.destination_path=folder
     task.automated=True;task.save=True;task.replace_existing=False
@@ -30,7 +30,7 @@ try:
     models=[a for a in imported if isinstance(a,u.SkeletalMesh)]
     assert len(models)==1,[(a.get_name(),a.get_class().get_name()) for a in imported if a]
     mesh=models[0];skeleton=mesh.get_editor_property('skeleton');assert skeleton is not None
-    dest=folder+('/DriverCrestAdultAnatomical' if variant else '/DriverCrestAdult')
+    dest=folder+{'':'/DriverCrestAdult','anatomical':'/DriverCrestAdultAnatomical','mc20-pad':'/DriverCrestAdultMC20Pad'}[variant]
     if str(mesh.get_path_name()).split('.')[0]!=dest:
         assert not u.EditorAssetLibrary.does_asset_exist(dest)
         assert u.EditorAssetLibrary.rename_asset(str(mesh.get_path_name()),dest)

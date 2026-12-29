@@ -159,7 +159,9 @@ namespace RoadFitV2
         {true,{-18,-38,44.0355},{12,0,0},{-37.9479,-38,39},0},
         {true,{-36,37,52.2},{0,0,0},{-51.7425,37,38.6},0}, // Civic actual coupled reach; no seat advance
         {true,{-24,37,53.0885},{12,0,-1},{-51.7425,37,38.6},30},
-        {},{}, {}, // ZR1/Camaro/DB11 unresolved
+        {}, // ZR1 unresolved
+        {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
+        {}, // DB11 unresolved
         {true,{-13,-37,42.5437},{12,0,-4.37804},{-42.0112,-37,12.3354},25},
         {},{}, {}, // 296/765LT/Revuelto unresolved
         {true,{-28,-37,57.69},{0,0,0},{-41.00005,-37,41.25},15}

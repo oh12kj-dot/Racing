@@ -29,6 +29,46 @@ namespace RoadArt
     const FColor Steel(148,157,166,122), Bright(231,236,239,116), Rubber(36,36,38,228);
     const FColor Ice(181,210,228,62), Ruby(153,9,24,52), Hot(255,29,19,19);
     const FColor Pixel(149,224,251,19), Gold(244,161,53,19), Screen(11,24,33,51);
+#include "RoadCamaroLowSeat.inl"
+    // Exact prototype support surfaces, sampled from the adult skin and
+    // verified against the existing immutable body/trim/glass. Separate from
+    // the legacy vehicle seat. Closed thin upholstered shells with actual
+    // contour, no body or vehicle geometry scaling.
+    FMesh CamaroLowSeat(bool bBack)
+    {
+        const FVector* Grid=bBack?CamaroBackSurface:CamaroCushionSurface;
+        const int32 Rows=bBack?CamaroBackRows:CamaroCushionRows;
+        const int32 Cols=bBack?CamaroBackCols:CamaroCushionCols;
+        const int32 Count=Rows*Cols;
+        const FVector Front=bBack?FVector::ForwardVector:FVector::UpVector;
+        const FVector Depth=-Front*(bBack?2.2:2.0);
+        FMesh M;
+        for(int32 Layer=0;Layer<2;++Layer)for(int32 R=0;R<Rows;++R)for(int32 K=0;K<Cols;++K)
+        {
+            const FVector U=Grid[R*Cols+FMath::Min(Cols-1,K+1)]-Grid[R*Cols+FMath::Max(0,K-1)];
+            const FVector V=Grid[FMath::Min(Rows-1,R+1)*Cols+K]-Grid[FMath::Max(0,R-1)*Cols+K];
+            FVector N=U.Cross(V).GetSafeNormal();if(N.Dot(Front)<0.)N=-N;
+            M.Vertex(Grid[R*Cols+K]+Layer*Depth,Layer?-N:N,Layer?Hide:Fabric);
+        }
+        for(int32 R=0;R<Rows-1;++R)for(int32 K=0;K<Cols-1;++K)
+        {
+            const int32 A=R*Cols+K,B=A+1,C=A+Cols,D=C+1;
+            M.Tri(A,C,B);M.Tri(B,C,D);M.Tri(A+Count,B+Count,C+Count);M.Tri(B+Count,D+Count,C+Count);
+        }
+        TArray<int32> Edge;for(int32 K=0;K<Cols;++K)Edge.Add(K);
+        for(int32 R=1;R<Rows;++R)Edge.Add(R*Cols+Cols-1);
+        for(int32 K=Cols-2;K>=0;--K)Edge.Add((Rows-1)*Cols+K);
+        for(int32 R=Rows-2;R>0;--R)Edge.Add(R*Cols);
+        const FVector Centre=Grid[(Rows/2)*Cols+Cols/2];
+        for(int32 J=0;J<Edge.Num();++J)
+        {
+            const FVector A=Grid[Edge[J]],B=Grid[Edge[(J+1)%Edge.Num()]];
+            FVector N=(B-A).Cross(Depth).GetSafeNormal();if(N.Dot((A+B)*.5-Centre)<0.)N=-N;
+            const int32 S=M.P.Num();M.Vertex(A,N,Hide);M.Vertex(A+Depth,N,Hide);M.Vertex(B,N,Hide);M.Vertex(B+Depth,N,Hide);
+            M.Tri(S,S+1,S+2);M.Tri(S+2,S+1,S+3);
+        }
+        return M;
+    }
 
     #include "RoadPressTools.h"
     #include "RoadCoupePress.h"
@@ -457,6 +497,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     // only statically certified operator profiles use the changed rest rig.
     auto* AnatomicalAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
     const bool bAnatomicalAsset=FRoadHumanV2::ValidAsset(AnatomicalAsset);
+    // MC20 isolated 0.8mm soft palm pad variant; original V17 stays untouched.
+    auto* MC20Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/AnatomicalMC20/DriverCrestAdultMC20Pad.DriverCrestAdultMC20Pad")):nullptr;
+    const bool bMC20Asset=FRoadHumanV2::ValidAsset(MC20Asset);
     if(bDriverFigureV2&&!bHumanAsset)UE_LOG(LogTemp,Warning,TEXT("RoadDriverV2 adult asset unavailable; retaining legacy geometry"));
     FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],DriverSeat[RoadSportRoster::FamilyCount][2];
     const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
@@ -795,7 +838,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 if(Fit)
                 {
                     const bool bUseAnatomical=FRoadHumanV2::HasCalibratedGrip(Id);
-                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),bUseAnatomical?(bAnatomicalAsset?AnatomicalAsset:nullptr):Asset,*Fit,Id,Controls.P);
+                    auto* Selected=bUseAnatomical?(Id==RoadFamily::Mc20?(bMC20Asset?MC20Asset:nullptr):(bAnatomicalAsset?AnatomicalAsset:nullptr)):Asset;
+                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
@@ -853,6 +897,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                 }
                                 else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
                             }
+                            if(Id==RoadFamily::Camaro)Candidate=RoadArt::CamaroLowSeat(J!=0);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
