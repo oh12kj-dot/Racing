@@ -1021,9 +1021,32 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
         const int32 Car=FMath::Clamp(FCString::Atoi(*Fields[0])-1,0,SimMaxCars-1);
         const FString& Kind=Fields[1];const int32 Offset=FMath::Clamp(FCString::Atoi(*Fields[2]),-30,30);
         int64 Target=INDEX_NONE;double Peak=0.;
+        const bool bNearPaddle=Kind==TEXT("paddleupnear")||Kind==TEXT("paddledownnear");
+        int32 BestNearPrefix=0,BestNearTotal=0;
         for(int64 I=1;I<R.NumPublished();++I)
         {
             const auto& F=R.Get(I);if(Car>=int32(F.CarCount) || F.SimTick<F.GreenTick || F.Status[Car].speed_mps<8.)continue;
+            if(bNearPaddle)
+            {
+                const int32 GearBefore=R.Get(I-1).Gear[Car],GearAfter=F.Gear[Car];
+                if(GearBefore<1||GearBefore>9||GearAfter<1||GearAfter>9||GearBefore==GearAfter)continue;
+                if((GearAfter>GearBefore)!=(Kind==TEXT("paddleupnear")))continue;
+                // QA selection only: longest actual confirmed gear-event prefix
+                // with the near-neutral wheel in the proved domain. Check both
+                // neighbouring recorded endpoints to include interpolation.
+                int32 NearPrefix=0,NearTotal=0;double EventMaxAngle=0.;bool bPrefix=true;
+                for(int32 J=0;J<10&&I+J+1<R.NumPublished();++J)
+                {
+                    const auto& P0=R.Get(I+J);const auto& P1=R.Get(I+J+1);
+                    const double D0=FMath::Abs(double(P0.Steering[Car])*.5*415.),D1=FMath::Abs(double(P1.Steering[Car])*.5*415.);
+                    const bool bValid=P0.bSteeringValid&&P1.bSteeringValid&&FMath::IsFinite(D0)&&FMath::IsFinite(D1)&&D0<=.2&&D1<=.2;
+                    EventMaxAngle=FMath::Max(EventMaxAngle,FMath::Max(D0,D1));
+                    if(bValid){++NearTotal;if(bPrefix)++NearPrefix;}else bPrefix=false;
+                }
+                if(NearPrefix>BestNearPrefix||(NearPrefix==BestNearPrefix&&NearPrefix>0&&NearTotal>BestNearTotal))
+                {BestNearPrefix=NearPrefix;BestNearTotal=NearTotal;Target=I;Peak=EventMaxAngle;}
+                continue;
+            }
             if(Kind==TEXT("up") || Kind==TEXT("down"))
             {
                 const int32 From=R.Get(I-1).Gear[Car],To=F.Gear[Car];
@@ -1039,6 +1062,7 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
                 for(int32 W=0;W<4;++W){const uint16 Code=F.WheelAudio[Car][W];if((Code&7u)==2u)Value+=double((Code>>3)&63u);}
             if(Value>Peak){Peak=Value;Target=I;}
         }
+        if(bNearPaddle)UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP paddle near-domain car=%d kind=%s event=%lld prefix=%d/10 total=%d/10 max_abs_deg=%.6f"),Car+1,*Kind,Target,BestNearPrefix,BestNearTotal,Peak);
         if(Target==INDEX_NONE)
         {
             UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP driver motion event absent car=%d kind=%s"),Car+1,*Kind);
