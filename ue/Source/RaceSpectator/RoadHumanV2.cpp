@@ -432,6 +432,60 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                     const auto GripHit=HumanRuntimeQA::Compare(Glove,Control);
                     const double Gap=HumanRuntimeQA::NearestGap(Glove,Control,0,Control.Num());
                     Line+=FString::Printf(TEXT(" %s_hand%d_glove_tri=%d control_tri=%d gap=%.4f crossings=%d"),bWheel?TEXT("wheel"):TEXT("knob"),Side,Glove.Num(),Control.Num(),Gap,GripHit.Crossings);
+                    // A single closest point can hide a floating palm or fingers buried in
+                    // a control. Group actual LOD skin vertices by summed hand-bone
+                    // weights. Contact is actual vertex-to-triangle distance, not a target
+                    // or proxy radius. This is diagnostic coverage, not force/pressure.
+                    int32 Count[6]{},Patch[6]{};double MinGap[6]={-1.,-1.,-1.,-1.,-1.,-1.};
+                    const auto& LOD=Data->LODRenderData[0];const auto* Weights=LOD.GetSkinWeightVertexBuffer();
+                    const auto GroupForBone=[&](int32 Bone)
+                    {
+                        if(Bone==Arm[Side][2])return 0;
+                        for(int32 Digit=0;Digit<4;++Digit)for(int32 Joint=0;Joint<3;++Joint)
+                            if(Bone==Fingers[Side][Digit][Joint])return Digit+1;
+                        for(int32 Joint=0;Joint<3;++Joint)if(Bone==Thumb[Side][Joint])return 5;
+                        return INDEX_NONE;
+                    };
+                    if(Weights && !Control.IsEmpty())for(const auto& Section:LOD.RenderSections)
+                    for(uint32 Vertex=Section.BaseVertexIndex;Vertex<Section.BaseVertexIndex+Section.NumVertices && Vertex<uint32(V.Num());++Vertex)
+                    {
+                        uint32 Mass[6]{},Total=0;
+                        for(uint32 Inf=0;Inf<Weights->GetMaxBoneInfluences();++Inf)
+                        {
+                            const uint32 W=Weights->GetBoneWeight(Vertex,Inf);if(!W)continue;Total+=W;
+                            const uint32 LocalBone=Weights->GetBoneIndex(Vertex,Inf);
+                            if(!Section.BoneMap.IsValidIndex(int32(LocalBone)))continue;
+                            const int32 G=GroupForBone(Section.BoneMap[LocalBone]);if(G>=0)Mass[G]+=W;
+                        }
+                        int32 Group=0;uint32 HandMass=0;
+                        for(int32 G=0;G<6;++G){HandMass+=Mass[G];if(Mass[G]>Mass[Group])Group=G;}
+                        if(!Total || HandMass*2<Total)continue;
+                        const FVector P=Ref.InverseTransformPosition(T.TransformPosition(FVector(V[Vertex].Position)));
+                        double BestSquared=1.e10;
+                        const FBox PointBox(P,P);
+                        for(const auto& Face:Control)
+                        {
+                            if(HumanRuntimeQA::BoxGapSquared(PointBox,Face.Box)>=BestSquared)continue;
+                            BestSquared=FMath::Min(BestSquared,FVector::DistSquared(P,FMath::ClosestPointOnTriangleToPoint(P,Face.V[0],Face.V[1],Face.V[2])));
+                        }
+                        const double SurfaceGap=FMath::Sqrt(BestSquared);++Count[Group];
+                        if(SurfaceGap<=.30)++Patch[Group];
+                        if(MinGap[Group]<0.||SurfaceGap<MinGap[Group])MinGap[Group]=SurfaceGap;
+                    }
+                    const TCHAR* GroupName[]={TEXT("palm"),TEXT("little"),TEXT("ring"),TEXT("middle"),TEXT("index"),TEXT("thumb")};
+                    const auto BonePos=[&](int32 Bone){return C->GetBoneTransform(Bone,FTransform::Identity).GetLocation();};
+                    const FVector PalmDirection=BonePos(Fingers[Side][2][0])-BonePos(Arm[Side][2]);
+                    for(int32 G=0;G<6;++G)
+                    {
+                        Line+=FString::Printf(TEXT(" %s_h%d_%s_contact=%d,%d,%.3f"),bWheel?TEXT("wheel"):TEXT("knob"),Side,GroupName[G],Count[G],Patch[G],MinGap[G]);
+                        if(!G)continue;
+                        const int32 J0=G==5?Thumb[Side][0]:Fingers[Side][G-1][0];
+                        const int32 J1=G==5?Thumb[Side][1]:Fingers[Side][G-1][1];
+                        const int32 J2=G==5?Thumb[Side][2]:Fingers[Side][G-1][2];
+                        const FVector Prox=BonePos(J1)-BonePos(J0),MidDigit=BonePos(J2)-BonePos(J1);
+                        Line+=FString::Printf(TEXT(" %s_h%d_%s_bend=%.2f,%.2f"),bWheel?TEXT("wheel"):TEXT("knob"),Side,GroupName[G],Angle(PalmDirection,Prox),Angle(Prox,MidDigit));
+                    }
+
                 }
                 continue;
             }
