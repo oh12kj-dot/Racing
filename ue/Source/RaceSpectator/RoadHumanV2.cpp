@@ -19,11 +19,15 @@ namespace
     struct FGripJoint { FVector Position;FQuat Delta; };
     struct FGripPose { int32 Family,Side; FGripJoint Joint[16]; };
 #include "RoadCalibratedGrip.inl"
+#include "RoadCalibratedKnob.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
         return nullptr;
     }
+
+    const FGripPose* FindCalibratedKnob(int32 Family,int32 Side)
+    {for(const auto& G:CalibratedKnobPoses)if(G.Family==Family&&G.Side==Side)return &G;return nullptr;}
 
     double Angle(const FVector& A,const FVector& B)
     {return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(A.GetSafeNormal().Dot(B.GetSafeNormal()),-1.,1.)));}
@@ -223,7 +227,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bAnatomicalHand=FVector::Dist(At(Thumb[Side][0]),At(Hand))<5.;
         const int32 Family=int32(&Fit-RoadFitV2::Fits);
         const auto* FixedGrip=bAnatomicalHand?FindCalibratedGrip(Family,Side):nullptr;
-        const auto* FixedKnob=bAnatomicalHand&&Family==RoadSportRoster::Civic&&Side==ReachSide?&CalibratedKnobPose:nullptr;
+        const auto* FixedKnob=bAnatomicalHand&&bManual&&Side==ReachSide?FindCalibratedKnob(Family,Side):nullptr;
         const FVector RefGrip=RefWheel+FVector(0.,Sign*12.18,0.);
         const FVector RefV=(At(Fingers[Side][3][0])-At(Fingers[Side][0][0])).GetSafeNormal();
         const FVector RefU=(At(Fingers[Side][2][0])-At(Hand)).GetSafeNormal();
