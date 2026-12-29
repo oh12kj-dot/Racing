@@ -925,12 +925,20 @@ impl World {
     /// The opt-in strategy recipe's published wear estimate at initial spawn.
     /// The tyre is already fitted by the existing per-car consumables spawn path.
     pub fn set_initial_compound_brief(&mut self, id: VehicleId, ratio: f64, extra_per_lap: f64) {
-        let Some(p) = self.vehicles.get(id.0).and_then(|e| e.vehicle.compound()).copied() else { return; };
+        let Some(p) = self
+            .vehicles
+            .get(id.0)
+            .and_then(|e| e.vehicle.compound())
+            .copied()
+        else {
+            return;
+        };
         if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
             let m = driver.model();
             let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
             let mut brief = CompoundBrief::from_series(&p);
-            brief.deg_per_lap_nominal = brief.deg_per_lap_nominal * ratio + extra_per_lap * ratio / caution;
+            brief.deg_per_lap_nominal =
+                brief.deg_per_lap_nominal * ratio + extra_per_lap * ratio / caution;
             driver.set_compound_brief(Some(brief));
         }
     }
@@ -1071,8 +1079,16 @@ impl World {
     /// Requests a pit service for car `id`. It runs inside `Vehicle::step` (invariant 8).
     pub fn request_service(&mut self, id: VehicleId, req: ServiceRequest) {
         // A replacement must be bound to an explicit compound ID and exact requested params.
-        if req.compound.is_some() { return; }
-        if let Some(pending) = self.pending_compound_fits.as_mut().and_then(|p| p.get_mut(id.0)) { *pending = None; }
+        if req.compound.is_some() {
+            return;
+        }
+        if let Some(pending) = self
+            .pending_compound_fits
+            .as_mut()
+            .and_then(|p| p.get_mut(id.0))
+        {
+            *pending = None;
+        }
         if let Some(entry) = self.vehicles.get_mut(id.0) {
             entry.vehicle.request_service(req);
         }
@@ -1080,23 +1096,62 @@ impl World {
 
     /// Requests a compound-changing service and binds the displayed identity to the successful fit.
     /// Returns false without touching the service or ID if any part of the recipe is invalid.
-    pub fn request_strategy_service(&mut self, id: VehicleId, req: ServiceRequest, compound_id: u32, ratio: f64, extra_per_lap: f64) -> bool {
-        let Some(p) = req.compound else { return false; };
+    pub fn request_strategy_service(
+        &mut self,
+        id: VehicleId,
+        req: ServiceRequest,
+        compound_id: u32,
+        ratio: f64,
+        extra_per_lap: f64,
+    ) -> bool {
+        let Some(p) = req.compound else {
+            return false;
+        };
         let n = self.vehicles.len();
-        let Some(entry) = self.vehicles.get_mut(id.0) else { return false; };
-        if compound_id == 0 || !ratio.is_finite() || ratio <= 0.0 || !extra_per_lap.is_finite() || extra_per_lap < 0.0 || p.validate().is_err() || !req.tyre_time_s.is_some_and(|t| t.is_finite() && t > 0.0) || !req.fit_temp_c.is_finite() || entry.vehicle.compound().is_none() || entry.vehicle.service_active() { return false; }
-        let Some(expected_fit) = entry.vehicle.tyre_fits().checked_add(1) else { return false; };
+        let Some(entry) = self.vehicles.get_mut(id.0) else {
+            return false;
+        };
+        if compound_id == 0
+            || !ratio.is_finite()
+            || ratio <= 0.0
+            || !extra_per_lap.is_finite()
+            || extra_per_lap < 0.0
+            || p.validate().is_err()
+            || !req.tyre_time_s.is_some_and(|t| t.is_finite() && t > 0.0)
+            || !req.fit_temp_c.is_finite()
+            || entry.vehicle.compound().is_none()
+            || entry.vehicle.service_active()
+        {
+            return false;
+        }
+        let Some(expected_fit) = entry.vehicle.tyre_fits().checked_add(1) else {
+            return false;
+        };
         entry.vehicle.request_service(req);
-        if !entry.vehicle.service_active() { return false; }
-        let pending = self.pending_compound_fits.get_or_insert_with(|| vec![None; n]);
-        pending[id.0] = Some(PendingCompoundFit { id: compound_id, expected_fit, params: p, ratio, extra_per_lap });
+        if !entry.vehicle.service_active() {
+            return false;
+        }
+        let pending = self
+            .pending_compound_fits
+            .get_or_insert_with(|| vec![None; n]);
+        pending[id.0] = Some(PendingCompoundFit {
+            id: compound_id,
+            expected_fit,
+            params: p,
+            ratio,
+            extra_per_lap,
+        });
         true
     }
 
     fn commit_compound_fits(&mut self) {
-        let Some(mut pending) = self.pending_compound_fits.take() else { return; };
+        let Some(mut pending) = self.pending_compound_fits.take() else {
+            return;
+        };
         for (i, fit) in pending.iter_mut().enumerate() {
-            let Some(p) = *fit else { continue; };
+            let Some(p) = *fit else {
+                continue;
+            };
             let entry = &self.vehicles[i];
             let count = entry.vehicle.tyre_fits();
             if count == p.expected_fit && entry.vehicle.compound() == Some(&p.params) {
@@ -1108,7 +1163,9 @@ impl World {
                 *fit = None;
             }
         }
-        if pending.iter().any(Option::is_some) { self.pending_compound_fits = Some(pending); }
+        if pending.iter().any(Option::is_some) {
+            self.pending_compound_fits = Some(pending);
+        }
     }
 
     /// AI を持つ車の直近の [`Driver`]（読み出しのみ）。
@@ -3210,24 +3267,53 @@ mod strategy_fit_tests {
     use super::*;
     #[test]
     fn strategy_compound_id_only_after_completed_fit() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json");
-        let params = VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt3_crest.spec.json")).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
         let mut w = World::new(sim_track::load_track(&path).unwrap());
         let c = ConsumablesConfig::race_default();
         w.set_consumables(Some(c));
         let id = w.spawn(params, 100.0, 0.0).unwrap();
-        let held = ControlInput { brake: 1.0, clutch: 1.0, ..ControlInput::default() };
+        let held = ControlInput {
+            brake: 1.0,
+            clutch: 1.0,
+            ..ControlInput::default()
+        };
         let old = *w.vehicles()[0].vehicle.compound().unwrap();
-        let next = sim_vehicle::TyreCompoundParams { mu_scale: 0.98, ..old };
-        let req = ServiceRequest { tyre_time_s: Some(0.2), refuel_kg: 0.0, fit_temp_c: 65.0, compound: Some(next) };
-        assert!(!w.request_strategy_service(id, ServiceRequest { tyre_time_s: None, ..req }, 5, 1.0, 0.0));
+        let next = sim_vehicle::TyreCompoundParams {
+            mu_scale: 0.98,
+            ..old
+        };
+        let req = ServiceRequest {
+            tyre_time_s: Some(0.2),
+            refuel_kg: 0.0,
+            fit_temp_c: 65.0,
+            compound: Some(next),
+        };
+        assert!(!w.request_strategy_service(
+            id,
+            ServiceRequest {
+                tyre_time_s: None,
+                ..req
+            },
+            5,
+            1.0,
+            0.0
+        ));
         assert!(w.request_strategy_service(id, req, 5, 1.0, 0.0));
         assert_eq!(w.car_compound_id(id), Some(1));
         assert!(!w.request_strategy_service(id, req, 4, 1.0, 0.0));
         for _ in 0..120 {
             w.step_sim_tick_with(&[held]);
-            if w.vehicles()[0].vehicle.tyre_fits() == 0 { assert_eq!(w.car_compound_id(id), Some(1)); }
-            else { assert_eq!(w.car_compound_id(id), Some(5)); break; }
+            if w.vehicles()[0].vehicle.tyre_fits() == 0 {
+                assert_eq!(w.car_compound_id(id), Some(1));
+            } else {
+                assert_eq!(w.car_compound_id(id), Some(5));
+                break;
+            }
         }
         assert_eq!(w.vehicles()[0].vehicle.compound(), Some(&next));
         assert_eq!(w.vehicles()[0].vehicle.tyre_fits(), 1);

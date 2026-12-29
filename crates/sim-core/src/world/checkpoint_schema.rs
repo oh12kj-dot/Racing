@@ -15,7 +15,23 @@ impl World {
     #[doc(hidden)]
     pub fn snapshot_validate_structure(&self) -> Result<(), &'static str> {
         let n = self.vehicles.len();
-        if self.pending_compound_fits.as_ref().is_some_and(|v| v.len() != n || v.iter().enumerate().any(|(i,p)| p.is_some_and(|p| p.id == 0 || p.params.validate().is_err() || !p.ratio.is_finite() || p.ratio <= 0.0 || !p.extra_per_lap.is_finite() || self.vehicles[i].vehicle.tyre_fits().checked_add(1) != Some(p.expected_fit) || !self.vehicles[i].vehicle.service_active()))) { return Err("invalid pending compound fit"); }
+        if self.pending_compound_fits.as_ref().is_some_and(|v| {
+            v.len() != n
+                || v.iter().enumerate().any(|(i, p)| {
+                    p.is_some_and(|p| {
+                        p.id == 0
+                            || p.params.validate().is_err()
+                            || !p.ratio.is_finite()
+                            || p.ratio <= 0.0
+                            || !p.extra_per_lap.is_finite()
+                            || self.vehicles[i].vehicle.tyre_fits().checked_add(1)
+                                != Some(p.expected_fit)
+                            || !self.vehicles[i].vehicle.service_active()
+                    })
+                })
+        }) {
+            return Err("invalid pending compound fit");
+        }
         if n == 0
             || n > 24
             || [

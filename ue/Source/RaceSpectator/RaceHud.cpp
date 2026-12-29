@@ -50,6 +50,15 @@ namespace
 	constexpr float LastLapGutter = 14.f;
     constexpr float PenaltyW=100.f;
     constexpr float StrategyTyreW=26.f, StrategyStopsW=26.f;
+    TSharedRef<SWidget> MakeStrategyTowerCells(TSharedPtr<FHudModel> Model, TSharedRef<SWidget> Tyre, TSharedRef<SWidget> Stops)
+    {
+        return SNew(SBox).Visibility_Lambda([M=Model]() { return M->bShowStrategy ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth()[Tyre]
+            + SHorizontalBox::Slot().AutoWidth()[Stops]
+        ];
+    }
 	constexpr float ClassW = 30.f; // the place in the class, only in a race of two classes
 	constexpr float NameW = 122.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
 
@@ -559,15 +568,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
                 .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
                 [SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Dim).Text_Lambda([M=Model](){return FText::FromString(M->PenaltyColumnTitle);})]
             ]
-			+ SHorizontalBox::Slot().AutoWidth()
-            [
-                SNew(SBox).Visibility_Lambda([M=Model]() { return M->bShowStrategy ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                [
-                    SNew(SHorizontalBox)
-                    + SHorizontalBox::Slot().AutoWidth()[Cell(StrategyTyreW,FText::FromString(TEXT("T")),Dim,true,14)]
-                    + SHorizontalBox::Slot().AutoWidth()[Cell(StrategyStopsW,FText::FromString(TEXT("P")),Dim,true,14)]
-                ]
-            ]
+			+ SHorizontalBox::Slot().AutoWidth()[MakeStrategyTowerCells(Model,Cell(StrategyTyreW,FText::FromString(TEXT("T")),Dim,true,14),Cell(StrategyStopsW,FText::FromString(TEXT("P")),Dim,true,14))]
             + SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 11)];
@@ -698,16 +699,8 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
                         .Visibility_Lambda([M=Model,I](){return M->Rows[I].OriginalResult.IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;})]
                 ]
             ]
-			+ SHorizontalBox::Slot().AutoWidth()
-            [
-                SNew(SBox).Visibility_Lambda([M=Model]() { return M->bShowStrategy ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                [
-                    SNew(SHorizontalBox)
-                    + SHorizontalBox::Slot().AutoWidth()[Cell(StrategyTyreW,Field(&FTowerRow::CompoundMark),
-                        TAttribute<FSlateColor>::CreateLambda([M=Model,I]() { return FSlateColor(M->Rows[I].CompoundColor); }),true,14)]
-                    + SHorizontalBox::Slot().AutoWidth()[Cell(StrategyStopsW,Field(&FTowerRow::StopCount),Color,true,14)]
-                ]
-            ]
+			+ SHorizontalBox::Slot().AutoWidth()[MakeStrategyTowerCells(Model,Cell(StrategyTyreW,Field(&FTowerRow::CompoundMark),
+                TAttribute<FSlateColor>::CreateLambda([M=Model,I]() { return FSlateColor(M->Rows[I].CompoundColor); }),true,14),Cell(StrategyStopsW,Field(&FTowerRow::StopCount),Color,true,14))]
             + SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[SNew(SBox).Visibility(FullOnly)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 13)]]

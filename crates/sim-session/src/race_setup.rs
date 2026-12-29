@@ -616,8 +616,13 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
     };
     let mut resolved = if setup.class == RaceClass::Mixed {
         crate::mixed::resolve_mixed(setup, pit, seed, scaled)?
-    } else { resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)? };
-    if setup.strategy_v2 { crate::team_strategy_v2::select_initial(&mut resolved, seed).map_err(|_| Reason::OutOfRange)?; }
+    } else {
+        resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)?
+    };
+    if setup.strategy_v2 {
+        crate::team_strategy_v2::select_initial(&mut resolved, seed)
+            .map_err(|_| Reason::OutOfRange)?;
+    }
     Ok(resolved)
 }
 

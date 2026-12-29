@@ -344,7 +344,12 @@ impl RaceSession {
                 };
                 let vid = VehicleId(i);
                 let mut car = specs[k][race.field[i].model].clone();
-                let (base, ratio) = if race.config.strategy_v2 { race.initial_tyre(i, own).map_err(SessionError::StrategyTyre)? } else { (own, 1.0) };
+                let (base, ratio) = if race.config.strategy_v2 {
+                    race.initial_tyre(i, own)
+                        .map_err(SessionError::StrategyTyre)?
+                } else {
+                    (own, 1.0)
+                };
                 let mut compound = base.compound;
                 if let (Some(w), Some(c)) = (&race.wear, compound.as_mut()) {
                     c.k_wear_per_j *= w.tyre_scale[i];
@@ -422,21 +427,22 @@ impl RaceSession {
         let pit = mixed_pits(race, seed, rain, pit_def, &world);
         let rules = race_rules();
         let window = config.pit_call_policy.window();
-        let strategy = (!config.strategy_v2 && race.arm != StrategyArm::None && window.is_none()).then(|| {
-            let active: Vec<bool> = (0..n)
-                .map(|i| race.arm.has(i) && race.field[i].class != RaceClass::Road)
-                .collect();
-            StrategyWiring::new(
-                StrategyAi::new(
-                    StrategyConfig::race_default(),
-                    rules,
-                    rules.call_s / world.track().length(),
-                    &Rng::from_seed(seed).derive("strategy"),
-                    &active,
-                ),
-                n,
-            )
-        });
+        let strategy = (!config.strategy_v2 && race.arm != StrategyArm::None && window.is_none())
+            .then(|| {
+                let active: Vec<bool> = (0..n)
+                    .map(|i| race.arm.has(i) && race.field[i].class != RaceClass::Road)
+                    .collect();
+                StrategyWiring::new(
+                    StrategyAi::new(
+                        StrategyConfig::race_default(),
+                        rules,
+                        rules.call_s / world.track().length(),
+                        &Rng::from_seed(seed).derive("strategy"),
+                        &active,
+                    ),
+                    n,
+                )
+            });
         let mut results = CheckerResults::new(config.total_laps, config.pit_call_policy);
         for p in &race.parts {
             results.mandatory[p.cars.clone()].fill(mandatory_window(p.config.pit_call_policy));
@@ -625,7 +631,9 @@ fn mixed_pits(
         }
     }
     let mut pit = PitWiring::new(world, pit_def, race_rules(), plan);
-    if race.config.strategy_v2 {pit.strategy_v2=Some(crate::team_strategy_v2::TeamStrategyV2::new(race,seed));}
+    if race.config.strategy_v2 {
+        pit.strategy_v2 = Some(crate::team_strategy_v2::TeamStrategyV2::new(race, seed));
+    }
     pit.call_policy = race.config.pit_call_policy;
     pit.refuel = race.wear.as_ref().and_then(|w| w.refuel_plan());
     if let Some(w) = &race.wear {

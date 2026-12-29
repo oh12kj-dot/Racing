@@ -39,27 +39,57 @@ impl Resolved {
     /// Set explicit opt-in per-car tyre recipes before constructing the race.
     /// The first calibration caller chooses IDs; the strategy planner will own this choice later.
     pub fn set_initial_compounds(&mut self, ids: &[u32]) -> Result<(), String> {
-        if ids.len() != self.field.len() { return Err("compound count does not match field".into()); }
+        if ids.len() != self.field.len() {
+            return Err("compound count does not match field".into());
+        }
         let mut recipes = Vec::with_capacity(ids.len());
         for (slot, &id) in self.field.iter().zip(ids) {
-            if !allowed(slot.class, rain(self), id) { return Err(format!("illegal compound {id} for class/weather")); }
+            if !allowed(slot.class, rain(self), id) {
+                return Err(format!("illegal compound {id} for class/weather"));
+            }
             let json = source(id).ok_or_else(|| "unknown compound".to_string())?;
             TyreCompoundFile::from_json_str(json).map_err(|e| e.to_string())?;
-            recipes.push(InitialCompound { id, source: json.to_string() });
+            recipes.push(InitialCompound {
+                id,
+                source: json.to_string(),
+            });
         }
-        self.strategy_catalog = Some((1..=8).map(|id| InitialCompound { id, source: source(id).expect("bundled catalog").to_string() }).collect());
+        self.strategy_catalog = Some(
+            (1..=8)
+                .map(|id| InitialCompound {
+                    id,
+                    source: source(id).expect("bundled catalog").to_string(),
+                })
+                .collect(),
+        );
         self.config.strategy_v2 = true;
-        for p in &mut self.parts { p.config.strategy_v2 = true; }
+        for p in &mut self.parts {
+            p.config.strategy_v2 = true;
+        }
         self.initial_compounds = Some(recipes);
         Ok(())
     }
     pub(crate) fn check_initial_compounds(&self) -> Result<(), String> {
-        match (self.config.strategy_v2, &self.initial_compounds, &self.strategy_catalog) {
+        match (
+            self.config.strategy_v2,
+            &self.initial_compounds,
+            &self.strategy_catalog,
+        ) {
             (false, None, None) => Ok(()),
-            (true, Some(recipes), Some(catalog)) if recipes.len() == self.field.len() && catalog.len()==8 => {
-                if catalog.iter().enumerate().any(|(i,p)| p.id!=(i+1) as u32 || source(p.id)!=Some(p.source.as_str())){return Err("stale replacement catalog".into());}
+            (true, Some(recipes), Some(catalog))
+                if recipes.len() == self.field.len() && catalog.len() == 8 =>
+            {
+                if catalog
+                    .iter()
+                    .enumerate()
+                    .any(|(i, p)| p.id != (i + 1) as u32 || source(p.id) != Some(p.source.as_str()))
+                {
+                    return Err("stale replacement catalog".into());
+                }
                 for (slot, recipe) in self.field.iter().zip(recipes) {
-                    if !allowed(slot.class, rain(self), recipe.id) || source(recipe.id) != Some(recipe.source.as_str()) {
+                    if !allowed(slot.class, rain(self), recipe.id)
+                        || source(recipe.id) != Some(recipe.source.as_str())
+                    {
                         return Err("invalid or stale compound recipe".into());
                     }
                 }
@@ -69,12 +99,31 @@ impl Resolved {
         }
     }
     /// Apply a recipe to the old per-car spawn configuration, before wear scaling.
-    pub(crate) fn initial_tyre(&self, i: usize, base: ConsumablesConfig) -> Result<(ConsumablesConfig, f64), String> {
-        let Some(recipes) = self.initial_compounds.as_ref() else { return Ok((base, 1.0)); };
+    pub(crate) fn initial_tyre(
+        &self,
+        i: usize,
+        base: ConsumablesConfig,
+    ) -> Result<(ConsumablesConfig, f64), String> {
+        let Some(recipes) = self.initial_compounds.as_ref() else {
+            return Ok((base, 1.0));
+        };
         let recipe = &recipes[i];
-        let params = TyreCompoundFile::from_json_str(&recipe.source).map_err(|e| e.to_string())?.params;
-        let ratio = params.k_wear_per_j / base.compound.ok_or_else(|| "missing base tyre".to_string())?.k_wear_per_j;
-        Ok((ConsumablesConfig { compound: Some(params), compound_id: recipe.id, ..base }, ratio))
+        let params = TyreCompoundFile::from_json_str(&recipe.source)
+            .map_err(|e| e.to_string())?
+            .params;
+        let ratio = params.k_wear_per_j
+            / base
+                .compound
+                .ok_or_else(|| "missing base tyre".to_string())?
+                .k_wear_per_j;
+        Ok((
+            ConsumablesConfig {
+                compound: Some(params),
+                compound_id: recipe.id,
+                ..base
+            },
+            ratio,
+        ))
     }
 }
 

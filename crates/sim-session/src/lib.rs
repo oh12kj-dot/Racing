@@ -68,8 +68,8 @@ mod pass_watch;
 pub mod personas;
 pub mod player;
 pub mod race_setup;
-pub mod strategy_tyres;
 mod strategy_planner;
+pub mod strategy_tyres;
 mod team_strategy_v2;
 pub use team_strategy_v2::{StrategyCarStatus, StrategyEvent};
 mod team_pit;
@@ -676,7 +676,15 @@ impl PitWiring {
             })
             .collect();
         if let Some(mode) = self.strategy_v2.as_mut() {
-            mode.update(world, &mut self.ctl, &inputs, cross, green.is_some() && self.race_running, global_green, hazards);
+            mode.update(
+                world,
+                &mut self.ctl,
+                &inputs,
+                cross,
+                green.is_some() && self.race_running,
+                global_green,
+                hazards,
+            );
         } else if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
@@ -751,14 +759,27 @@ impl PitWiring {
                             race_setup::refuel_kg(per_lap, to_go.max(0.0), fuel)
                         }
                     };
-                    let req=ServiceRequest { tyre_time_s: Some(self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i]*refuel_kg), refuel_kg, fit_temp_c:self.fit_temp_c[i], compound:None };
-                    if let Some(mode)=self.strategy_v2.as_mut() {
-                        if !mode.request(world,i,req) { self.requested[i]=false; }
-                    } else { world.request_service(id,req); }
+                    let req = ServiceRequest {
+                        tyre_time_s: Some(
+                            self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i] * refuel_kg,
+                        ),
+                        refuel_kg,
+                        fit_temp_c: self.fit_temp_c[i],
+                        compound: None,
+                    };
+                    if let Some(mode) = self.strategy_v2.as_mut() {
+                        if !mode.request(world, i, req) {
+                            self.requested[i] = false;
+                        }
+                    } else {
+                        world.request_service(id, req);
+                    }
                 }
             } else if self.held_call[i] {
                 world.set_pit_call(id, None);
-                if self.strategy_v2.is_some() { self.requested[i]=false; }
+                if self.strategy_v2.is_some() {
+                    self.requested[i] = false;
+                }
             }
             self.held_call[i] = called;
         }
@@ -1717,9 +1738,12 @@ impl RaceSession {
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
         if let Some(race) = race {
-            race.check_initial_compounds().map_err(SessionError::StrategyTyre)?;
+            race.check_initial_compounds()
+                .map_err(SessionError::StrategyTyre)?;
         } else if config.strategy_v2 {
-            return Err(SessionError::StrategyTyre("strategy_v2 requires resolved setup".into()));
+            return Err(SessionError::StrategyTyre(
+                "strategy_v2 requires resolved setup".into(),
+            ));
         }
         if config.stewards && !config.incident_log {
             return Err(SessionError::IncidentCapture(
@@ -1948,7 +1972,12 @@ impl RaceSession {
             };
             let mut ratio = 1.0;
             if let Some(r) = race {
-                let (base, r_k) = if config.strategy_v2 { r.initial_tyre(i, consumables).map_err(SessionError::StrategyTyre)? } else { (consumables, 1.0) };
+                let (base, r_k) = if config.strategy_v2 {
+                    r.initial_tyre(i, consumables)
+                        .map_err(SessionError::StrategyTyre)?
+                } else {
+                    (consumables, 1.0)
+                };
                 ratio = r_k;
                 let mut compound = base.compound;
                 if let (Some(w), Some(c)) = (&r.wear, compound.as_mut()) {
@@ -1971,7 +2000,9 @@ impl RaceSession {
                 "spawn_with_driver must assign VehicleId in call order"
             );
             if config.strategy_v2 {
-                let extra = race.and_then(|r| r.wear.as_ref()).map_or(0.0, |w| w.brief_extra[i]);
+                let extra = race
+                    .and_then(|r| r.wear.as_ref())
+                    .map_or(0.0, |w| w.brief_extra[i]);
                 world.set_initial_compound_brief(vid, ratio, extra);
             } else if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
                 world.set_brief_extra_wear(vid, w.brief_extra[i]);
@@ -2076,7 +2107,12 @@ impl RaceSession {
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
-        if config.strategy_v2 { pit.strategy_v2=Some(team_strategy_v2::TeamStrategyV2::new(race.expect("validated setup"),seed)); }
+        if config.strategy_v2 {
+            pit.strategy_v2 = Some(team_strategy_v2::TeamStrategyV2::new(
+                race.expect("validated setup"),
+                seed,
+            ));
+        }
         // Fit a fresh set of the same compound: road tyres remain treaded in either weather.
         if rain || road_stop {
             pit.fit_temp_c.fill(consumables.start_tyre_temp_c);
@@ -2119,19 +2155,20 @@ impl RaceSession {
         pit.ctl
             .set_swept_release_forecast(brisk_pits || formula_stop);
         pit.ctl.set_accelerating_pit_traffic(formula_stop);
-        let strategy = (!config.strategy_v2 && arm != StrategyArm::None && window.is_none()).then(|| {
-            let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
-            StrategyWiring::new(
-                StrategyAi::new(
-                    StrategyConfig::race_default(),
-                    rules,
-                    rules.call_s / world.track().length(),
-                    &Rng::from_seed(seed).derive("strategy"),
-                    &active,
-                ),
-                n,
-            )
-        });
+        let strategy =
+            (!config.strategy_v2 && arm != StrategyArm::None && window.is_none()).then(|| {
+                let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
+                StrategyWiring::new(
+                    StrategyAi::new(
+                        StrategyConfig::race_default(),
+                        rules,
+                        rules.call_s / world.track().length(),
+                        &Rng::from_seed(seed).derive("strategy"),
+                        &active,
+                    ),
+                    n,
+                )
+            });
 
         let incident_capture = if config.incident_log {
             Some(
@@ -2613,7 +2650,7 @@ impl RaceSession {
             self.green_tick,
             &|i| retired[i],
             &self.cross,
-            self.rc.state()==RaceState::Green,
+            self.rc.state() == RaceState::Green,
             &self.last_hazards,
         );
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
@@ -2851,7 +2888,9 @@ impl RaceSession {
             self.world.step_sim_tick_with_overrides(&overrides);
         }
 
-        if let Some(mode)=self.pit.strategy_v2.as_mut(){mode.record_fits(&self.world,&self.pit.ctl);}
+        if let Some(mode) = self.pit.strategy_v2.as_mut() {
+            mode.record_fits(&self.world, &self.pit.ctl);
+        }
         // Read-only observation: S/F crossings (for gaps and lap times).
         let now = self.world.sim_tick();
         let mut results = [None; CARS];
@@ -2894,7 +2933,19 @@ impl RaceSession {
                                 .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
-            if let Some(mode)=self.pit.strategy_v2.as_mut(){for (i,&seen) in self.results.seen.iter().enumerate().take(self.world.vehicles().len()){if seen{mode.record_checker(&self.world,&self.pit.ctl,i);}}}
+            if let Some(mode) = self.pit.strategy_v2.as_mut() {
+                for (i, &seen) in self
+                    .results
+                    .seen
+                    .iter()
+                    .enumerate()
+                    .take(self.world.vehicles().len())
+                {
+                    if seen {
+                        mode.record_checker(&self.world, &self.pit.ctl, i);
+                    }
+                }
+            }
             for (i, done) in self.results.order.iter().enumerate() {
                 if done.is_some() {
                     self.world.note_race_over(VehicleId(i));
@@ -3279,7 +3330,9 @@ impl RaceSession {
     /// Diagnostics: per car, the lap and the reason of its team's last decision about a stop.
     #[doc(hidden)]
     pub fn team_pit_decisions(&self) -> Vec<Option<(u32, String)>> {
-        if let Some(mode)=&self.pit.strategy_v2{return mode.decisions();}
+        if let Some(mode) = &self.pit.strategy_v2 {
+            return mode.decisions();
+        }
         (0..self.cars())
             .map(|i| {
                 let own = |t: &team_pit::TeamPit| t.decisions[i];
@@ -3291,14 +3344,25 @@ impl RaceSession {
     }
 
     /// Strategy-only scores with exact decision reason.
-    pub fn strategy_scores(&self)->Option<Vec<Option<(u32,String,f64,f64)>>> { self.pit.strategy_v2.as_ref().map(|m|m.scores()) }
+    pub fn strategy_scores(&self) -> Option<Vec<Option<(u32, String, f64, f64)>>> {
+        self.pit.strategy_v2.as_ref().map(|m| m.scores())
+    }
     /// Additive strategy state; None is the existing OFF product.
-    pub fn strategy_status(&self)->Option<Vec<StrategyCarStatus>> {self.pit.strategy_v2.as_ref().map(|m|m.status(&self.world,&self.pit.ctl))}
+    pub fn strategy_status(&self) -> Option<Vec<StrategyCarStatus>> {
+        self.pit
+            .strategy_v2
+            .as_ref()
+            .map(|m| m.status(&self.world, &self.pit.ctl))
+    }
     /// Recorded strategy facts in chronological order.
-    pub fn strategy_events(&self)->Option<&[StrategyEvent]> {self.pit.strategy_v2.as_ref().map(|m|m.events())}
+    pub fn strategy_events(&self) -> Option<&[StrategyEvent]> {
+        self.pit.strategy_v2.as_ref().map(|m| m.events())
+    }
 
     /// Read-only existing pit-rule events for verification.
-    pub fn pit_violations(&self)->&[(u64,usize,sim_race::PitViolation)]{self.pit.ctl.violations()}
+    pub fn pit_violations(&self) -> &[(u64, usize, sim_race::PitViolation)] {
+        self.pit.ctl.violations()
+    }
     /// Diagnostics: seconds the car has stood in its box.
     #[doc(hidden)]
     pub fn pit_stationary_s(&self, car: usize) -> f64 {
@@ -3339,14 +3403,18 @@ impl RaceSession {
                 } else {
                     f64::NAN
                 };
-                let pace_mode = if let Some(status)=&strategy_status {status[i].pace_mode} else {match self.strategy.as_ref() {
-                    Some(w) if self.arm.has(i) => match w.mode[i] {
-                        PaceMode::Normal => PACE_NORMAL,
-                        PaceMode::Push => PACE_PUSH,
-                        PaceMode::Save => PACE_SAVE,
-                    },
-                    _ => PACE_NONE,
-                }};
+                let pace_mode = if let Some(status) = &strategy_status {
+                    status[i].pace_mode
+                } else {
+                    match self.strategy.as_ref() {
+                        Some(w) if self.arm.has(i) => match w.mode[i] {
+                            PaceMode::Normal => PACE_NORMAL,
+                            PaceMode::Push => PACE_PUSH,
+                            PaceMode::Save => PACE_SAVE,
+                        },
+                        _ => PACE_NONE,
+                    }
+                };
                 CarStatus {
                     car: i as u32,
                     position: position[i],
@@ -3356,7 +3424,11 @@ impl RaceSession {
                     speed_mps: e.vehicle.state().forward_speed(),
                     pit_phase: self.pit_phase(i),
                     stops: self.pit.ctl.stops(i),
-                    compound_id: if self.strategy_v2 { self.world.car_compound_id(VehicleId(i)).unwrap_or(0) } else { dash.map_or(self.compound_id, |d| d.compound_id) },
+                    compound_id: if self.strategy_v2 {
+                        self.world.car_compound_id(VehicleId(i)).unwrap_or(0)
+                    } else {
+                        dash.map_or(self.compound_id, |d| d.compound_id)
+                    },
                     stint_laps: dash.map_or(0, |d| d.stint_laps),
                     fuel_kg: dash.map_or(f64::NAN, |d| d.fuel_kg),
                     tyre_temp_front_c: dash.map_or(f64::NAN, |d| d.tyre_temp_c[0]),
