@@ -3,6 +3,9 @@
 #include "CoreMinimal.h"
 #include "SpectatorBodyMesh.h"
 #include "FormulaAdultGeometry.h"
+#if !UE_BUILD_SHIPPING
+#include "FormulaAdultTurnClip.h"
+#endif
 
 // Included by FormulaGrid.cpp only.
 // Original AX-26 single-seater. +X points along the nose, Z=0 is the road.
@@ -176,7 +179,11 @@ namespace FormulaArt
     }
 
     // The cockpit is a void between left/right rails, not a dark ellipse on a roof.
-    void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr,bool bAdult=false)
+    void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr,bool bAdult=false
+#if !UE_BUILD_SHIPPING
+        ,FormulaAdultTurn::FContext* Turn=nullptr
+#endif
+        )
     {
         FMesh& Cushion=Interior?Interior[0]:M;
         FMesh& Back=Interior?Interior[1]:M;
@@ -203,7 +210,13 @@ namespace FormulaArt
             const int32 RailStart=M.I.Num();
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
+            #if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Capture(M,RailStart);
+#endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,RailStart);
+#if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Mark(M,RailStart,FormulaAdultTurn::EPart::Rail);
+#endif
             if(!bAdult)
             {
                 UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
@@ -279,7 +292,11 @@ namespace FormulaArt
         }
     }
 
-    FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr,bool bAdult=false)
+    FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr,bool bAdult=false
+#if !UE_BUILD_SHIPPING
+        ,FormulaAdultTurn::FContext* Turn=nullptr
+#endif
+        )
     {
         FMesh M;
         // Ground effects floor, diffuser throat, stepped deck and dorsal engine cover.
@@ -321,7 +338,20 @@ namespace FormulaArt
         M.Loft({{47,24,8,46},{55,27,7,54},{75,28,7,56},{99,25,8,54},{125,21,14,51},
             {158,17,19,47.8},{190,14,22,44.8},{217,12,22,39},{245,10,19,32},
             {269,9,14,25},{279,7,13,21},{282,4,14,19}},Paint,.55,32);
+        #if !UE_BUILD_SHIPPING
+        if(Turn)Turn->Capture(M,NoseStart);
+#endif
         if(bAdult)FormulaAdultGeometry::Relieve(M,NoseStart,true);
+#if !UE_BUILD_SHIPPING
+        if(Turn)Turn->Mark(M,NoseStart,FormulaAdultTurn::EPart::Nose);
+        if(Turn)
+        {
+            constexpr double F=(53.3-48.)/9.;
+            M.Loft({{53.3,21.-F,48.+3.*F,54.+2.*F},{57,20,51,56},{78,16,54,56.7},{122,7,50,51.9},
+                {135,3.,49,50.8}},Trim,.63);
+        }
+        else
+#endif
         M.Loft({{48,21,48,54},{57,20,51,56},{78,16,54,56.7},{122,7,50,51.9},
             {135,3.,49,50.8}},Trim,.63);
         M.Loft({{180,4,43,46.1},{206,4,38,42.5},{244,3.4,25,33.1},{275,2.9,17,23.5}},Trim,.68);
@@ -336,19 +366,37 @@ namespace FormulaArt
             M.Loft({{-136,10,12,25,27*S},{-110,15,11,28,32*S},{-86,19,10,33,36*S},
                 {-47,23,11,39,39*S},{-5,23,13,43,41*S},{16,20,18,45,40*S},
                 {27,18,23,46,39*S},{35,15,26,43,38*S}},Carbon,.63);
+            #if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Capture(M,LowerPodStart);
+#endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,LowerPodStart);
+#if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Mark(M,LowerPodStart,FormulaAdultTurn::EPart::LowerPod);
+#endif
             const int32 UpperPodStart=M.I.Num();
             M.Loft({{-133,7,21,27,28*S},{-104,14,21,33,34*S},{-73,22,24,38,39*S},
                 {-32,25,27,45,44*S},{4,25,30,49,45*S},{24,26,32,51,45*S},{37,25.4,33,51.6,44.5*S}},Paint,.61,36);
+            #if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Capture(M,UpperPodStart);
+#endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,UpperPodStart);
+#if !UE_BUILD_SHIPPING
+            if(Turn)Turn->Mark(M,UpperPodStart,FormulaAdultTurn::EPart::UpperPod);
+#endif
             // Open forward-facing pod. The lower edge sweeps back into
             // the undercut and the upper blade rolls over a dark tunnel.
+            #if !UE_BUILD_SHIPPING
+            const int32 IntakeStart=M.I.Num();
+#endif
             M.Skin(6,36,[&](int J,double A){
                 const double U=J/5.;
                 const double V=FMesh::Round(FMath::Sin(A),.61);
                 return FVector(37.+U*(20.+3.*V),S*(44.5-U)+(25.4-2.*U)*FMesh::Round(FMath::Cos(A),.61),
                     42.3+1.1*U+V*(9.3-1.6*U)+.95*FMath::Sin(PI*U));
             },Paint,false);
+#if !UE_BUILD_SHIPPING
+            if(Turn){Turn->Capture(M,IntakeStart);Turn->Mark(M,IntakeStart,FormulaAdultTurn::EPart::Intake);}
+#endif
             M.Patch(2,36,[&](int J,int K){
                 const double A=2.*PI*K/36.;
                 const double V=FMesh::Round(FMath::Sin(A),.61);
@@ -375,7 +423,14 @@ namespace FormulaArt
             Suspension(M,S,true); Suspension(M,S,false);
         }
         Wing(M,true,Paint,Trim); Wing(M,false,Paint,Trim);
-        Cockpit(M,Paint,Trim,Interior,bAdult);
+        Cockpit(M,Paint,Trim,Interior,bAdult
+#if !UE_BUILD_SHIPPING
+            ,Turn
+#endif
+            );
+#if !UE_BUILD_SHIPPING
+        if(Turn)Turn->Apply(M);
+#endif
         return M;
     }
 

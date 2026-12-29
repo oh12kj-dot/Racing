@@ -1,6 +1,6 @@
 #pragma once
 #include "FormulaAdultGeometry.h"
-#include "Containers/StaticArray.h"
+#include <array>
 #if !UE_BUILD_SHIPPING
 // Inactive source-level diagnostic geometry building blocks. Calls must be
 // restricted to explicitly measured AX26 rail/pod/nose/intake primitive ranges.
@@ -10,8 +10,8 @@ namespace FormulaAdultTurn
 #include "FormulaAdultTurnData.inl"
     using FormulaAdultGeometry::FCorner;
     using SpectatorBody::FMesh;
-    using FTriangle = TStaticArray<FCorner,3>;
-    using FSurface = TArray<TStaticArray<FVector,3>>;
+    using FTriangle = std::array<FCorner,3>;
+    using FSurface = TArray<std::array<FVector,3>>;
 
     inline double Demand(const FVector& P)
     {
@@ -126,6 +126,14 @@ namespace FormulaAdultTurn
                 switch(Plane){case 0:return V.X-47.;case 1:return 53.3-V.X;
                 case 2:return V.Y+20.5;case 3:return 20.5-V.Y;default:return V.Z-42.5;}
             };
+            bool Positive=false,Negative=false;
+            for(const auto& V:Poly){Positive|=D(V.P)>0.;Negative|=D(V.P)<0.;}
+            if(!Negative)continue;
+            if(!Positive)
+            {
+                for(int32 J=1;J+1<Poly.Num();++J)Emit(M,FTriangle{Poly[0],Poly[J],Poly[J+1]},false);
+                return;
+            }
             TArray<FCorner> In,Out;
             for(int32 I=0;I<Poly.Num();++I)
             {
@@ -185,7 +193,7 @@ namespace FormulaAdultTurn
         void Capture(const FMesh& M,int32 First)
         {
             for(int32 I=First;I+2<M.I.Num();I+=3)
-                Outer.Add({M.P[M.I[I]],M.P[M.I[I+1]],M.P[M.I[I+2]]});
+                Outer.Add(std::array<FVector,3>{M.P[M.I[I]],M.P[M.I[I+1]],M.P[M.I[I+2]]});
         }
         void Mark(const FMesh& M,int32 First,EPart Part)
         {Parts.Add({First,M.I.Num(),Part});}
@@ -224,11 +232,11 @@ namespace FormulaAdultTurn
                     {
                         FMesh Pieces;CutControlOpening(Pieces,T);
                         for(int32 K=0;K+2<Pieces.I.Num();K+=3)
-                        {const auto Q=Read(Pieces,K);if(NearFootprint(Q))Split(New,Q,Outer,true);else Emit(New,Q,false);}
+                        {const auto Q=Read(Pieces,K);if(NearFootprint(Q))Split(New,Q,Outer,FMath::Max3(FVector::Dist(Q[0].P,Q[1].P),FVector::Dist(Q[1].P,Q[2].P),FVector::Dist(Q[2].P,Q[0].P))>4.);else Emit(New,Q,false);}
                         continue;
                     }
                 }
-                if(NearFootprint(T))Split(New,T,Outer,true);
+                if(NearFootprint(T))Split(New,T,Outer,FMath::Max3(FVector::Dist(T[0].P,T[1].P),FVector::Dist(T[1].P,T[2].P),FVector::Dist(T[2].P,T[0].P))>4.);
                 else M.I.Append(Original.GetData()+I,3);
             }
             AppendRearRim53(New,SpectatorBody::Carbon);
