@@ -11,6 +11,7 @@
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
 //! stay=1 (nobody stops, on the tyres of the chosen pit rule)
 //! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
+//! qualify=1 (the grid is set by a qualifying session; writes qualifying.csv) slow_first=1
 //! aside=1 (the blue flag of a faster class reaches the driver) race_all=1 (the classes race each other)
 //! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
 //!
@@ -105,6 +106,50 @@ fn main() {
     }
     if let Some(kg) = num("fuel") {
         race.start_fuel_kg.fill(kg);
+    }
+    if on("qualify") {
+        use sim_session::qualifying;
+        setup.qualifying = true;
+        if on("slow_first") {
+            setup.mixed_grid = MixedGrid::SlowFirst;
+        }
+        let spec = if race.parts[0].class == RaceClass::Formula {
+            FORMULA
+        } else {
+            GT
+        };
+        let course = qualifying::Course {
+            track: TRACK,
+            spec,
+            pit: PIT,
+            venue: Some(VENUE),
+            contact_damage: false,
+        };
+        let threads = num("threads").map_or_else(
+            || std::thread::available_parallelism().map_or(1, |p| p.get().saturating_sub(2)),
+            |v| v as usize,
+        );
+        let clock = std::time::Instant::now();
+        let attacks = qualifying::run(&course, &race, seed, threads).expect("qualifying");
+        let seconds = clock.elapsed().as_secs_f64();
+        let times: Vec<_> = attacks.iter().map(|a| a.lap_ticks).collect();
+        let grid = qualifying::grid(&race, &times, setup.mixed_grid);
+        let mut csv = format!("# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n");
+        for (i, a) in attacks.iter().enumerate() {
+            let [s1, s2, s3] = a.sector_ticks;
+            writeln!(
+                csv,
+                "{i},{:?},{},{},{s1},{s2},{s3},{}",
+                race.field[i].class,
+                race.field[i].model,
+                a.lap_ticks.unwrap_or(0),
+                grid[i]
+            )
+            .unwrap();
+        }
+        std::fs::write(out.join("qualifying.csv"), csv).unwrap();
+        println!("qualifying {seconds:.2} s on {threads} threads");
+        race = resolve_qualified(&setup, seed, &grid).expect("grid");
     }
     race.stop_lap = num("stop").map(|v| v as u32);
     if let Some(load) = get("load") {

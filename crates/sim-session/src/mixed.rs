@@ -139,11 +139,26 @@ pub(crate) fn resolve_mixed(
     pit: PitChoice,
     seed: u64,
     scaled: bool,
+    grid: Option<&[u32]>,
 ) -> Result<Resolved, Reason> {
     let (a, b) = split(setup)?;
+    // Each class plans by its places within the class.
+    let places = |cars: Range<usize>| {
+        grid.map(|g| {
+            let own = &g[cars];
+            let first = own.iter().copied().min().unwrap_or(0);
+            own.iter().map(|p| p - first).collect::<Vec<u32>>()
+        })
+    };
+    let (first_places, second_places) = (places(0..a as usize), places(a as usize..(a + b) as usize));
     let (fast, slow) = setup.mix.classes();
     let rain = setup.conditions.rain;
-    let part = |class, field_size, laps, seed, fuel_laps: &dyn Fn(usize) -> u32| {
+    let part = |class,
+                field_size,
+                laps,
+                seed,
+                fuel_laps: &dyn Fn(usize) -> u32,
+                places: Option<&[u32]>| {
         let own = RaceSetup {
             class,
             field_size,
@@ -162,15 +177,27 @@ pub(crate) fn resolve_mixed(
             },
             ..*setup
         };
-        resolve_class(&own, pit, setup.laps, fuel_laps, seed, scaled)
+        resolve_class(&own, pit, setup.laps, fuel_laps, seed, scaled, places)
     };
     let laps = slower_class_laps(setup.mix, setup.laps, rain);
-    let mut race = part(fast, a, setup.laps, seed, &|_| setup.laps)?;
+    let mut race = part(
+        fast,
+        a,
+        setup.laps,
+        seed,
+        &|_| setup.laps,
+        first_places.as_deref(),
+    )?;
     // Its own draws: the two classes do not plan alike.
     let other = Rng::from_seed(seed).derive("slower_class").next_u64();
-    let second = part(slow, b, laps, other, &|model| {
-        most_laps(setup.mix, setup.laps, rain, model)
-    })?;
+    let second = part(
+        slow,
+        b,
+        laps,
+        other,
+        &|model| most_laps(setup.mix, setup.laps, rain, model),
+        second_places.as_deref(),
+    )?;
 
     race.class = RaceClass::Mixed;
     race.field.extend(second.field);
@@ -332,11 +359,17 @@ impl RaceSession {
             .map(|(_, m)| m)
             .collect();
 
+        // The empty row comes after the class that is in front.
+        let position = |i: usize| race.grid.as_ref().map_or(i, |g| g[i] as usize);
+        let faster = race.parts[0].cars.end;
+        let fast_in_front = (0..faster).any(|i| position(i) == 0);
+        let front = if fast_in_front { faster } else { n - faster };
         for (k, p) in race.parts.iter().enumerate() {
             let own = consumables(p.class, rain);
             world.set_planning_grip(planning_grip(p.class, rain));
             for i in p.cars.clone() {
-                let slot = i + k * CLASS_GAP_SLOTS;
+                let at = position(i);
+                let slot = at + usize::from(at >= front) * CLASS_GAP_SLOTS;
                 let coord = if p.class == RaceClass::Formula {
                     &straight[slot]
                 } else {
@@ -415,7 +448,6 @@ impl RaceSession {
         rc.try_transition(RaceState::Gridded).expect("Gridded");
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let mut wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
-        let faster = race.parts[0].cars.end;
         let pace: Vec<u8> = (0..n).map(|i| u8::from(i < faster)).collect();
         let mut between = StageCWiring::new(&world)
             .map_err(SessionError::Wiring)?

@@ -67,6 +67,7 @@ pub use stewards::{
 mod pass_watch;
 pub mod personas;
 pub mod player;
+pub mod qualifying;
 pub mod race_setup;
 mod strategy_planner;
 pub mod strategy_tyres;
@@ -1816,7 +1817,14 @@ impl RaceSession {
             && config.start_lanes
             && length.paired_grid
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
-        if let Some(ref specs) = road_specs {
+        // A qualifying attack is one car: only its own model needs a racing line.
+        let lone = race
+            .filter(|r| r.attack_driver.is_some())
+            .map(|r| r.field[0].model);
+        fn lines(specs: &[VehicleParams], lone: Option<usize>) -> &[VehicleParams] {
+            lone.map_or(specs, |m| &specs[m..=m])
+        }
+        if let Some(specs) = road_specs.as_ref().map(|s| lines(s, lone)) {
             world.enable_overtaking_foundation();
             if road_grid {
                 world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1824,7 +1832,7 @@ impl RaceSession {
                 world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
             }
             .map_err(SessionError::OvertakingLine)?;
-        } else if let Some(ref specs) = gt3_specs {
+        } else if let Some(specs) = gt3_specs.as_ref().map(|s| lines(s, lone)) {
             if foundation {
                 world.enable_overtaking_foundation();
             }
@@ -1944,17 +1952,24 @@ impl RaceSession {
             }
         };
         let race_rng = Rng::from_seed(seed);
-        let mut models: Vec<DriverModel> = race_drivers(config, seed, n, None)
-            .into_iter()
-            .map(|(_, m)| m)
-            .collect();
+        let mut models: Vec<DriverModel> = match race.and_then(|r| r.attack_driver.as_ref()) {
+            Some(&(_, m)) => vec![m],
+            None => race_drivers(config, seed, n, None)
+                .into_iter()
+                .map(|(_, m)| m)
+                .collect(),
+        };
         if let Some(skill) = race.and_then(|r| r.skill) {
             for m in &mut models {
                 (m.braking_skill, m.cornering_skill) = (skill, skill);
             }
         }
+        let position = |i: usize| {
+            race.and_then(|r| r.grid.as_ref())
+                .map_or(i, |g| g[i] as usize)
+        };
         for i in 0..coords.len() {
-            let coord = &coords[i];
+            let coord = &coords[position(i)];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race_rng, vid);
             let model = race.map(|r| r.field[i].model);
@@ -2084,7 +2099,7 @@ impl RaceSession {
                 let span = last - first + 1;
                 let phase = (seed % u64::from(span)) as u32;
                 for i in 0..n {
-                    plan.stop_lap[i] = first + (i as u32 + phase) % span;
+                    plan.stop_lap[i] = first + (position(i) as u32 + phase) % span;
                 }
             }
         }
