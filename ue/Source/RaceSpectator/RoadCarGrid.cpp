@@ -1278,7 +1278,8 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
         // retain all control triangles irrespective of crop. Never export an
         // entire vehicle/track or follow a file path outside QA's run output.
         const FTransform Frame=C.Shell->GetComponentTransform();const double DriverY=Fit->Wheel.Y;
-        const FBox Near(FVector(Fit->PelvisCandidate.X-64.,DriverY-37.,Fit->FloorMinCm-5.),FVector(Fit->Wheel.X+100.,DriverY+37.,Fit->RoofOuterMinCm+10.));
+        // Keep full roof/outer head envelope; RoofOuterMin is a local ray, not overall roof height.
+        const FBox Near(FVector(Fit->PelvisCandidate.X-84.,DriverY-50.,Fit->FloorMinCm-5.),FVector(Fit->Wheel.X+100.,DriverY+50.,Fit->RoofOuterMinCm+40.));
         FBufferArchive Ar;uint32 Magic=0x54494652u,Version=1;int32 Family=F,Num=Parts.Num();Ar<<Magic;Ar<<Version;Ar<<Family;Ar<<Num;
         int32 Total=0;
         for(const auto& Entry:Parts)
