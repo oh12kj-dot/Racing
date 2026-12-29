@@ -1,0 +1,77 @@
+#include "FormulaHumanV2.h"
+#if !UE_BUILD_SHIPPING
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "GameFramework/Actor.h"
+#include "HumanDriverV2QA.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
+#include "Misc/App.h"
+namespace
+{
+    struct FJointSample {FVector Position;FQuat Delta;};
+    struct FSample {const TCHAR* Name;FVector Reference;FJointSample Pose[3];};
+#include "FormulaHumanPose.inl"
+}
+bool FFormulaHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset)
+{
+    if(!Root||!Asset)return false;
+    const auto& S=Asset->GetRefSkeleton();const int32 N=S.GetNum();
+    if(N!=50&&N!=51)return false;
+    Local=S.GetRefBonePose();Ref.SetNum(N);Pose.SetNum(N);Result.SetNum(N);Parents.SetNum(N);
+    for(int32 I=0;I<N;++I)
+    {
+        Parents[I]=S.GetParentIndex(I);
+        if(Parents[I]>=I||(I>0&&Parents[I]<0)||Local[I].ContainsNaN()||!Local[I].GetScale3D().Equals(FVector::OneVector,.01))return false;
+        Ref[I]=Parents[I]<0?Local[I]:Local[I]*Ref[Parents[I]];
+    }
+    for(const auto& Row:SampleTable)
+    {
+        const int32 Id=S.FindBoneIndex(FName(Row.Name));
+        if(Id<0||!Ref[Id].GetLocation().Equals(Row.Reference,.30))return false;
+        SampleBones.Add(Id);
+    }
+    auto* Owner=Root->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
+    C->SetupAttachment(Root);C->SetRelativeTransform(FTransform::Identity);C->SetSkinnedAssetAndUpdate(Asset);
+    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);C->RegisterComponent();
+    if(C->BoneSpaceTransforms.Num()!=N){C->DestroyComponent();return false;}
+    Figure=C;SetVisible(false);return true;
+}
+bool FFormulaHumanV2::Apply(double Degrees)
+{
+    // Only an explicitly measured near-neutral envelope. Full turns remain
+    // legacy until all recorded motions are validated; never clamp the human
+    // to the edge of a safe pose while the wheel actually continues turning.
+    auto* C=Figure.Get();if(!C||!FMath::IsFinite(Degrees)||FMath::Abs(Degrees)>1.)return false;
+    const int32 A=Degrees<0.?0:1,B=A+1;const double Blend=Degrees<0.?Degrees+1.:Degrees;
+    Pose=Ref;TArray<uint8> Set;Set.Init(0,Ref.Num());
+    for(int32 J=0;J<SampleBones.Num();++J)
+    {
+        const int32 Id=SampleBones[J];const auto& Row=SampleTable[J];const auto& P=Row.Pose[A];const auto& Q=Row.Pose[B];
+        const FQuat D=FQuat::Slerp(P.Delta,Q.Delta,Blend).GetNormalized();
+        Pose[Id]=FTransform(D*Ref[Id].GetRotation(),FMath::Lerp(P.Position,Q.Position,Blend),FVector::OneVector);Set[Id]=1;
+    }
+    for(int32 I=0;I<Ref.Num();++I)
+    {
+        if(!Set[I]&&Parents[I]>=0)Pose[I]=Local[I]*Pose[Parents[I]];
+        Result[I]=Parents[I]<0?Pose[I]:Pose[I].GetRelativeTransform(Pose[Parents[I]]);
+        if(Result[I].ContainsNaN())return false;
+    }
+    C->BoneSpaceTransforms=Result;C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();return true;
+}
+void FFormulaHumanV2::SetVisible(bool bVisible){if(auto* C=Figure.Get())C->SetVisibility(bVisible,true);}
+void FFormulaHumanV2::ReportOnce(int32 Slot,int64 Frame,double Degrees,double Input,double Brake,double Throttle,UProceduralMeshComponent* Cabin,UProceduralMeshComponent* Wheel)
+{
+    if(bReported||!Cabin||!Wheel||!FApp::CanEverRender())return;
+    auto* C=Figure.Get();const auto* Asset=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;const auto* D=Asset?Asset->GetResourceForRendering():nullptr;
+    if(!D||D->LODRenderData.IsEmpty())return;
+    TArray<FFinalSkinVertex> V;C->GetCPUSkinnedVertices(V,0);TArray<uint32> I;D->LODRenderData[0].MultiSizeIndexContainer.GetIndexBuffer(I);
+    TArray<HumanRuntimeQA::FTri> Body;const FTransform RefFrame=Cabin->GetComponentTransform(),T=C->GetComponentTransform();
+    const auto At=[&](uint32 J){return RefFrame.InverseTransformPosition(T.TransformPosition(FVector(V[J].Position)));};
+    for(int32 K=0;K+2<I.Num();K+=3)if(I[K]<uint32(V.Num())&&I[K+1]<uint32(V.Num())&&I[K+2]<uint32(V.Num()))Body.Emplace(At(I[K]),At(I[K+1]),At(I[K+2]));
+    const auto Hard=HumanRuntimeQA::Compare(Body,HumanRuntimeQA::ReadProc(Cabin,RefFrame));const auto Rim=HumanRuntimeQA::Compare(Body,HumanRuntimeQA::ReadProc(Wheel,RefFrame));
+    double Error=0.;for(int32 Id:SampleBones)Error=FMath::Max(Error,FVector::Dist(C->GetBoneTransform(Id,FTransform::Identity).GetLocation(),Pose[Id].GetLocation()));
+    UE_LOG(LogTemp,Display,TEXT("FormulaHumanDiagnostic slot=%d tick=%lld steering_input=%.8f wheel_deg=%.6f brake=%.4f throttle=%.4f skin_tri=%d hard_tri=%d hard_pairs=%d wheel_tri=%d wheel_pairs=%d bone_error_cm=%.6f static_only=1"),Slot,Frame,Input,Degrees,Brake,Throttle,Body.Num(),Hard.OtherTriangles,Hard.Crossings,Rim.OtherTriangles,Rim.Crossings,Error);
+    bReported=Body.Num()>0&&Hard.OtherTriangles>0&&Rim.OtherTriangles>0;
+}
+#endif

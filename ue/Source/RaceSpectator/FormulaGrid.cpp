@@ -25,6 +25,7 @@
 #include "FormulaW17.h"
 #if !UE_BUILD_SHIPPING
 #include "SimAppOptions.h"
+#include "Engine/SkeletalMesh.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/BufferArchive.h"
@@ -127,6 +128,12 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     if (!World || !Material || Cars.Num()) return false;
     const FMesh Wheels[]={MakeWheel(true,-1),MakeWheel(true,1),MakeWheel(false,-1),MakeWheel(false,1)};
     Cars.Reserve(RaceLineup::Num());
+#if !UE_BUILD_SHIPPING
+    FString DriverFigure,PoseReport;
+    const bool bHumanDiagnostic=FSimAppOptions::Get().DriverFigure.Read(DriverFigure)&&DriverFigure.Equals(TEXT("v2"),ESearchCase::IgnoreCase)&&
+        FSimAppOptions::Get().GT3CockpitReport.Read(PoseReport)&&PoseReport.EndsWith(TEXT("formula-driver-pose-qa"));
+    auto* HumanAsset=bHumanDiagnostic?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+#endif
     for (int32 J=0;J<RaceLineup::Num();++J)
     {
         if (RaceLineup::ClassOf(J,ERaceClass::Formula)!=ERaceClass::Formula) { Cars.AddDefaulted(); continue; }
@@ -154,6 +161,18 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
+#if !UE_BUILD_SHIPPING
+        if(bHumanDiagnostic&&!Team&&(J==22||J==23))
+        {
+            const bool bBound=Car.Human.Bind(Car.Tub.Get(),HumanAsset);
+            if(bBound)
+            {
+                Car.CandidateTub=Chassis(Livery,Trim,J+1,nullptr,true).Install(Owner,Material);
+                Car.CandidateTub->SetVisibility(false,false);
+            }
+            UE_LOG(LogTemp,Display,TEXT("FormulaHumanDiagnostic bind slot=%d asset=%d bound=%d"),J,HumanAsset?1:0,bBound?1:0);
+        }
+#endif
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
         Car.Controls=WheelMesh.Install(Owner,Material);
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
@@ -183,6 +202,13 @@ void FFormulaGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
     const auto* Team=TeamBody(Index);
     const auto Mesh=Team ? FormulaTeam::Chassis(*Team,Color ? &Paint : nullptr,Index+1) : FormulaArt::Chassis(Paint,TrimOf(Index),Index+1);
     Cars[Index].Tub->UpdateMeshSection_LinearColor(0,Mesh.P,Mesh.N,Mesh.UV,Mesh.C,{},false);
+#if !UE_BUILD_SHIPPING
+    if(auto* Candidate=Cars[Index].CandidateTub.Get())
+    {
+        const auto Adult=FormulaArt::Chassis(Paint,TrimOf(Index),Index+1,nullptr,true);
+        Candidate->UpdateMeshSection_LinearColor(0,Adult.P,Adult.N,Adult.UV,Adult.C,{},false);
+    }
+#endif
 }
 
 void FFormulaGrid::SetSubject(int32 Index)
@@ -244,9 +270,33 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
     if(auto* Helm=Car.Helm.Get())
         Helm->SetRelativeLocationAndRotation(Place+FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);
-    const FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),Place+FVector(34.,0.,56.8));
-    if(auto* Steering=Car.Controls.Get()) Steering->SetRelativeTransform(Grip);
+    FTransform Grip(FRotator(9.,0.,FMath::Clamp(Steer*415.,-66.,66.)),Place+FVector(34.,0.,56.8));
     const auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Index);
+#if !UE_BUILD_SHIPPING
+    if(auto* Adult=Car.CandidateTub.Get())
+    {
+        // Not general v2. This explicit QA specimen proves the imported body
+        // near neutral only; every unsupported sample restores entire legacy.
+        const double Input=FMath::Lerp(double(A.Steering[Index]),double(B.Steering[Index]),Alpha);
+        const bool bRecorded=A.bSteeringValid&&B.bSteeringValid&&FMath::IsFinite(Input)&&FMath::Abs(Input)<=1.;
+        // Formula uses default steering max .50 rad and existing wheel scale 415.
+        const double Degrees=FMath::Clamp(Input*.50*415.,-66.,66.);
+        const bool bHuman=bRecorded&&Shift.Pull<.001&&Shift.Curl<.001&&Car.Human.Apply(Degrees);
+        Root->SetVisibility(!bHuman,false);Adult->SetVisibility(bHuman,false);Car.Human.SetVisible(bHuman);
+        if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(!bHuman,false);
+        for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})
+            if(Part)Part->SetVisibility(!bHuman,false);
+        if(bHuman)
+        {
+            const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Degrees));
+            Grip=FTransform(Q,Place+FVector(44.,0.,56.8));
+            if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(Grip);
+            if(Index==22)Car.Human.ReportOnce(Index,Frame,Degrees,Input,FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha),FMath::Lerp(A.Pedals[Index].throttle,B.Pedals[Index].throttle,Alpha),Adult,Car.Controls.Get());
+            return;
+        }
+    }
+#endif
+    if(auto* Steering=Car.Controls.Get()) Steering->SetRelativeTransform(Grip);
     for(int K=0;K<2;++K)
     {
         const double S=K?1.:-1.;

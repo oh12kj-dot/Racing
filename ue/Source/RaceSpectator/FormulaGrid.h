@@ -1,6 +1,9 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "DriverWear.h"
+#if !UE_BUILD_SHIPPING
+#include "FormulaHumanV2.h"
+#endif
 
 class UProceduralMeshComponent;
 class FSimRecording;
@@ -28,6 +31,10 @@ private:
     {
         TWeakObjectPtr<UProceduralMeshComponent> Tub, Helm, Controls, Panel, Wheel[4];
         RaceDriver::FArm Arms[2];
+#if !UE_BUILD_SHIPPING
+        TWeakObjectPtr<UProceduralMeshComponent> CandidateTub;
+        FFormulaHumanV2 Human;
+#endif
         FColor OriginalPaint;
         int32 LastPanel = -1;
     };
