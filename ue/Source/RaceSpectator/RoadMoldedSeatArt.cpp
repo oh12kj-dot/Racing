@@ -20,6 +20,8 @@ const FColor Black(20,23,28,114), Hide(41,45,50,193), Fabric(52,55,60,240), Stee
 #include "RoadGtrMoldedSeat.inl"
 #include "RoadGtrMoldedSeatMounts.inl"
 #include "RoadMustangHighBack.inl"
+#include "RoadSupraMoldedSeat.inl"
+#include "RoadSupraMoldedSeatMounts.inl"
 
 void AppendMoldedSeatGrid(FMesh& M,const FVector* Grid,int32 Rows,int32 Cols,
     const FVector& Inward,double Thickness,FColor CentreColour,FColor BolsterColour,FColor Stripe=FColor(0,0,0,0))
@@ -156,6 +158,25 @@ FMesh MeasuredMustangHighBack()
     AppendMoldedSeatGrid(M,MustangMoldedBackSurface,MustangMoldedBackRows,MustangMoldedBackCols,MustangMoldedBackDirection,MustangMoldedBackThickness,Fabric,Hide);
     AppendMoldedSeatGrid(M,MustangMoldedHeadSurface,MustangMoldedHeadRows,MustangMoldedHeadCols,MustangMoldedHeadDirection,MustangMoldedHeadThickness,Hide,Hide);
     AppendMoldedSeatMount(M,MustangMoldedBridgeTriangles,MustangMoldedBridgeTriangleCount,Hide);
+    return M;
+}
+
+FMesh MeasuredSupraSeat(bool bBack)
+{
+    FMesh M;const FColor Centre(53,55,58,240),Bolster(41,45,50,193);
+    if(bBack)
+    {
+        AppendMoldedSeatGrid(M,SupraMoldedBackSurface,SupraMoldedBackRows,SupraMoldedBackCols,SupraMoldedBackDirection,SupraMoldedBackThickness,Centre,Bolster);
+        AppendMoldedSeatGrid(M,SupraMoldedHeadSurface,SupraMoldedHeadRows,SupraMoldedHeadCols,SupraMoldedHeadDirection,SupraMoldedHeadThickness,Hide,Hide);
+        AppendMoldedSeatMount(M,SupraMoldedUpperBridgeTriangles,SupraMoldedUpperBridgeTriangleCount,Hide);
+        AppendMoldedSeatMount(M,SupraMoldedHeadPostsTriangles,SupraMoldedHeadPostsTriangleCount,Steel);
+    }
+    else
+    {
+        AppendMoldedSeatGrid(M,SupraMoldedBaseSurface,SupraMoldedBaseRows,SupraMoldedBaseCols,SupraMoldedBaseDirection,SupraMoldedBaseThickness,Black,Black);
+        AppendMoldedSeatGrid(M,SupraMoldedCushionSurface,SupraMoldedCushionRows,SupraMoldedCushionCols,SupraMoldedCushionDirection,SupraMoldedCushionThickness,Centre,Bolster);
+        AppendMoldedSeatMount(M,SupraMoldedBaseRailsTriangles,SupraMoldedBaseRailsTriangleCount,Steel);
+    }
     return M;
 }
 

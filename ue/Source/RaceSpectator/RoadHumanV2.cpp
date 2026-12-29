@@ -23,6 +23,7 @@ namespace
     struct FGripPose { int32 Family,Side; FGripJoint Joint[16]; };
 #include "RoadCalibratedGrip.inl"
 #include "RoadCalibratedKnob.inl"
+#include "RoadSupraPedalCalibration.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -361,8 +362,20 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // The palm rolls about the measured contact pad; that surface stays supported.
         double Best=1.e9,BestPole=0.,BestPro=0.,BestPalm=0.;FVector BestWrist=HandAt(Hand);
         const FVector NeutralShoulder=Shoulder;
-        for(double Pro:{0.,5.,8.})for(double Pole:{-.45,-.20,.12})
+        double ProChoices[]={0.,5.,8.},PoleChoices[]={-.45,-.20,.12};int32 ProCount=3,PoleCount=3;
+        if(Family==RoadSportRoster::Supra)
         {
+            // Exact signed measured source package endpoints. Interpolate the
+            // operator's shoulder/elbow plane, never stretch or move the grip.
+            const double U=FMath::Clamp(-Wheel.GetRotation().Rotator().Roll/29.0295,0.,1.);
+            const double W=U*U*(3.-2.*U);
+            ProChoices[0]=Side?5.*W:0.;
+            PoleChoices[0]=Side?FMath::Lerp(-.45,.30,W):FMath::Lerp(-.20,-.45,W);
+            ProCount=PoleCount=1;
+        }
+        for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
+        {
+            const double Pro=ProChoices[PI0],Pole=PoleChoices[PO];
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
             if(Pro>5.&&(Reach<.8||FVector::Dist(S,NeutralShoulder)>2.))continue;
@@ -561,6 +574,21 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         double PedalLateral=0.;
         if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
         else if(bDB11&&Side==0){AnkleCar=FVector(43.,-56.,30.41999802);BootQ=FQuat::Identity;}
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))
+        {
+            BootQ=FQuat::Identity;
+            if(!Side)AnkleCar=SupraParkAnkle;
+            else
+            {
+                const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+                const auto AtPressure=[](const FVector* P,double T){T=FMath::Clamp(T,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(T));return FMath::Lerp(P[I],P[I+1],T-I);};
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                const FVector G=AtPressure(SupraGasAnkle,Gas),B=AtPressure(SupraBrakeAnkle,Brake);
+                PedalLateral=Smooth((Transfer-.25)/.5);
+                const double X=Transfer<.25?FMath::Lerp(G.X,SupraTransferSafeX,Smooth(Transfer/.25)):Transfer>.75?FMath::Lerp(SupraTransferSafeX,B.X,Smooth((Transfer-.75)/.25)):SupraTransferSafeX;
+                AnkleCar=FVector(X,-26.-11.*PedalLateral,26.3526342183);
+            }
+        }
         else if(!Side && &Fit==RoadFitV2::Find(RoadSportRoster::Charger))
         {
             // Actual carpet and clutch face proof: approach before pedal moves,
@@ -615,6 +643,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
         FVector KneePole(0.,Sign*.12,1.);
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
         // FL5 v2 footwell: the authored pedal was restored after opening the
         // lower dash. Exact loaded wheel samples with the parked clutch boot
         // +8 cm forward establish a 16-degree knee-plane adjustment; it

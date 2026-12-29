@@ -62,9 +62,9 @@ namespace RoadFitV2
     inline const FCarFit Fits[]={
         // 0 Supra, 1 Nissan Z, 2 Mustang: FCoach::Cabin, RoadCoach.h:697-742.
         // No pedal pads authored in Cabin; legacy parked legs are not pedals.
-        {{6,-37,74},16.45,{-42,-37,102},{-24,-37,105},{0,0,0},
-         {-63,-60,20},{0,-14,41},{-36,-37,50.35},123.60,15,20,
-         EGearbox::PaddleCapableAutomatic,{},false,{}},
+        {{4,-37,76},16.45,{-42,-37,102},{-24,-37,105},{0,0,0},
+         {-63,-60,20},{0,-14,41},{-28,-37,42.35},123.60,15,20,
+         EGearbox::PaddleCapableAutomatic,{{},Pad(66.5,-37,31,.82,3.05,3.1),Pad(67.5,-26,26,.65,2.55,5.4)},false,Pad(56.75,-49.5,23.12,3.75,3.3,.25)},
         {{6,-37,74},16.45,{-42,-37,102},{-24,-37,105},{4,0,56},
          {-63,-60,20},{0,-14,41},{-36,-37,50.35},127.35,15,20,
          EGearbox::ManualH6,{},false,{}},
@@ -150,7 +150,7 @@ namespace RoadFitV2
     // real neutral/dynamic QA; never a blanket visual or collision pass.
     struct FSeatCandidate { bool bPresent=false; FVector H{},Translation{},BackPivot{};double Recline=0.; };
     inline const FSeatCandidate SeatFits[]={
-        {true,{-24,-37,50.35},{12,0,0},{-48,-37,38.3},25}, // Supra actual coupled body fit
+        {true,{-28,-37,42.35},{8,0,-8.},{-48,-37,38.3},10}, // Supra source measured toe-pocket and supported adult candidate
         {true,{-24,-37,50.512},{12,0,0},{-49.4565,-37,38.1621},20},
         {true,{-32,-37,50.512},{4,0,0},{-49.4565,-37,38.1621},0},
         {true,{-36,-37,49.2853},{0,0,0},{-65.7166,-37,32.2161},0},
@@ -177,6 +177,7 @@ namespace RoadFitV2
     inline FVector VisualPedalPivot(int32 Family,int32 K,const FVector& Centre,const FVector& Half)
     {
         using namespace RoadSportRoster;
+        if(Family==Supra)return K==2?FVector(70.5,Centre.Y,20.5):FVector(70.5,Centre.Y,47.5);
         if(Family<3)return FVector(54.,Centre.Y,Centre.Z+9.);
         if(Family==M2||Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
         if(Family==Civic||Family==Gr86)return K==2?FVector(59.,Centre.Y,Centre.Z-3.):FVector(56.2,Centre.Y,Centre.Z+5.);

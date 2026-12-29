@@ -1032,6 +1032,9 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
             double Value=0.;
             if(Kind==TEXT("brake"))Value=F.Pedals[Car].brake;
             else if(Kind==TEXT("turn") && F.bSteeringValid)Value=FMath::Abs(F.Steering[Car]);
+            else if(Kind==TEXT("turnpos") && F.bSteeringValid)Value=F.Steering[Car];
+            else if(Kind==TEXT("turnneg") && F.bSteeringValid)Value=-F.Steering[Car];
+            else if(Kind==TEXT("gas"))Value=F.Pedals[Car].throttle;
             else if(Kind==TEXT("kerb") && F.bWheelAudio)
                 for(int32 W=0;W<4;++W){const uint16 Code=F.WheelAudio[Car][W];if((Code&7u)==2u)Value+=double((Code>>3)&63u);}
             if(Value>Peak){Peak=Value;Target=I;}

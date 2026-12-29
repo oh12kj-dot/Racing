@@ -690,7 +690,7 @@ struct FCoach
     // the inside turns back into the light or tailpipe aperture.
     void Face(bool Front);
 
-    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* DriverSeat=nullptr)
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* DriverSeat=nullptr,FMesh* OriginalToeBoard=nullptr)
     {
         const FColor Seat=Id==1 ? FColor(45,79,123,190) : Id==2 ? FColor(104,42,47,183) : Hide;
         const FColor Upholstery=Id==0?FColor(57,59,63,222):Id==1?FColor(33,44,65,218):FColor(76,40,46,214);
@@ -760,7 +760,7 @@ struct FCoach
             }
         }
         // Firewall and kick panels keep the footwells closed at full freelook.
-        M.Loft({{55.,71.,15.,64.},{73.,60.,15.,67.}},Fabric,.25,20);
+        (OriginalToeBoard?*OriginalToeBoard:M).Loft({{55.,71.,15.,64.},{73.,60.,15.,67.}},Fabric,.25,20);
         DashboardPad(M,Id,Hide,[&](double U){return Skin(D.Cowl,U*Opening);});
         for(double S:{-1.,1.})
             M.Loft({{-75.,8.,15.,24.,S*65.},{10.,8.,15.,24.,S*67.},
