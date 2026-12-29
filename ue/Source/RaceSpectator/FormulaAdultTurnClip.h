@@ -228,6 +228,7 @@ namespace FormulaAdultTurn
     {
         FSurface Outer;
         TArray<FPartRange> Parts;
+        bool bVisualTurnPreview=false;
         void Capture(const FMesh& M,int32 First)
         {
             for(int32 I=First;I+2<M.I.Num();I+=3)

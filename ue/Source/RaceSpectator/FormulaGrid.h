@@ -32,7 +32,7 @@ private:
         TWeakObjectPtr<UProceduralMeshComponent> Tub, Helm, Controls, Panel, Wheel[4];
         RaceDriver::FArm Arms[2];
 #if !UE_BUILD_SHIPPING
-        TWeakObjectPtr<UProceduralMeshComponent> CandidateTub;
+        TWeakObjectPtr<UProceduralMeshComponent> CandidateTub,TurnShoulder;
         FFormulaHumanV2 Human;
 #endif
         FColor OriginalPaint;

@@ -5,6 +5,7 @@
 #include "FormulaAdultGeometry.h"
 #if !UE_BUILD_SHIPPING
 #include "FormulaAdultTurnClip.h"
+#include "FormulaHumanTurnHarness.h"
 #endif
 
 // Included by FormulaGrid.cpp only.
@@ -194,6 +195,10 @@ namespace FormulaArt
             using namespace FormulaAdultGeometry;
             Support(Cushion,AdultCushionP,AdultCushionI,Cloth);
             Support(Back,AdultBackP,AdultBackI,Cloth);
+            #if !UE_BUILD_SHIPPING
+            if(Turn&&Turn->bVisualTurnPreview)FormulaHumanTurnHarness::Fixed(Harness,Flash,Alloy);
+            else
+#endif
             Support(Harness,AdultHarnessP,AdultHarnessI,Flash);
             Support(UpperPad,AdultFeetP,AdultFeetI,Carbon);
             M.Rod({48,0,57},{59,0,49},2.5,Carbon,16);
