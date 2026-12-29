@@ -32,15 +32,17 @@ namespace RoadArt
 #include "RoadCamaroLowSeat.inl"
 #include "RoadR8LowSeat.inl"
 #include "Road296LowSeat.inl"
+#include "RoadMC20LowSeat.inl"
+#include "RoadMC20Footrest.inl"
     // Exact prototype support surfaces, sampled from the adult skin and
     // verified against the existing immutable body/trim/glass. Separate from
     // the legacy vehicle seat. Closed thin upholstered shells with actual
     // contour, no body or vehicle geometry scaling.
-    FMesh MeasuredLowSeat(bool bBack,bool bR8,bool b296=false)
+    FMesh MeasuredLowSeat(bool bBack,bool bR8,bool b296=false,bool bMC20=false)
     {
-        const FVector* Grid=b296?(bBack?F296BackSurface:F296CushionSurface):bR8?(bBack?R8BackSurface:R8CushionSurface):(bBack?CamaroBackSurface:CamaroCushionSurface);
-        const int32 Rows=b296?(bBack?F296BackRows:F296CushionRows):bR8?(bBack?R8BackRows:R8CushionRows):(bBack?CamaroBackRows:CamaroCushionRows);
-        const int32 Cols=b296?(bBack?F296BackCols:F296CushionCols):bR8?(bBack?R8BackCols:R8CushionCols):(bBack?CamaroBackCols:CamaroCushionCols);
+        const FVector* Grid=bMC20?(bBack?MC20BackSurface:MC20CushionSurface):b296?(bBack?F296BackSurface:F296CushionSurface):bR8?(bBack?R8BackSurface:R8CushionSurface):(bBack?CamaroBackSurface:CamaroCushionSurface);
+        const int32 Rows=bMC20?(bBack?MC20BackRows:MC20CushionRows):b296?(bBack?F296BackRows:F296CushionRows):bR8?(bBack?R8BackRows:R8CushionRows):(bBack?CamaroBackRows:CamaroCushionRows);
+        const int32 Cols=bMC20?(bBack?MC20BackCols:MC20CushionCols):b296?(bBack?F296BackCols:F296CushionCols):bR8?(bBack?R8BackCols:R8CushionCols):(bBack?CamaroBackCols:CamaroCushionCols);
         const int32 Count=Rows*Cols;
         const FVector Front=bBack?FVector::ForwardVector:FVector::UpVector;
         const FVector Depth=-Front*(bBack?2.2:2.0);
@@ -899,7 +901,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                 }
                                 else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
                             }
-                            if(Id==RoadFamily::Camaro||Id==RoadFamily::R8||Id==RoadFamily::Ferrari)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8,Id==RoadFamily::Ferrari);
+                            if(Id==RoadFamily::Camaro||Id==RoadFamily::R8||Id==RoadFamily::Ferrari||Id==RoadFamily::Mc20)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8,Id==RoadFamily::Ferrari,Id==RoadFamily::Mc20);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
@@ -925,6 +927,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                     Car.PedalCentre[K]=Centre;Car.PedalHalf[K]=Half;Car.PedalPivot[K]=Pivot;
                 }
             }
+            if(bHumanAsset && Id==RoadFamily::Mc20)
+                RoadArt::MeasuredMC20Footrest().Install(Owner,Surface)->ComponentTags.Add(TEXT("RoadHumanFootrest"));
             Car.Controls=Controls.Install(Owner,Surface);if(bDriverFigureV2)Car.Controls->ComponentTags.Add(TEXT("RoadHumanWheel"));
             Car.Cluster=FamilyReadout(0,0,Id).Install(Owner,Surface);
             Car.Cluster->SetCastShadow(false);
@@ -1132,6 +1136,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     const auto* Fit=RoadFitV2::Find(Family);
     const bool bV2=Car.bRoadV2 && Fit;
     if(bV2 && Family==RoadSportRoster::R8)GripAt+=FVector(1.,0.,3.);
+    if(bV2 && Family==RoadSportRoster::Mc20)GripAt+=FVector(-2.,0.,3.);
     const double RoadInput=A.bSteeringValid&&B.bSteeringValid?.5*FMath::Lerp(A.Steering[Index],B.Steering[Index],Alpha):Steer;
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp((bV2?RoadInput:Steer)*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
@@ -1185,7 +1190,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
         double FootBlend=0.;
-        if(Family==RoadSportRoster::R8)
+        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20)
         {
             // Causal finite history; deterministic direct seek, no future
             // actuator or invisible clutch. Transfer takes up to .25s and
@@ -1319,7 +1324,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     TArray<UProceduralMeshComponent*> Parts;
     for(auto* P:{C.Shell.Get(),C.CabinTrim.Get(),C.Glass.Get()})if(P)Parts.Add(P);
     TArray<UProceduralMeshComponent*> Meshes;C.Shell->GetOwner()->GetComponents(Meshes);
-    for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))))Parts.Add(P);
+    for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))||P->ComponentHasTag(TEXT("RoadHumanFootrest"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
     for(int32 Pedal=0;Pedal<3;++Pedal)if(C.Pedals[Pedal].IsValid())Parts.Add(C.Pedals[Pedal].Get());
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);

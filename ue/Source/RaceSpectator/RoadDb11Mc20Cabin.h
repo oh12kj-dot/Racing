@@ -300,7 +300,8 @@ namespace EuroRoad
         if(Mc) RoundedPanel(M,G,6.2,11.47,6.15,.55,Under,Screen);
         else DbAmrBinnacle(M);
         const FVector Grip=EuroDriverRig(Mc).Grip;
-        M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
+        const FVector Adjust=(Mc&&DriverSeat)?FVector(-2.,0.,3.):FVector::ZeroVector;
+        M.Rod(Grip+X*2.+Adjust,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
         for(int K=0;K<2;++K)
         {
             const FVector C(70.,-31.-K*13.3,27.+K*2.1);

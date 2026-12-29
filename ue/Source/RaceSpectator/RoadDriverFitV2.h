@@ -162,7 +162,7 @@ namespace RoadFitV2
         {}, // ZR1 unresolved
         {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
         {}, // DB11 unresolved
-        {true,{-13,-37,42.5437},{12,0,-4.37804},{-42.0112,-37,12.3354},25},
+        {true,{-9,-37,40.35},{16,0,-6.75},{-42.0112,-37,12.3354},25}, // MC20 exact brake/gas neutral seat and true footrest candidate
         {true,{-9,-37,40.35},{16,0,-5.57},{-42.,-37,12.3354},25}, // 296 measured actual low-seat candidate
         {},{}, // 765LT/Revuelto unresolved
         {true,{-28,-37,57.69},{0,0,0},{-41.00005,-37,41.25},15}

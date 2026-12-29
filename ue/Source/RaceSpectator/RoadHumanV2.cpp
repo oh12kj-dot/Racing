@@ -212,7 +212,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
-    const FQuat Look=FRotator(FMath::Clamp(Gaze.Pitch,-10.,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
+    const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,-10.,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
+    // GR86 actual hold helmets contact only rear headliner. Exact rigid motion
+    // from logged hit vertices reproduces 51/47 and -3deg neck pitch removes both.
+    const double Nod=&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:0.;
+    const FQuat Look=(FQuat(FVector::RightVector,FMath::DegreesToRadians(Nod))*BaseLook).GetNormalized();
     const FVector NeckAt=Upper(At(Neck));Set(Neck,FTransform(Look*Reference[Neck].GetRotation(),NeckAt));
     Set(Head,FTransform(Look*Reference[Head].GetRotation(),NeckAt+Look.RotateVector(At(Head)-At(Neck))));
     const bool bManual=Fit.Gearbox!=RoadFitV2::EGearbox::PaddleCapableAutomatic;
@@ -383,7 +387,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         Debug.Deviation[Side]=FMath::RadiansToDegrees(FMath::Atan2(Along.Dot(Across),Along.Dot(PalmAxis)));
 #endif
         if(RootError>2.)return Reject(Side?TEXT("arm_reach_positive"):TEXT("arm_reach_negative"));
-        if(LastElbow[Side]<15.||LastElbow[Side]>150.)return Reject(Side?TEXT("elbow_positive"):TEXT("elbow_negative"));
+        // Ordinary steering 150deg; only the observed GR86 manual operator hold
+        // may briefly reach 155deg (25deg remaining flexion, fixed lengths).
+        const double Hold=FixedKnob&&Family==RoadSportRoster::Gr86?FMath::Clamp((Reach-.85)/.15,0.,1.):0.;
+        const double ElbowLimit=150.+5.*Hold*Hold*(3.-2.*Hold);
+        if(LastElbow[Side]<15.||LastElbow[Side]>ElbowLimit)return Reject(Side?TEXT("elbow_positive"):TEXT("elbow_negative"));
         if(LastWrist[Side]>60.)return Reject(Side?TEXT("wrist_positive"):TEXT("wrist_negative"));
         FTransform UP=Aim(Reference[U],At(L),Solve.Root,Solve.Joint),LP=Aim(Reference[L],At(Hand),Solve.Joint,Wrist);
         const FQuat LD=(LP.GetRotation()*Reference[L].GetRotation().Inverse()).GetNormalized();
@@ -537,21 +545,23 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         FQuat BootQ;FVector AnkleCar;
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
-        double R8Lateral=0.;
-        if(bR8Active)
+        const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
+        double PedalLateral=0.;
+        if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
+        else if(bR8Active||(bMC20&&Side==1))
         {
-            // Verified actual R8 tread faces, 21 travel fractions per pedal
+            // Verified actual R8/MC20 tread faces, 21 travel fractions per pedal
             // and 369 independently rotated-pedal transfer samples; use
             // measured heel-supported position rather than AABB front face.
             const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
             const double Transfer=FMath::Clamp(FootBlend,0.,1.);
-            const double G=FMath::Lerp(51.1212035,51.5710157,Gas);
-            const double B=FMath::Lerp(49.5797239,53.1534253,Brake);
-            constexpr double Safe=48.82972389;
-            R8Lateral=Smooth((Transfer-.25)/.5);
+            const double G=bMC20?FMath::Lerp(48.631900404,49.693836790,Gas):FMath::Lerp(51.1212035,51.5710157,Gas);
+            const double B=bMC20?FMath::Lerp(48.295103707,50.376579512,Brake):FMath::Lerp(49.5797239,53.1534253,Brake);
+            const double Safe=bMC20?47.545103707:48.82972389;
+            PedalLateral=Smooth((Transfer-.25)/.5);
             const double X=Transfer<.25?FMath::Lerp(G,Safe,Smooth(Transfer/.25)):
                 Transfer>.75?FMath::Lerp(Safe,B,Smooth((Transfer-.75)/.25)):Safe;
-            AnkleCar=FVector(X,FMath::Lerp(-27.10,-39.02,R8Lateral),29.6526342);
+            AnkleCar=FVector(X,bMC20?FMath::Lerp(-31.,-44.3,PedalLateral):FMath::Lerp(-27.10,-39.02,PedalLateral),bMC20?32.352634218:29.6526342);
             BootQ=FQuat::Identity;
         }
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
@@ -571,7 +581,13 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             KneePole=FQuat(Span,FMath::DegreesToRadians(16.)).RotateVector(KneePole);
         }
         // R8 low-seat actual RFIT: left knee plane -15 degrees gives exact wheel clearance at -30/0/+30 roll, fixed foot and adult length.
-        if(bR8Active)KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(FMath::Lerp(-15.,-20.,R8Lateral))).RotateVector(KneePole);
+        if(bR8Active)KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(FMath::Lerp(-15.,-20.,PedalLateral))).RotateVector(KneePole);
+        if(bMC20)
+        {
+            const double LateralSmooth=PedalLateral*PedalLateral*(3.-2.*PedalLateral);
+            const double AngleDeg=Side?-16.-9.*LateralSmooth-FMath::Sin(UE_DOUBLE_PI*PedalLateral):5.;
+            KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(AngleDeg)).RotateVector(KneePole);
+        }
         // 296 exact fixed-length knee source mesh: both legs clear hard/wheel at -30/0/+30 degrees.
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Ferrari))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-20.:15.)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
@@ -800,7 +816,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             TArray<FIntPoint> Hits;
             const auto R=HumanRuntimeQA::Compare(Body,Other,&Hits);double PlaneSpan=0.;FBox BodyHits(ForceInit),CabinHits(ForceInit);
             for(const auto& Hit:Hits){const auto& A=Body[Hit.X];const auto& B=Other[Hit.Y];BodyHits+=A.Box;CabinHits+=B.Box;const FVector N=(B.V[1]-B.V[0]).Cross(B.V[2]-B.V[0]).GetSafeNormal();double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double SignedDistance=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,SignedDistance);Hi=FMath::Max(Hi,SignedDistance);}if(Lo<0.&&Hi>0.)PlaneSpan=FMath::Max(PlaneSpan,FMath::Min(-Lo,Hi));}
-            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):TEXT("seat");
+            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanFootrest"))?TEXT("footrest"):TEXT("seat");
             Line+=FString::Printf(TEXT(" %s_%d_tri=%d crossings_%d=%d local_plane_span_%d=%.4f"),Name,K,R.OtherTriangles,K,R.Crossings,K,PlaneSpan);
             if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" hit_body_min_%d=%s hit_body_max_%d=%s hit_cabin_min_%d=%s hit_cabin_max_%d=%s"),K,*BodyHits.Min.ToString(),K,*BodyHits.Max.ToString(),K,*CabinHits.Min.ToString(),K,*CabinHits.Max.ToString());
             // Development-only actual hit evidence for hard shell/trim/glass.
