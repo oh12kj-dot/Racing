@@ -347,12 +347,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // The palm rolls about the measured contact pad; that surface stays supported.
         double Best=1.e9,BestPole=0.,BestPro=0.,BestPalm=0.;FVector BestWrist=HandAt(Hand);
         const FVector NeutralShoulder=Shoulder;
-        for(double Pro:{0.,5.,6.5,8.})for(double Pole:{-.45,-.20,.12})
+        for(double Pro:{0.,5.,8.})for(double Pole:{-.45,-.20,.12})
         {
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
-            const double ProtractionLimit=(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)&&Reach>.8)?2.5:2.;
-            if(Pro>5.&&(Reach<.8||FVector::Dist(S,NeutralShoulder)>ProtractionLimit))continue;
+            if(Pro>5.&&(Reach<.8||FVector::Dist(S,NeutralShoulder)>2.))continue;
             auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(-.42,Sign*Pole,-1.),33.9,27.2);};
             const FVector W0=HandAt(Hand);const auto A0=Solve(W0);
             const double Raw=Flex((W0-A0.Joint).GetSafeNormal(),U0);
