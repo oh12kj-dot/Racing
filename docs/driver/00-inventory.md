@@ -1,6 +1,6 @@
 # Driver redesign — Stage 0 geometry inventory (2026-12-29)
 
-Base `ead95abec3476ddd93dd226527c5a2ab55de1e7e`. Independent worktree `driver-redesign-20261229`; earlier prototype is neither read nor used. The shared UE Content manifest contains 1285 expected files with no missing/changed, plus 51 unrelated extras; this task does not use or modify them. Current game was running; no UE build, packaged baseline, game-timing, or product digest has been rerun. Existing package remains unchanged.
+Base `ead95abec3476ddd93dd226527c5a2ab55de1e7e`. Independent worktree `driver-redesign-20261229`; earlier prototype is neither read nor used. The shared UE Content manifest contains 1234 manifest-listed files (152,214,297 bytes) with no missing/changed, plus 51 unrelated extras (1285 total); this task does not use or modify them. Current game was running; no UE build, packaged baseline, game-timing, or product digest has been rerun. Existing package remains unchanged.
 
 ## Confirmed cause (geometry source, not runtime clearance)
 
