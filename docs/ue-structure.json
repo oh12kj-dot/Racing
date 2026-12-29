@@ -13,6 +13,8 @@
   "RaceSpectatorQa.cpp",
   "RaceQaViews.h",
   "RaceQaViews.cpp",
+  "RaceQaSurfaceId.h",
+  "RaceQaSurfaceId.cpp",
   "RaceSetupSelfTest.h",
   "RaceSetupSelfTest.cpp"
  ],
