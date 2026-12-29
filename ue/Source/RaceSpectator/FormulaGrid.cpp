@@ -85,10 +85,10 @@ namespace
         const FBox Near(Cockpit+FVector(-95,-48,5),Cockpit+FVector(145,48,100));
         const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(34.,0.,56.8));
         FBufferArchive Archive;uint32 Magic=0x54494652u,Version=1;
-        int32 Parts=Interior?5:2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
+        int32 Parts=Interior?6:2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
         for(int32 PartIndex=0;PartIndex<Parts;++PartIndex)
         {
-            const int32 Kind=PartIndex==0?1:PartIndex==1?7:PartIndex==2?4:PartIndex==3?5:2;
+            const int32 Kind=PartIndex==0?1:PartIndex==1?7:PartIndex==2?4:PartIndex==3?5:PartIndex==4?2:6;
             const auto& Mesh=PartIndex==0?Tub:PartIndex==1?Wheel:Interior[PartIndex-2];
             TArray<FVector> Points;
             for(int32 K=0;K+2<Mesh.I.Num();K+=3)
@@ -144,7 +144,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         FString FitReport;
         if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&FitReport.EndsWith(TEXT("formula-fit-export")))
         {
-            FMesh Interior[3];
+            FMesh Interior[4];
             const auto Structural=Team?FormulaTeam::Chassis(*Team,nullptr,J+1,Interior):Chassis(Livery,Trim,J+1,Interior);
             ExportFormulaFit(J,Seat(J),Structural,WheelMesh,Interior);
         }

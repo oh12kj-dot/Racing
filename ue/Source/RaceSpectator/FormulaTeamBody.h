@@ -548,14 +548,51 @@ namespace FormulaTeam
         },B.Finish[Dark]);
     }
 
-    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B,FMesh* Interior=nullptr)
+    // An artificial planar rear closure in the authored nose seals the
+    // cockpit opening. Optional measured interior aperture keeps all exterior
+    // longitudinal faces and the forward closure exactly as generated.
+    // Opening = (half width, lower Z, upper Z) in cockpit-relative cm.
+    inline void OpenRearNose(FMesh& M,const FKey& Rear,int32 First,const FVector& Opening,const FVector& D)
     {
+        constexpr int32 Sides=64;
+        const double Z0=Opening.Y+D.Z,Z1=Opening.Z+D.Z;
+        const FVector C(Rear.X,0.,.5*(Z0+Z1));
+        // The original closure is the only coplanar rear ring within this
+        // generated range. Keep the outer vertices and all non-cap triangles.
+        for(int32 K=M.I.Num()-3;K>=First;K-=3)
+        {
+            if(FMath::Abs(M.P[M.I[K]].X-Rear.X)<1.e-6&&
+               FMath::Abs(M.P[M.I[K+1]].X-Rear.X)<1.e-6&&
+               FMath::Abs(M.P[M.I[K+2]].X-Rear.X)<1.e-6)M.I.RemoveAt(K,3);
+        }
+        const int32 Start=M.P.Num();
+        for(int32 J=0;J<Sides;++J)
+        {
+            const FVector V=OnKey(Rear,2.*PI*J/Sides),Dir=V-C;
+            const double TY=FMath::Abs(Dir.Y)>1.e-9?Opening.X/FMath::Abs(Dir.Y):1.e9;
+            const double TZ=FMath::Abs(Dir.Z)>1.e-9?.5*(Z1-Z0)/FMath::Abs(Dir.Z):1.e9;
+            const double T=FMath::Min3(TY,TZ,1.-.8/Dir.Size());
+            M.Vertex(V,-X,FormulaArt::Carbon);
+            M.Vertex(C+Dir*T,-X,FormulaArt::Carbon);
+        }
+        for(int32 J=0;J<Sides;++J)
+        {
+            const int32 A=Start+2*J,B=Start+2*((J+1)%Sides);
+            M.Tri(A,B,A+1);M.Tri(A+1,B,B+1);
+        }
+    }
+
+    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B,FMesh* Interior=nullptr,const FVector* FootwellOpening=nullptr)
+    {
+        const int32 NoseStart=M.I.Num();
         Hull(M,B.NoseKeys,B.Finish[Main],3.2,64);
+        if(FootwellOpening)OpenRearNose(M,B.NoseKeys.Last(),NoseStart,*FootwellOpening,B.Cockpit);
         const FVector D=B.Cockpit;
         // The well: floor, seat, headrest and belts sit where the driver sits.
         FMesh& Cushion=Interior?Interior[0]:M;
         FMesh& Back=Interior?Interior[1]:M;
         FMesh& UpperPad=Interior?Interior[2]:M;
+        FMesh& Harness=Interior?Interior[3]:M;
         Cushion.Loft({{-26+D.X,18,16,36},{11+D.X,21,14,34},{54+D.X,20,14,38}},Inlet,.42);
         Back.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
         Back.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
@@ -567,7 +604,7 @@ namespace FormulaTeam
             Paint(M,First,{{120,60},{120,90},{45,90},{33,69},{27,65.4},{21,62.5},{19,60}},false,B.Finish[Main]);
             UpperPad.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
             Back.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
-            M.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
+            Harness.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
         }
     }
 
@@ -784,7 +821,7 @@ namespace FormulaTeam
     }
 
     // The whole body. Replace stands in for the main colour in the garage.
-    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID,FMesh* Interior=nullptr)
+    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID,FMesh* Interior=nullptr,const FVector* FootwellOpening=nullptr)
     {
         FTeamBody B=Table;
         if(Replace) { const uint8 Gloss=B.Finish[Main].A; B.Finish[Main]=*Replace; B.Finish[Main].A=Gloss; }
@@ -798,7 +835,7 @@ namespace FormulaTeam
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();
-        BuildNoseAndCockpit(M,B,Interior); Finish(Nose,First);
+        BuildNoseAndCockpit(M,B,Interior,FootwellOpening); Finish(Nose,First);
         BuildPods(M,B,Finish);
         First=M.I.Num(); BuildCover(M,B); Finish(Cover,First);
         First=M.I.Num(); BuildFin(M,B); Finish(Fin,First);
