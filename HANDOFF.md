@@ -1,3 +1,7 @@
+## 3 クラスまでの混合レース (2026-12-29)
+
+ブランチ `three-class-20261229`（`build/wt-three-class`）。Mixed の Classes に All three を追加。確認は合格、**push・master・配布版は未反映（KJ の指示待ち）**。このブランチの 229f45be は、配布版の不具合（F1＋Road の予選が失敗する）の修正も含む。詳細 [RESULTS](docs/three-class/RESULTS.md)。
+
 ## レースの前の予選 (2026-12-29)
 
 作業ブランチ `qualifying-20261229`（作業フォルダ `build/wt-qualifying`、push なし）。構成の画面の Qualifying を On にすると予選のタイムでグリッドを決める。**製品の既定は off**、ABI 11。予選 off の製品ダイジェスト 7 種と S1 は一致。スタートの接触は 3 種で GT3・F1 が超過したが 14 種では 1.5 倍以内。「遅いクラスが前」は総合順位を争うハンデ戦（KJ 2026-12-29）なので、クラス別順位が前提の混走基準は当てない。`sim-driver` は未変更。S2〜S4・画面・速さ・clippy は未確認。#99 と `sim-ffi`／`SimWorker` で衝突する見込み。配布版の直接起動で予選の結果表を確認（メニュー経由と実際の Enter キーは未確認）。詳細 [REPORT](docs/qualifying/2026-12-29/REPORT.md)。

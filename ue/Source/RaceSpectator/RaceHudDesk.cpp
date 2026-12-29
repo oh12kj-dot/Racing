@@ -928,8 +928,7 @@ void FRaceHudDesk::NextClass()
 	{
 		if (RaceLineup::Classes.Contains(Class)) { Present.Add(int32(Class)); }
 	}
-	const int32 Next = Present.IndexOfByKey(Only) + 1; // from all of them: the first
-	Only = Present.IsValidIndex(Next) ? Present[Next] : INDEX_NONE;
+	Only = RaceTower::NextClass(Present, Only);
 }
 
 void FRaceHudDesk::ToggleHelp()

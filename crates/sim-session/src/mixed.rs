@@ -218,11 +218,10 @@ pub(crate) fn resolve_mixed(
         if let (Some(w), Some(x)) = (race.wear.as_mut(), next.wear) {
             w.append(x);
         }
-        race.parts
-            .extend(next.parts.into_iter().map(|p| ClassPart {
-                cars: ranges[k].clone(),
-                ..p
-            }));
+        race.parts.extend(next.parts.into_iter().map(|p| ClassPart {
+            cars: ranges[k].clone(),
+            ..p
+        }));
     }
     Ok(race)
 }
@@ -1064,11 +1063,7 @@ mod tests {
             let race = resolve(&s, 3).unwrap();
             let formula = race.parts[0].cars.len();
             let mut bays: Vec<u32> = (race.parts.iter())
-                .flat_map(|p| {
-                    p.cars
-                        .clone()
-                        .map(move |i| formula_pair_box(formula, p, i))
-                })
+                .flat_map(|p| p.cars.clone().map(move |i| formula_pair_box(formula, p, i)))
                 .collect();
             bays.sort_unstable();
             assert!(bays.into_iter().eq(0..24));
@@ -1125,6 +1120,72 @@ mod tests {
         for (i, e) in session.world().vehicles().iter().enumerate() {
             assert!(e.vehicle.state().forward_speed() > 10.0, "car {i}");
         }
+    }
+
+    /// Cars along the road, pole first: an empty row, two slots, between the classes and only there.
+    #[test]
+    fn three_classes_leave_a_row_between_them() {
+        for n in [3, 7, 24] {
+            let race = resolve(&mixed(MixPair::FormulaGt3Road, 8, n), 3).unwrap();
+            let session = session(&race, 3);
+            let track = session.world().track();
+            let at: Vec<f64> = (session.world().vehicles().iter())
+                .map(|e| e.coord.s)
+                .collect();
+            let steps: Vec<f64> = (1..n as usize)
+                .map(|i| track.signed_delta_s(at[i], at[i - 1]))
+                .collect();
+            let ends: Vec<usize> = race.parts[..2].iter().map(|p| p.cars.end).collect();
+            for (i, step) in steps.iter().enumerate() {
+                let want = if ends.contains(&(i + 1)) { 3.0 } else { 1.0 };
+                assert!(
+                    // A slot is 8 m along the road.
+                    (step - 8.0 * want).abs() < 0.5,
+                    "{n} cars, {i}: {steps:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn small_fields_of_three_classes_have_their_own_bays() {
+        for n in [3, 7, 23] {
+            let race = resolve(&mixed(MixPair::FormulaGt3Road, 8, n), 3).unwrap();
+            let formula = race.parts[0].cars.len();
+            let mut bays: Vec<u32> = (race.parts.iter())
+                .flat_map(|p| p.cars.clone().map(move |i| formula_pair_box(formula, p, i)))
+                .collect();
+            bays.sort_unstable();
+            bays.dedup();
+            assert_eq!(bays.len(), n as usize);
+        }
+    }
+
+    /// The flag of a class is only ever for a faster one.
+    #[test]
+    fn three_classes_flag_only_for_faster_cars() {
+        use crate::race_setup::resolve_qualified;
+        let setup = RaceSetup {
+            qualifying: true,
+            ..mixed(MixPair::FormulaGt3Road, 8, 12)
+        };
+        // The slow classes in front, so that the fast ones come up behind them at once.
+        let grid: Vec<u32> = [8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3].into();
+        let race = resolve_qualified(&setup, 3, &grid).unwrap();
+        let mut session = session(&race, 3);
+        let class = |car: usize| race.parts.iter().position(|p| p.cars.contains(&car));
+        let mut seen = 0;
+        for _ in 0..(60 * 150) {
+            session.step(1);
+            for (car, flag) in session.class_flags().iter().enumerate() {
+                if let Some(f) = flag {
+                    let passer = f.passer as usize;
+                    assert!(class(passer) < class(car), "car {car} flagged for {passer}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 0, "no flag in the run");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 #include "RaceSetupSelfTest.h"
 #include "RaceSetup.h"
+#include "RaceHud.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -94,6 +95,26 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 		auto Old=Usual.ToJson(); Old->RemoveField(TEXT("qualifying")); Old->RemoveField(TEXT("mixed_grid"));
 		FRaceSetup Read;
 		Expect(FRaceSetup::FromJson(Old, Read) && Read.Qualifying==0 && Read.MixedGrid==0, TEXT("old setup qualifying off"));
+	}
+	// The names in the file are fixed: a saved race must stay the same race.
+	const TCHAR* const Names[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road"), TEXT("formula_gt3_road")};
+	for (uint32 Mix=0; Mix<4; ++Mix)
+	{
+		FRaceSetup Mixed, Read;
+		Mixed.Class=FRaceSetup::Mixed; Mixed.Mix=Mix;
+		const auto Json=Mixed.ToJson();
+		Expect(Json->GetStringField(TEXT("mix"))==Names[Mix] && FRaceSetup::FromJson(Json, Read) && Read.Mix==Mix, TEXT("mix names"));
+		Json->RemoveField(TEXT("mix"));
+		FRaceSetup Bare;
+		Expect(FRaceSetup::FromJson(Json, Bare) && Bare.Mix==FRaceSetup::GT3Road, TEXT("no mix is GT3 and road"));
+	}
+	{
+		// G: all, F1, GT3, road, all.
+		const TArray<int32> Present={1, 0, 2};
+		int32 Only=INDEX_NONE;
+		TArray<int32> Seen;
+		for (int32 I=0; I<4; ++I) { Only=RaceTower::NextClass(Present, Only); Seen.Add(Only); }
+		Expect(Seen==TArray<int32>{1, 0, 2, INDEX_NONE}, TEXT("class filter goes round"));
 	}
 	auto Invalid=Usual.ToJson(); Invalid->SetStringField(TEXT("penalties"),TEXT("false"));
 	FRaceSetup Unusable;

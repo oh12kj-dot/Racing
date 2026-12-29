@@ -38,6 +38,16 @@ struct FTowerRow
 /** One line of the series standings. */
 struct FSeriesRow { FString Pos, Name, Points, Won; };
 
+namespace RaceTower
+{
+	/** The class filter after `Now`: all of them (INDEX_NONE), then each of `Present`, then all again. */
+	inline int32 NextClass(TConstArrayView<int32> Present, int32 Now)
+	{
+		const int32 Next = Present.IndexOfByKey(Now) + 1;
+		return Present.IsValidIndex(Next) ? Present[Next] : INDEX_NONE;
+	}
+}
+
 /** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
 struct FHudModel
 {

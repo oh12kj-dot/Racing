@@ -59,7 +59,9 @@ fn main() {
         class: match get("class").as_deref() {
             Some("formula") => RaceClass::Formula,
             Some("road") => RaceClass::Road,
-            Some("gt3+road" | "formula+gt3" | "formula+road" | "formula+gt3+road") => RaceClass::Mixed,
+            Some("gt3+road" | "formula+gt3" | "formula+road" | "formula+gt3+road") => {
+                RaceClass::Mixed
+            }
             _ => RaceClass::Gt3,
         },
         laps: num("laps").unwrap_or(5.0) as u32,
