@@ -10,6 +10,9 @@
 #include "SkeletalRenderPublic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "Serialization/BufferArchive.h"
+#include "SimAppOptions.h"
 #endif
 
 namespace
@@ -648,6 +651,51 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         TArray<HumanRuntimeQA::FTri> Body,Other;TArray<int32> BodySource;const FTransform Ref=Cabin[0]->GetComponentTransform();const FTransform T=C->GetComponentTransform();
         for(int32 K=0;K+2<I.Num();K+=3)if(I[K]<uint32(V.Num())&&I[K+1]<uint32(V.Num())&&I[K+2]<uint32(V.Num()))
             {BodySource.Add(K);Body.Emplace(Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K+1]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K+2]].Position))));}
+        // Explicit, project-local QA snapshot of the *current* rendered skin,
+        // in the same car-local frame as RFIT. No solver or guessed gaze.
+        // No per-frame allocation on normal gameplay, no Shipping code.
+        if(Path.Contains(TEXT(".skin-export-")))
+        {
+            FString Directory;
+            if(!FSimAppOptions::Get().Out.Read(Directory)||Directory.IsEmpty()||Body.IsEmpty())return;
+            Directory=FPaths::ConvertRelativePathToFull(Directory);FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
+            FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+            FString Out=FPaths::ConvertRelativePathToFull(Path+TEXT(".bin"));FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);
+            if(!Out.StartsWith(Directory+TEXT("/"),ESearchCase::IgnoreCase)||!Directory.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||FPaths::FileExists(Out))return;
+            const auto& LOD=Data->LODRenderData[0];const auto* Skin=LOD.GetSkinWeightVertexBuffer();if(!Skin)return;
+            TArray<uint8> VertexGroup;VertexGroup.Init(4,V.Num());
+            for(const auto& Section:LOD.RenderSections)
+            for(uint32 Vertex=Section.BaseVertexIndex;Vertex<Section.BaseVertexIndex+Section.NumVertices&&Vertex<uint32(V.Num());++Vertex)
+            {
+                uint32 Best=0;int32 Bone=INDEX_NONE;
+                for(uint32 Inf=0;Inf<Skin->GetMaxBoneInfluences();++Inf)
+                {
+                    const uint32 W=Skin->GetBoneWeight(Vertex,Inf),Local=Skin->GetBoneIndex(Vertex,Inf);
+                    if(W>Best&&Section.BoneMap.IsValidIndex(int32(Local))){Best=W;Bone=Section.BoneMap[Local];}
+                }
+                if(Bone<0)continue;
+                const FString Name=Asset->GetRefSkeleton().GetBoneName(Bone).ToString().ToLower();
+                VertexGroup[Vertex]=(Name.Contains(TEXT("spine"))||Name==TEXT("pelvis")||Name==TEXT("chest"))?0:
+                    (Name==TEXT("head")||Name==TEXT("neck"))?1:
+                    (Name.Contains(TEXT("thigh"))||Name.Contains(TEXT("shin"))||Name.Contains(TEXT("foot")))?2:3;
+            }
+            TArray<int32> Group[5];
+            for(int32 J=0;J<Body.Num();++J)
+            {
+                const int32 K=BodySource[J];const uint8 A=VertexGroup[I[K]],B=VertexGroup[I[K+1]],D0=VertexGroup[I[K+2]];
+                Group[A==B||A==D0?A:B==D0?B:4].Add(J);
+            }
+            // RFIT v1: part20 is ALL exact skin. Parts21..25 partition by
+            // majority dominant region (torso/head/legs/arms/mixed), solely
+            // for upholstery support analysis; never omit any collision skin.
+            FBufferArchive Ar;uint32 Magic=0x54494652u,Version=1;int32 NumParts=6,Family0=Family;Ar<<Magic;Ar<<Version;Ar<<Family0;Ar<<NumParts;
+            auto SaveTriangle=[&](const HumanRuntimeQA::FTri& Tri){for(const FVector& P:Tri.V){float X=float(P.X),Y=float(P.Y),Z=float(P.Z);Ar<<X;Ar<<Y;Ar<<Z;}};
+            int32 Kind=20,Count=Body.Num();Ar<<Kind;Ar<<Count;for(const auto& Tri:Body)SaveTriangle(Tri);
+            for(int32 G=0;G<5;++G){Kind=21+G;Count=Group[G].Num();Ar<<Kind;Ar<<Count;for(int32 J:Group[G])SaveTriangle(Body[J]);}
+            const bool Ok=FFileHelper::SaveArrayToFile(Ar,*Out);
+            Line+=FString::Printf(TEXT(" skin_export=%d body_tri=%d torso_tri=%d head_tri=%d legs_tri=%d arms_tri=%d mixed_tri=%d bytes=%lld\n"),Ok?1:0,Body.Num(),Group[0].Num(),Group[1].Num(),Group[2].Num(),Group[3].Num(),Group[4].Num(),int64(Ar.Num()));
+            FFileHelper::SaveStringToFile(Line,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);return;
+        }
         // Actual foot skin triangles (majority skin influence on foot bone).
         TArray<HumanRuntimeQA::FTri> Boots[2];TArray<int8> BootSide,HandSide;BootSide.Init(-1,V.Num());HandSide.Init(-1,V.Num());
         const auto& LOD0=Data->LODRenderData[0];const auto* Weights0=LOD0.GetSkinWeightVertexBuffer();
