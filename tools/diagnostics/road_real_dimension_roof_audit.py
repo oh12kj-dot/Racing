@@ -28,5 +28,3 @@ def main():
   best=sorted(valid,key=lambda x:x['min_outer_gap'],reverse=True)[:3];allbest=sorted([x for x in r if x['min_outer_gap'] is not None],key=lambda x:(x['missing'],-x['min_outer_gap']))[:3];outer=merged(parts,(1,3));rec=dict(family=NAMES[i],official_height=refs[i],near_export_z_cap=f['roof']+10 if 'roof' in f else None,rfitted_peak=float(outer[:,:,2].max()),roof_gap_best=best,allbest=allbest,all=r);results.append(rec);print(NAMES[i], 'RFIT peak',rec['rfitted_peak'],'best',best[:1],'allbest',allbest[:1],flush=True)
  with (p/'road-real-dimension-roof-audit-all-hard.json').open('x') as o:json.dump(results,o,indent=2)
 if __name__=='__main__':main()
-
-

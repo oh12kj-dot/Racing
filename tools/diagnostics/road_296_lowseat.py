@@ -92,5 +92,3 @@ def main():
         lines.append('};')
     a.inl.write_text('\n'.join(lines)+'\n',encoding='utf8')
 if __name__=='__main__':main()
-
-
