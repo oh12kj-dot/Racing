@@ -1,6 +1,6 @@
 ## レースの前の予選 (2026-12-29)
 
-作業ブランチ `qualifying-20261229`（作業フォルダ `build/wt-qualifying`、push なし）。構成の画面の Qualifying を On にすると予選のタイムでグリッドを決める。**製品の既定は off**、ABI 11。予選 off の製品ダイジェスト 7 種と S1 は一致。**不合格 2 件**: スタート 60 秒の接触（GT3・F1 が 1.5 倍超）と「遅いクラスが前」の混走の基準。`sim-driver` は未変更。S2〜S4・画面・速さ・clippy は未確認。#99 と `sim-ffi`／`SimWorker` で衝突する見込み。次は KJ の判断。詳細 [REPORT](docs/qualifying/2026-12-29/REPORT.md)。
+作業ブランチ `qualifying-20261229`（作業フォルダ `build/wt-qualifying`、push なし）。構成の画面の Qualifying を On にすると予選のタイムでグリッドを決める。**製品の既定は off**、ABI 11。予選 off の製品ダイジェスト 7 種と S1 は一致。スタートの接触は 3 種で GT3・F1 が超過したが 14 種では 1.5 倍以内。**不合格**: 「遅いクラスが前」の混走の基準。`sim-driver` は未変更。S2〜S4・画面・速さ・clippy は未確認。#99 と `sim-ffi`／`SimWorker` で衝突する見込み。次は KJ の判断。詳細 [REPORT](docs/qualifying/2026-12-29/REPORT.md)。
 
 ## タイヤ・燃料の作戦 (2026-12-29)
 
