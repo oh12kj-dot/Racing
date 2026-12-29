@@ -10,6 +10,7 @@
 #include "DriverPlayback.h"
 #include "FormulaRoster.h"
 #include "FormulaAx26Body.h"
+#include "FormulaPaddleDiagnosticArt.h"
 #include "FormulaTeamBody.h"
 #include "FormulaMarks.h"
 #include "FormulaMCL40.h"
@@ -233,8 +234,10 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #if !UE_BUILD_SHIPPING
     FString DriverFigure,PoseReport;
     const bool bHumanDiagnostic=FSimAppOptions::Get().DriverFigure.Read(DriverFigure)&&DriverFigure.Equals(TEXT("v2"),ESearchCase::IgnoreCase)&&
-        FSimAppOptions::Get().GT3CockpitReport.Read(PoseReport)&&(PoseReport.EndsWith(TEXT("formula-driver-pose-qa"))||PoseReport.EndsWith(TEXT("formula-driver-turn-qa")));
-    const bool bTurnDiagnostic=bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-turn-qa"));
+        FSimAppOptions::Get().GT3CockpitReport.Read(PoseReport)&&(PoseReport.EndsWith(TEXT("formula-driver-pose-qa"))||PoseReport.EndsWith(TEXT("formula-driver-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-paddle-qa")));
+    const bool bPaddleDiagnostic=bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-paddle-qa"));
+    const bool bSixDiagnostic=bHumanDiagnostic&&(bPaddleDiagnostic||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa")));
+    const bool bTurnDiagnostic=bSixDiagnostic||(bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-turn-qa")));
     auto* HumanAsset=bHumanDiagnostic?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
 #endif
     for (int32 J=0;J<RaceLineup::Num();++J)
@@ -277,10 +280,10 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #if !UE_BUILD_SHIPPING
         if(bHumanDiagnostic&&!Team&&(J==22||J==23))
         {
-            const bool bBound=Car.Human.Bind(Car.Tub.Get(),HumanAsset,bTurnDiagnostic);
+            const bool bBound=Car.Human.Bind(Car.Tub.Get(),HumanAsset,bTurnDiagnostic,bSixDiagnostic);
             if(bBound)
             {
-                FormulaAdultTurn::FContext Turn;Turn.bVisualTurnPreview=bTurnDiagnostic;
+                FormulaAdultTurn::FContext Turn;Turn.bVisualTurnPreview=bTurnDiagnostic;Turn.bVisualSixPointPreview=bSixDiagnostic;
                 Car.CandidateTub=Chassis(Livery,Trim,J+1,nullptr,true,bTurnDiagnostic?&Turn:nullptr).Install(Owner,Material);
                 Car.CandidateTub->SetVisibility(false,false);
                 if(bTurnDiagnostic)
@@ -289,8 +292,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     Car.TurnShoulder=Belts.Install(Owner,Material);
                     Car.TurnShoulder->SetVisibility(false,false);
                     const auto* Sect=Car.CandidateTub->GetProcMeshSection(0);
-                    UE_LOG(LogTemp,Display,TEXT("FormulaHumanTurnDiagnostic bind slot=%d candidate_tri=%d shoulder_tri=%d visual_four_point_only=1"),J,
-                        Sect?Sect->ProcIndexBuffer.Num()/3:0,Belts.I.Num()/3);
+                    UE_LOG(LogTemp,Display,TEXT("FormulaHumanTurnDiagnostic bind slot=%d candidate_tri=%d shoulder_tri=%d visual_restraint_points=%d"),J,
+                        Sect?Sect->ProcIndexBuffer.Num()/3:0,Belts.I.Num()/3,bSixDiagnostic?6:4);
                 }
             }
             UE_LOG(LogTemp,Display,TEXT("FormulaHumanDiagnostic bind slot=%d asset=%d bound=%d"),J,HumanAsset?1:0,bBound?1:0);
@@ -298,6 +301,25 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #endif
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
         Car.Controls=WheelMesh.Install(Owner,Material);
+#if !UE_BUILD_SHIPPING
+        if(bPaddleDiagnostic&&Car.Human.IsBound())
+        {
+            // Ordinary wheel stays fully intact and visible on falling back.
+            auto* NewWheel=Controls(Trim,true).Install(Owner,Material);Car.PaddleControls=NewWheel;
+            for(int32 PSide=0;PSide<2;++PSide)
+            {
+                const auto Install=[&](int32 Kind,const FVector& Position)
+                {
+                    auto* Part=FormulaPaddleDiagnosticArt::Part(PSide,Kind).Install(Owner,Material);
+                    Part->AttachToComponent(NewWheel,FAttachmentTransformRules::SnapToTargetNotIncludingScale);Part->SetRelativeLocation(Position);return Part;
+                };
+                Car.PaddleBracket[PSide]=Install(0,FVector::ZeroVector);
+                Car.PaddlePlate[PSide]=Install(1,FormulaPaddleDiagnosticArt::Pivot(PSide));
+                Car.PaddleLink[PSide]=Install(2,FormulaPaddleDiagnosticArt::Pivot(PSide));
+            }
+            NewWheel->SetVisibility(false,true);
+        }
+#endif
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
@@ -328,7 +350,7 @@ void FFormulaGrid::SetGaragePaint(int32 Index, const FLinearColor* Color)
 #if !UE_BUILD_SHIPPING
     if(auto* Candidate=Cars[Index].CandidateTub.Get())
     {
-        FormulaAdultTurn::FContext Turn;Turn.bVisualTurnPreview=Cars[Index].Human.IsTurn();
+        FormulaAdultTurn::FContext Turn;Turn.bVisualTurnPreview=Cars[Index].Human.IsTurn();Turn.bVisualSixPointPreview=Cars[Index].Human.IsSix();
         const auto Adult=FormulaArt::Chassis(Paint,TrimOf(Index),Index+1,nullptr,true,Turn.bVisualTurnPreview?&Turn:nullptr);
         Candidate->UpdateMeshSection_LinearColor(0,Adult.P,Adult.N,Adult.UV,Adult.C,{},false);
     }
@@ -405,7 +427,24 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const bool bRecorded=A.bSteeringValid&&B.bSteeringValid&&FMath::IsFinite(Input)&&FMath::Abs(Input)<=1.;
         // Formula uses default steering max .50 rad and existing wheel scale 415.
         const double Degrees=FMath::Clamp(Input*.50*415.,-66.,66.);
-        bool bHuman=bRecorded&&Shift.Pull<.001&&Shift.Curl<.001&&Car.Human.Apply(Degrees);
+        // The neutral paddle preview needs the exact observed gear event age,
+        // not anticipation, extrapolated clutch signals or wall-clock timing.
+        const bool bPaddlePreview=Car.PaddleControls.IsValid();
+        int32 PreviewSide=-1,PreviewSample=-1;double PreviewAge=0.,PreviewPull=0.;bool bPreviewEventOk=true;
+        if(bPaddlePreview&&Shift.Side>=0)
+        {
+            bPreviewEventOk=false;
+            for(int64 EventFrame=Frame;EventFrame>0&&Frame-EventFrame<10;--EventFrame)
+            {
+                const auto& Event=Recording.Get(EventFrame);const int32 From=Recording.Get(EventFrame-1).Gear[Index],To=Event.Gear[Index];
+                if(From==To)continue;
+                if(Event.SimTick>=Event.GreenTick&&From>=1&&From<=9&&To>=1&&To<=9&&(To>From?1:0)==Shift.Side)
+                {PreviewSide=Shift.Side;PreviewAge=(Frame-EventFrame)+Alpha;bPreviewEventOk=true;}
+                break;
+            }
+        }
+        bool bHuman=bPaddlePreview?(bRecorded&&bPreviewEventOk&&FMath::Abs(Degrees)<=.2&&Car.Human.Apply(Degrees,PreviewSide,PreviewAge,&PreviewPull,&PreviewSample)):
+            (bRecorded&&Shift.Pull<.001&&Shift.Curl<.001&&Car.Human.Apply(Degrees));
         auto* Shoulder=Car.TurnShoulder.Get();
         if(Car.Human.IsTurn())
         {
@@ -419,6 +458,11 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             if(Shoulder)Shoulder->SetVisibility(bHuman,false);
         }
         Root->SetVisibility(!bHuman,false);Adult->SetVisibility(bHuman,false);Car.Human.SetVisible(bHuman);
+        if(bPaddlePreview)
+        {
+            Car.PaddleControls->SetVisibility(bHuman,true);
+            if(auto* LegacyWheel=Car.Controls.Get())LegacyWheel->SetVisibility(!bHuman,false);
+        }
         if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(!bHuman,false);
         for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})
             if(Part)Part->SetVisibility(!bHuman,false);
@@ -427,7 +471,21 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Degrees));
             Grip=FTransform(Q,Place+FVector(44.,0.,56.8));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(Grip);
-            if(Index==22)Car.Human.ReportOnce(Index,Frame,Degrees,Input,FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha),FMath::Lerp(A.Pedals[Index].throttle,B.Pedals[Index].throttle,Alpha),Adult,Car.Controls.Get(),Shoulder);
+            auto* ActualWheel=Car.Controls.Get();
+            if(bPaddlePreview)
+            {
+                ActualWheel=Car.PaddleControls.Get();ActualWheel->SetRelativeTransform(Grip);
+                UProceduralMeshComponent* Plate[2]{},*Link[2]{},*Bracket[2]{};
+                for(int32 PSide=0;PSide<2;++PSide)
+                {
+                    Plate[PSide]=Car.PaddlePlate[PSide].Get();Link[PSide]=Car.PaddleLink[PSide].Get();Bracket[PSide]=Car.PaddleBracket[PSide].Get();
+                    const double Stroke=PSide==PreviewSide?(PSide?2.:-2.)*PreviewPull:0.;
+                    const FQuat Rotate(FVector::UpVector,FMath::DegreesToRadians(Stroke));
+                    if(Plate[PSide])Plate[PSide]->SetRelativeRotation(Rotate);if(Link[PSide])Link[PSide]->SetRelativeRotation(Rotate);
+                }
+                if(Index==22&&PreviewSide>=0&&PreviewSample>=0)Car.Human.ReportPaddleOnce(Index,Frame,Degrees,PreviewSide,PreviewAge,PreviewPull,PreviewSample,Adult,ActualWheel,Shoulder,Plate,Link,Bracket);
+            }
+            if(Index==22)Car.Human.ReportOnce(Index,Frame,Degrees,Input,FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha),FMath::Lerp(A.Pedals[Index].throttle,B.Pedals[Index].throttle,Alpha),Adult,ActualWheel,Shoulder);
             return;
         }
     }

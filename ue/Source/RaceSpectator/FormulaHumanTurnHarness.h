@@ -4,10 +4,28 @@
 namespace FormulaHumanTurnHarness
 {
 #include "FormulaHumanTurnHarnessData.inl"
-    inline void Fixed(SpectatorBody::FMesh& M,FColor Webbing,FColor Metal)
+#include "FormulaHumanTurnAntiSubData.inl"
+        // Keep the measured web indexed, preserving the actual source finish.
+    inline void AntiSubWeb(SpectatorBody::FMesh& M,FColor Color)
+    {
+        TArray<FVector> P,N;P.Reserve(UE_ARRAY_COUNT(AntiSubWebP));N.Init(FVector::ZeroVector,UE_ARRAY_COUNT(AntiSubWebP));
+        for(const auto& Q:AntiSubWebP)P.Add(.001*FVector(Q[0],Q[1],Q[2]));
+        for(int32 I=0;I+2<UE_ARRAY_COUNT(AntiSubWebI);I+=3)
+        {
+            const int32 A=AntiSubWebI[I],B=AntiSubWebI[I+1],C=AntiSubWebI[I+2];
+            const FVector D=FVector::CrossProduct(P[B]-P[A],P[C]-P[A]);
+            N[A]+=D;N[B]+=D;N[C]+=D;
+        }
+        const int32 Base=M.P.Num();
+        for(int32 I=0;I<P.Num();++I)M.Vertex(P[I],N[I].GetSafeNormal(),Color);
+        for(int32 I=0;I+2<UE_ARRAY_COUNT(AntiSubWebI);I+=3)
+            M.Tri(Base+AntiSubWebI[I],Base+AntiSubWebI[I+1],Base+AntiSubWebI[I+2]);
+    }
+    inline void Fixed(SpectatorBody::FMesh& M,FColor Webbing,FColor Metal,bool bSix=false)
     {
         FormulaAdultGeometry::Support(M,TurnLapP,TurnLapI,Webbing);
         FormulaAdultGeometry::Support(M,TurnMetalP,TurnMetalI,Metal);
+        if(bSix){AntiSubWeb(M,Webbing);FormulaAdultGeometry::Support(M,AntiSubMetalP,AntiSubMetalI,Metal);}
     }
     inline SpectatorBody::FMesh Shoulder(double Degrees,FColor Color)
     {

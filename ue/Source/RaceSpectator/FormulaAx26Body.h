@@ -196,7 +196,7 @@ namespace FormulaArt
             Support(Cushion,AdultCushionP,AdultCushionI,Cloth);
             Support(Back,AdultBackP,AdultBackI,Cloth);
             #if !UE_BUILD_SHIPPING
-            if(Turn&&Turn->bVisualTurnPreview)FormulaHumanTurnHarness::Fixed(Harness,Flash,Alloy);
+            if(Turn&&Turn->bVisualTurnPreview)FormulaHumanTurnHarness::Fixed(Harness,Flash,Alloy,Turn->bVisualSixPointPreview);
             else
 #endif
             Support(Harness,AdultHarnessP,AdultHarnessI,Flash);
@@ -439,13 +439,13 @@ namespace FormulaArt
         return M;
     }
 
-    FMesh Controls(FColor Trim)
+    FMesh Controls(FColor Trim,bool bMeasuredPaddleRear=false)
     {
         FMesh M;
         // Moulded wheel body, aperture bezel, paddle pair and thumb controls.
         // X is the wheel-normal axis. Keep switch faces shy of the fingers.
         M.Loft({{-2.,10.73,-6.52,7.12},{-1.55,11.14,-6.86,7.55},
-            {1.32,11.35,-6.58,7.63},{2.92,10.14,-5.5,6.93}},Carbon,.39,32);
+            {1.32,11.35,-6.58,7.63},{2.92,bMeasuredPaddleRear?6.2:10.14,-5.5,6.93}},Carbon,.39,32);
         M.Loft({{-2.26,7.12,-3.55,5.66},{-1.7,7.32,-3.6,5.8}},Satin,.32,32);
         M.Loft({{-2.42,6.82,-3.2,5.34},{-2.1,6.98,-3.38,5.41}},Film,.29,32);
         M.Loft({{-2.37,6.91,5.62,6.86},{-1.4,7.12,5.51,7.14}},Inlet,.44);
