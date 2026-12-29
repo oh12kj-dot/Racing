@@ -90,10 +90,8 @@ impl TeamStrategyV2 {
             t.sector=Some(sector);t.lap=lap;
         }
     }
-    fn public(&self,i:usize,rank:&[VehicleId],cross:&[Vec<u64>],tick:u64,lane:u32)->PublicReading {
-        let cls=self.cars[i].rules.class;
-        let class_order:Vec<_>=rank.iter().filter(|id|self.cars[id.0].rules.class==cls).copied().collect();
-        let Some(pos)=class_order.iter().position(|id|id.0==i) else{return PublicReading::default()};
+    fn public(&self,i:usize,neighbours:Option<(Option<VehicleId>,Option<VehicleId>)>,cross:&[Vec<u64>],tick:u64,lane:u32)->PublicReading {
+        let Some((front_id,rear_id))=neighbours else{return PublicReading::default()};
         let gap=|other:Option<VehicleId>|->Option<f64>{let Some(j)=other else{return Some(f64::INFINITY)};
             let a=self.timing[i]; let b=self.timing[j.0];
             let mut pair=None;for x in [a.recent,a.prior].into_iter().flatten(){for y in [b.recent,b.prior].into_iter().flatten(){if x.0==y.0&&x.1==y.1&&pair.is_none_or(|(_,t0): (u64,u64)| x.2.min(y.2)>t0){pair=Some((x.2.abs_diff(y.2),x.2.min(y.2)));}}}
@@ -103,7 +101,7 @@ impl TeamStrategyV2 {
             let g=delta as f64/TICKS_PER_S;
             trusted_gap(g,age)
         };
-        let front=gap(pos.checked_sub(1).map(|j|class_order[j])); let rear=gap(class_order.get(pos+1).copied());
+        let front=gap(front_id); let rear=gap(rear_id);
         PublicReading{front_gap_s:front,rear_gap_s:rear,visible_pit_cars:lane,expected_merge_loss_s:rear.map_or(0.5,|g|(3.0-g).max(0.0)*0.20),next_merge_loss_s:0.84*(f64::from(lane)*0.32).min(2.0)}
     }
     // Driver's previous actual restriction and its own observed grip/brake are already
@@ -125,15 +123,17 @@ impl TeamStrategyV2 {
         });
         let new_call=self.cars.iter().enumerate().any(|(i,p)|ctl.is_called(i)&&p.pace!=PaceMode::Push&&!Self::traffic_safety_hold(world,i)&&world.track().surface_at(world.vehicles()[i].coord)!=sim_track::SurfaceKind::PitLane);
         if !gate && !safety_transition && !new_call && tick % 60 != 0 {return;}
-        let rank:Vec<_>=world.standings().into_iter().filter(|id|!inputs[id.0].retired).collect();
+        let neighbours=class_neighbours(world.standings().into_iter().filter(|id|!inputs[id.0].retired).map(|id|(id,self.cars[id.0].rules.class)));
         // Published physical occupation only, no rival plan or hidden fuel/tyre values.
         // A same-tick pit-lane occupancy feed: visible users only, without their exact pose.
-        let lane=world.vehicles().iter().filter(|e|world.track().surface_at(e.coord)==sim_track::SurfaceKind::PitLane).count() as u32;
+        let mut on_lane=[false;CARS];
+        let mut lane=0;
+        for (i,e) in world.vehicles().iter().enumerate(){on_lane[i]=world.track().surface_at(e.coord)==sim_track::SurfaceKind::PitLane;lane+=u32::from(on_lane[i]);}
         // Public flagged incident sectors from the existing race-control hazard observation.
         let mut yellow=vec![false;world.track().sector_boundaries().len()+1];
         for (j,&flag) in hazards.iter().enumerate().take(inputs.len()){if flag{if let Some(sector)=self.timing[j].sector{yellow[sector as usize]=true;}}}
         for i in 0..inputs.len(){
-            let c=inputs[i];let own=self.own(world,ctl,i,cross);let public=self.public(i,&rank,cross,tick,lane);
+            let c=inputs[i];let own=self.own(world,ctl,i,cross);let public=self.public(i,neighbours[i],cross,tick,lane);
             let p=&mut self.cars[i];
             let state=ctl.state(i);
             let mut rules=p.rules;
@@ -153,7 +153,7 @@ impl TeamStrategyV2 {
                 }
             }
             let called=ctl.is_called(i);
-            let lane_own=world.track().surface_at(world.vehicles()[i].coord)==sim_track::SurfaceKind::PitLane;
+            let lane_own=on_lane[i];
             let out=p.outlap.is_some_and(|lap| own.lap<=lap);
             let local_yellow=self.timing[i].sector.is_some_and(|k|yellow[k as usize]);
             let own_rejoin=world.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0);
@@ -226,6 +226,20 @@ impl TeamStrategyV2 {
     pub(crate) fn decisions(&self)->Vec<Option<(u32,String)>>{self.cars.iter().map(|p|p.decision.map(|d|(p.decision_lap,format!("{:?}",d.reason)))).collect()}
     pub(crate) fn scores(&self)->Vec<Option<(u32,String,f64,f64)>>{self.cars.iter().map(|p|p.decision.map(|d|(p.decision_lap,format!("{:?}",d.reason),d.now_cost,d.wait_cost))).collect()}
 }
+// One pass over the already-published rank order, no per-car allocation/filter.
+// Missing (retired) cars stay None; a class boundary is an absent neighbour.
+fn class_neighbours(rank:impl IntoIterator<Item=(VehicleId,RaceClass)>)->[Option<(Option<VehicleId>,Option<VehicleId>)>;CARS]{
+    let mut neighbours=[None;CARS];
+    let mut last:[Option<VehicleId>;4]=[None;4];
+    for (id,cls) in rank {
+        let k=match cls{RaceClass::Gt3=>0,RaceClass::Formula=>1,RaceClass::Road=>2,RaceClass::Mixed=>3};
+        let front=last[k];
+        neighbours[id.0]=Some((front,None));
+        if let Some(p)=front{neighbours[p.0].as_mut().expect("previous published rank").1=Some(id);}
+        last[k]=Some(id);
+    }
+    neighbours
+}
 // Coarse public timestamp gap, never the precise current actor separation.
 /// A hard in-path bound or stand-off queue already demanding deceleration/lateral force:
 /// neutralize tactical pace bias rather than ask for acceleration into the same hazard.
@@ -257,6 +271,19 @@ fn safe_split_fuel(fuel:f64,p:f64,tank:f64,to_next:f64,remaining:f64,full:f64)->
 #[cfg(test)]
 mod split_tests {
     use super::safe_split_fuel;
+    #[test] fn class_neighbours_matches_previous_filter_in_mixed_and_retired_field(){
+        use super::{class_neighbours,RaceClass,VehicleId,CARS};
+        let rank=[(VehicleId(4),RaceClass::Formula),(VehicleId(1),RaceClass::Gt3),(VehicleId(0),RaceClass::Formula),(VehicleId(6),RaceClass::Road),(VehicleId(3),RaceClass::Gt3),(VehicleId(2),RaceClass::Formula)];
+        let actual=class_neighbours(rank);
+        for i in 0..CARS {
+            let expected=rank.iter().find(|(id,_)|id.0==i).map(|(_,cls)|{
+                let old:Vec<_>=rank.iter().filter(|(_,c)|c==cls).map(|(id,_)|*id).collect();
+                let pos=old.iter().position(|id|id.0==i).unwrap();
+                (pos.checked_sub(1).map(|j|old[j]),old.get(pos+1).copied())
+            });
+            assert_eq!(actual[i],expected);
+        }
+    }
     #[test] fn stale_or_boundary_gap_is_unknown(){
         assert_eq!(super::trusted_gap(0.2,2.0),Some(0.2));
         assert_eq!(super::trusted_gap(5.0,2.0),Some(5.0));
