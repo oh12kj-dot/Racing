@@ -189,3 +189,10 @@ milestone、test成功、commit、Opus audit完了、HANDOFF更新、TODO完了�
 - 描画・読み込み・パッケージを変える作業は、master に入れる前に `tools/perf/check_budget.py` を通す（速さの測定は長いので、Section 9 のとおり先に KJ に聞く）。
 - 確認は `py -X utf8 tools/check/run_checks.py` から回す: 直している間と段の終わりは `--level quick --changed`、master の前は `--level merge --changed`。`merge` と `release` の全部は長い（約 1 時間以上）ので、Section 9 のとおり見込みの時間を書いて KJ の「はい」のあと。
 - 素材（`ue/Content`）を変えるときは、先に印を取り（`tools/worktree/content_lock.py take`）、終わったら目録を書き直す。
+
+## ビルドの再利用と書込み範囲（KJ 2026-12-29）
+
+- 差分ビルドを優先する。Rust の target と UE の Intermediate/UBA は作業フォルダごとに保持し、同じ作業中に clean・作り直しを繰り返さない。Rust は `--locked --offline` を使い、依存関係の追加は必要性を確認してから行う。
+- UE の共有 DDC は Racing 内 `build/shared/ue-ddc` を使う（AppData へ新規キャッシュを作らない）。新規作業フォルダの `.session-env.ps1` は Racing 専用のパス情報だけを設定し、標準ビルド入口は実行中のみ実際の環境変数を適用・復元する。他プロジェクトや Windows/UE のグローバル設定に効かせない。ログ・TEMP も Racing 内に置く。UE 標準の不可避な外部ログ等は、その実行に限り KJ の許可を得て `-AllowStandardUeExternalFiles`（`run_checks.py` のビルドは `--allow-standard-ue-external-files`）を指定し、記録・整理する。包括的な許可にしない。
+- 変更した場面の短い確認には既存の `run_checks.py` の差分・証拠を使う。Cook/Shipping は素材・設定の変更で必要なとき、または配布直前のみ。`build_dist.ps1` は既存の目録一致素材が標準で、素材再生成は `-RegenerateAssets` を明示する。配布時は `reflect_to_desktop.ps1` の release-trunk と検証済み同一入力の archive を再利用する。合格基準・実機確認を省かない。
+- 作業完了時に自分の不要な生成物だけ整理する。必要なキャッシュ、証拠、現行配布・復旧、他セッションの物を消さない。出力先・再利用条件・許可については [docs/worktrees.md](docs/worktrees.md) と [配布手順](tools/ue_build/README-distribution.md) を参照。
