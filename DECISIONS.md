@@ -937,3 +937,38 @@ tick 境界で保存し、同じ構築入力・コード・設定の下で新規
 ### Recommendation
 
 案1。復元 API、保存形式、互換性検査、段ごとの受け入れの正本は [Design Contract](docs/snapshot/2026-12-28/DESIGN-CONTRACT.md)。
+
+## ADR-0021: タイヤ・燃料作戦を任意スイッチと公開情報の契約で統合する
+
+- **Date**: 2026-12-29
+- **Status**: ACCEPTED（KJ承認の既定OFF、不確実な実戦条件は既知の限界として明記）
+
+### Current State
+旧全車共通コンパウンド・義務ピットと短レースの燃料スケール。OFFの既存挙動とABIを保つ。
+
+### Problem
+コンパウンドの選択・攻め/温存・実際の交換をチームの作戦として可視化できず、強制同周ピットの渋滞を真の作戦と混同しやすい。
+
+### Requirements
+公開タイミングと自車状態のみ、物理式変更なし、合法な窓と燃料・最大3回、15周以上義務時2種、additive ABI10、実際の事実に基づく表示・実況、既定OFFで7 digest一致。安全は既存走行課題と分離。KJ承認ON+3% step時・HUD+.1ms・メモリ+5%。
+
+### Alternatives
+A: 既存規則を維持しONだけ車ごとのrecipeとTeamStrategyV2を追加。B: 旧規則を全面置換。C: 画面だけ作戦を演出。
+
+### Pros
+Aは実際の物理と順位、明示スイッチ、検証可能なイベントを両立する。退避・snapshot・旧ABI互換性を確保。
+
+### Cons
+短距離の同種タイヤ選択は合理的、追加ピットが常に得にはならない。公開gapが不明な場合の実況は保守的。複数seed/全種の実戦効果には未検証範囲がある。
+
+### Migration Cost
+新5recipe、sim-session/core/race/vehicleの承認範囲、FFI追加、UE/音声8本。既存recipe/物理/モデルを再作成しない。
+
+### Migration Risk
+誤ったタイヤID・給油期限・seek時の未来情報・同周固定対照・不要なPush。実際の履歴境界とON/OFF証明、actor同値fixture、独立監査で抑制。既存の物理走行リスクは未解決。
+
+### Expected Benefit
+戦略の順位効果を実際に観測できる。最新代表GT3/F1各24完走、実HUD/音声・旧7 digest一致、計算性能はKJ承認予算内。
+
+### Recommendation
+Aを採用、既定OFF。感度/安全の全シード保証とは区別して公開、必要時は原因台帳の証拠を再利用する。[設計契約](docs/strategy/2026-12-29/10-design-contract.md)、[最終検証](docs/strategy/2026-12-29/50-final.md)。
