@@ -438,7 +438,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                     // or proxy radius. This is diagnostic coverage, not force/pressure.
                     int32 Count[6]{},Patch[6]{};double MinGap[6]={-1.,-1.,-1.,-1.,-1.,-1.};
                     const auto& LOD=Data->LODRenderData[0];const auto* Weights=LOD.GetSkinWeightVertexBuffer();
-                    const auto GroupForBone=[&](int32 Bone)
+                    const auto GroupForBone=[&](int32 Bone)->int32
                     {
                         if(Bone==Arm[Side][2])return 0;
                         for(int32 Digit=0;Digit<4;++Digit)for(int32 Joint=0;Joint<3;++Joint)
