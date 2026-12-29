@@ -572,7 +572,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                     {
                         const auto& SkinTri=Glove[Hit.X];const auto& ControlTri=Control[Hit.Y];
                         const FVector N=(ControlTri.V[1]-ControlTri.V[0]).Cross(ControlTri.V[2]-ControlTri.V[0]).GetSafeNormal();
-                        double Lo=1.e9,Hi=-1.e9;for(const auto& P:SkinTri.V){const double D=(P-ControlTri.V[0]).Dot(N);Lo=FMath::Min(Lo,D);Hi=FMath::Max(Hi,D);}
+                        double Lo=1.e9,Hi=-1.e9;for(const auto& P:SkinTri.V){const double SignedDistance=(P-ControlTri.V[0]).Dot(N);Lo=FMath::Min(Lo,SignedDistance);Hi=FMath::Max(Hi,SignedDistance);}
                         if(Lo<0.&&Hi>0.)GripSpan=FMath::Max(GripSpan,FMath::Min(-Lo,Hi));
                     }
                     const double Gap=HumanRuntimeQA::NearestGap(Glove,Control,0,Control.Num());
@@ -658,7 +658,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             {
                 const auto& A=Chair[Hit.X];const auto& B=Hard[Hit.Y];Aabb+=A.Box;
                 const FVector N=(B.V[1]-B.V[0]).Cross(B.V[2]-B.V[0]).GetSafeNormal();
-                double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double D=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,D);Hi=FMath::Max(Hi,D);}
+                double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double SignedDistance=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,SignedDistance);Hi=FMath::Max(Hi,SignedDistance);}
                 if(Lo<0.&&Hi>0.)Span=FMath::Max(Span,FMath::Min(-Lo,Hi));
             }
             Line+=FString::Printf(TEXT(" chair_hard_cover=%d,%d chair_hard_crossings=%d chair_hard_plane_span=%.3f"),Chair.Num(),Hard.Num(),R.Crossings,Span);
