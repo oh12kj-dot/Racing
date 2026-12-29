@@ -548,22 +548,25 @@ namespace FormulaTeam
         },B.Finish[Dark]);
     }
 
-    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B)
+    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B,FMesh* Interior=nullptr)
     {
         Hull(M,B.NoseKeys,B.Finish[Main],3.2,64);
         const FVector D=B.Cockpit;
         // The well: floor, seat, headrest and belts sit where the driver sits.
-        M.Loft({{-26+D.X,18,16,36},{11+D.X,21,14,34},{54+D.X,20,14,38}},Inlet,.42);
-        M.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
-        M.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
+        FMesh& Cushion=Interior?Interior[0]:M;
+        FMesh& Back=Interior?Interior[1]:M;
+        FMesh& UpperPad=Interior?Interior[2]:M;
+        Cushion.Loft({{-26+D.X,18,16,36},{11+D.X,21,14,34},{54+D.X,20,14,38}},Inlet,.42);
+        Back.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
+        Back.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
         M.Rod(FVector(50,0,49)+D,FVector(35,0,55)+D,2.5,Carbon);
         for(double S:{-1.,1.})
         {
             const int32 First=M.I.Num();
             Hull(M,B.RailKeys,B.Finish[Dark],4.,28,S);
             Paint(M,First,{{120,60},{120,90},{45,90},{33,69},{27,65.4},{21,62.5},{19,60}},false,B.Finish[Main]);
-            M.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
-            M.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
+            UpperPad.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
+            Back.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
             M.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
         }
     }
@@ -781,7 +784,7 @@ namespace FormulaTeam
     }
 
     // The whole body. Replace stands in for the main colour in the garage.
-    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID)
+    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID,FMesh* Interior=nullptr)
     {
         FTeamBody B=Table;
         if(Replace) { const uint8 Gloss=B.Finish[Main].A; B.Finish[Main]=*Replace; B.Finish[Main].A=Gloss; }
@@ -795,7 +798,7 @@ namespace FormulaTeam
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();
-        BuildNoseAndCockpit(M,B); Finish(Nose,First);
+        BuildNoseAndCockpit(M,B,Interior); Finish(Nose,First);
         BuildPods(M,B,Finish);
         First=M.I.Num(); BuildCover(M,B); Finish(Cover,First);
         First=M.I.Num(); BuildFin(M,B); Finish(Fin,First);

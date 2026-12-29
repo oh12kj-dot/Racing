@@ -175,20 +175,23 @@ namespace FormulaArt
     }
 
     // The cockpit is a void between left/right rails, not a dark ellipse on a roof.
-    void Cockpit(FMesh& M,FColor Paint,FColor Trim)
+    void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr)
     {
-        M.Loft({{-45,24,11,31},{11,26,10,30},{65,24,10,34}},Inlet,.42);
-        M.Oval({-11,0,42},{19,20,19},Carbon);
-        M.Oval({-13,0,49},{12,19,10},Carbon);
+        FMesh& Cushion=Interior?Interior[0]:M;
+        FMesh& Back=Interior?Interior[1]:M;
+        FMesh& UpperPad=Interior?Interior[2]:M;
+        Cushion.Loft({{-45,24,11,31},{11,26,10,30},{65,24,10,34}},Inlet,.42);
+        Back.Oval({-11,0,42},{19,20,19},Carbon);
+        Back.Oval({-13,0,49},{12,19,10},Carbon);
         M.Rod({50,0,49},{35,0,55},2.5,Carbon);
         for(double S:{-1.,1.})
         {
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
-            M.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
+            UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
                 {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
             // Shoulder pads meet the moving sleeves below the cockpit rim.
-            M.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
+            Back.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
             M.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
             M.Rod({-28,21*S,56},{-36,22*S,80},2.91,Carbon);
             // Mirror pod, separate glass and a fork from the tub and deck.
@@ -257,7 +260,7 @@ namespace FormulaArt
         }
     }
 
-    FMesh Chassis(FColor Paint,FColor Trim,int32 ID)
+    FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr)
     {
         FMesh M;
         // Ground effects floor, diffuser throat, stepped deck and dorsal engine cover.
@@ -347,7 +350,7 @@ namespace FormulaArt
             Suspension(M,S,true); Suspension(M,S,false);
         }
         Wing(M,true,Paint,Trim); Wing(M,false,Paint,Trim);
-        Cockpit(M,Paint,Trim);
+        Cockpit(M,Paint,Trim,Interior);
         return M;
     }
 

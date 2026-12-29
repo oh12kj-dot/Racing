@@ -65,7 +65,8 @@ namespace
     // triangles installed by Bind, in axle-centred cm. No production work.
     // Reuse the RFIT reader; the Formula slot is the family identifier.
     void ExportFormulaFit(int32 Slot,const FVector& Cockpit,
-                          const FormulaArt::FMesh& Tub,const FormulaArt::FMesh& Wheel)
+                          const FormulaArt::FMesh& Tub,const FormulaArt::FMesh& Wheel,
+                          const FormulaArt::FMesh* Interior)
     {
         FString Report,Directory;
         const auto& Opt=FSimAppOptions::Get();
@@ -84,10 +85,11 @@ namespace
         const FBox Near(Cockpit+FVector(-95,-48,5),Cockpit+FVector(145,48,100));
         const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(34.,0.,56.8));
         FBufferArchive Archive;uint32 Magic=0x54494652u,Version=1;
-        int32 Parts=2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
-        for(int32 Kind:{1,7})
+        int32 Parts=Interior?5:2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
+        for(int32 PartIndex=0;PartIndex<Parts;++PartIndex)
         {
-            const auto& Mesh=Kind==1?Tub:Wheel;
+            const int32 Kind=PartIndex==0?1:PartIndex==1?7:PartIndex==2?4:PartIndex==3?5:2;
+            const auto& Mesh=PartIndex==0?Tub:PartIndex==1?Wheel:Interior[PartIndex-2];
             TArray<FVector> Points;
             for(int32 K=0;K+2<Mesh.I.Num();K+=3)
             {
@@ -139,7 +141,13 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING
-        ExportFormulaFit(J,Seat(J),TubMesh,WheelMesh);
+        FString FitReport;
+        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&FitReport.EndsWith(TEXT("formula-fit-export")))
+        {
+            FMesh Interior[3];
+            const auto Structural=Team?FormulaTeam::Chassis(*Team,nullptr,J+1,Interior):Chassis(Livery,Trim,J+1,Interior);
+            ExportFormulaFit(J,Seat(J),Structural,WheelMesh,Interior);
+        }
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
