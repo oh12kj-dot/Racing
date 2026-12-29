@@ -46,6 +46,7 @@ def main():
  ids=set(hits)
  for i in hits:q=geo[i];ids.update(base.query(q.min(0)-1.5,q.max(0)+1.5))
  origkeys={tuple(sorted(tuple(r) for r in np.rint(t*1000).astype(int))) for t in actual[1]};active=np.zeros_like(raw,dtype=bool);out=[];removed=0;unowned=[];outer_req=[]
+ owners=[]
  for i,t in enumerate(geo):
   if i not in ids:out.append(t);continue
   key=tuple(sorted(tuple(r) for r in np.rint(t*1000).astype(int)));is_orig=key in origkeys
@@ -55,6 +56,7 @@ def main():
     if i in hits:unowned.append(i)
     out.append(t);continue
   if t[:,0].min()<-35 or t[:,0].max()>57 or t[:,2].min()<15 or np.min(abs(t[:,1]))<.5:out.append(t);continue
+  owners.append((i,int(i in hits)))
   # Only actual long colliding source faces get adaptive local subdivisions.
   subs=split(t,2.) if i in hits and max(np.linalg.norm(t[0]-t[1]),np.linalg.norm(t[1]-t[2]),np.linalg.norm(t[2]-t[0]))>4. else [t]
   for t in subs:
@@ -94,7 +96,10 @@ def main():
    if any(a+1.2>b and not(15<=X<=52 and 49<=Z<=58 and a+1.2-b<=3.8) for (X,Z),a,b in zip(corners,r,o)):continue
    for s in (-1,1):
     P=np.array([[X,s*a,Z]for (X,Z),a in zip(corners,r)]);liner.extend([(P[0],P[1],P[2]),(P[2],P[1],P[3])])
- result=np.concatenate([np.array(out),np.array(liner)]) if liner else np.array(out);g=TriangleHash(result);print('source faces',len(geo),'clipped',removed,'liner faces',len(liner),'final faces',len(result),'outer max',max([r[2]for r in outer_req],default=0.),'unowned',len(unowned),flush=True);checks={}
+ result=np.concatenate([np.array(out),np.array(liner)]) if liner else np.array(out)
+ # Save actual source IDs and scalar grid, not a replacement exterior.
+ np.savez(p/'formula-ax26-native-clip-parameters.npz',need=need,active=active,owners=np.asarray(owners),hits=np.asarray(sorted(hits)),liner=np.asarray(liner))
+ g=TriangleHash(result);print('source faces',len(geo),'clipped',removed,'liner faces',len(liner),'final faces',len(result),'outer max',max([r[2]for r in outer_req],default=0.),'unowned',len(unowned),flush=True);checks={}
  for st,(t,w) in poses.items():
   pa=g.intersection_pairs(t);wp=g.intersection_pairs(w);checks[st]=dict(body=len(pa),wheel=len(wp),groups=dict(collections.Counter(ns[pa[:,0],0])));print(st,checks[st],flush=True)
  np.savez(p/'formula-ax26-parametric-liner-refined-candidate.npz',hard=result);(p/'formula-ax26-parametric-liner-refined-proof.json').write_text(json.dumps(dict(checks=checks,original_faces=len(geo),clipped_faces=removed,liner_faces=len(liner),result_faces=len(result),outer_req=outer_req,unowned=unowned,limits='offline candidate; edge/physical thickness, belts and all other angles remain unverified'),indent=2))
