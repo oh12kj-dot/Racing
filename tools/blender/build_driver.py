@@ -274,16 +274,38 @@ def palm_layout(wheel,side):
     wrist=middle-u*.117
     return wrist,middle,u,across
 
-def finger_chain(wheel,side,i):
+def finger_chain(wheel,side,i,anatomical=False):
     wrist,middle,u,across=palm_layout(wheel,side)
     root=middle+across*((i-2)*.020)
     z,*angles=FINGER_CURVE[i];r=FINGER_RADII[i]
-    return [root]+[finger_point(wheel,side,z,a,r[j+1]) for j,a in enumerate(angles)]
+    fitted=[root]+[finger_point(wheel,side,z,a,r[j+1]) for j,a in enumerate(angles)]
+    if not anatomical:return fitted
+    # SAME measured three segment lengths and MCP row as V15. Neutral
+    # anatomical extension with slight resting curl/fan; each MCP/PIP/DIP
+    # now has a meaningful flexion plane independent of the GT3 wheel.
+    lengths=[(b-a).length for a,b in zip(fitted,fitted[1:])]
+    palmar=u.cross(across).normalized()*side
+    ext=norm(u+across*((i-2)*.035))
+    pts=[root]
+    for length,flex in zip(lengths,(4.,8.,12.)):
+        a=math.radians(flex);pts.append(pts[-1]+length*norm(ext*math.cos(a)+palmar*math.sin(a)))
+    return pts
 
-def thumb_chain(wheel,side):
+def thumb_chain(wheel,side,anatomical=False):
     wrist,middle,u,across=palm_layout(wheel,side)
     root=middle-u*.045+across*.025
-    return [root,wheel+V((-.042,side*.132,.016)),wheel+V((-.022,side*.112,.022)),finger_point(wheel,side,.025,3.85,.0062)]
+    fitted=[root,wheel+V((-.042,side*.132,.016)),wheel+V((-.022,side*.112,.022)),finger_point(wheel,side,.025,3.85,.0062)]
+    if not anatomical:return fitted
+    # Independent thumb CMC at radial base of palm, not attached near MCP
+    # row. Retain the measured three segment lengths; splayed neutral
+    # reference for true opposition and abduction around the CMC.
+    lengths=[(b-a).length for a,b in zip(fitted,fitted[1:])]
+    palmar=u.cross(across).normalized()*side
+    pts=[wrist+u*.030+across*.026]
+    for length,(a,b,c) in zip(lengths,((.60,.77,.16),(.73,.60,.31),(.80,.48,.36))):
+        pts.append(pts[-1]+length*norm(u*a+across*b+palmar*c))
+    return pts
+
 def grip_section(z,side):
     def row(z):
         end=(abs(z+.0025)/.0587)**4;r=.0135+.0031*(z/.059)**2-.0057*end
@@ -371,7 +393,7 @@ def neutral_proximal_web(obj,own,others):
         vertex.co=p
     return max_shift
 
-def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim,neutral=False):
+def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim,neutral=False,anatomical=False):
     suffix="R" if side>0 else "L";hand="hand_"+suffix
     wrist,middle,u,across=palm_layout(wheel,side)
     # ANSUR II 176–180cm male: hand width 8.9cm, circumference 21.4cm,
@@ -380,7 +402,7 @@ def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim,neutral=False):
     obj=neutral_palm(side,wrist,middle,u,across,glove_mat,suffix) if neutral else loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=across);uv(obj)
     shifts=[0. if neutral else fit_glove_surface(obj,wheel,side)];bind(obj,arm,bones,rigid=hand)
     for i in range(4):
-        key=f"finger_{i}_"; pts=finger_chain(wheel,side,i);rad=FINGER_RADII[i]
+        key=f"finger_{i}_"; pts=finger_chain(wheel,side,i,anatomical);rad=FINGER_RADII[i]
         z,*angles=FINGER_CURVE[i];centers=[];radii=[]
         # Neutral skin follows the fixed anatomical phalange axes, not a
         # wheel-dependent projected surface; existing seated skeleton remains.
@@ -397,10 +419,10 @@ def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim,neutral=False):
                     r=rad[j+1]+(rad[j+2]-rad[j+1])*f
                     centers.append(finger_point(wheel,side,z,a,r));radii.append(r)
         centers.append(pts[-1]);radii.append(rad[-1]);obj=tube(f"Glove_Finger_{i}_{suffix}",centers,radii,glove_mat,n=12)
-        if neutral:shifts.append(neutral_proximal_web(obj,pts,[finger_chain(wheel,side,j) for j in (i-1,i+1) if 0<=j<4]))
+        if neutral:shifts.append(neutral_proximal_web(obj,pts,[finger_chain(wheel,side,j,anatomical) for j in (i-1,i+1) if 0<=j<4]))
         else:shifts.append(fit_glove_surface(obj,wheel,side))
         bind(obj,arm,bones,allowed={f"{key}{j}_{suffix}" for j in range(1,4)})
-    pts=thumb_chain(wheel,side)
+    pts=thumb_chain(wheel,side,anatomical)
     obj=tube("Glove_Thumb_"+suffix,pts,[.0100,.0090,.0076,.0062],glove_mat,n=14);shifts.append(0. if neutral else fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
     return max(shifts)
 def boot(ankle,foot_axis,suffix,arm,bones,mat,sole):
@@ -418,7 +440,9 @@ def main():
     ap.add_argument("--preview",type=Path,default=None)
     ap.add_argument("--pose",type=Path,default=None)
     ap.add_argument("--neutral-glove",action="store_true",help="Anatomical skin independent of GT3 wheel; fixed adult skeleton")
+    ap.add_argument("--anatomical-hand",action="store_true",help="Neutral MCP/PIP/DIP and independent thumb CMC; retain adult lengths and all non-hand joints")
     args=ap.parse_args(sys.argv[sys.argv.index("--")+1:])
+    if args.anatomical_hand:args.neutral_glove=True
     started=time.monotonic()
     profile=json.loads(args.profile.read_text(encoding="utf-8-sig"));d=profile["rig_dimensions_m"]
     data=json.loads(args.fit.read_text());crest=next(x for x in data if x["source"]=="gt_grid_crest.glb")
@@ -458,9 +482,9 @@ def main():
         bones += [segmented_bone("clavicle_"+suf,shoulder,sh,"chest"),segmented_bone("upperarm_"+suf,sh,elbow,"clavicle_"+suf),segmented_bone("forearm_"+suf,elbow,wrist,"upperarm_"+suf),segmented_bone("hand_"+suf,wrist,grip,"forearm_"+suf),
                   segmented_bone("thigh_"+suf,hip,knee,"pelvis"),segmented_bone("shin_"+suf,knee,ankle,"thigh_"+suf),segmented_bone("foot_"+suf,ankle,toe,"shin_"+suf)]
         for i,z in enumerate([-.031,-.010,.011,.032]):
-            pts=finger_chain(wheel,side,i)
+            pts=finger_chain(wheel,side,i,args.anatomical_hand)
             for j in range(3):bones.append(segmented_bone(f"finger_{i}_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"finger_{i}_{j}_{suf}"))
-        pts=thumb_chain(wheel,side)
+        pts=thumb_chain(wheel,side,args.anatomical_hand)
         for j in range(3):bones.append(segmented_bone(f"thumb_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"thumb_{j}_{suf}"))
         fitted[suf]={"shoulder":list(sh),"elbow":list(elbow),"wrist":list(wrist),"grip":list(grip),"hip":list(hip),"knee":list(knee),"ankle":list(ankle),"bone_lengths_m":[(elbow-sh).length,(wrist-elbow).length,(knee-hip).length,(ankle-knee).length]}
     arm=create_armature(bones)
@@ -497,7 +521,7 @@ def main():
         sh=limbs[suf][1];a=shoulder+V((.04,side*.116,.012));b=mid+V((.121,side*.083,0));c=pelvis+V((.13,side*.043,.035))
         strap=loft("Shoulder_Webbing_"+suf,[(a,.027,.004,0),(lerp(a,b,.48),.027,.004,0),(b,.025,.004,0),(c,.024,.004,0)],trim,n=8)
         bind(strap,arm,bones,allowed={"pelvis","spine_lower","spine_upper","chest"})
-        fitted[suf]["maximum_glove_surface_fit_m"]=glove(side,limbs[suf][3],limbs[suf][4],wheel,arm,bones,glove_mat,trim,neutral=args.neutral_glove)
+        fitted[suf]["maximum_glove_surface_fit_m"]=glove(side,limbs[suf][3],limbs[suf][4],wheel,arm,bones,glove_mat,trim,neutral=args.neutral_glove,anatomical=args.anatomical_hand)
         boot(limbs[suf][7],limbs[suf][8]-limbs[suf][7],suf,arm,bones,boot_mat,sole)
     helmet(head,arm,bones,shell,visor,trim)
     # Count exact exported triangulation and skin validity.
@@ -524,7 +548,7 @@ def main():
     arm.select_set(True);model.select_set(True)
     bpy.context.view_layer.objects.active=arm
     bpy.ops.export_scene.gltf(filepath=str(args.out),export_format="GLB",use_selection=True,export_animations=False,export_yup=True)
-    summary={"ok":True,"neutral_glove":args.neutral_glove,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],"recline_deg":candidate.get("recline_deg",28.),
+    summary={"ok":True,"neutral_glove":args.neutral_glove,"anatomical_hand":args.anatomical_hand,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],"recline_deg":candidate.get("recline_deg",28.),
              "bones":[{"name":n,"head":list(a),"tail":list(b),"parent":p} for n,a,b,p in bones],"bone_count":len(bones),
              "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),"authored_parts":source_objects,
              "fitted":fitted,"body_mesh":suit.name,"body_faces":len(suit.data.polygons),
