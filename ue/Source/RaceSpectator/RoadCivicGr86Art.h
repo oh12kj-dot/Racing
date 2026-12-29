@@ -223,10 +223,23 @@ struct FCivicGr86Coach
             return FVector(22.9+5.17*Sq(E)+7.35*Sq(H-.56)+7.42*Sq(Sq(E)),
                 U*(D.Width-10.9),49.83+33.89*H-2.96*Sq(E));
         };
+        // GR86 v2's measured shin envelope occupies the original lower
+        // driver fascia (180 actual crossings) and upper-dash loft (287).
+        // Recess only this positive-Y knee bolster. Its zero-displacement
+        // edges retain the centre controls, passenger, instruments, cowl and
+        // outer shell. Keep the original vent aperture above Z72 untouched.
+        const auto KneeBolster=[&](FVector P) {
+            if(DriverSeat && !Civic)
+                P.X+=12.*Ease(FMath::Clamp((P.Y-10.)/7.,0.,1.))*
+                    Ease(FMath::Clamp((68.-P.Y)/11.,0.,1.))*
+                    Ease(FMath::Clamp((72.-P.Z)/4.,0.,1.))*
+                    Ease(FMath::Clamp((42.-P.X)/10.,0.,1.));
+            return P;
+        };
         if(Civic)
             M.Patch(27,63,[&](int J,int K){return Fascia(1.-K/31.,J/26.);},DashSkin);
         else
-            M.Patch(27,43,[&](int J,int K){return Fascia((21.-K)/31.,J/26.);},DashSkin);
+            M.Patch(27,43,[&](int J,int K){return KneeBolster(Fascia((21.-K)/31.,J/26.));},DashSkin);
         const auto Pad=[&](double T,double U) {
             return FMath::Lerp(Fascia(U,1.),Skin(D.Cowl,U*.889)-Z*.34,T)+
                 Z*(1.28*4.*T*(1.-T)-.982*Bell((T-.657)/.19)*Ease((FMath::Abs(U)-.52)/.37));
@@ -254,8 +267,36 @@ struct FCivicGr86Coach
             // shoe space (X38..60, Z18.7..39.2). Keep the upper dash and close
             // the toe board ahead of the original controls instead. This is a
             // visual interior-only v2 footwell; exterior and legacy unchanged.
-            M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,43.,58.4},
-                {60.,D.Width-13.4,45.,65.98}},DashLower,.48,31);
+            if(Civic)
+                M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,43.,58.4},
+                    {60.,D.Width-13.4,45.,65.98}},DashLower,.48,31);
+            else
+            {
+                constexpr int32 Sides=31;
+                const FSection Sections[]={{25.3,D.Width-11.2,47.1,53.2},
+                    {38.,D.Width-12.7,43.,58.4},{60.,D.Width-13.4,45.,65.98}};
+                const auto Ring=[&](int32 J,double A) {
+                    const auto& S=Sections[J];
+                    return FVector(S.XPos,S.Centre+S.HalfWidth*FMesh::Round(FMath::Cos(A),.48),
+                        .5*(S.Top+S.Base+(S.Top-S.Base)*FMesh::Round(FMath::Sin(A),.48)));
+                };
+                M.Skin(3,Sides,[&](int32 J,double A){return KneeBolster(Ring(J,A));},DashLower,false);
+                // Subdivide the broad front cap radially: the original
+                // centre fan bridged the recessed leg space even after its
+                // outside ring was displaced. The original section outline
+                // remains the rim; the local forward recess follows all
+                // 16 radial strips. Rear cap at X60 has zero displacement.
+                for(int32 End:{0,2})
+                {
+                    FVector C=FVector::ZeroVector;
+                    for(int32 K=0;K<Sides;++K)C+=Ring(End,2.*PI*K/Sides)/double(Sides);
+                    const int32 Steps=End==0?16:1;
+                    M.Patch(Steps+1,Sides,[&](int32 J,int32 K){
+                        const double A=(End==0?2.:-2.)*PI*K/Sides;
+                        return KneeBolster(FMath::Lerp(C,Ring(End,A),J/double(Steps)));
+                    },DashLower,true);
+                }
+            }
             // Passenger lower kick panel retains its visual closure. The right
             // driver-side lower area is open to the carpet/forward toe board.
             M.Loft({{38.,(D.Width-12.7)*.48,39.2,47.,-(D.Width-12.7)*.50},
@@ -383,8 +424,8 @@ struct FCivicGr86Coach
                     const double U=UCenter+T.X/Half;
                     const double H=(A.Z+T.Y-49.83+2.96*Sq(U))/33.89;
                     const double F=J/double(Shoulder);
-                    return Fascia(FMath::Lerp(B.X,U,F),FMath::Lerp(B.Y,H,F))
-                        + X*(Ease(F)*(Rim(K,5.8,0.).X-Fascia(U,H).X));
+                    return KneeBolster(Fascia(FMath::Lerp(B.X,U,F),FMath::Lerp(B.Y,H,F))
+                        + X*(Ease(F)*(Rim(K,5.8,0.).X-Fascia(U,H).X)));
                 },DashSkin,true);
                 const FColor Bead(62,65,69,172), Vane(49,51,55,190);
                 M.Patch(4,Segments,[&](int J,int K) {
