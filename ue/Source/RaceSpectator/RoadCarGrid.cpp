@@ -813,6 +813,41 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             const FVector Delta=SeatFit->Translation;
                             for(FVector& P:Candidate.P)P=Pivot+Q.RotateVector(P-Pivot)+Delta;
                             for(FVector& N:Candidate.N)N=Q.RotateVector(N);
+                            // Actual RFIT vertical rays at the two unique
+                            // colliding underside vertices (11 triangle
+                            // occurrences) give the exact existing floor/sill
+                            // surface +0.10cm. No upper support/backrest
+                            // change. Tight source-coordinate matching avoids
+                            // silently applying this calibration to changed art.
+                            if(J==0 && (Id==RoadFamily::Supra||Id==RoadFamily::Z))
+                            {
+                                const FVector Points0[]={
+                                    FVector(-51.,-36.98024,20.),
+                                    Id==RoadFamily::Supra?FVector(7.,-60.,10.8):FVector(-30.,-60.,12.00074)};
+                                const double Height0[]={20.03671,Id==RoadFamily::Supra?23.42081:23.86408};
+                                TArray<uint8> Moved;Moved.Init(0,Candidate.P.Num());int32 Matches[2]{};
+                                for(int32 Vertex0=0;Vertex0<Candidate.P.Num();++Vertex0)
+                                    for(int32 K0=0;K0<2;++K0)if(Candidate.P[Vertex0].Equals(Points0[K0],.015)){Moved[Vertex0]=uint8(K0+1);++Matches[K0];}
+                                if(Matches[0]>0&&Matches[1]>0)
+                                {
+                                    for(int32 Vertex0=0;Vertex0<Candidate.P.Num();++Vertex0)if(Moved[Vertex0])Candidate.P[Vertex0].Z=Height0[Moved[Vertex0]-1];
+                                    TArray<uint8> Affected=Moved;TArray<FVector> Sum;Sum.Init(FVector::ZeroVector,Candidate.P.Num());
+                                    for(int32 Face0=0;Face0+2<Candidate.I.Num();Face0+=3)
+                                    {
+                                        const int32 I0=Candidate.I[Face0],I1=Candidate.I[Face0+1],I2=Candidate.I[Face0+2];
+                                        if(Moved[I0]||Moved[I1]||Moved[I2])Affected[I0]=Affected[I1]=Affected[I2]=1;
+                                    }
+                                    for(int32 Face0=0;Face0+2<Candidate.I.Num();Face0+=3)
+                                    {
+                                        const int32 I0=Candidate.I[Face0],I1=Candidate.I[Face0+1],I2=Candidate.I[Face0+2];if(!Affected[I0]&&!Affected[I1]&&!Affected[I2])continue;
+                                        FVector Normal0=(Candidate.P[I1]-Candidate.P[I0]).Cross(Candidate.P[I2]-Candidate.P[I0]);
+                                        if(Normal0.Dot(Candidate.N[I0]+Candidate.N[I1]+Candidate.N[I2])<0.)Normal0=-Normal0;
+                                        Sum[I0]+=Normal0;Sum[I1]+=Normal0;Sum[I2]+=Normal0;
+                                    }
+                                    for(int32 Vertex0=0;Vertex0<Candidate.P.Num();++Vertex0)if(Affected[Vertex0]&&!Sum[Vertex0].IsNearlyZero())Candidate.N[Vertex0]=Sum[Vertex0].GetSafeNormal();
+                                }
+                                else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
+                            }
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
