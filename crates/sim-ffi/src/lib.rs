@@ -2041,8 +2041,8 @@ pub mod ffi {
         pub road_counts: [u8; 24],
         /// Weather and time of day, or null.
         pub conditions: *const SimRaceConditions,
-        /// The two classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
-        /// Road Sport. Not read for one class.
+        /// The classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
+        /// Road Sport, 3 all three. Not read for one class.
         pub mix: u32,
         /// 0.
         pub reserved: u32,
@@ -2185,7 +2185,8 @@ pub mod ffi {
                 0 => sim_session::mixed::MixPair::Gt3Road,
                 1 => sim_session::mixed::MixPair::FormulaGt3,
                 2 => sim_session::mixed::MixPair::FormulaRoad,
-                x => return Err(format!("unknown pair of classes {x}")),
+                3 => sim_session::mixed::MixPair::FormulaGt3Road,
+                x => return Err(format!("unknown mix of classes {x}")),
             },
         };
         Ok((v, out))
@@ -5528,11 +5529,18 @@ mod race_tests {
         assert_eq!(words(7), Ok("Out of range"));
         s = base;
         s.klass = 3;
-        for mix in 0..3 {
+        for mix in 0..4 {
             s.mix = mix;
             assert_eq!(check(&s, 0), (SIM_OK, 0));
         }
+        // All three: the cars come F1, GT3, Road Sport (class numbers 1, 0, 2).
         s.mix = 3;
+        let mut slots = [SimFieldSlot { klass: 0, model: 0 }; 24];
+        let mut written = 0;
+        let rc = unsafe { sim_race_setup_field(&s, slots.as_mut_ptr(), 24, &mut written) };
+        assert_eq!((rc, written), (SIM_OK, 24));
+        assert_eq!([0, 8, 16].map(|car| slots[car].klass), [1, 0, 2]);
+        s.mix = 4;
         assert_eq!(check(&s, 0).0, SIM_ERR_INVALID_ARGUMENT);
         s.mix = 0;
         s.series = 1;
