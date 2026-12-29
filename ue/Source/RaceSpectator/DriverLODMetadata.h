@@ -1,3 +1,4 @@
+#pragma once
 #if !UE_BUILD_SHIPPING
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/Skeleton.h"

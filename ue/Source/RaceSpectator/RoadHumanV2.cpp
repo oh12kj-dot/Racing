@@ -25,6 +25,8 @@ namespace
 #include "RoadCalibratedKnob.inl"
 #include "RoadSupraPedalCalibration.inl"
 #include "RoadM2PedalCalibration.inl"
+#include "RoadMustangPedalCalibration.inl"
+#include "RoadMustangClutchReady.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -189,6 +191,22 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
 }
 
 void FRoadHumanV2::SetVisible(bool Visible){if(auto* C=Figure.Get())C->SetVisibility(Visible,true);}
+#if !UE_BUILD_SHIPPING
+void FRoadHumanV2::UpdateLODCamera(const FVector& Eye,bool bCabin,bool bCloseUp)
+{
+    auto* C=Figure.Get();if(!C)return;
+    LODCameraDistance=FVector::Distance(Eye,C->Bounds.Origin);bLODCameraCabin=bCabin;
+    // Actual camera choice, not a synthetic pose; also cover nearby exterior shots.
+    const int32 Forced=(bCabin||LODCameraDistance<=300.||(bCloseUp&&LODCameraDistance<=800.))?1:0;
+    if(C->GetForcedLOD()!=Forced)C->SetForcedLOD(Forced);
+}
+void FRoadHumanV2::ReportLOD(int32 Slot,int64 Frame) const
+{
+    auto* C=Figure.Get();if(!C){UE_LOG(LogTemp,Error,TEXT("DriverLODCameraQA slot=%d frame=%lld unbound"),Slot+1,(long long)Frame);return;}
+    UE_LOG(LogTemp,Display,TEXT("DriverLODCameraQA slot=%d frame=%lld camera_cm=%.3f cabin=%d forced=%d predicted=%d recently_rendered=%d visible=%d"),
+        Slot+1,(long long)Frame,LODCameraDistance,bLODCameraCabin?1:0,C->GetForcedLOD(),C->GetPredictedLODLevel(),C->WasRecentlyRendered(.1f)?1:0,C->IsVisible()?1:0);
+}
+#endif
 
 bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,
     const RoadShiftV2::FPose& Shift,const FRotator& Gaze,const FVector& Load,
@@ -212,7 +230,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // The FL5 test geometry admits a forward lumbar lean during the long
     // manual reach without extra hard-cabin crossings or moving the chair.
     // Neutral posture is unchanged. Other manual car reach remains unvalidated.
-    const double ManualLean=&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?7.:3.;
+    const double ManualLean=&Fit==RoadFitV2::Find(RoadSportRoster::Mustang)?0.:&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?7.:3.;
     // Acceleration is measured in car-local forward +X. UE positive pitch
     // moves the torso rearward; braking must flex forward, acceleration is
     // restrained by the backrest (one fifth of free response).
@@ -372,6 +390,20 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const double SupraSignedTurnBlend=SupraSignedTurnWeight*SupraSignedTurnWeight*(3.-2.*SupraSignedTurnWeight);
             ProChoices[0]=Side?5.*SupraSignedTurnBlend:0.;
             PoleChoices[0]=Side?FMath::Lerp(-.45,.30,SupraSignedTurnBlend):FMath::Lerp(-.20,-.45,SupraSignedTurnBlend);
+            ProCount=PoleCount=1;
+        }
+        if(Family==RoadSportRoster::Mustang)
+        {
+            // Measured static signed endpoints and held lever; keep the grip
+            // fixed while the adult elbow and shoulders follow the source pose.
+            const double Roll=Wheel.GetRotation().Rotator().Roll;
+            const double U=FMath::Clamp(FMath::Abs(Roll)/30.5464620688,0.,1.);
+            const double Blend=U*U*(3.-2.*U);
+            const double PoleNeutral=Side?-.45:-.20;
+            const double PoleEnd=Roll<0.? (Side?.12:-.45):(Side?-.45:.12);
+            const double ToShift=FMath::Clamp(Shift.Reach,0.,1.);
+            ProChoices[0]=(Side?5.*(1.-Blend):0.)*(1.-ToShift);
+            PoleChoices[0]=FMath::Lerp(FMath::Lerp(PoleNeutral,PoleEnd,Blend),-.20,ToShift);
             ProCount=PoleCount=1;
         }
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
@@ -611,6 +643,34 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(FMath::Lerp(M2GasPitch,M2BrakePitch,PedalLateral)));
             }
         }
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))
+        {
+            // Real supported poised left boot; no clutch channel in the FFI.
+            // Right foot follows measured released-toe/heel-pivot samples.
+            const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+            const auto PressureAnkle=[](const FVector* P,double T){T=FMath::Clamp(T,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(T));return FMath::Lerp(P[I],P[I+1],T-I);};
+            if(!Side)
+            {
+                const double Cue=Shift.Clutch;
+                AnkleCar=Cue<=MustangClutchApproachFraction?FMath::Lerp(MustangClutchParkAnkle,MustangPedal0Ankle[0],Smooth(Cue/MustangClutchApproachFraction)):
+                    PressureAnkle(MustangPedal0Ankle,Smooth((Cue-MustangClutchApproachFraction)/(1.-MustangClutchApproachFraction)));
+                BootQ=FQuat::Identity;
+            }
+            else
+            {
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                const double Cursor=Transfer*20.;const int32 J=FMath::Min(19,FMath::FloorToInt(Cursor));const double T=Cursor-J;
+                const double Pressure=FMath::Lerp(Gas,Brake,Transfer);
+                const auto& N0=MustangTransferNeutral[J];const auto& N1=MustangTransferNeutral[J+1];
+                const auto& F0=MustangTransferFull[J];const auto& F1=MustangTransferFull[J+1];
+                AnkleCar=FMath::Lerp(FMath::Lerp(N0.Ankle,N1.Ankle,T),FMath::Lerp(F0.Ankle,F1.Ankle,T),Pressure);
+                const double Yaw=FMath::Lerp(FMath::Lerp(N0.YawDeg,N1.YawDeg,T),FMath::Lerp(F0.YawDeg,F1.YawDeg,T),Pressure);
+                const double Pitch=FMath::Lerp(FMath::Lerp(N0.PitchDeg,N1.PitchDeg,T),FMath::Lerp(F0.PitchDeg,F1.PitchDeg,T),Pressure);
+                BootQ=FQuat(FVector::UpVector,FMath::DegreesToRadians(Yaw))*FQuat(FVector::RightVector,-FMath::DegreesToRadians(Pitch));
+                if(Transfer<=0.)AnkleCar=PressureAnkle(MustangPedal2Ankle,Gas);
+                else if(Transfer>=1.)AnkleCar=PressureAnkle(MustangPedal1Ankle,Brake);
+            }
+        }
         else if(!Side && &Fit==RoadFitV2::Find(RoadSportRoster::Charger))
         {
             // Actual carpet and clutch face proof: approach before pedal moves,
@@ -658,6 +718,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FVector HipAt=At(Hip);
         FVector KneePole(0.,Sign*.12,1.);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))KneePole=Side?MustangKneePoleL:MustangKneePoleR;
         // FL5 v2 footwell: the authored pedal was restored after opening the
         // lower dash. Exact loaded wheel samples with the parked clutch boot
         // +8 cm forward establish a 16-degree knee-plane adjustment; it

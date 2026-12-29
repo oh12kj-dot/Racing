@@ -489,6 +489,9 @@ void FRaceField::ApplyLiveries()
 void FRaceField::UpdateEffects(const FPictureMoment& P)
 {
 	const FVector Eye = P.View->GetActorLocation();
+#if !UE_BUILD_SHIPPING
+    RoadGrid.UpdateDriverLODCamera(Eye,P.Cabin,P.bCloseUp);
+#endif
     if (Host.Run.Has(ERaceClass::GT3) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Host.Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
     RaceDust.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
     CourseSmoke.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);

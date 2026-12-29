@@ -20,6 +20,7 @@ const FColor Black(20,23,28,114), Hide(41,45,50,193), Fabric(52,55,60,240), Stee
 #include "RoadGtrMoldedSeat.inl"
 #include "RoadGtrMoldedSeatMounts.inl"
 #include "RoadMustangHighBack.inl"
+#include "RoadMustangLowMountedSeat.inl"
 #include "RoadSupraMoldedSeat.inl"
 #include "RoadSupraMoldedSeatMounts.inl"
 
@@ -63,6 +64,23 @@ void AppendMoldedSeatMount(FMesh& M,const FVector* Triangles,int32 Count,FColor 
         const FVector N=(B-A).Cross(C-A).GetSafeNormal();const int32 S=M.P.Num();
         M.Vertex(A,N,Colour);M.Vertex(B,N,Colour);M.Vertex(C,N,Colour);M.Tri(S,S+1,S+2);
     }
+}
+FMesh MeasuredMustangLowMountedSeat(bool bBack)
+{
+    FMesh M;
+    if(bBack)
+    {
+        AppendMoldedSeatGrid(M,MustangLowMoldedBackSurface,MustangLowMoldedBackRows,MustangLowMoldedBackCols,MustangLowMoldedBackDirection,MustangLowMoldedBackThickness,Fabric,Hide);
+        AppendMoldedSeatGrid(M,MustangLowMoldedHeadSurface,MustangLowMoldedHeadRows,MustangLowMoldedHeadCols,MustangLowMoldedHeadDirection,MustangLowMoldedHeadThickness,Hide,Hide);
+        AppendMoldedSeatMount(M,MustangLowMoldedUpperBridgeTriangles,MustangLowMoldedUpperBridgeTriangleCount,Hide);
+        AppendMoldedSeatMount(M,MustangLowMoldedHeadPostsTriangles,MustangLowMoldedHeadPostsTriangleCount,Steel);
+    }
+    else
+    {
+        AppendMoldedSeatGrid(M,MustangLowMoldedCushionSurface,MustangLowMoldedCushionRows,MustangLowMoldedCushionCols,MustangLowMoldedCushionDirection,MustangLowMoldedCushionThickness,Fabric,Hide);
+        AppendMoldedSeatMount(M,MustangLowMoldedBaseRailsTriangles,MustangLowMoldedBaseRailsTriangleCount,Steel);
+    }
+    return M;
 }
 FMesh MeasuredMoldedSeat(bool bBack,bool bCayman)
 {

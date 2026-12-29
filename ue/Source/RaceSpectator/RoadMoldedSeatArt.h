@@ -8,6 +8,7 @@ namespace RoadArt
     SpectatorBody::FMesh MeasuredCivicSeat(bool bBack);
     SpectatorBody::FMesh MeasuredGtrSeat(bool bBack);
     SpectatorBody::FMesh MeasuredMustangHighBack();
+    SpectatorBody::FMesh MeasuredMustangLowMountedSeat(bool bBack);
     SpectatorBody::FMesh MeasuredSupraSeat(bool bBack);
     bool AdjustChargerLumbarCandidate(SpectatorBody::FMesh& Candidate);
 }

@@ -70,7 +70,7 @@ namespace RoadFitV2
          EGearbox::ManualH6,{},false,{}},
         {{6,-37,74},16.45,{-42,-37,108},{-24,-37,111},{4,0,56},
          {-63,-60,20},{0,-14,41},{-36,-37,50.35},135.71,15,20,
-         EGearbox::ManualH6,{},false,{}},
+         EGearbox::ManualH6,{Pad(66.5,-49,31,.82,3.05,3.1),Pad(66.5,-36.5,31,.82,3.05,3.1),Pad(69,-25.5,27,.82,2.55,5.4)},false,{}},
 
         // 3 BMW M2, 4 Cayman: FNewCoach::Cabin, RoadNewCoupeCabin.h:66,
         // 99-121, 270-302. Three pads (clutch/brake/throttle), static art.
@@ -152,7 +152,7 @@ namespace RoadFitV2
     inline const FSeatCandidate SeatFits[]={
         {true,{-28,-37,42.35},{8,0,-8.},{-48,-37,38.3},10}, // Supra source measured toe-pocket and supported adult candidate
         {true,{-24,-37,50.512},{12,0,0},{-49.4565,-37,38.1621},20},
-        {true,{-32,-37,50.512},{4,0,0},{-49.4565,-37,38.1621},0},
+        {true,{-28,-37,42.35},{8,0,-8.162},{-49.4565,-37,38.1621},0}, // Mustang measured low seat, real mounted controls
         {true,{-36,-37,49.2853},{0,0,0},{-65.7166,-37,32.2161},0},
         {true,{-24,-37,49.2853},{12,0,0},{-65.7166,-37,32.2161},30},
         {true,{-14,-36.2,38.0354936},{16,0,-6},{-37.516846,-36.2,39.},5}, // R8 exact low-profile seat candidate
@@ -178,6 +178,7 @@ namespace RoadFitV2
     {
         using namespace RoadSportRoster;
         if(Family==Supra)return K==2?FVector(70.5,Centre.Y,20.5):FVector(70.5,Centre.Y,47.5);
+        if(Family==Mustang)return FVector(K==2?71.:70.5,Centre.Y,47.5);
         if(Family<3)return FVector(54.,Centre.Y,Centre.Z+9.);
         if(Family==M2)return K==2?FVector(71.5,Centre.Y,18.45):FVector(71.5,Centre.Y,45.);
         if(Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
