@@ -609,8 +609,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // Existing knee/wheel clearance remains an independently failed gate.
         if(Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::M2))
         {
-            const double T0=FMath::Clamp(1.-BrakeWeight/.10,0.,1.);
-            AnkleCar.X-=(.12+.16*Gas)*T0*T0*(3.-2.*T0);
+            const double GasFade=FMath::Clamp(1.-BrakeWeight/.10,0.,1.);
+            AnkleCar.X-=(.12+.16*Gas)*GasFade*GasFade*(3.-2.*GasFade);
         }
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
