@@ -1,6 +1,6 @@
 ## コースの地面のつぎはぎ (2026-12-30)
 
-作業ブランチ `course-ground-20261229`（作業フォルダ `build/wt-course-ground-2`、push なし、master に未反映）。舗装・芝・砂利の境目を直した見た目は `-SimAppGroundSeams=v2` で出る。**既定は前の見た目**。枯れた芝は演出なので残す。まわりに物を足す案は、KJ の決定でやらない。残りは、v2 を既定にして master に入れるかの KJ の判断（取り込みとビルドの許可が要る）。記録は [notes.md](docs/course-ground/2026-12-29/notes.md)。
+ブランチ `course-ground-20261229`（`build/wt-course-ground-2`）。舗装・芝・砂利の境目と雨のちらつきを直した画を**既定にした**。前の画は `-SimAppLegacyGroundSeams`。**KJ の指示で 2026-12-30 に push・master・デスクトップへ**。S1 のダイジェストは同じ。枯れた芝は演出なので残す。まわりに物を足す案は KJ の決定でやらない。GPU 平均は市販車と雨で `budget.json` の上限をわずかに超えたまま（直す前から）。記録は [notes.md](docs/course-ground/2026-12-29/notes.md)。
 
 ## 3 クラスまでの混合レース (2026-12-29)
 
