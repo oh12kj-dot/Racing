@@ -16,10 +16,26 @@ def closed_grid(grid,depth_axis,thickness):
     return allv,np.asarray(tri,dtype=int)
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--inl',type=Path,required=True);p.add_argument('--family',type=int,choices=(5,10),default=10);a=p.parse_args();root=Path(__file__).resolve().parents[2];work=root/'target/driver-redesign-20261229';base=work/'runtime-road-v2-fit-export-null';m=load_v15(work/'driver-crest-v17-anatomical.glb');f=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h')[a.family];_,parts=load_export(base/f'cockpit.txt.fit-export.{a.family:02}.bin');src=json.loads((work/'road-roof-seat-audit-v2.json').read_text());c=next(x for x in src if x['family']==10)['best'][1] if a.family==10 else json.loads((work/'road-r8-knee-pose-v2.json').read_text())['candidate'];prof=load_profile(base,a.family);v,t,h,poses=test_candidate(f,parts,m,prof,c,geometry_only=True);
+    p=argparse.ArgumentParser();p.add_argument('--out',type=Path,required=True);p.add_argument('--inl',type=Path,required=True);p.add_argument('--family',type=int,choices=(5,10),default=10);p.add_argument('--loaded-r8',type=Path);a=p.parse_args();root=Path(__file__).resolve().parents[2];work=root/'target/driver-redesign-20261229';base=work/'runtime-road-v2-fit-export-null';m=load_v15(work/'driver-crest-v17-anatomical.glb');f=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h')[a.family];_,parts=load_export(base/f'cockpit.txt.fit-export.{a.family:02}.bin');src=json.loads((work/'road-roof-seat-audit-v2.json').read_text());c=next(x for x in src if x['family']==10)['best'][1] if a.family==10 else json.loads((work/'road-r8-knee-pose-v2.json').read_text())['candidate'];prof=load_profile(base,a.family);v,t,h,poses=test_candidate(f,parts,m,prof,c,geometry_only=True);
     if a.family==5:
         hip,knee,ankle=[poses[n][1] for n in ('thigh_L','shin_L','foot_L')];span=unit(ankle-hip);k=hip+axis_rot(span,-15.)@(knee-hip);rest=m.rest;poses['thigh_L']=(align(rest['shin_L']-rest['thigh_L'],k-hip),hip);poses['shin_L']=(align(rest['foot_L']-rest['shin_L'],ankle-k),k);v=deform_skin(m,poses);t=v[m.triangles]
-    hard=TriangleHash(merged(parts,(1,2,3)),cell=4);body=TriangleHash(t,cell=3);rear=TriangleHash(t[:,:,[2,1,0]],cell=3);target=c['seat_surface_cm'];floor=f['floor']+.35
+    hard=TriangleHash(merged(parts,(1,2,3)),cell=4);body=TriangleHash(t,cell=3);back_body=body;back_t=t
+    if a.loaded_r8:
+        if a.family!=5:raise ValueError('loaded pose only R8')
+        from road_knee_clearance import parse_pose
+        Q,actual,err=parse_pose(a.loaded_r8.read_text(),m.rest)
+        if err>.01:raise ValueError('actual reference mismatch')
+        # The actual right/left clavicle rotations agree at this peak frame;
+        # thus no side-specific protraction contaminates measured torso delta.
+        B=actual['clavicle_R'][0];BL=actual['clavicle_L'][0]
+        if np.max(np.abs(B-BL))>.002:raise ValueError('ambiguous torso delta')
+        R=rot_y(-c['recline_deg']);rest=m.rest;pivot=R@rest['spine_lower'];upper=lambda n:h+pivot+B@(rest[n]-rest['spine_lower']);ps=dict(poses)
+        for n in ('spine_lower','spine_upper','chest'):ps[n]=(B,upper(n))
+        ps['neck']=(np.eye(3),upper('neck'));ps['head']=(np.eye(3),upper('neck')+rest['head']-rest['neck']);ps.update(actual)
+        for side in ('R','L'):
+            for n,j in prof[side]['wheel_local_joints'].items():ps[n]=(Q@np.asarray(j['rotation_from_reference']),f['wheel']+Q@np.asarray(j['position_cm']))
+        vt=deform_skin(m,ps);back_t=np.concatenate([t,vt[m.triangles]]);back_body=TriangleHash(back_t,cell=3)
+    rear=TriangleHash(back_t[:,:,[2,1,0]],cell=3);target=c['seat_surface_cm'];floor=f['floor']+.35
     # Seat lower shell: width 44cm (original source cushion half-width 22.8),
     # length 42cm, raised thigh support. Sample true pelvis/thigh underside.
     xs=np.linspace(h[0]-16.,h[0]+26.,22);ys=np.linspace(h[1]-22.,h[1]+(21.0 if a.family==5 else 22.),23);bottom=np.zeros((len(xs),len(ys),3));lower=np.zeros(bottom.shape[:2]);valid=np.zeros(bottom.shape[:2],bool)
@@ -52,11 +68,11 @@ def main():
     # front grid vertices behind the exact collided body triangle AABB. This
     # preserves near contact elsewhere and retains the existing shell depth.
     for pass_id in range(3):
-        vv,ii=closed_grid(back,[-1,0,0],2.2);tri=vv[ii];pairs=body.intersection_pairs(tri)
+        vv,ii=closed_grid(back,[-1,0,0],2.2);tri=vv[ii];pairs=back_body.intersection_pairs(tri)
         if not len(pairs):break
         flat=back.reshape(-1,3);n=len(flat);changed=0
         for seatface,bodyface in pairs:
-            cap=float(t[bodyface,:,0].min())-.12
+            cap=float(back_t[bodyface,:,0].min())-.12
             for j in ii[seatface]%n:
                 if flat[j,0]>cap:flat[j,0]=cap;changed+=1
         print('back local exact correction',pass_id,len(pairs),changed,flush=True)
@@ -67,7 +83,7 @@ def main():
       for retreat in (0.,.1,.2,.3,.4,.6,1.):
         surface=g+np.array(direction)*retreat
         if kind=='cushion':surface[:,:,2]=np.maximum(surface[:,:,2],floor+2.)
-        vv,ii=closed_grid(surface,axis,thick);tri=vv[ii];bodyhit=len(body.intersection_pairs(tri));hardpairs=hard.intersection_pairs(tri);hardhit=len(hardpairs);gh=TriangleHash(tri,cell=3);gaps=[]
+        vv,ii=closed_grid(surface,axis,thick);tri=vv[ii];bodyhit=len((body if kind=='cushion' else back_body).intersection_pairs(tri));hardpairs=hard.intersection_pairs(tri);hardhit=len(hardpairs);gh=TriangleHash(tri,cell=3);gaps=[]
         for q in v[body_sel]:
             near=gh.query(q-1.,q+1.)
             if len(near):gaps.append(float(point_surface_dist(q[None,:],tri[near])[0]))
