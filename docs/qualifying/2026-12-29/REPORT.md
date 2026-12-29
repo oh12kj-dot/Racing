@@ -48,3 +48,20 @@
 
 - #99（`driver-20261229`、未マージ）も `sim-ffi` の生成ヘッダ、`RaceStartup.cpp`、`SimWorker.cpp/.h` を変えている。後から入る方で衝突の解消が要る。
 - 共有の `ue\Content` に、目録に無いファイルが 51 個ある（ドライバーの試作）。触っていない。
+
+## 最後の確認（第4段、2026-12-29）
+
+| 確認 | 時間 | 結果 |
+|---|---|---|
+| `product-digests`（予選 off の製品 7 種） | 441 秒 | **合格**（7 種とも一致） |
+| S1 の全レース（予選 off、開発版） | 74 秒 | **合格**（`0x6df1dc6bc0b812bf`、記録と一致） |
+| `options`、`structure`、`cpp-tests`、`python-tests` | 約 75 秒 | 合格 |
+| Shipping のビルドと予選 on の起動 1 回 | 340 秒 + 47 秒 | 合格（結果の表の画像まで） |
+| `cargo test --release -p sim-session -p sim-ffi` | 560 秒で打ち切り | **未完了**。7 組が ok、失敗は出ていない |
+| 予選と ABI の試験（第1段） | 約 3 分 | 9 passed |
+| `cargo fmt --check` | 数秒 | 自分のファイルは直した。`sim-vehicle` の差は今回触っていないもの |
+| 独立レビュー（Opus、読むだけ） | 約 2 分 | 基準 6 件合格。指摘 2 件（下） |
+
+独立レビューの指摘: (1) `tools/check/race_penalty_timeline_test.cpp` が ABI 11 を不可としていた → 直した（この試験は道具からは走らず、今回もコンパイルしていない）。(2) 直接の起動で予選をしないのは契約との差 → 契約を実装に合わせた。任意の指摘は直していない（`resolve_with` の範囲確認の順、`grid_count` が 24 超を切り捨てる、`tools/sim_ffi_smoke/smoke_test.py` の ABI 9 の期待、エラー文の「ABI9/10」、終了時に走行中のアタックを待つ）。
+
+走らせていないもの: `visual-quick`（元になる全部のパッケージが無い）、S2〜S4、流れ、自己試験、18 視点、音、速さ（合わせて約 1 時間以上。KJ の「はい」待ち）、clippy と全部の試験（CI。push のあと）。
