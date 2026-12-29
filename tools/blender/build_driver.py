@@ -177,12 +177,12 @@ def suit_detail(suit,arm,bones,limbs,shoulder,pelvis,trim,accent):
     # Stitch/zipper landmarks projected to the actual continuous cloth surface.
     # Nearest surface is sampled on the final mesh, not primitive envelopes.
     bvh=BVHTree.FromPolygons([p.co for p in suit.data.vertices],[tuple(f.vertices) for f in suit.data.polygons],all_triangles=False)
-    def project(p):
+    def project(p,offset=.0015):
         q,n,_,d=bvh.find_nearest(p)
         if q is None or d>.09:raise ValueError("unreachable garment seam")
-        return q+n*.0015
-    def seam(name,pts,mat,r=.0018,allow=None):
-        path=[project(p) for p in pts]
+        return q+n*offset
+    def seam(name,pts,mat,r=.0018,allow=None,offset=.0015):
+        path=[project(p,offset) for p in pts]
         obj=tube(name,path,[r]*len(path),mat,n=6)
         bind(obj,arm,bones,allowed=allow)
     spine={"pelvis","spine_lower","spine_upper","chest"}
@@ -192,7 +192,7 @@ def suit_detail(suit,arm,bones,limbs,shoulder,pelvis,trim,accent):
         # Long stitched outer seams and contrasting shoulder piping.
         upper=[lerp(sh,elbow,i/14)+V((0,side*(.065-.019*i/14),0)) for i in range(15)]
         lower=[lerp(elbow,wrist,i/14)+V((0,side*(.047-.02*i/14),0)) for i in range(1,15)]
-        seam("Sleeve_Outer_Seam_"+suf,upper+lower,accent,.0025,{"clavicle_"+suf,"upperarm_"+suf,"forearm_"+suf})
+        seam("Sleeve_Outer_Seam_"+suf,upper+lower,accent,.00065,{"clavicle_"+suf,"upperarm_"+suf,"forearm_"+suf},offset=.00025)
         thigh=[lerp(hip,knee,.18+.82*i/14)+V((0,side*(.097-.044*i/14),0)) for i in range(15)]
         shin=[lerp(knee,ankle,i/14)+V((0,side*(.054-.020*i/14),0)) for i in range(1,15)]
         seam("Trouser_Outer_Seam_"+suf,thigh+shin,trim,.0021,{"pelvis","thigh_"+suf,"shin_"+suf})
@@ -392,19 +392,27 @@ def main():
     arm=create_armature(bones)
     axis=norm(shoulder-pelvis)
     torso_rows=[]
-    for t,w,h,fold in [(-.11,.125,.103,0),(-.07,.168,.128,.015),(0,.174,.139,.025),(.12,.169,.128,.025),
+    for t,w,h,fold in [(-.155,.050,.042,0),(-.133,.101,.077,.008),(-.103,.133,.108,.010),(-.07,.157,.128,.015),(0,.174,.139,.025),(.12,.169,.128,.025),
                        (.25,.153,.112,.028),(.34,.151,.112,.03),(.44,.158,.123,.02),(.56,.169,.133,.02),
-                       (.68,.178,.135,.016),(.80,.185,.123,.02),(.91,.192,.105,.02),(1.0,.168,.092,.012),
-                       (1.09,.108,.073,0),(1.14,.060,.052,0)]:
+                       (.68,.178,.135,.016),(.80,.184,.123,.02),(.89,.190,.110,.02),(.96,.182,.101,.014),(1.015,.155,.088,.009),
+                       (1.065,.124,.077,.006),(1.105,.086,.063,0),(1.14,.060,.052,0)]:
         torso_rows.append((pelvis+(shoulder-pelvis)*t,w,h,fold))
     parts=[loft("Torso_Pelvis",torso_rows,cloth,n=48)]
     for suf,(side,sh,elbow,wrist,grip,hip,knee,ankle,toe) in limbs.items():
         # Arm and leg clothing: muscle-shaped cross sections, narrowing toward
         # joints; gathers around bent elbow/knee; union forms continuous skin.
-        u=span_rows(lerp(sh,shoulder,.24),elbow,[(-.03,.032,.039,0),(.02,.066,.075,.02),(.14,.070,.078,.02),(.35,.066,.068,.025),(.56,.057,.060,.018),(.73,.051,.053,.035),(.88,.052,.056,.09),(.98,.044,.047,.05)])
-        f=span_rows(elbow,wrist,[(0,.044,.046,.045),(.13,.051,.054,.06),(.28,.053,.052,.035),(.48,.043,.047,.03),(.68,.036,.039,.02),(.88,.031,.029,.04),(1.05,.030,.027,0)])
+        u=span_rows(lerp(sh,shoulder,.035),elbow,[(-.14,.020,.025,0),(-.10,.034,.043,.004),(-.055,.046,.054,.007),(0,.052,.059,.009),(.08,.055,.061,.014),(.17,.054,.059,.017),(.30,.051,.056,.018),(.46,.048,.053,.018),(.62,.046,.050,.021),(.76,.043,.047,.028),(.88,.044,.048,.075),(.96,.041,.044,.05),(.99,.039,.042,.04)])
+        f=span_rows(elbow,wrist,[(.025,.040,.042,.045),(.10,.043,.045,.065),(.19,.046,.047,.05),(.30,.045,.047,.035),(.45,.041,.043,.03),(.60,.036,.039,.025),(.75,.032,.034,.018),(.90,.030,.029,.04),(1.05,.030,.027,0)])
         parts += [loft("Arm_"+suf,u+f,cloth,n=32)]
-        t=span_rows(hip,knee,[(-.17,.071,.082,.0),(-.08,.099,.108,.02),(.14,.096,.102,.025),(.36,.089,.092,.025),(.57,.077,.085,.03),(.76,.067,.075,.04),(.92,.058,.065,.09),(1.0,.053,.058,.04)])
+        # Trapezius/deltoid transition follows the measured shoulder breadth.
+        # Extend the cloth over the upper shoulder from collar to acromion;
+        # avoid a spherical-looking isolated sleeve cap without thickening biceps.
+        shoulder_bridge=[(shoulder+V((-.012,side*y,z)),rx,rz,0.008)
+                         for y,z,rx,rz in [(.035,.031,.043,.026),(.065,.029,.060,.032),
+                             (.105,.025,.070,.036),(.145,.018,.072,.039),(.178,.010,.066,.040),
+                             (.202,.002,.049,.036),(.220,-.008,.024,.024)]]
+        parts += [loft("Trapezius_Deltoid_"+suf,shoulder_bridge,cloth,n=28,hint=V((1,0,0)))]
+        t=span_rows(hip,knee,[(-.205,.028,.035,0),(-.18,.047,.056,.005),(-.145,.068,.077,.008),(-.098,.085,.094,.015),(-.045,.095,.103,.018),(.025,.099,.105,.02),(.14,.096,.102,.025),(.25,.091,.097,.022),(.36,.087,.092,.025),(.57,.077,.085,.03),(.76,.067,.075,.04),(.92,.058,.065,.09),(1.0,.053,.058,.04)])
         l=span_rows(knee,ankle,[(0.06,.054,.060,.045),(.20,.061,.063,.03),(.36,.063,.065,.02),(.58,.051,.054,.015),(.78,.040,.041,.02),(.94,.034,.033,.03),(1.04,.034,.031,0)])
         parts += [loft("Leg_"+suf,t+l,cloth,n=36)]
     suit=merge_suit(parts,cloth,accent,bones,arm)

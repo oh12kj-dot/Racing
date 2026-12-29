@@ -54,6 +54,37 @@ namespace HumanRuntimeQA
         }
         return R;
     }
+    // Exact selected-pose distance: bounding boxes only prune pairs, not verdict.
+    // The closest points of disjoint triangles lie at vertex-face or edge-edge.
+    inline double BoxGapSquared(const FBox& A,const FBox& B)
+    {
+        const FVector D(FMath::Max(0.,FMath::Max(A.Min.X-B.Max.X,B.Min.X-A.Max.X)),
+            FMath::Max(0.,FMath::Max(A.Min.Y-B.Max.Y,B.Min.Y-A.Max.Y)),
+            FMath::Max(0.,FMath::Max(A.Min.Z-B.Max.Z,B.Min.Z-A.Max.Z)));
+        return D.SizeSquared();
+    }
+    inline double NearestGap(const TArray<FTri>& Body,const TArray<FTri>& Other,int32 First,int32 End)
+    {
+        if(Body.IsEmpty() || First<0 || End<=First || End>Other.Num())return -1.;
+        double Best=1.e10;
+        for(const auto& A:Body)for(int32 K=First;K<End;++K)
+        {
+            const auto& B=Other[K];
+            if(BoxGapSquared(A.Box,B.Box)>=Best)continue;
+            if(Intersects(A,B))return 0.;
+            for(int32 I=0;I<3;++I)
+            {
+                Best=FMath::Min(Best,FVector::DistSquared(A.V[I],FMath::ClosestPointOnTriangleToPoint(A.V[I],B.V[0],B.V[1],B.V[2])));
+                Best=FMath::Min(Best,FVector::DistSquared(B.V[I],FMath::ClosestPointOnTriangleToPoint(B.V[I],A.V[0],A.V[1],A.V[2])));
+                for(int32 J=0;J<3;++J)
+                {
+                    FVector P,Q;FMath::SegmentDistToSegmentSafe(A.V[I],A.V[(I+1)%3],B.V[J],B.V[(J+1)%3],P,Q);
+                    Best=FMath::Min(Best,FVector::DistSquared(P,Q));
+                }
+            }
+        }
+        return FMath::Sqrt(Best);
+    }
     inline TArray<FTri> ReadProc(UProceduralMeshComponent* C,const FTransform& Frame)
     {
         TArray<FTri> Out;if(!C)return Out;

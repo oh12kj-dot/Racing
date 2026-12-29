@@ -684,7 +684,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             const FQuat AdultPitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
             Group(TEXT("seat_cushion"));
             Cabin.Enclosure(AdultH+FVector(12,0,-15.),FVector(25.,20.5,3.0),3.2,1.4,Carbon);
-            Cabin.Enclosure(AdultH+FVector(11,0,-11.9),FVector(23.,18.2,.7),2.5,.45,Cloth);
+            // Rounded adult V14 glute underside rose 0.861 cm; keep the pad
+            // bottom at -12.6 and increase support top by 0.85 only.
+            Group(TEXT("seat_cushion_pad"));
+            Cabin.Enclosure(AdultH+FVector(11,0,-11.475),FVector(23.,18.2,1.125),2.5,.45,Cloth);
             // Sculpted contact surface follows the independently measured adult
             // garment rear contour, not a scaled version of the old cushion.
             Group(TEXT("seatback"));
@@ -815,6 +818,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 Cabin.Skin(Roof,8,15,Felt,true);
                 // Front stays are the body-fitted cage mesh, not a second set of tubes.
                 // Net is deliberately placed on the window side, not across the spectator camera.
+                Group(TEXT("window_net"));
                 const FVector A0(H.X-22.,A.Sign*(Rail+1.),H.Z+15.);
                 const FVector A1(H.X-22.,A.Sign*(Rail+1.),H.Z+30.);
                 const FVector Tip(W.X+22.,A.Sign*(Rail+5.),W.Z+4.);
@@ -846,6 +850,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
             }
         }
+        Group(TEXT("after_window_net"));
         const FVector Bottle(H.X-12.,-A.Sign*(DoorSide-8.),FloorZ+5.35);
         for(double Long : {-4.8,5.5})
             Cabin.Enclosure(Bottle+FVector(Long,0,-3.85),FVector(1.8,5.0,1.5),.66,.49,DarkMetal);
@@ -1474,6 +1479,41 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                             B.Min.X,B.Min.Y,B.Min.Z,B.Max.X,B.Max.Y,B.Max.Z,C.Min.X,C.Min.Y,C.Min.Z,C.Max.X,C.Max.Y,C.Max.Z);
                     }
                     FFileHelper::SaveStringToFile(CrossCsv,*(Path+TEXT(".cabin-crossings.csv")));
+                    // The window net is part of the actual generated cabin. Measure
+                    // its exact selected-pose strand triangles separately from seat.
+                    FString Groups;int32 NetFirst=INDEX_NONE,NetEnd=INDEX_NONE,PadFirst=INDEX_NONE,PadEnd=INDEX_NONE;
+                    if(J==0 && FFileHelper::LoadFileToString(Groups,*(Path+TEXT(".cabin-groups.csv"))))
+                    {
+                        TArray<FString> Lines;Groups.ParseIntoArrayLines(Lines);
+                        for(const auto& Line:Lines)
+                        {
+                            FString Label,Number;
+                            if(Line.Split(TEXT(","),&Label,&Number))
+                            {
+                                if(Label==TEXT("window_net"))NetFirst=FCString::Atoi(*Number);
+                                if(Label==TEXT("after_window_net"))NetEnd=FCString::Atoi(*Number);
+                                if(Label==TEXT("seat_cushion_pad"))PadFirst=FCString::Atoi(*Number);
+                                if(Label==TEXT("seatback"))PadEnd=FCString::Atoi(*Number);
+                            }
+                        }
+                    }
+                    if(NetFirst>=0 && NetEnd>NetFirst && NetEnd<=CabinTriangles.Num())
+                    {
+                        FBox NetBox(ForceInit);int32 NetCrossings=0;
+                        for(int32 K=NetFirst;K<NetEnd;++K)NetBox+=CabinTriangles[K].Box;
+                        for(const auto& Pair:Pairs)if(Pair.Y>=NetFirst && Pair.Y<NetEnd)++NetCrossings;
+                        const double Gap=HumanRuntimeQA::NearestGap(BodyTriangles,CabinTriangles,NetFirst,NetEnd);
+                        Aux+=FString::Printf(TEXT("human_v2_net car=%d triangles=%d crossings=%d min_gap_cm=%.5f min=%s max=%s coverage=%d\n"),
+                            J+1,NetEnd-NetFirst,NetCrossings,Gap,*NetBox.Min.ToString(),*NetBox.Max.ToString(),Gap>=0.?1:0);
+                    }
+                    if(PadFirst>=0 && PadEnd>PadFirst && PadEnd<=CabinTriangles.Num())
+                    {
+                        int32 PadCrossings=0;
+                        for(const auto& Pair:Pairs)if(Pair.Y>=PadFirst && Pair.Y<PadEnd)++PadCrossings;
+                        const double Gap=HumanRuntimeQA::NearestGap(BodyTriangles,CabinTriangles,PadFirst,PadEnd);
+                        Aux+=FString::Printf(TEXT("human_v2_cushion car=%d triangles=%d crossings=%d min_gap_cm=%.5f coverage=%d\n"),
+                            J+1,PadEnd-PadFirst,PadCrossings,Gap,Gap>=0.?1:0);
+                    }
                     const auto Cage=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Cage.Get(),Mount));
                     const auto GlassProbe=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Canopy.Get(),Mount));
                     Aux+=FString::Printf(TEXT("human_v2_cabin_tri car=%d body_tri=%d generated_cabin_tri=%d cabin_pairs=%d cabin_crossings=%d cage_tri=%d cage_pairs=%d cage_crossings=%d glass_tri=%d glass_pairs=%d glass_crossings=%d coverage=%d\n"),
