@@ -76,7 +76,7 @@ namespace RoadFitV2
         // 99-121, 270-302. Three pads (clutch/brake/throttle), static art.
         {{6,-37,74},16.45,{-42,-37,108},{-24,-37,111},{2,0,56},
          {-61,-60,19},{-4,-14,40.05},{-36,-37,49.35},135.15,13,18,
-         EGearbox::ManualH6,{Pad(51.7,-48,32,1.2,3.24,3.5),Pad(51.7,-37,32,1.2,3.24,3.5),Pad(51.7,-26,27,1.2,3.24,5.8)},false,{}},
+         EGearbox::ManualH6,{Pad(64.1,-48,31,.82,3.24,3.5),Pad(63.6,-37,31,.82,3.24,3.5),Pad(67.44,-26,25,.65,3.,5.8)},false,{}},
         {{6,-37,74},16.45,{-42,-37,102},{-24,-37,105},{2,0,56},
          {-61,-60,19},{-4,-14,40.05},{-36,-37,49.35},121.78,13,18,
          EGearbox::ManualH6,{Pad(51.7,-48,32,1.2,3.24,3.5),Pad(51.7,-37,32,1.2,3.24,3.5),Pad(51.7,-26,27,1.2,3.24,5.8)},false,{}},
@@ -179,7 +179,8 @@ namespace RoadFitV2
         using namespace RoadSportRoster;
         if(Family==Supra)return K==2?FVector(70.5,Centre.Y,20.5):FVector(70.5,Centre.Y,47.5);
         if(Family<3)return FVector(54.,Centre.Y,Centre.Z+9.);
-        if(Family==M2||Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
+        if(Family==M2)return K==2?FVector(71.5,Centre.Y,18.45):FVector(71.5,Centre.Y,45.);
+        if(Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
         if(Family==Civic||Family==Gr86)return K==2?FVector(59.,Centre.Y,Centre.Z-3.):FVector(56.2,Centre.Y,Centre.Z+5.);
         if(Family==Zr1||Family==Camaro)return FVector(Family==Zr1?62.:53.,Centre.Y,47.);
         if(Family==R8||Family==Gtr)

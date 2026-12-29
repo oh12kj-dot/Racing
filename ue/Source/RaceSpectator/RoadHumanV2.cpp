@@ -24,6 +24,7 @@ namespace
 #include "RoadCalibratedGrip.inl"
 #include "RoadCalibratedKnob.inl"
 #include "RoadSupraPedalCalibration.inl"
+#include "RoadM2PedalCalibration.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -589,6 +590,27 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 AnkleCar=FVector(X,-26.-11.*PedalLateral,26.3526342183);
             }
         }
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::M2))
+        {
+            // Mounted source pedal faces and full mixed lower envelope.
+            const auto Smooth=[](double Value){Value=FMath::Clamp(Value,0.,1.);return Value*Value*(3.-2.*Value);};
+            const auto AtPressure=[](const FVector* Points,double Value){Value=FMath::Clamp(Value,0.,1.)*20.;const int32 J=FMath::Min(19,FMath::FloorToInt(Value));return FMath::Lerp(Points[J],Points[J+1],Value-J);};
+            if(!Side)
+            {
+                const double Cue=Shift.Clutch;
+                AnkleCar=Cue<=.2?FMath::Lerp(M2ParkAnkle,M2ClutchAnkle[0],Smooth(Cue/.2)):AtPressure(M2ClutchAnkle,Smooth((Cue-.2)/.8));
+                BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(M2ClutchPitch));
+            }
+            else
+            {
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                const FVector G0=AtPressure(M2GasAnkle,Gas),B0=AtPressure(M2BrakeAnkle,Brake);
+                PedalLateral=Smooth((Transfer-.25)/.5);
+                const double X0=Transfer<.25?FMath::Lerp(G0.X,M2TransferSafeX,Smooth(Transfer/.25)):Transfer>.75?FMath::Lerp(M2TransferSafeX,B0.X,Smooth((Transfer-.75)/.25)):M2TransferSafeX;
+                AnkleCar=FVector(X0,FMath::Lerp(G0.Y,B0.Y,PedalLateral),FMath::Lerp(G0.Z,B0.Z,PedalLateral));
+                BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(FMath::Lerp(M2GasPitch,M2BrakePitch,PedalLateral)));
+            }
+        }
         else if(!Side && &Fit==RoadFitV2::Find(RoadSportRoster::Charger))
         {
             // Actual carpet and clutch face proof: approach before pedal moves,
@@ -632,14 +654,6 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             BootQ=FQuat::Identity;
         }
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
-        // M2 actual pure gas samples: compensate the rotating tread face,
-        // not the AABB. Smooth fade to the unchanged former transfer pose.
-        // Existing knee/wheel clearance remains an independently failed gate.
-        if(Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::M2))
-        {
-            const double GasFade=FMath::Clamp(1.-BrakeWeight/.10,0.,1.);
-            AnkleCar.X-=(.12+.16*Gas)*GasFade*GasFade*(3.-2.*GasFade);
-        }
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
         FVector KneePole(0.,Sign*.12,1.);

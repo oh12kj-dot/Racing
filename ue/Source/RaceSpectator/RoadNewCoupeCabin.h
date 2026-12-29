@@ -58,7 +58,7 @@ void FNewCoach::ArchVent(double V,FColor Leather)
     }
 }
 
-void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat)
+void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat,FMesh* OriginalToeBoard)
 {
     // Leave the seating volume hollow. Roof, rear bulkhead and sill
     // closures are distinct from the seats, pedals and centre tunnel.
@@ -77,7 +77,7 @@ void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat)
         for(double S:{-1.,1.})
             M.Pad({-141.,S*32.,96.},{5.,12.6,7.},Leather);
     }
-    M.Loft({{58.,69.,14.,60.},{D.Cowl+1.,67.,14.,73.}},Fabric,.19,18);
+    (OriginalToeBoard?*OriginalToeBoard:M).Loft({{58.,69.,14.,60.},{D.Cowl+1.,67.,14.,73.}},Fabric,.19,18);
     for(double S:{-1.,1.})
     {
         const double V=37.*S;

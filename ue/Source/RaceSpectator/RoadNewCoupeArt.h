@@ -1156,7 +1156,7 @@ struct FNewCoach
     void RearFascia();
     void ArchVent(double V,FColor Leather);
 
-    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr);
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr,FMesh* OriginalToeBoard=nullptr);
     int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         Shell(); Canopy(); RearFascia();
