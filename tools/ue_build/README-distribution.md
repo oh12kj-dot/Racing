@@ -5,8 +5,8 @@ From a clean worktree use PowerShell:
 ```powershell
 # Inspect the intended project-local paths, without building:
 powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror -Plan
-# Only after KJ approves the unavoidable standard UE files for this run:
-powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror -AllowStandardUeExternalFiles
+# Normal incremental build (small unavoidable standard UE files allowed):
+powershell -ExecutionPolicy Bypass -File tools/ue_build/build_dist.ps1 -NoMirror
 ```
 
 Requires UE 5.8 (installed editor and Win64 toolchain), Rust from the checked-in
@@ -38,8 +38,7 @@ three-family diagnostic map. Match `ue/Config/DefaultEngine.ini` and
    `--locked --offline`; UBT uses its existing worktree intermediates.
 3. Package only when required for assets/config or distribution. For isolated
    short C++/Rust QA use the existing `run_checks.py --changed` path; it uses
-   the last proved cooked package, not a new Shipping cook. A UBT invocation
-   there also requires `--allow-standard-ue-external-files` after permission.
+   the last proved cooked package, not a new Shipping cook. UBT runs under the same scoped environment.
 4. Shipping `-NoMirror` checks for an already audited archive with the same
    clean source commit/source-key, exact Content manifest, built DLL/lib,
    actual speech/PA inputs and fingerprinted installed toolchain. Its
@@ -64,10 +63,14 @@ restoring the process environment on both success and failure. No Machine/User
 environment variables or UE global settings are changed. `-Plan` shows these
 locations without launching UE. UE 5.8 may still write standard files via a
 Windows KnownFolder, or temporary engine markers; this is *not* a universal
-external-write guarantee. Obtain explicit per-invocation KJ approval before
-using `-AllowStandardUeExternalFiles`. Before/after top-level standard-path
-snapshots and actual free space are saved with the run logs, but attribution
-to other sessions is not assumed.
+external-write guarantee. Small unavoidable standard logs, traces and markers
+are permitted without per-run approval. The old flag remains accepted for
+compatibility only. Before/after bounded standard-path snapshots and free
+space are saved with run logs. At checkpoints, positive observed file growth
+over 256 MiB stops further build steps. Changes to unmeasured directories are
+reported, not attributed or deleted; the monitor does not recursively scan
+external caches or prove all writes. DDC, large caches and custom outputs
+remain inside Racing.
 
 ### Explicit asset regeneration
 

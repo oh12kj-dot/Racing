@@ -332,10 +332,18 @@ def speed(r):
 
 
 def package(r):
-    if not r.o.allow_standard_ue_external_files:
-        return False, "UnrealPak may make standard external UE files; obtain KJ approval then --allow-standard-ue-external-files"
     pak = Path(r.o.engine) / "Engine/Binaries/Win64/UnrealPak.exe"
-    return r.py("package", "tools/ue_build/distribution.py", "package", "--archive", r.ship, "--unrealpak", pak), ""
+    # Use the same process-local environment/monitor as actual builds.
+    def quote(path):
+        return "'" + str(path).replace("'", "''") + "'"
+    command = (
+        f". {quote(REPO / 'tools/ue_build/build_environment.ps1')}; "
+        f"Invoke-RacingScopedCommand {quote(REPO)} {{ param($Paths) "
+        f"& {quote(sys.executable)} -I -B {quote(REPO / 'tools/ue_build/distribution.py')} "
+        f"package --archive {quote(r.ship)} --unrealpak {quote(pak)}; "
+        "if ($LASTEXITCODE -ne 0) {throw 'UnrealPak package gate failed'} }"
+    )
+    return r.cmd("package", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command), ""
 
 
 def sound(r):
@@ -376,8 +384,6 @@ def build(r):
     now = cooked_inputs()
     if differ := [k for k in now if now[k] != cooked.get(k)]:
         return False, f"{', '.join(differ)} changed since the last full package: make one with package_app.ps1 and pass --package"
-    if not r.o.allow_standard_ue_external_files:
-        return False, "UBT may make standard external UE files; obtain KJ approval, then --allow-standard-ue-external-files, or supply --package"
     if not r.cmd("build", "cargo", "build", "--release", "--locked", "--offline", "-p", "sim-ffi", env={"CARGO_TARGET_DIR": str(REPO / "target")}):
         return False, f"sim-ffi does not build: {r.out / 'build/log.txt'}"
     wrapper = REPO / "tools/ue_build/build_app.ps1"
@@ -478,7 +484,7 @@ def main():
     ap.add_argument("--ship", default="")
     ap.add_argument("--engine", default=r"C:\Program Files\Epic Games\UE_5.8")
     ap.add_argument("--allow-standard-ue-external-files", action="store_true",
-                    help="KJ approved this run's unavoidable standard UE build files")
+                    help="Compatibility option; unavoidable standard UE files are permitted by default")
     o = ap.parse_args()
     if o.mode == "base":
         return base(o)

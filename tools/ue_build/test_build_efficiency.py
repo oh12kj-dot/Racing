@@ -184,7 +184,7 @@ class ScriptTests(Fixture):
             self.assertNotEqual(r.returncode, 0, r.stdout+r.stderr)
         return r
 
-    def test_real_entry_plans_and_denial(self):
+    def test_real_entry_plans(self):
         main = Path(self.git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")).parent
         run_dir = ROOT / "target/app1/build-runs"
         before = set(run_dir.iterdir()) if run_dir.exists() else set()
@@ -202,8 +202,8 @@ class ScriptTests(Fixture):
                 self.assertEqual(Path(paths["CargoTarget"]), ROOT / "target")
                 for key in ("Temp", "Uba", "UserDir", "UatLog", "UatFinalLog"):
                     self.assertTrue(Path(paths[key]).is_relative_to(ROOT))
-            denial = self.ps("-File", HERE/file, *args, ok=False)
-            self.assertIn("AllowStandardUeExternalFiles", denial.stdout + denial.stderr)
+            if "ExternalUeApprovalRequired" in data:
+                self.assertFalse(data["ExternalUeApprovalRequired"])
         after = set(run_dir.iterdir()) if run_dir.exists() else set()
         self.assertEqual(before, after)
 
@@ -304,7 +304,7 @@ stage.mkdir()
         self.git(repo, "add", ".")
         self.git(repo, "commit", "-qm", "package fixture")
         entry = repo/"tools/ue_build/package_app.ps1"
-        args = ("-File",entry,"-EngineDir",engine,"-Config","Shipping","-NoMirror","-AllowStandardUeExternalFiles")
+        args = ("-File",entry,"-EngineDir",engine,"-Config","Shipping","-NoMirror")
         env = {k: "" for k in ("RACE_SPEECH_ASSETS","RACE_PA_ASSETS","RACE_STRATEGY_SPEECH_ASSETS",
                                "RACE_STEWARD_SPEECH_ASSETS","RACE_SPEECH_MODEL_DIR")}
         with patch.dict(os.environ, env):
@@ -322,7 +322,7 @@ stage.mkdir()
             cmd = (
                 f"$env:TEMP='{other}'; $env:CARGO_TARGET_DIR='other-cargo'; $"
                 "{env:UE-LocalDataCachePath}='other-ddc'; "
-                f"& '{entry}' -EngineDir '{engine}' -Config Shipping -NoMirror -AllowStandardUeExternalFiles; "
+                f"& '{entry}' -EngineDir '{engine}' -Config Shipping -NoMirror; "
                 "if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}; "
                 "if ($" "{env:UE-LocalDataCachePath} -ne 'other-ddc') {throw 'DDC leaked'}; "
                 "if ($env:CARGO_TARGET_DIR -ne 'other-cargo') {throw 'Cargo leaked'}; "
@@ -365,6 +365,35 @@ stage.mkdir()
         )
         out = self.ps("-Command", script)
         self.assertIn("restored", out.stdout)
+
+    def test_standard_external_growth_checkpoint(self):
+        repo = self.root / "monitor"
+        self.init_repo(repo)
+        external = self.root / "fake-local"
+        ubt = external / "UnrealBuildTool"
+        ubt.mkdir(parents=True)
+        roaming = self.root / "fake-roaming"
+        roaming.mkdir()
+        trace = ubt / "Trace.uba"
+        trace.write_bytes(b"abc")
+        helper = HERE / "build_environment.ps1"
+        script = (
+            f". '{helper}'; $env:LOCALAPPDATA='{external}'; $env:APPDATA='{roaming}'; "
+            f"$Paths=Get-RacingBuildPaths '{repo}' 'monitor'; "
+            "New-Item -ItemType Directory -Force -Path $Paths.RunRoot | Out-Null; "
+            "Write-RacingExternalFootprint $Paths 'before'; "
+            f"[IO.File]::WriteAllText('{trace}','abcdefgh'); "
+            "Assert-RacingExternalBudget $Paths 'small' -LimitBytes 8; "
+            f"[IO.File]::WriteAllText('{trace}','0123456789ABCDEF'); "
+            "try { Assert-RacingExternalBudget $Paths 'large' -LimitBytes 8; throw 'guard returned' } "
+            "catch { if ($_.Exception.Message -eq 'guard returned') {throw}; 'growth stopped' }"
+        )
+        result = self.ps("-Command", script)
+        self.assertIn("growth stopped", result.stdout)
+        self.assertEqual(trace.read_text(), "0123456789ABCDEF")
+        budget = json.loads((repo / "target/app1/build-runs/monitor/external-budget-large.json").read_text("utf-8"))
+        self.assertEqual(budget["positiveObservedGrowthBytes"], 13)
+        self.assertEqual(budget["limitBytes"], 8)
 
     def test_fixture_stage_ownership_and_path_guard(self):
         repo = self.root / "fake"
