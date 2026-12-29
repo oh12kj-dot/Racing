@@ -2,6 +2,8 @@
 #include "PitCrewPlayback.h"
 #include "PitCrewStage.h"
 #include "SimAppOptions.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 
 using namespace PitCrewStage;
 
@@ -139,6 +141,48 @@ bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FSt
     return false;
 }
 
+void FPitCrewPlayback::BuildCrew(FSlot& Crew,int32 Bay,bool bWhole)
+{
+    auto* Actor=Owner.Get();
+    auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
+    if(!Actor || !Mat) return;
+    // Formula: two handlers per corner, two jack operators. The GT3 three-person choreography is never time-compressed.
+    const int32 People=bSingleSeater ? 10 : 4;
+    while(Crew.BuiltPeople<People)
+    {
+        const int32 R=Crew.BuiltPeople++;
+        Crew.Rig[R].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,bSingleSeater ? (R>=8 ? 2 : R%2) : R==3 ? 2 : R);
+        if(!bWhole) return;
+    }
+    if(bSingleSeater)
+        for(int32 J=0;J<16;++J)
+            Crew.Prop[J]=J<8 ? FFormulaGrid::CreatePitWheel(Actor,J<4) : BuildProp(Actor,Mat,J<12 ? 4 : J<14 ? 9 : 17);
+    else
+    {
+        for(int32 K=13;K<16;++K) Crew.Prop[K]=BuildProp(Actor,Mat,K);
+        for(int32 Type=2;Type<13;++Type)
+            if(!bRoadSport || (Type!=3 && (Type<6 || Type>8)))
+                Crew.Prop[Type]=BuildProp(Actor,Mat,bRoadSport && Type==2 ? 20 : Type<9 ? Type : Type<11 ? 0 : 1);
+    }
+    Crew.bBuilt=true;
+}
+
+bool FPitCrewPlayback::InPicture(double BoxS) const
+{
+    const auto* Actor=Owner.Get();
+    const auto* Player=Actor ? Actor->GetWorld()->GetFirstPlayerController() : nullptr;
+    const auto* View=Player ? Player->PlayerCameraManager.Get() : nullptr;
+    if(!View) return true;
+    const FVector To=Geometry->ToUe(BoxS,BoxT)-View->GetCameraLocation();
+    const double Distance=To.Size();
+    if(Distance<1500.) return true;
+    // 8 m to each side for the people around the car, and 6 degrees for the camera's turn until the next pose.
+    const double Half=FMath::DegreesToRadians(.5*View->GetFOVAngle());
+    const double Off=FMath::Acos(FMath::Clamp(To.Dot(View->GetCameraRotation().Vector())/Distance,-1.,1.));
+    // Beyond 45 m (at 90 degrees; a long lens reaches further) a person is under 2% of the picture's width.
+    return Off<Half*1.15+FMath::Atan(800./Distance)+FMath::DegreesToRadians(6.) && Distance*FMath::Tan(Half)<4500.;
+}
+
 int32 FPitCrewPlayback::ParkedBay(const FSimFrame& Frame,int32 Car) const
 {
     if(!Geometry || Car<0 || Car>=int32(Frame.CarCount) || Car>=Cars) return INDEX_NONE;
@@ -256,6 +300,7 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0,
         ProbeCar>=0 && ProbeCar<Cars ? uint32(WheelOffByCar[ProbeCar]) : 0u,Gt3LegGap[Pick],Gt3WheelRoom[Pick],WheelBodyGap,WheelBodyClips,ChassisGap,ChassisClips,ChassisAdjusted,WorstChassisCar+1,WorstChassisRole,WorstChassisAge,
         MinMainRoadGap,MainRoadRejected,GarageMotionSamples);
+    Report+=FString::Printf(TEXT("peak_crews_at_once=%d\ncar_frames_without_crew=%d\n"),PeakCrews,WithoutCrew);
     Report+=FString::Printf(TEXT("withdrawal_pose_samples=%d\nmin_withdrawal_body_clearance_cm=%.3f\nwithdrawal_body_clips=%d\n"),
         WithdrawSamples,MinWithdrawGap,WithdrawClips);
     Report+=FString::Printf(TEXT("selected_probe_tick=%.6f\nselected_box=%d\nwithdrawal_min_bay_margin_cm=%.3f\nwithdrawal_outside_bay=%d\n"),
@@ -307,5 +352,5 @@ void FPitCrewPlayback::Stop()
     Owner.Reset();
     for(auto& Signal:FormulaSignals) Signal=FFormulaSignal{};
     // The crews' parts went with Owner: forget them, so a later Build/Apply makes new ones.
-    for(FSlot& Crew:Slot) Crew=FSlot{};
+    Slot.Reset();
 }
