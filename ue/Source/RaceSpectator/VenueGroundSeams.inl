@@ -37,16 +37,18 @@ namespace GroundSeams
     void RoundEnds(const FVenueSurfaceStrip& Surface,FStrip& Turf,TArray<FVector2D>& UV)
     {
         if (Surface.bOverlay) { return; }
+        // One outline over both: it crosses the pavement in its first metres, and the gravel begins where it has crossed.
+        const double Crossing=Surface.Quads.ContainsByPredicate([](const FVenueSurfaceQuad& Q) { return Q.Material==3; }) ? 3.5 : 0.;
         for (const uint8 Kind : {uint8(2),uint8(3)})
         {
             double Total=0.;
             for (const FVenueSurfaceQuad& Q : Surface.Quads) { if (Q.Material==Kind) { Total+=FVector3d::Dist(Q.P[0],Q.P[2]); } }
-            const double Reach=FMath::Min(Kind==2 ? 16. : 6.,Total/3.), Kept=Kind==2 ? 0. : .35;
+            const double Reach=FMath::Min(Kind==2 ? 16. : Crossing,Total/3.), Kept=Kind==2 ? 0. : .30, Skip=Kind==2 ? Crossing : 0.;
             if (Reach<1.) { continue; }
             // Share of the width that stays gravel or pavement at a distance along the strip.
             const auto Limit=[&](double Along)
             {
-                const double D=FMath::Clamp(FMath::Min(Along,Total-Along)/Reach,0.,1.);
+                const double D=FMath::Clamp((FMath::Min(Along,Total-Along)-Skip)/Reach,0.,1.);
                 const double Round=FMath::Sqrt(FMath::Max(0.,1.-FMath::Square(1.-D)));
                 const double Wander=.045*(FMath::Sin(Along*1.9+Surface.Start)+.6*FMath::Sin(Along*4.3+1.7*Surface.Start))*(1.-D);
                 return FMath::Clamp(Kept+(1.-Kept)*Round+Wander*FMath::Min(1.,D*6.),0.,1.);
