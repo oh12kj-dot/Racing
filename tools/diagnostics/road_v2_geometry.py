@@ -132,7 +132,9 @@ def load_v15(glb,bones_csv):
         if "JOINTS_1" in att or "WEIGHTS_1" in att:
             raise ValueError("additional V15 influences unsupported")
         pos = _accessor(doc,data,att["POSITION"]).astype(float)
-        verts.append(pos[:,[0,2,1]]*np.array([100.,-100.,100.]))
+        # Actual UE imported bone coordinates: GLB right-hand vertices and UE
+        # hand_R both map to negative Y; do not mirror skin alone.
+        verts.append(pos[:,[0,2,1]]*np.array([100.,100.,100.]))
         j = _accessor(doc,data,att["JOINTS_0"]).astype(np.int64)
         w = _accessor(doc,data,att["WEIGHTS_0"]).astype(float)
         if j.shape != w.shape or j.shape != (len(pos),4) or np.any(j>=len(names)):
@@ -148,9 +150,21 @@ def load_v15(glb,bones_csv):
         tris.append(ids.reshape(-1,3)[:,[0,2,1]]+offset)
         materials.append(np.full(len(ids)//3,p.get("material",-1),dtype=np.int32))
         offset += len(pos)
-    return SkinModel(np.concatenate(verts),np.concatenate(tris),np.concatenate(joints),
-                     np.concatenate(weights),names,rest,tuple(rows[n]["parent"] for n in names),
-                     np.concatenate(materials))
+    model = SkinModel(np.concatenate(verts),np.concatenate(tris),np.concatenate(joints),
+                      np.concatenate(weights),names,rest,tuple(rows[n]["parent"] for n in names),
+                      np.concatenate(materials))
+    # V15 actual UE import proof: paired strongly weighted limb vertices and
+    # UE joint positions must lie on the same side. A mirror mismatch yields
+    # plausible joint angles but invalid deformed clearance/collision results.
+    for name in ("hand_R","hand_L","foot_R","foot_L"):
+        i = names.index(name)
+        mask = ((model.joints==i)*model.weights).sum(axis=1) > .8
+        if not mask.any():
+            raise ValueError("missing strong V15 limb weights: "+name)
+        centroid = model.vertices[mask].mean(axis=0)
+        if np.sign(centroid[1]) != np.sign(rest[i,1]) or abs(centroid[1]-rest[i,1])>5.:
+            raise ValueError("GLB/UE limb side mismatch: "+name)
+    return model
 
 
 def deform_skin(model,poses):
