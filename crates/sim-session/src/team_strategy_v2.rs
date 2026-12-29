@@ -106,6 +106,14 @@ impl TeamStrategyV2 {
         let front=gap(pos.checked_sub(1).map(|j|class_order[j])); let rear=gap(class_order.get(pos+1).copied());
         PublicReading{front_gap_s:front,rear_gap_s:rear,visible_pit_cars:lane,expected_merge_loss_s:rear.map_or(0.5,|g|(3.0-g).max(0.0)*0.20),next_merge_loss_s:0.84*(f64::from(lane)*0.32).min(2.0)}
     }
+    // Driver's previous actual restriction and its own observed grip/brake are already
+    // available to the team. Ordinary close following or free pace is not a safety veto.
+    fn traffic_safety_hold(world:&World,i:usize)->bool {
+        world.driver(VehicleId(i)).is_some_and(|d| {
+            let brake=world.last_tick_inputs().get(i).map_or(0.0,|v|v.brake);
+            active_traffic_cap(d.target_restriction(),brake,d.perceived().grip_usage_max)
+        })
+    }
     pub(crate) fn update(&mut self,world:&mut World,ctl:&mut PitControl,inputs:&[PitCarInput],cross:&[Vec<u64>],running:bool,global_green:bool,hazards:&[bool]){
         self.publish_timing(world);
         let tick=world.sim_tick();
@@ -113,9 +121,9 @@ impl TeamStrategyV2 {
         let safety_transition=self.cars.iter().enumerate().any(|(i,p)|{
             if p.pace==PaceMode::Normal{return false;}
             let sector=self.timing[i].sector;
-            !global_green||!running||inputs[i].retired||world.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0)||world.track().surface_at(world.vehicles()[i].coord)==sim_track::SurfaceKind::PitLane||hazards.iter().enumerate().take(inputs.len()).any(|(j,&flag)| flag&&sector==self.timing[j].sector)
+            !global_green||!running||inputs[i].retired||Self::traffic_safety_hold(world,i)||world.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0)||world.track().surface_at(world.vehicles()[i].coord)==sim_track::SurfaceKind::PitLane||hazards.iter().enumerate().take(inputs.len()).any(|(j,&flag)| flag&&sector==self.timing[j].sector)
         });
-        let new_call=self.cars.iter().enumerate().any(|(i,p)|ctl.is_called(i)&&p.pace!=PaceMode::Push&&world.track().surface_at(world.vehicles()[i].coord)!=sim_track::SurfaceKind::PitLane);
+        let new_call=self.cars.iter().enumerate().any(|(i,p)|ctl.is_called(i)&&p.pace!=PaceMode::Push&&!Self::traffic_safety_hold(world,i)&&world.track().surface_at(world.vehicles()[i].coord)!=sim_track::SurfaceKind::PitLane);
         if !gate && !safety_transition && !new_call && tick % 60 != 0 {return;}
         let rank:Vec<_>=world.standings().into_iter().filter(|id|!inputs[id.0].retired).collect();
         // Published physical occupation only, no rival plan or hidden fuel/tyre values.
@@ -149,7 +157,8 @@ impl TeamStrategyV2 {
             let out=p.outlap.is_some_and(|lap| own.lap<=lap);
             let local_yellow=self.timing[i].sector.is_some_and(|k|yellow[k as usize]);
             let own_rejoin=world.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0);
-            let mode=if self.fixed_lap.is_some(){PaceMode::Normal}else{planner::pace_mode_with_preference(own,public,p.rules,p.pref,called&&!lane_own,out,!global_green||!running||local_yellow||own_rejoin||c.retired||lane_own)};
+            let traffic_safety=Self::traffic_safety_hold(world,i);
+            let mode=if self.fixed_lap.is_some(){PaceMode::Normal}else{planner::pace_mode_with_preference(own,public,p.rules,p.pref,called&&!lane_own,out,!global_green||!running||local_yellow||own_rejoin||c.retired||lane_own||traffic_safety)};
             if mode!=p.pace {p.pace=mode;world.set_pace_bias(VehicleId(i),match mode{PaceMode::Push=>PACE_BIAS_PUSH,PaceMode::Save=>PACE_BIAS_SAVE,PaceMode::Normal=>0.0});self.events.push(StrategyEvent{tick,car:i as u32,kind:4,compound_id:own.compound,stop_count:own.stops,other:pace_number(mode)});}
         }
     }
@@ -218,6 +227,12 @@ impl TeamStrategyV2 {
     pub(crate) fn scores(&self)->Vec<Option<(u32,String,f64,f64)>>{self.cars.iter().map(|p|p.decision.map(|d|(p.decision_lap,format!("{:?}",d.reason),d.now_cost,d.wait_cost))).collect()}
 }
 // Coarse public timestamp gap, never the precise current actor separation.
+/// A hard in-path bound or stand-off queue already demanding deceleration/lateral force:
+/// neutralize tactical pace bias rather than ask for acceleration into the same hazard.
+fn active_traffic_cap(restriction:sim_driver::TargetRestriction,brake:f64,observed_grip_usage:f64)->bool {
+    matches!(restriction,sim_driver::TargetRestriction::TrafficSafety|sim_driver::TargetRestriction::Queue)
+        && (brake>0.05 || observed_grip_usage>=0.90)
+}
 fn trusted_gap(g:f64,age:f64)->Option<f64>{
     if !g.is_finite()||!age.is_finite()||age>12.0||age<0.0{return None;}
     let uncertainty=0.10+0.04*age;
@@ -248,6 +263,15 @@ mod split_tests {
         assert_eq!(super::trusted_gap(5.0,13.0),None);
         assert_eq!(super::trusted_gap(0.95,4.0),None);
         assert_eq!(super::trusted_gap(3.1,4.0),None);
+    }
+    #[test] fn active_traffic_cap_preserves_open_and_ordinary_pace() {
+        use sim_driver::TargetRestriction::*;
+        assert!(super::active_traffic_cap(TrafficSafety,0.423,0.80));
+        assert!(super::active_traffic_cap(Queue,0.0,0.96));
+        assert!(!super::active_traffic_cap(TrafficSafety,0.0,0.60));
+        assert!(!super::active_traffic_cap(FollowingGap,0.42,0.96));
+        assert!(!super::active_traffic_cap(Pace,0.42,0.96));
+        assert!(!super::active_traffic_cap(BrakingHorizon,0.42,0.96));
     }
     #[test] fn only_future_safe_split_and_no_short_fill() {
         assert_eq!(safe_split_fuel(7.0,2.0,90.0,0.0,20.0,23.5),None);
