@@ -544,13 +544,13 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             // and 369 independently rotated-pedal transfer samples; use
             // measured heel-supported position rather than AABB front face.
             const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
-            const double U=FMath::Clamp(FootBlend,0.,1.);
+            const double Transfer=FMath::Clamp(FootBlend,0.,1.);
             const double G=FMath::Lerp(51.1212035,51.5710157,Gas);
             const double B=FMath::Lerp(49.5797239,53.1534253,Brake);
             constexpr double Safe=48.82972389;
-            R8Lateral=Smooth((U-.25)/.5);
-            const double X=U<.25?FMath::Lerp(G,Safe,Smooth(U/.25)):
-                U>.75?FMath::Lerp(Safe,B,Smooth((U-.75)/.25)):Safe;
+            R8Lateral=Smooth((Transfer-.25)/.5);
+            const double X=Transfer<.25?FMath::Lerp(G,Safe,Smooth(Transfer/.25)):
+                Transfer>.75?FMath::Lerp(Safe,B,Smooth((Transfer-.75)/.25)):Safe;
             AnkleCar=FVector(X,FMath::Lerp(-27.10,-39.02,R8Lateral),29.6526342);
             BootQ=FQuat::Identity;
         }
