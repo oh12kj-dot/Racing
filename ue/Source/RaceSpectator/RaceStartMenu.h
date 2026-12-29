@@ -7,12 +7,12 @@
 #include "RaceSetup.h"
 
 class SButton;
+class SScrollBox;
 
 struct FRaceStartActions
 {
 	FRaceSetup* Setup = nullptr;                  // the race the menu shows and changes; it outlives the menu
-	TFunction<void()> Start;
-	TFunction<void()> Garage;                     // free 360-degree viewer for the cars of the chosen class
+	TFunction<void()> Garage;                     // independent 360-degree vehicle catalogue
 	TFunction<void()> EditSetup;                  // the screen with every choice
 	TFunction<FString()> Notice;                  // something about the saved setup the viewer has to know
 	TFunction<void()> Exit;
@@ -20,9 +20,6 @@ struct FRaceStartActions
 	TFunction<void()> CycleResolution;
 	TFunction<void()> CycleWindowMode;
 	TFunction<FText()> DisplayStatus;
-	TFunction<void()> NewSeries;                  // forget the saved results
-	TFunction<int32(FString&)> SeriesProgress;    // races done, and a line about them
-	TFunction<bool()> SeriesNeedsRestart;         // the series under way has other cars
 };
 
 class SRaceMenuReturnPrompt : public SCompoundWidget
@@ -38,13 +35,39 @@ private:
     TFunction<void(bool)> Choice;
 };
 
-// Garage HUD: the selected car's name and the controls. Never takes input.
+/** The garage owns this state and actions; the widget only presents it. */
+struct FRaceGarageActions
+{
+    bool bBrowse = false; // test drive retains the read-only driving HUD
+    uint32 Class = FRaceSetup::GT3;
+    TArray<FText> Entries;
+    TFunction<int32()> Selected;
+    TFunction<void(int32)> Select;
+    TFunction<void(uint32)> ChooseClass;
+    TFunction<void()> Back, TestDrive, Paint, View, Studio, Auto, Reset, Settings;
+};
+
+// Garage catalog and 360-degree controls. Only the actual panels intercept mouse input.
 class SRaceGarageOverlay : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SRaceGarageOverlay) {}
 	SLATE_END_ARGS()
-	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail, FString InHint);
+	void Construct(const FArguments&, TFunction<FText()> InTitle, TFunction<FText()> InDetail, FString InHint, FRaceGarageActions InActions);
+	void Tick(const FGeometry&, double Now, float Delta) override;
+	bool RunSelectCheck(int32 Index);
+	bool RunClassCheck(uint32 Class);
+	bool RunBackCheck();
+	bool RunDriveCheck();
+private:
+	TSharedRef<SWidget> MakeCatalog();
+	TSharedRef<SWidget> MakeGarageControls();
+	static bool Click(const TSharedPtr<SButton>& Button);
+	FRaceGarageActions Actions;
+	TSharedPtr<SScrollBox> VehicleList;
+	TArray<TSharedPtr<SButton>> VehicleChoices;
+	TSharedPtr<SButton> ClassChoices[3], BackChoice, DriveChoice;
+	int32 LastSelected = INDEX_NONE;
 };
 
 // Opaque full-screen loading card shown while the garage / test drive loads.
@@ -68,12 +91,12 @@ public:
 	virtual void Tick(const FGeometry& Geometry, double Now, float Delta) override;
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
-	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage, bool bFormula = false, bool bRoad = false);
+	bool RunOpenSetupCheck(bool bMouse);
+	bool RunOpenGarageCheck();
 
 private:
     FRaceStartActions Actions;
     FRaceSetup& Setup() const { return *Actions.Setup; }
-    bool IsClass(uint32 Class) const { return Setup().Class==Class; }
 
     // What follows from the setup, worked out when it changes.
     FRaceSetup Shown;
@@ -82,18 +105,7 @@ private:
     void Refresh();
     FString WarningText() const;
 
-    TSharedPtr<SButton> GT3Choice, FormulaChoice, RoadChoice;
-    TSharedPtr<SButton> SprintChoice, FeatureChoice, RainChoice, DamageChoice, StartChoice, GarageChoice, SetupChoice;
-    FReply SetClass(uint32 Class);
-    FReply SetLaps(uint32 Laps);
-    FReply SetWeather(bool bRain);
-    FReply ToggleDamage();
-    bool bConfirmNewSeries = false, bSeriesNeedsRestart = false, bConfirmRestart = false;
-    int32 SeriesRaces = 0;
-    FString SeriesText;
-    FReply SetSeries(bool bOn);
-    FReply StartNewSeries();
-    FReply StartSelected();
+    TSharedPtr<SButton> GarageChoice, SetupChoice;
     FReply OpenGarage();
     FReply OpenSetup();
 };

@@ -5,6 +5,8 @@
 //   RACE_ROW_STEPPER(Member, Group, Name, Min, Max)
 //   RACE_ROW_COUNTS(Member, Group, Name)             cars of every model, shown while Member is ByModel
 //   RACE_ROW_TOGGLE(Member, Group, Name)
+//   RACE_ROW_FEATURE(Member, Group, Name, IsPersonality)  saved optional feature; launch default if absent
+//   RACE_ROW_SERIES_ACTION(Member, Group, Name)
 //   RACE_ROW_TEXT(Member, Group, Name)               the seed: random, or a number
 #ifndef RACE_ROW_GROUP
 #define RACE_ROW_GROUP(Id, Name)
@@ -20,6 +22,12 @@
 #endif
 #ifndef RACE_ROW_TOGGLE
 #define RACE_ROW_TOGGLE(Member, Group, Name)
+#endif
+#ifndef RACE_ROW_FEATURE
+#define RACE_ROW_FEATURE(Member, Group, Name, Persona)
+#endif
+#ifndef RACE_ROW_SERIES_ACTION
+#define RACE_ROW_SERIES_ACTION(Member, Group, Name)
 #endif
 #ifndef RACE_ROW_TEXT
 #define RACE_ROW_TEXT(Member, Group, Name)
@@ -40,13 +48,18 @@ RACE_ROW_CHOICE(Weather, Conditions, "Weather", "Clear|Light rain")
 RACE_ROW_CHOICE(Time, Conditions, "Time of day", "Usual|09:00|13:00|17:00|19:30")
 RACE_ROW_GROUP(Rules, "RULES")
 RACE_ROW_TOGGLE(Damage, Rules, "Contact damage")
+RACE_ROW_FEATURE(DriverPersonality, Rules, "Driver Personality", 1)
+RACE_ROW_FEATURE(Penalties, Rules, "Penalties", 0)
 RACE_ROW_GROUP(Other, "OTHER")
 RACE_ROW_TEXT(Seed, Other, "Seed")
-RACE_ROW_CHOICE(Series, Other, "Series", "Single race|Series")
+RACE_ROW_CHOICE(Series, Other, "Race mode", "Single race|Series")
+RACE_ROW_SERIES_ACTION(NewSeries, Other, "Series results")
 
 #undef RACE_ROW_GROUP
 #undef RACE_ROW_CHOICE
 #undef RACE_ROW_STEPPER
 #undef RACE_ROW_COUNTS
 #undef RACE_ROW_TOGGLE
+#undef RACE_ROW_FEATURE
+#undef RACE_ROW_SERIES_ACTION
 #undef RACE_ROW_TEXT

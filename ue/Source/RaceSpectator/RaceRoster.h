@@ -310,23 +310,23 @@ namespace RaceRoster
 
 	// The type of this car's driver as words, empty without personalities. The order is the one of TYPES in
 	// crates/sim-session/src/personas.rs; a type this list does not have shows nothing.
-	inline FString PersonaName(int32 Car, bool bJapanese, bool bShort)
+	inline FString PersonaName(int32 Car, bool bShort)
 	{
 		static const bool bOff = FSimAppOptions::Get().bNoPersona;
 		if (bOff || !Find(Car)) return FString();
-		struct FName4 { const TCHAR* En; const TCHAR* Ja; const TCHAR* LongEn; const TCHAR* LongJa; };
-		static const FName4 Names[] = {
-			{TEXT("Attacker"), TEXT("\u30a2\u30bf\u30c3\u30ab\u30fc"), TEXT("Attacker"), TEXT("\u653b\u3081\u306e\u30a2\u30bf\u30c3\u30ab\u30fc")},
-			{TEXT("The Wall"), TEXT("\u9244\u58c1"), TEXT("The Wall"), TEXT("\u9244\u58c1")},
-			{TEXT("Metronome"), TEXT("\u7cbe\u5bc6\u6a5f\u68b0"), TEXT("Metronome"), TEXT("\u7cbe\u5bc6\u6a5f\u68b0")},
-			{TEXT("Tyres"), TEXT("\u30bf\u30a4\u30e4\u8077\u4eba"), TEXT("Tyre Whisperer"), TEXT("\u30bf\u30a4\u30e4\u306e\u9054\u4eba")},
-			{TEXT("Tactician"), TEXT("\u7b56\u58eb"), TEXT("Tactician"), TEXT("\u7b56\u58eb")},
-			{TEXT("Wildcard"), TEXT("\u8352\u524a\u308a"), TEXT("Wildcard"), TEXT("\u8352\u524a\u308a")},
+		struct FName { const TCHAR* Short; const TCHAR* Long; };
+		static const FName Names[] = {
+			{TEXT("Attacker"), TEXT("Attacker")},
+			{TEXT("The Wall"), TEXT("The Wall")},
+			{TEXT("Metronome"), TEXT("Metronome")},
+			{TEXT("Tyres"), TEXT("Tyre Whisperer")},
+			{TEXT("Tactician"), TEXT("Tactician")},
+			{TEXT("Wildcard"), TEXT("Wildcard")},
 		};
 		const int32 P = Assignment().Persona[Car];
 		if (P < 0 || P >= UE_ARRAY_COUNT(Names)) return FString();
-		const FName4& N = Names[P];
-		return bJapanese ? (bShort ? N.Ja : N.LongJa) : (bShort ? N.En : N.LongEn);
+		const FName& N = Names[P];
+		return bShort ? N.Short : N.Long;
 	}
 
 	// "TAKAHASHI" for the tower and banners.
@@ -344,11 +344,11 @@ namespace RaceRoster
 	}
 
 	// "#1  H. TAKAHASHI  JPN  /  Azure Kite Racing" for the grid introduction.
-	inline FString Introduce(int32 Car, bool bJapanese = false)
+	inline FString Introduce(int32 Car)
 	{
 		const FEntry* E = Find(Car);
 		if (!E) return FString::Printf(TEXT("#%d"), Car + 1);
-		const FString Type = PersonaName(Car, bJapanese, false);
+		const FString Type = PersonaName(Car, false);
 		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s%s%s"), Car + 1, E->First[0],
 			*FString(E->Last).ToUpper(), E->Nation->Code, E->Team, Type.IsEmpty() ? TEXT("") : TEXT("   /   "), *Type);
 	}

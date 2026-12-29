@@ -194,7 +194,7 @@ FRaceAudio::ECall FRaceAudio::Situational(ECall Wanted) const
     return static_cast<ECall>(Cue);
 }
 
-void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
+void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties)
 {
     // Independent streams: the announcer draw cannot affect the engineer
     // permutation, the sim RNG or exhaust, and seeking does not draw again.
@@ -209,7 +209,7 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
     PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};StewardCamera={};OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
     ResetBroadcastHistory();
     VoiceTrace.Reset();
-    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(FSimAppOptions::Get().bPenalties),int32(FSimAppOptions::Get().bNoPenalties));
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(bPenalties),int32(FSimAppOptions::Get().bNoPenalties));
     LoadHeardMemory();
     uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
     uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;

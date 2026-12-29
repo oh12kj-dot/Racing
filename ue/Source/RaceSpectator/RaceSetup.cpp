@@ -52,6 +52,21 @@ namespace
 		return true;
 	}
 
+	bool ReadOptionalFlag(const FJsonObject& Json, const TCHAR* Key, TOptional<bool>& Out)
+	{
+		if (!Json.HasField(Key)) { return true; }
+		bool Value = false;
+		if (!Json.HasTypedField<EJson::Boolean>(Key) || !Json.TryGetBoolField(Key, Value)) { return false; }
+		Out = Value;
+		return true;
+	}
+
+	void WriteOptionalFlag(FJsonObject& Json, const TCHAR* Key, const TOptional<bool>& Value)
+	{
+		if (Value.IsSet()) { Json.SetBoolField(Key, Value.GetValue()); }
+		else { Json.RemoveField(Key); }
+	}
+
 	bool ReadSeed(const FJsonObject& Json, uint64& Out)
 	{
 		if (!Json.HasField(TEXT("seed")) || Json.HasTypedField<EJson::Null>(TEXT("seed"))) { return true; }
@@ -154,7 +169,7 @@ bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
 	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage
-		&& Series == O.Series && Seed == O.Seed;
+		&& Series == O.Series && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 
 TSharedRef<FJsonObject> FRaceSetup::ToJson() const
@@ -181,6 +196,8 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 	if (Seed) { Json->SetStringField(TEXT("seed"), FString::Printf(TEXT("%llu"), Seed)); }
 	else { Json->SetField(TEXT("seed"), MakeShared<FJsonValueNull>()); }
 	Json->SetBoolField(TEXT("series"), Series != 0);
+	WriteOptionalFlag(*Json, TEXT("driver_personality"), DriverPersonality);
+	WriteOptionalFlag(*Json, TEXT("penalties"), Penalties);
 	return Json;
 }
 
@@ -194,7 +211,9 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 		&& ReadWord(*Json, TEXT("lineup"), LineUpKeys, Out.LineUp) && ReadCounts(*Json, Out)
 		&& ReadWord(*Json, TEXT("grid"), OrderKeys, Out.Order) && ReadNumber(*Json, TEXT("laps"), FewestLaps, MostLaps, Out.Laps)
 		&& ReadWord(*Json, TEXT("pit"), PitKeys, Out.Pit) && ReadFlag(*Json, TEXT("contact_damage"), Out.Damage)
-		&& ReadSeed(*Json, Out.Seed) && ReadFlag(*Json, TEXT("series"), Out.Series);
+		&& ReadSeed(*Json, Out.Seed) && ReadFlag(*Json, TEXT("series"), Out.Series)
+		&& ReadOptionalFlag(*Json, TEXT("driver_personality"), Out.DriverPersonality)
+		&& ReadOptionalFlag(*Json, TEXT("penalties"), Out.Penalties);
 	const TSharedPtr<FJsonObject>* Conditions = nullptr;
 	if (!bOk || !Json->HasField(TEXT("conditions"))) { return bOk; }
 	if (!Json->TryGetObjectField(TEXT("conditions"), Conditions)) { return false; }

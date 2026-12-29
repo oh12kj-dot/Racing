@@ -176,7 +176,7 @@ void FRacePipWindow::UpdatePipPicture(int32 Subject)
 		Host.Screen.HudModel->PipTarget = Target;
 		{
 			// The battle window has a second line for the type of the driver it follows.
-			const FString Type = RaceRoster::PersonaName(BattlePip.ShownCar(), Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese), true);
+			const FString Type = RaceRoster::PersonaName(BattlePip.ShownCar(), true);
 			Host.Screen.HudModel->PipLabel = BattlePip.Label() + (Type.IsEmpty() ? FString() : TEXT("\n") + Type);
 		}
 		return;

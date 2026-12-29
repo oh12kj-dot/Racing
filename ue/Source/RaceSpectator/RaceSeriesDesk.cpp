@@ -218,7 +218,7 @@ bool FRaceSeriesDesk::NeedsRestart(const FRaceSetup& Next) const
     if (Store->Cars != int32(Next.Cars)) { return true; }
     const TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
     if (!GridMatchesPoints(Json, *Store) || PersonalityChanged(Json, IFileManager::Get().FileExists(*GridFile()),
-        FSimAppOptions::Get().bPersona && FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle).Ready(), ClassMask(Next))) { return true; }
+        Next.PersonaRequested(FSimAppOptions::Get().bPersona) && FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle).Ready(), ClassMask(Next))) { return true; }
     // A series from before setups, or a direct launch with only the persona identity,
     // has no full grid record: preserve the existing rule for the remaining grid checks.
     if (!IFileManager::Get().FileExists(*GridFile()) || (Json && Json->HasField(TEXT("persona")) && !Json->HasField(TEXT("class")))) { return false; }
