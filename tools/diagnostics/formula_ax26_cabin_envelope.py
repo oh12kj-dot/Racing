@@ -28,7 +28,7 @@ def split(t,edge=3.):
  if max(np.linalg.norm(a-b),np.linalg.norm(b-c),np.linalg.norm(c-a))<=edge:return [t]
  ab=(a+b)/2;bc=(b+c)/2;ca=(c+a)/2
  return sum([split(np.array(q),edge) for q in [(a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca)]],[])
-def change(t,x,z,env,label):
+def change(t,x,z,env,label,limit=None):
  out=[];maxmove=0.;moved=0;outermove=0.
  for a in t:
   lo=a.min(0);hi=a.max(0)
@@ -38,6 +38,7 @@ def change(t,x,z,env,label):
   if xi0>=xi1 or zi0>=zi1 or np.min(abs(a[:,1]))>=env[xi0:xi1,zi0:zi1].max() or (label=='nose' and lo[0]>=70.):out.append(a);continue
   for q in split(a):
    w=need(q,x,z,env)
+   if limit is not None:w=np.minimum(w,np.array([limit(a) if v>abs(a[1]) else v for a,v in zip(q,w)]))
    if label=='nose':w=np.where((q[:,0]<70)&(abs(q[:,1])>1.),w,0)
    dy=np.maximum(0,w-abs(q[:,1]));b=q.copy();b[:,1]+=np.where(q[:,1]<0,-1,1)*dy
    if np.any(dy):

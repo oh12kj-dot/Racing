@@ -182,21 +182,36 @@ namespace FormulaArt
         FMesh& Back=Interior?Interior[1]:M;
         FMesh& UpperPad=Interior?Interior[2]:M;
         FMesh& Harness=Interior?Interior[3]:M;
-        Cushion.Loft({{-45,24,11,31},{11,26,10,30},{65,24,10,34}},Inlet,.42);
-        Back.Oval({-11,0,42},{19,20,19},Carbon);
-        Back.Oval({-13,0,49},{12,19,10},Carbon);
-        M.Rod({50,0,49},{35,0,55},2.5,Carbon);
+        if(bAdult)
+        {
+            using namespace FormulaAdultGeometry;
+            Support(Cushion,AdultCushionP,AdultCushionI,Cloth);
+            Support(Back,AdultBackP,AdultBackI,Cloth);
+            Support(Harness,AdultHarnessP,AdultHarnessI,Flash);
+            Support(UpperPad,AdultFeetP,AdultFeetI,Carbon);
+            M.Rod({48,0,57},{59,0,49},2.5,Carbon,16);
+        }
+        else
+        {
+            Cushion.Loft({{-45,24,11,31},{11,26,10,30},{65,24,10,34}},Inlet,.42);
+            Back.Oval({-11,0,42},{19,20,19},Carbon);
+            Back.Oval({-13,0,49},{12,19,10},Carbon);
+            M.Rod({50,0,49},{35,0,55},2.5,Carbon);
+        }
         for(double S:{-1.,1.})
         {
             const int32 RailStart=M.I.Num();
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
             if(bAdult)FormulaAdultGeometry::Relieve(M,RailStart);
-            UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
-                {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
-            // Shoulder pads meet the moving sleeves below the cockpit rim.
-            Back.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
-            Harness.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
+            if(!bAdult)
+            {
+                UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
+                    {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
+                // Shoulder pads meet the moving sleeves below the cockpit rim.
+                Back.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
+                Harness.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
+            }
             M.Rod({-28,21*S,56},{-36,22*S,80},2.91,Carbon);
             // Mirror pod, separate glass and a fork from the tub and deck.
             M.Rod({39,25*S,53.},{39.,43*S,58.8},1.17,Carbon,12,.52);

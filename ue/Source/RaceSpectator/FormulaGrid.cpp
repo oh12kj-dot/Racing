@@ -66,7 +66,7 @@ namespace
     // Reuse the RFIT reader; the Formula slot is the family identifier.
     void ExportFormulaFit(int32 Slot,const FVector& Cockpit,
                           const FormulaArt::FMesh& Tub,const FormulaArt::FMesh& Wheel,
-                          const FormulaArt::FMesh* Interior)
+                          const FormulaArt::FMesh* Interior,bool bCandidate=false)
     {
         FString Report,Directory;
         const auto& Opt=FSimAppOptions::Get();
@@ -83,7 +83,7 @@ namespace
             ||!Directory.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)
             ||FPaths::FileExists(Out))return;
         const FBox Near(Cockpit+FVector(-95,-48,5),Cockpit+FVector(145,48,100));
-        const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(34.,0.,56.8));
+        const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(bCandidate?44.:34.,0.,56.8));
         FBufferArchive Archive;uint32 Magic=0x54494652u,Version=1;
         int32 Parts=Interior?6:2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
         for(int32 PartIndex=0;PartIndex<Parts;++PartIndex)
@@ -149,7 +149,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(!bCandidate||!Team)
             {
             const auto Structural=Team?FormulaTeam::Chassis(*Team,nullptr,J+1,Interior):Chassis(Livery,Trim,J+1,Interior,bCandidate);
-            ExportFormulaFit(J,Seat(J),Structural,WheelMesh,Interior);
+            ExportFormulaFit(J,Seat(J),Structural,WheelMesh,Interior,bCandidate);
             }
         }
 #endif

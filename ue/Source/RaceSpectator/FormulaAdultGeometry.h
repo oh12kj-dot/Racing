@@ -7,6 +7,22 @@
 namespace FormulaAdultGeometry
 {
 #include "FormulaAdultCorridor.inl"
+#include "FormulaAdultSupport.inl"
+
+    template<size_t N,size_t K>
+    inline void Support(SpectatorBody::FMesh& M,const int32 (&P)[N][3],const uint16 (&I)[K],FColor Color)
+    {
+        for(size_t J=0;J+2<K;J+=3)
+        {
+            FVector V[3];
+            for(int A=0;A<3;++A){const auto& Q=P[I[J+A]];V[A]=.001*FVector(Q[0],Q[1],Q[2]);}
+            const FVector Normal=FVector::CrossProduct(V[1]-V[0],V[2]-V[0]).GetSafeNormal();
+            if(Normal.IsNearlyZero())continue;
+            const int32 Base=M.P.Num();
+            for(const FVector& Q:V)M.Vertex(Q,Normal,Color);
+            M.Tri(Base,Base+1,Base+2);
+        }
+    }
 
     inline double Need(const FVector& P)
     {
@@ -85,7 +101,7 @@ namespace FormulaAdultGeometry
         if(bNose)
         {
             // Exact AX26 source nose rear ring, proven adult cross-section.
-            const FVector Centre(47.,0.,(19.3+45.1)*.5);
+            const FVector Centre(47.,0.,(16.7+40.2)*.5);
             const int32 Base=M.P.Num();
             for(int32 J=0;J<32;++J)
             {
@@ -93,8 +109,8 @@ namespace FormulaAdultGeometry
                 const FVector Outer(47.,24.*SpectatorBody::FMesh::Round(FMath::Cos(A),.55),
                     27.+19.*SpectatorBody::FMesh::Round(FMath::Sin(A),.55));
                 const FVector D=Outer-Centre;
-                const double TY=FMath::Abs(D.Y)>1.e-9?19.5/FMath::Abs(D.Y):1.e9;
-                const double TZ=FMath::Abs(D.Z)>1.e-9?(45.1-19.3)*.5/FMath::Abs(D.Z):1.e9;
+                const double TY=FMath::Abs(D.Y)>1.e-9?19.4/FMath::Abs(D.Y):1.e9;
+                const double TZ=FMath::Abs(D.Z)>1.e-9?(40.2-16.7)*.5/FMath::Abs(D.Z):1.e9;
                 const double T=FMath::Min3(TY,TZ,1.-.8/D.Size());
                 M.Vertex(Outer,FVector(-1,0,0),SpectatorBody::Carbon);
                 M.Vertex(Centre+D*T,FVector(-1,0,0),SpectatorBody::Carbon);
