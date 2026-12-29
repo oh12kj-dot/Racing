@@ -88,7 +88,7 @@ def pair_detail(t0,t1):
     return dict(triangle_pairs=len(pairs),aabb_min_cm=aa.min((0,1)).tolist(),aabb_max_cm=aa.max((0,1)).tolist(),local_plane_span_cm=float(np.maximum(span(qa,qb),span(qb,qa)).max()))
 
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,required=True);ap.add_argument('--opposition',action='store_true');ap.add_argument('--representative-only',action='store_true');ap.add_argument('--remaining-only',action='store_true');ap.add_argument('--alternate-palm',action='store_true');ap.add_argument('--glb',type=Path);ap.add_argument('--direct-wheel-palm',action='store_true');ap.add_argument('--inverse-bind-rest',action='store_true');ap.add_argument('--neutral-joints',action='store_true');args=ap.parse_args()
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,required=True);ap.add_argument('--opposition',action='store_true');ap.add_argument('--representative-only',action='store_true');ap.add_argument('--remaining-only',action='store_true');ap.add_argument('--alternate-palm',action='store_true');ap.add_argument('--glb',type=Path);ap.add_argument('--direct-wheel-palm',action='store_true');ap.add_argument('--inverse-bind-rest',action='store_true');ap.add_argument('--neutral-joints',action='store_true');ap.add_argument('--family',type=int,choices=(0,7));args=ap.parse_args()
     root=Path(__file__).resolve().parents[2];p=root/'target/driver-redesign-20261229';m=load_v15(args.glb or p/'driver-crest-v15.glb',None if args.inverse_bind_rest else p/'runtime-v15-scapula/cockpit.txt.bones.csv');rest=m.rest;
     if args.inverse_bind_rest:
         baseline=load_v15(p/'driver-crest-v15.glb',p/'runtime-v15-scapula/cockpit.txt.bones.csv').rest
@@ -103,7 +103,8 @@ def main():
     fits=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');results=[]
     names=np.array(m.names);dom=names[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]]
     for id,h,tilt,sta,roll,pitch,twist,shift in [(0,[-24,-37,50.35],25,25,30,0,20,1.75),(7,[-36,37,52.2],0,28,20,-15,-20,2.)]:
-      if args.representative_only and id!=0:continue
+      if args.family is not None and id!=args.family:continue
+      if args.representative_only and args.family is None and id!=0:continue
       if args.alternate_palm and id==0:pitch,twist,shift=-15,-20,1.5
       f=fits[id];_,parts=load_export(p/'runtime-road-v2-fit-export-null'/f'cockpit.txt.fit-export.{id:02}.bin');geo=parts[7];geom=TriangleHash(geo,cell=2.)
       for side,sign in ([('R',-1)] if args.representative_only else [('R',-1),('L',1)]):
@@ -123,7 +124,7 @@ def main():
               u0=unit(axis_rot(tangent,incline)@ax);v0=unit(tangent-u0*np.dot(u0,tangent));n0=np.cross(u0,v0)*(-1 if side=='L' else 1);targetbasis=np.column_stack([u0,v0,n0]);DD=targetbasis@refbasis.T
               if np.linalg.det(DD)<.999:continue
               if np.dot(n0,rad)<.5:continue
-              vv=math.sin(math.radians(sta0));thumbbum=math.exp(-((abs(vv)-.264)/.167)**2);rim0=f['wheel']+wheelQ@st@np.array([-.327*thumbbum,sign*f['radius'],0.]);thick=1.77+.28*thumbbum;norm=unit(n0-tangent*np.dot(n0,tangent));
+              vv=math.sin(math.radians(sta0));thumbbum=math.exp(-((abs(vv)-.264)/.167)**2) if id==0 else 0.;rr=f['radius'] if id==0 else 16.92+.38*math.cos(math.radians(sta0))**2;rim0=f['wheel']+wheelQ@st@np.array([-.327*thumbbum,sign*rr,0.]);norm=unit(n0-tangent*np.dot(n0,tangent));aa=1.77+.28*thumbbum if id==0 else 1.48;bb=aa if id==0 else 1.47;thick=1/math.sqrt((np.dot(norm,ax)/aa)**2+(np.dot(norm,rad)/bb)**2);
               for anchorU in (7.,8.2,9.):
                mask=(abs(local@U-anchorU)<1.1)&(abs(local@V)<2.);q=local[mask]
                if not len(q):continue
