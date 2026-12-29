@@ -63,8 +63,9 @@ struct FHudModel
 	bool bTowerExpanded = false;
 	int32 ShownRow = INDEX_NONE;
 	static constexpr int32 TopRows = 10;
-	// Two classes in the race: every row carries its class, and the tower can show one of them alone.
+	// Mixed classes in the race: every row carries its class, and the tower can show one of them alone.
 	bool bTwoClasses = false;
+	int32 NumClasses = 0; // of a mixed race
 	int32 OnlyClass = INDEX_NONE;
 	bool RowListed(int32 I) const { return I >= 0 && I < NumRows && (OnlyClass == INDEX_NONE || Rows[I].Class == OnlyClass); }
 	// The row's place among the listed ones, from 0.

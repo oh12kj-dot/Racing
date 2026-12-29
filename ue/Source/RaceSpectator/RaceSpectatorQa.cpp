@@ -328,6 +328,7 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		// The two rows of qualifying, on the setup they can be chosen for.
 		Setup = FRaceSetup();
 		Setup.Class = FRaceSetup::Mixed;
+		Setup.Mix = FRaceSetup::FormulaGT3Road;
 		Setup.Qualifying = 1;
 		Press(EKeys::C);
 		if (!Host.Screen.SetupScreen) Wrong(TEXT("setup screen for the qualifying rows"));

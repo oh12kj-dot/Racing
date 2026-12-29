@@ -15,8 +15,8 @@ class FPitCrewPlayback
 {
 public:
     bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops,bool bRoad=false,const FString& AssetsRoot=FString());
-    /** Before Build: crews for these cars only, and the people who stand about only with the first of two. The cars of the
-     *  other class have their own crews in Partner, which this one draws and asks along with its own. */
+    /** Before Build: crews for these cars only, and the people who stand about only with the first of two. The cars of
+     *  every other class have their own crews in Partner (and its Partner), which this one draws and asks along with its own. */
     void ServeOnly(uint32 Slots,bool bWithPeople) { Served=Slots; bPeople=bWithPeople; }
     TUniquePtr<FPitCrewPlayback> Partner;
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);

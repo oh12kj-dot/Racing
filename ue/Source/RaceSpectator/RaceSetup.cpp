@@ -12,7 +12,7 @@
 namespace
 {
 	const TCHAR* const ClassKeys[] = {TEXT("gt3"), TEXT("formula"), TEXT("road"), TEXT("mixed")};
-	const TCHAR* const MixKeys[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road")};
+	const TCHAR* const MixKeys[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road"), TEXT("formula_gt3_road")};
 	const TCHAR* const LineUpKeys[] = {TEXT("auto"), TEXT("auto_three"), TEXT("counts")};
 	const TCHAR* const OrderKeys[] = {TEXT("usual"), TEXT("shuffled")};
 	const TCHAR* const MixedGridKeys[] = {TEXT("qualifying"), TEXT("slow_first")};
@@ -154,7 +154,7 @@ int32 FRaceSetup::CountedCars() const
 void FRaceSetup::FitToClass()
 {
 	if (LineUp == AutoThree && Class != GT3) { LineUp = Auto; }
-	if (Class == Mixed) { Cars = FMath::Max(Cars, 2u); }
+	if (Class == Mixed) { Cars = FMath::Max(Cars, Mix == FormulaGT3Road ? 3u : 2u); }
 	if (Class != Formula) { return; }
 	LineUp = Auto;
 	Order = 0;
@@ -309,7 +309,7 @@ void RaceSetupRules::FillCounts(FRaceSetup& Setup)
 void RaceSetupRules::Fit(FRaceSetup& Setup, const FRaceSetup& Before)
 {
 	Setup.FitToClass();
-	// Two classes share the grid, so the counts of one do not fit the other: they start anew. Between two single classes
+	// Mixed classes share the grid, so the counts of one do not fit the other: they start anew. Between two single classes
 	// each keeps its own counts, also unfinished ones.
 	if ((Setup.Class == FRaceSetup::Mixed || Before.Class == FRaceSetup::Mixed) && (Setup.Class != Before.Class || Setup.Mix != Before.Mix))
 	{
@@ -346,7 +346,7 @@ FString RaceSetupRules::PitWords(const FRaceSetup& Setup)
 FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 {
 	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD SPORT")};
-	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("F1 + GT3"), TEXT("F1 + ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("F1 + GT3"), TEXT("F1 + ROAD SPORT"), TEXT("F1 + GT3 + ROAD SPORT")};
 	FString Out = Setup.Class == FRaceSetup::Mixed ? Pairs[Setup.Mix] : Classes[Setup.Class];
 	const auto Add = [&Out](const FString& Text) { Out += TEXT("  /  ") + Text; };
 	if (Setup.Cars != FRaceSetup::MostCars) { Add(CarsTitle(Setup.Cars)); }

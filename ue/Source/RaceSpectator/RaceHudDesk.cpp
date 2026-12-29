@@ -366,6 +366,8 @@ void FRaceHudDesk::UpdateHud()
         && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	Host.SeriesDesk.UpdateSeriesHud(M);
 	M.bTwoClasses = RaceLineup::IsMixed();
+	M.NumClasses = 0;
+	for (const ERaceClass Class : {ERaceClass::Formula, ERaceClass::GT3, ERaceClass::Road}) { M.NumClasses += RaceLineup::Classes.Contains(Class); }
 	const int32 Row = FillTower(FrameIdx, M);
 	if (bFinal && M.Banner.IsEmpty() && FrameIdx < Host.Facts.LeaderFinishFrame + 5 * SimFrameHz)
 	{
@@ -916,15 +918,18 @@ void FRaceHudDesk::ToggleTower()
     Host.Screen.HudModel->bTowerExpanded = !Host.Screen.HudModel->bTowerExpanded;
 }
 
-/** Both classes, the faster one, the slower one. */
+/** All classes, then each one that is in the race, the fastest first. */
 void FRaceHudDesk::NextClass()
 {
 	if (!RaceLineup::IsMixed()) return;
 	int32& Only = Host.Screen.HudModel->OnlyClass;
-	const int32 Fast = int32(Host.Run.RaceClass());
-	int32 Slow = Fast;
-	for (const ERaceClass Class : RaceLineup::Classes) { if (int32(Class) != Fast) { Slow = int32(Class); } }
-	Only = Only == INDEX_NONE ? Fast : Only == Fast ? Slow : INDEX_NONE;
+	TArray<int32, TInlineAllocator<3>> Present;
+	for (const ERaceClass Class : {ERaceClass::Formula, ERaceClass::GT3, ERaceClass::Road})
+	{
+		if (RaceLineup::Classes.Contains(Class)) { Present.Add(int32(Class)); }
+	}
+	const int32 Next = Present.IndexOfByKey(Only) + 1; // from all of them: the first
+	Only = Present.IsValidIndex(Next) ? Present[Next] : INDEX_NONE;
 }
 
 void FRaceHudDesk::ToggleHelp()

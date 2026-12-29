@@ -59,6 +59,16 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 	Two.RoadCounts[RoadSportRoster::Zr1] = 1;
 	Expect(RaceSetupRules::Reason(Two) == 0 && Two.RestCars() == 3 && Two.FirstClass() == ERaceClass::Formula
 		&& RaceSetupRules::Grid(Two, 1).Last() == RaceSetupRules::FCar{ERaceClass::Road, RoadSportRoster::Zr1}, TEXT("Formula and one road car"));
+	FRaceSetup Three;
+	Three.Class = FRaceSetup::Mixed;
+	Three.Mix = FRaceSetup::FormulaGT3Road;
+	const auto All = RaceSetupRules::Grid(Three, 1);
+	Expect(RaceSetupRules::Reason(Three) == 0 && RaceSetupRules::Summary(Three) == TEXT("F1 + GT3 + ROAD SPORT  /  5 LAPS  /  CLEAR")
+		&& All.Num() == 24 && All[0].Class == ERaceClass::Formula && All[7].Class == ERaceClass::Formula && All[8].Class == ERaceClass::GT3
+		&& All[15].Class == ERaceClass::GT3 && All[16].Class == ERaceClass::Road, TEXT("three classes"));
+	Three.Cars = 2;
+	Three.FitToClass();
+	Expect(Three.Cars == 3, TEXT("three classes need three cars"));
 	FRaceSetup InSeries = Two;
 	InSeries.Series = 1;
 	Expect(RaceSetupRules::Reason(InSeries) == 2, TEXT("no series for two classes"));
