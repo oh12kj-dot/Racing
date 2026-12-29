@@ -77,7 +77,7 @@ bool FFormulaHumanV2::Apply(double Degrees)
 void FFormulaHumanV2::SetVisible(bool bVisible){if(auto* C=Figure.Get())C->SetVisibility(bVisible,true);}
 void FFormulaHumanV2::ReportOnce(int32 Slot,int64 Frame,double Degrees,double Input,double Brake,double Throttle,UProceduralMeshComponent* Cabin,UProceduralMeshComponent* Wheel,UProceduralMeshComponent* Shoulder)
 {
-    const uint8 Bin=FMath::Abs(Degrees)>=25.?4: FMath::Abs(Degrees)>=10.?2:1;
+    const uint8 Bin=Degrees>=25.?8:Degrees<=-25.?16:Degrees>=10.?2:Degrees<=-10.?4:1;
     if((bTurn?(TurnReported&Bin)!=0:bReported)||!Cabin||!Wheel||!FApp::CanEverRender()||(bTurn&&!Shoulder))return;
     auto* C=Figure.Get();const auto* Asset=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;const auto* D=Asset?Asset->GetResourceForRendering():nullptr;
     if(!D||D->LODRenderData.IsEmpty())return;
@@ -90,7 +90,7 @@ void FFormulaHumanV2::ReportOnce(int32 Slot,int64 Frame,double Degrees,double In
     if(bTurn)
     {
         const auto Belts=HumanRuntimeQA::Compare(Body,HumanRuntimeQA::ReadProc(Shoulder,RefFrame));
-        UE_LOG(LogTemp,Display,TEXT("FormulaHumanTurnDiagnostic slot=%d tick=%lld steering_input=%.8f wheel_deg=%.6f brake=%.4f throttle=%.4f skin_tri=%d hard_tri=%d hard_pairs=%d wheel_tri=%d wheel_pairs=%d shoulder_tri=%d shoulder_pairs=%d bone_error_cm=%.6f visual_four_point_only=1"),Slot,Frame,Input,Degrees,Brake,Throttle,Body.Num(),Hard.OtherTriangles,Hard.Crossings,Rim.OtherTriangles,Rim.Crossings,Belts.OtherTriangles,Belts.Crossings,Error);
+        UE_LOG(LogTemp,Display,TEXT("FormulaHumanTurnDiagnostic slot=%d tick=%lld signed_bin=%u steering_input=%.8f wheel_deg=%.6f brake=%.4f throttle=%.4f skin_tri=%d hard_tri=%d hard_pairs=%d wheel_tri=%d wheel_pairs=%d shoulder_tri=%d shoulder_pairs=%d bone_error_cm=%.6f visual_four_point_only=1"),Slot,Frame,uint32(Bin),Input,Degrees,Brake,Throttle,Body.Num(),Hard.OtherTriangles,Hard.Crossings,Rim.OtherTriangles,Rim.Crossings,Belts.OtherTriangles,Belts.Crossings,Error);
         if(Body.Num()>0&&Hard.OtherTriangles>0&&Rim.OtherTriangles>0&&Belts.OtherTriangles>0)TurnReported|=Bin;
     }
     else
