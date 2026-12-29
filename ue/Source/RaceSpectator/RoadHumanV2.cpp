@@ -397,8 +397,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             // Measured static signed endpoints and held lever; keep the grip
             // fixed while the adult elbow and shoulders follow the source pose.
             const double Roll=Wheel.GetRotation().Rotator().Roll;
-            const double U=FMath::Clamp(FMath::Abs(Roll)/30.5464620688,0.,1.);
-            const double Blend=U*U*(3.-2.*U);
+            const double MustangRollWeight=FMath::Clamp(FMath::Abs(Roll)/30.5464620688,0.,1.);
+            const double Blend=MustangRollWeight*MustangRollWeight*(3.-2.*MustangRollWeight);
             const double PoleNeutral=Side?-.45:-.20;
             const double PoleEnd=Roll<0.? (Side?.12:-.45):(Side?-.45:.12);
             const double ToShift=FMath::Clamp(Shift.Reach,0.,1.);
@@ -661,11 +661,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 const double Transfer=FMath::Clamp(FootBlend,0.,1.);
                 const double Cursor=Transfer*20.;const int32 J=FMath::Min(19,FMath::FloorToInt(Cursor));const double T=Cursor-J;
                 const double Pressure=FMath::Lerp(Gas,Brake,Transfer);
-                const auto& N0=MustangTransferNeutral[J];const auto& N1=MustangTransferNeutral[J+1];
-                const auto& F0=MustangTransferFull[J];const auto& F1=MustangTransferFull[J+1];
-                AnkleCar=FMath::Lerp(FMath::Lerp(N0.Ankle,N1.Ankle,T),FMath::Lerp(F0.Ankle,F1.Ankle,T),Pressure);
-                const double Yaw=FMath::Lerp(FMath::Lerp(N0.YawDeg,N1.YawDeg,T),FMath::Lerp(F0.YawDeg,F1.YawDeg,T),Pressure);
-                const double Pitch=FMath::Lerp(FMath::Lerp(N0.PitchDeg,N1.PitchDeg,T),FMath::Lerp(F0.PitchDeg,F1.PitchDeg,T),Pressure);
+                const auto& MustangNeutral0=MustangTransferNeutral[J];const auto& MustangNeutral1=MustangTransferNeutral[J+1];
+                const auto& MustangFull0=MustangTransferFull[J];const auto& MustangFull1=MustangTransferFull[J+1];
+                AnkleCar=FMath::Lerp(FMath::Lerp(MustangNeutral0.Ankle,MustangNeutral1.Ankle,T),FMath::Lerp(MustangFull0.Ankle,MustangFull1.Ankle,T),Pressure);
+                const double Yaw=FMath::Lerp(FMath::Lerp(MustangNeutral0.YawDeg,MustangNeutral1.YawDeg,T),FMath::Lerp(MustangFull0.YawDeg,MustangFull1.YawDeg,T),Pressure);
+                const double Pitch=FMath::Lerp(FMath::Lerp(MustangNeutral0.PitchDeg,MustangNeutral1.PitchDeg,T),FMath::Lerp(MustangFull0.PitchDeg,MustangFull1.PitchDeg,T),Pressure);
                 BootQ=FQuat(FVector::UpVector,FMath::DegreesToRadians(Yaw))*FQuat(FVector::RightVector,-FMath::DegreesToRadians(Pitch));
                 if(Transfer<=0.)AnkleCar=PressureAnkle(MustangPedal2Ankle,Gas);
                 else if(Transfer>=1.)AnkleCar=PressureAnkle(MustangPedal1Ankle,Brake);
