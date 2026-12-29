@@ -34,7 +34,7 @@ namespace
     FTransform Aim(const FTransform& T,const FVector& RefEnd,const FVector& A,const FVector& B)
     {return FTransform(FQuat::FindBetweenVectors(RefEnd-T.GetLocation(),B-A)*T.GetRotation(),A,FVector::OneVector);}
 #if !UE_BUILD_SHIPPING
-    struct FDebugPose {FString Failure;double ReachError[2]{},Flex[2]{},Deviation[2]{},Twist[2]{};};
+    struct FDebugPose {FString Failure;double ReachError[2]{},Flex[2]{},Deviation[2]{},Twist[2]{};FVector Load{};double LoadPitch=0.;};
     TMap<const FRoadHumanV2*,FDebugPose> DebugPose;
 #endif
     double GripStation(const RoadFitV2::FCarFit& F)
@@ -212,6 +212,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // moves the torso rearward; braking must flex forward, acceleration is
     // restrained by the backrest (one fifth of free response).
     const double LoadPitch=FMath::Clamp(Load.X*(Load.X>=0.?.024:.12),-1.8,.36);
+#if !UE_BUILD_SHIPPING
+    Debug.Load=Load;Debug.LoadPitch=LoadPitch;
+#endif
     const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
@@ -620,6 +623,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         Family,Slot+1,Frame,Alpha,*H.ToString(),ReclineDeg,*Wheel.GetLocation().ToString(),*Knob.ToString(),Shift.Reach,Shift.Clutch,Failures,LastElbow[0],LastElbow[1],LastWrist[0],LastWrist[1],LastKnee[0],LastKnee[1],LastGripError[0],LastGripError[1]);
     const auto* D=DebugPose.Find(this);
     Line+=FString::Printf(TEXT(" fallback=%d reason=%s gate=%.3f,%.3f"),C->IsVisible()?0:1,D?*D->Failure:TEXT("no_sample"),Shift.Gate.X,Shift.Gate.Y);
+    if(D)Line+=FString::Printf(TEXT(" load_x=%.6f load_y=%.6f load_z=%.6f inertial_pitch_deg=%.6f"),D->Load.X,D->Load.Y,D->Load.Z,D->LoadPitch);
     if(D)Line+=FString::Printf(TEXT(" reach_err=%.3f,%.3f flex=%.3f,%.3f deviation=%.3f,%.3f pronation=%.3f,%.3f"),D->ReachError[0],D->ReachError[1],D->Flex[0],D->Flex[1],D->Deviation[0],D->Deviation[1],D->Twist[0],D->Twist[1]);
     const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());const auto* Data=Asset?Asset->GetResourceForRendering():nullptr;
     // Actual exported arm transforms to reproduce cuff/forearm collisions
