@@ -428,3 +428,32 @@ fn personality_policy_and_roster_are_exact_resume_identity() {
         RaceSession::resume(&off.resume_inputs().unwrap(), &off.save_state().unwrap()).unwrap();
     assert_policy(&resumed, false);
 }
+
+#[test]
+fn strategy_v2_real_pit_restore_and_input_rejection() {
+    use sim_session::race_setup::{resolve, PitChoice, RaceClass, RaceSetup};
+    let seed=1812594769;
+    let setup=RaceSetup{class:RaceClass::Formula,field_size:1,laps:15,pit:PitChoice::Mandatory,strategy_v2:true,..RaceSetup::default()};
+    let resolved=resolve(&setup,seed).unwrap();
+    let venue=include_str!("../../../assets/tracks/aoyama_ring.venue.json");
+    let build=|r:&sim_session::race_setup::Resolved| {let mut s=RaceSession::new_from_resolved(TRACK,FORMULA,PIT,seed,r).unwrap();s.configure_venue_walls(venue).unwrap();s};
+    let mut race=build(&resolved);
+    let original=race.car_status()[0].compound_id;
+    let initial=race.save_state().unwrap();
+    let different=if original==6 {7}else{6};
+    let mut changed=resolved.clone();changed.set_initial_compounds(&[different]).unwrap();
+    assert!(matches!(RaceSession::resume(&build(&changed).resume_inputs().unwrap(),&initial),Err(SnapshotError::IncompatibleInputs(fields)) if fields.contains(&"resolved field")));
+    let off=resolve(&RaceSetup{strategy_v2:false,..setup},seed).unwrap();
+    assert!(matches!(RaceSession::resume(&build(&off).resume_inputs().unwrap(),&initial),Err(SnapshotError::IncompatibleInputs(_))));
+    let mut bad=resolved.clone();bad.strategy_catalog.as_mut().unwrap()[0].source.push(' ');
+    assert!(RaceSession::new_from_resolved(TRACK,FORMULA,PIT,seed,&bad).is_err());
+    for _ in 0..100000 {race.step(1);if race.world().vehicles()[0].vehicle.service_active() && race.car_status()[0].pit_phase==sim_session::PIT_STATIONARY {break;}}
+    assert!(race.world().vehicles()[0].vehicle.service_active());
+    assert!(race.car_status()[0].pit_phase==sim_session::PIT_STATIONARY);
+    assert_eq!(race.car_status()[0].compound_id,original);
+    verify(&mut race,600);
+    assert_ne!(race.car_status()[0].compound_id,original);
+    assert!(race.strategy_events().unwrap().iter().any(|e|e.kind==3));
+    verify(&mut race,600);
+    assert_eq!(race.car_status()[0].stops,1);
+}
