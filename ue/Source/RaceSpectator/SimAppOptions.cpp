@@ -52,6 +52,7 @@ namespace
 		// Say so instead of ignoring them silently. Shipping has no log, so it is a file.
 		FString Ignored;
 		if (O.bDebugVenue) { Ignored += TEXT("SimAppDebugVenue"); Ignored += LINE_TERMINATOR; }
+		if (O.bSurfaceIdView) { Ignored += TEXT("SimAppSurfaceIdView"); Ignored += LINE_TERMINATOR; }
 		if (O.bRoadBounds) { Ignored += TEXT("SimAppRoadBounds"); Ignored += LINE_TERMINATOR; }
 		if (!Ignored.IsEmpty()) { FFileHelper::SaveStringToFile(Ignored, *(FPaths::ProjectSavedDir() / TEXT("IgnoredOptions.txt"))); }
 #endif

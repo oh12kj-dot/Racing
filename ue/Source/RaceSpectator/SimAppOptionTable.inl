@@ -265,6 +265,7 @@ SIMAPP_VALUE(SettingsTest, FString, "SimAppSettingsTest=", Check, "なし", "202
 SIMAPP_VALUE(SightReport, FString, "SimAppSightReport=", Check, "なし", "2026-12-19", "", "放送中のカメラの見通しをフレームごとに記録する先")
 SIMAPP_SWITCH(bStopAtFinish, "SimAppStopAtFinish", Check, "2026-12-12", "", "全車のゴールで計算を止める")
 SIMAPP_VALUE(StudioCd, float, "SimAppStudioCd=", Check, "300（撮影 5）", "2026-12-19", "", "撮影用。ガレージの照明の明るさ")
+SIMAPP_SWITCH(bSurfaceIdView, "SimAppSurfaceIdView", Check, "2026-12-29", "", "地面を層ごとの単色で塗る（つぎはぎの出どころの検査用。Script= が必要。Shipping には無い）")
 SIMAPP_VALUE(TimingReport, FString, "SimAppTimingReport=", Check, "なし", "2026-12-12", "", "フレーム時間の記録の出力先")
 SIMAPP_SWITCH(bVenuePATest, "SimAppVenuePATest", Check, "2026-12-21", "", "場内放送の自己試験")
 SIMAPP_VALUE(VenueProbe, FString, "SimAppVenueProbe=", Check, "なし", "2026-12-12", "", "会場を作る段階ごとの進み具合の出力先")
