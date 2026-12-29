@@ -167,6 +167,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		Startup.StartRace(Laps);
 		if (Screen.BroadcastIntro && Playback.Worker) Menu.TraceBroadcastIntro(TEXT("worker"));
 	}
+	if (Startup.TickQualifying()) return;
 	if (Playback.Phase == ERacePhase::Done || !Playback.Worker) return;
 	if (Playback.Worker->HasFailed())
 	{
@@ -235,11 +236,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 /** Waits until enough of the race is computed, with the opening card up, then starts playback. */
 void ARaceSpectatorGameMode::TickPreroll()
 {
+	if (Qualifying.HoldsStart()) return;
 	const int64 Published = Playback.Recording->NumPublished();
 	const int64 Needed = static_cast<int64>(Run.PrerollSeconds * SimFrameHz) + 1;
 	const int64 Target = FMath::Min(Needed, Playback.Recording->MaxFrames());
 	if (Screen.BroadcastIntro) Menu.ShowPreroll(Published, Target);
-	if (Screen.BroadcastIntro && !Menu.GridWasRead()) return;
+	if (Screen.BroadcastIntro && !Menu.GridWasRead() && !Qualifying.Skipped()) return;
 	if (Published >= Target || (Playback.Worker->IsFinished() && Published > 0)) BeginPlayback(Published, Target);
 }
 
@@ -394,6 +396,7 @@ void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Saved results first, then what draws or plays, the widgets, and last the worker with its recording.
+	Qualifying.Stop();
 	SeriesDesk.LeaveSeries();
 	Garage.EndStudio();
 	Field.GT3RearView.Stop(GetWorld());

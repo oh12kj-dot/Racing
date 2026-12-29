@@ -561,6 +561,10 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
 				}
 			}
+			if (Host.Qualifying.Ran())
+			{
+				Line = FString::Printf(TEXT("GRID SET BY QUALIFYING   /   POLE  %s\n"), *RaceRoster::Label(int32(GridFrame.Classification[0]))) + Line;
+			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;
 			GridShownAt = FPlatformTime::Seconds();

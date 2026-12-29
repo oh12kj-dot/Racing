@@ -15,6 +15,7 @@ namespace
 	const TCHAR* const MixKeys[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road")};
 	const TCHAR* const LineUpKeys[] = {TEXT("auto"), TEXT("auto_three"), TEXT("counts")};
 	const TCHAR* const OrderKeys[] = {TEXT("usual"), TEXT("shuffled")};
+	const TCHAR* const MixedGridKeys[] = {TEXT("qualifying"), TEXT("slow_first")};
 	const TCHAR* const PitKeys[] = {TEXT("auto"), TEXT("none"), TEXT("optional"), TEXT("mandatory")};
 	const TCHAR* const WeatherKeys[] = {TEXT("clear"), TEXT("rain")};
 	const TCHAR* const GT3Keys[] = {TEXT("gt3_crest"), TEXT("gt3_flare"), TEXT("gt3_ridge"), TEXT("gt3_mesa"), TEXT("gt3_ion")};
@@ -169,7 +170,7 @@ bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
 	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy
-		&& Series == O.Series && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
+		&& Series == O.Series && Qualifying == O.Qualifying && MixedGrid == O.MixedGrid && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 
 TSharedRef<FJsonObject> FRaceSetup::ToJson() const
@@ -197,6 +198,8 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 	if (Seed) { Json->SetStringField(TEXT("seed"), FString::Printf(TEXT("%llu"), Seed)); }
 	else { Json->SetField(TEXT("seed"), MakeShared<FJsonValueNull>()); }
 	Json->SetBoolField(TEXT("series"), Series != 0);
+	Json->SetBoolField(TEXT("qualifying"), Qualifying != 0);
+	Json->SetStringField(TEXT("mixed_grid"), MixedGridKeys[MixedGrid]);
 	WriteOptionalFlag(*Json, TEXT("driver_personality"), DriverPersonality);
 	WriteOptionalFlag(*Json, TEXT("penalties"), Penalties);
 	return Json;
@@ -213,6 +216,7 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 		&& ReadWord(*Json, TEXT("grid"), OrderKeys, Out.Order) && ReadNumber(*Json, TEXT("laps"), FewestLaps, MostLaps, Out.Laps)
 		&& ReadWord(*Json, TEXT("pit"), PitKeys, Out.Pit) && ReadFlag(*Json, TEXT("contact_damage"), Out.Damage)
 		&& ReadSeed(*Json, Out.Seed) && ReadFlag(*Json, TEXT("series"), Out.Series)
+		&& ReadFlag(*Json, TEXT("qualifying"), Out.Qualifying) && ReadWord(*Json, TEXT("mixed_grid"), MixedGridKeys, Out.MixedGrid)
 		&& ReadOptionalFlag(*Json, TEXT("driver_personality"), Out.DriverPersonality)
 		&& ReadOptionalFlag(*Json, TEXT("penalties"), Out.Penalties)
 		&& (!Json->HasField(TEXT("strategy_v2")) || (Json->HasTypedField<EJson::Boolean>(TEXT("strategy_v2")) && ReadFlag(*Json, TEXT("strategy_v2"), Out.Strategy)));
@@ -241,6 +245,7 @@ SimRaceSetupV2 RaceSetupRules::Native(const FRaceSetup& Setup, uint64 Seed, SimR
 	Out.pit = Setup.Pit;
 	Out.contact_damage = Setup.Damage;
 	Out.series = Setup.Series;
+	Out.mixed_grid = Setup.MixedGrid;
 	Out.arm = SIM_ARM_ALL;
 	Out.follow_gap_dr = Out.follow_gap_geom = 1;
 	Out.seed = Seed;
@@ -263,6 +268,8 @@ uint32 RaceSetupRules::Reason(const FRaceSetup& Setup)
 
 FString RaceSetupRules::Words(uint32 Why)
 {
+	if (Why == NeedsQualifying) { return TEXT("Needs qualifying"); }
+	if (Why == MixedRacesOnly) { return TEXT("Mixed races only"); }
 	return UTF8_TO_TCHAR(sim_race_setup_reason(Why));
 }
 
@@ -346,6 +353,7 @@ FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 	if (Setup.LineUp == FRaceSetup::AutoThree) { Add(TEXT("THREE MODELS")); }
 	if (Setup.LineUp == FRaceSetup::ByModel) { Add(TEXT("OWN LINE-UP")); }
 	if (Setup.Order) { Add(TEXT("SHUFFLED")); }
+	if (Setup.Qualifying) { Add(Setup.Class == FRaceSetup::Mixed && Setup.MixedGrid ? TEXT("QUALIFYING, SLOW CLASS FIRST") : TEXT("QUALIFYING")); }
 	Add(FString::Printf(TEXT("%u LAPS"), Setup.Laps));
 	if (Setup.Pit == FRaceSetup::NoStops) { Add(TEXT("NO STOPS")); }
 	if (Setup.Pit == FRaceSetup::OptionalStops) { Add(TEXT("OPTIONAL STOP")); }

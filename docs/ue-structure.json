@@ -39,6 +39,7 @@
   {"name": "Display", "layer": 10, "file": "RaceDisplayControl", "writers": ["Qa", "Startup"]},
   {"name": "SeriesDesk", "layer": 10, "file": "RaceSeriesDesk", "writers": ["Qa", "Startup"]},
   {"name": "HudDesk", "layer": 11, "file": "RaceHudDesk", "writers": ["Qa", "Startup"]},
+  {"name": "Qualifying", "layer": 11, "file": "RaceQualifying", "writers": ["Qa", "Startup"]},
   {"name": "Menu", "layer": 12, "file": "RaceMenuFlow", "writers": ["Qa", "Startup"]},
   {"name": "Controls", "layer": 13, "file": "RaceControls", "writers": ["Qa", "Startup"]},
   {"name": "Summary", "layer": 14, "file": "RaceRunSummary", "writers": ["Qa", "Startup"]},

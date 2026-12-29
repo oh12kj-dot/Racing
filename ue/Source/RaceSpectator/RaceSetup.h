@@ -30,6 +30,8 @@ struct FRaceSetup
 	uint32 Damage = 0;
 	uint32 Strategy = 0; // opt-in; missing old setups remain OFF
 	uint32 Series = 0;
+	uint32 Qualifying = 0; // 1: qualifying sets the grid; missing in an older file: off
+	uint32 MixedGrid = 0;  // with qualifying and two classes: 1 the slower class in front
 	// Missing in an older v1 setup: use the launch default; explicit false wins.
 	TOptional<bool> DriverPersonality, Penalties;
 	bool PersonaRequested(bool LaunchDefault) const { return DriverPersonality.IsSet() ? DriverPersonality.GetValue() : LaunchDefault; }
@@ -97,6 +99,8 @@ namespace RaceSetupRules
 	TArray<FCar> Grid(const FRaceSetup& Setup, uint64 Seed);
 
 	constexpr uint32 CountsDoNotAddUp = 3; // the one reason that is still being worked on, not a wrong choice
+	// The screen's own reasons, for choices that have no meaning yet.
+	constexpr uint32 NeedsQualifying = 1000, MixedRacesOnly = 1001;
 
 	/** "GT3  /  12 LAPS  /  1 STOP  /  CLEAR": what is usual is left out, so today's races read as before. */
 	FString Summary(const FRaceSetup& Setup);

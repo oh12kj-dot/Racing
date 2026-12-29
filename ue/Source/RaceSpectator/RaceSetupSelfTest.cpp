@@ -74,6 +74,17 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 			&& Read.PersonaRequested(true)==((Bits&1)!=0) && Read.PenaltiesRequested(true)==((Bits&2)!=0)
 			&& Read.PersonaRequested(false)==((Bits&1)!=0) && Read.PenaltiesRequested(false)==((Bits&2)!=0), TEXT("independent explicit flags over launch defaults"));
 	}
+	for (int32 Bits=0; Bits<4; ++Bits)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.Qualifying=Bits&1; Flags.MixedGrid=(Bits>>1)&1;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags && Read.Qualifying==Flags.Qualifying && Read.MixedGrid==Flags.MixedGrid, TEXT("qualifying on and off"));
+	}
+	{
+		auto Old=Usual.ToJson(); Old->RemoveField(TEXT("qualifying")); Old->RemoveField(TEXT("mixed_grid"));
+		FRaceSetup Read;
+		Expect(FRaceSetup::FromJson(Old, Read) && Read.Qualifying==0 && Read.MixedGrid==0, TEXT("old setup qualifying off"));
+	}
 	auto Invalid=Usual.ToJson(); Invalid->SetStringField(TEXT("penalties"),TEXT("false"));
 	FRaceSetup Unusable;
 	Expect(!FRaceSetup::FromJson(Invalid,Unusable),TEXT("invalid optional flag"));
