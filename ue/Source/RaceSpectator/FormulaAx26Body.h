@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "SpectatorBodyMesh.h"
+#include "FormulaAdultGeometry.h"
 
 // Included by FormulaGrid.cpp only.
 // Original AX-26 single-seater. +X points along the nose, Z=0 is the road.
@@ -175,7 +176,7 @@ namespace FormulaArt
     }
 
     // The cockpit is a void between left/right rails, not a dark ellipse on a roof.
-    void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr)
+    void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr,bool bAdult=false)
     {
         FMesh& Cushion=Interior?Interior[0]:M;
         FMesh& Back=Interior?Interior[1]:M;
@@ -187,8 +188,10 @@ namespace FormulaArt
         M.Rod({50,0,49},{35,0,55},2.5,Carbon);
         for(double S:{-1.,1.})
         {
+            const int32 RailStart=M.I.Num();
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
+            if(bAdult)FormulaAdultGeometry::Relieve(M,RailStart);
             UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
                 {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
             // Shoulder pads meet the moving sleeves below the cockpit rim.
@@ -261,7 +264,7 @@ namespace FormulaArt
         }
     }
 
-    FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr)
+    FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr,bool bAdult=false)
     {
         FMesh M;
         // Ground effects floor, diffuser throat, stepped deck and dorsal engine cover.
@@ -299,9 +302,11 @@ namespace FormulaArt
         M.Loft({{-238,4,23,32},{-230,5,21,32},{-213,6,20,34}},Carbon,.45);
         for(int32 J=0;J<4;++J) M.Rod({-238.2,-2.8,24.+J*2},{-238.2,2.8,24.+J*2},.7,FColor(157,21,29,90));
         // High tub, spoon-shaped nose, raised shoulders and a narrow tip.
+        const int32 NoseStart=M.I.Num();
         M.Loft({{47,24,8,46},{55,27,7,54},{75,28,7,56},{99,25,8,54},{125,21,14,51},
             {158,17,19,47.8},{190,14,22,44.8},{217,12,22,39},{245,10,19,32},
             {269,9,14,25},{279,7,13,21},{282,4,14,19}},Paint,.55,32);
+        if(bAdult)FormulaAdultGeometry::Relieve(M,NoseStart,true);
         M.Loft({{48,21,48,54},{57,20,51,56},{78,16,54,56.7},{122,7,50,51.9},
             {135,3.,49,50.8}},Trim,.63);
         M.Loft({{180,4,43,46.1},{206,4,38,42.5},{244,3.4,25,33.1},{275,2.9,17,23.5}},Trim,.68);
@@ -312,11 +317,15 @@ namespace FormulaArt
         for(double S:{-1.,1.})
         {
             // Wide inlet lip over an undercut leading corner; dark lower tunnel.
+            const int32 LowerPodStart=M.I.Num();
             M.Loft({{-136,10,12,25,27*S},{-110,15,11,28,32*S},{-86,19,10,33,36*S},
                 {-47,23,11,39,39*S},{-5,23,13,43,41*S},{16,20,18,45,40*S},
                 {27,18,23,46,39*S},{35,15,26,43,38*S}},Carbon,.63);
+            if(bAdult)FormulaAdultGeometry::Relieve(M,LowerPodStart);
+            const int32 UpperPodStart=M.I.Num();
             M.Loft({{-133,7,21,27,28*S},{-104,14,21,33,34*S},{-73,22,24,38,39*S},
                 {-32,25,27,45,44*S},{4,25,30,49,45*S},{24,26,32,51,45*S},{37,25.4,33,51.6,44.5*S}},Paint,.61,36);
+            if(bAdult)FormulaAdultGeometry::Relieve(M,UpperPodStart);
             // Open forward-facing pod. The lower edge sweeps back into
             // the undercut and the upper blade rolls over a dark tunnel.
             M.Skin(6,36,[&](int J,double A){
@@ -351,7 +360,7 @@ namespace FormulaArt
             Suspension(M,S,true); Suspension(M,S,false);
         }
         Wing(M,true,Paint,Trim); Wing(M,false,Paint,Trim);
-        Cockpit(M,Paint,Trim,Interior);
+        Cockpit(M,Paint,Trim,Interior,bAdult);
         return M;
     }
 

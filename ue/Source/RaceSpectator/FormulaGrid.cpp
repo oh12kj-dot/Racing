@@ -70,7 +70,7 @@ namespace
     {
         FString Report,Directory;
         const auto& Opt=FSimAppOptions::Get();
-        if(!Opt.GT3CockpitReport.Read(Report)||!Report.EndsWith(TEXT("formula-fit-export"))
+        if(!Opt.GT3CockpitReport.Read(Report)||!(Report.EndsWith(TEXT("formula-fit-export"))||Report.EndsWith(TEXT("formula-candidate-fit-export")))
             ||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
         Directory=FPaths::ConvertRelativePathToFull(Directory);
         FPaths::NormalizeDirectoryName(Directory);
@@ -142,11 +142,15 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING
         FString FitReport;
-        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&FitReport.EndsWith(TEXT("formula-fit-export")))
+        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))))
         {
             FMesh Interior[4];
-            const auto Structural=Team?FormulaTeam::Chassis(*Team,nullptr,J+1,Interior):Chassis(Livery,Trim,J+1,Interior);
+            const bool bCandidate=FitReport.EndsWith(TEXT("formula-candidate-fit-export"));
+            if(!bCandidate||!Team)
+            {
+            const auto Structural=Team?FormulaTeam::Chassis(*Team,nullptr,J+1,Interior):Chassis(Livery,Trim,J+1,Interior,bCandidate);
             ExportFormulaFit(J,Seat(J),Structural,WheelMesh,Interior);
+            }
         }
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
