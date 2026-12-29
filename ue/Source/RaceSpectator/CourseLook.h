@@ -42,6 +42,8 @@ namespace CourseLook
     inline bool WetRoad() { return !FSimAppOptions::Get().bLegacyWetRoad; }
     inline bool RainSky() { return !FSimAppOptions::Get().bLegacyRainSky; }
     inline bool RainTrailFix() { return !FSimAppOptions::Get().bLegacyRainTrail; }
+    // The seams between ground layers and the flicker of light in the rain (docs/course-ground/2026-12-29).
+    inline bool GroundSeams() { return FSimAppOptions::Get().GroundSeams.Equals(TEXT("v2"),ESearchCase::IgnoreCase); }
     inline bool LensDrops() { return !FSimAppOptions::Get().bNoLensDrops; }
     // Set once by RaceRain::Configure, before the venue is built.
     inline bool bWetGround=false;

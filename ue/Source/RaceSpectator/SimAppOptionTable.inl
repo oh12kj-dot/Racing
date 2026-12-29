@@ -50,6 +50,7 @@
 SIMAPP_SWITCH(bBarAutoHide, "SimAppBarAutoHide", Product, "2026-12-19", "", "操作バーを自動で隠す")
 SIMAPP_VALUE(BarIdle, double, "SimAppBarIdle=", Product, "4", "2026-12-19", "", "操作バーが隠れるまでの秒数（既定 4）")
 SIMAPP_VALUE(CloudShadowKm, float, "SimAppCloudShadowKm=", Product, "37.5", "2026-12-24", "", "雲の影を計算する範囲の半径（km、37.5〜150、既定 37.5。150 で以前の広さ）")
+SIMAPP_VALUE(GroundSeams, FString, "SimAppGroundSeams=", Product, "なし", "2026-12-29", "", "v2 で地面のつなぎ目（ヘアピンの塀の内側、ピットの地面、舗装の色、砂利の端）と雨のちらつきを直した画にする。無ければ今までの画")
 SIMAPP_SWITCH(bContactDamage, "SimAppContactDamage", Product, "2026-12-13", "", "接触による損傷あり")
 SIMAPP_VALUE(ExposureBias, double, "SimAppExposureBias=", Product, "-0.5", "2026-12-13", "", "露出の補正[EV]（-8〜8、既定 -0.5）")
 SIMAPP_VALUE(FollowGap, uint32, "SimAppFollowGap=", Product, "1", "2026-12-08", "", "車間の調整 C-d1 + C-d2（0 / 1）")

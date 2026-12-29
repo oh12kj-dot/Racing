@@ -162,7 +162,7 @@ struct FRoadEdgeArt
                         Counts.Scattered+=Patch(Parts[GravelDust],Q,MakeArrayView(Drift),1.15) ? 1 : 0;
                     }
                 }
-                if (++PavedIndex%7==0)
+                if (++PavedIndex%7==0 && !CourseLook::GroundSeams()) // plain plates: they stayed dry in the rain
                 {
                     const double D=0.71+0.15*Rand(Pattern);
                     const FVector2D F[]={{0.12,D-0.06},{0.76,D-0.042},{0.92,D+0.038},{0.16,D+0.022}};

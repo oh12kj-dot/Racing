@@ -17,6 +17,7 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Algo/BinarySearch.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
@@ -287,6 +288,20 @@ FVector FTrackGeometry::ToUe(double S, double T, double Up) const
 	return UePos(St.Pos + St.Lateral * T + St.Normal * Up);
 }
 
+bool FTrackGeometry::WallFoot(bool bLeft, double S, FVector3d& Out) const
+{
+	for (const FVenueWall& Wall : VenueWalls)
+	{
+		if (Wall.bLeft != bLeft || Wall.Points.Num() < 2 || S < Wall.Points[0].S || S > Wall.Points.Last().S) { continue; }
+		const int32 I = FMath::Clamp(Algo::LowerBoundBy(Wall.Points, S, &FVenueWallPoint::S), 1, Wall.Points.Num() - 1);
+		const FVenueWallPoint& A = Wall.Points[I - 1];
+		const FVenueWallPoint& B = Wall.Points[I];
+		Out = FMath::Lerp(A.Bottom, B.Bottom, FMath::Clamp((S - A.S) / FMath::Max(B.S - A.S, 1.e-6), 0., 1.));
+		return true;
+	}
+	return false;
+}
+
 double FTrackGeometry::Delta(double A, double B) const
 {
 	double D = FMath::Fmod(B - A, Length);
@@ -338,6 +353,19 @@ namespace
 
 #include "VenueBarrierDress.inl"
 #include "VenueRoadEdge.inl"
+#include "VenueGroundSeams.inl"
+
+    const FVenueWall* FindVenueWall(const FTrackGeometry& Track, bool bLeft, double S)
+    {
+        for (const FVenueWall& Wall : Track.VenueWalls)
+        {
+            if (Wall.bLeft == bLeft && Wall.Points[0].S <= S && S < Wall.Points.Last().S)
+            {
+                return &Wall;
+            }
+        }
+        return nullptr;
+    }
 
 	UMaterialInstanceDynamic* MakeMaterial(UObject* Outer, UMaterialInterface* Parent, const FLinearColor& Color, float Roughness)
 	{
@@ -415,7 +443,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		const FTrackStation& St = Track.Stations[I];
 		const double Wl = St.WidthLeft, Wr = St.WidthRight;
 		const double Kl = InnerClamp(St, Wl + KerbWidthM, true), Kr = InnerClamp(St, Wr + KerbWidthM, false);
-		const double Vl = InnerClamp(St, Wl + KerbWidthM + VergeWidthM, true), Vr = InnerClamp(St, Wr + KerbWidthM + VergeWidthM, false);
+		const double Vl = GroundSeams::VergeEdge(Track, St, InnerClamp(St, Wl + KerbWidthM + VergeWidthM, true), true);
+		const double Vr = GroundSeams::VergeEdge(Track, St, InnerClamp(St, Wr + KerbWidthM + VergeWidthM, false), false);
 		auto P = [&St](double T, double H) { return UePos(St.Pos + St.Lateral * T + St.Normal * H); };
 		RoadL[I] = P(Wl, 0.0);
 		RoadR[I] = P(-Wr, 0.0);
@@ -561,6 +590,8 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
     FStrip* const VenueBands[] = {&KerbRed, &KerbWhite, &Gravel, &PavedRunoff, &PitAsphalt, &PitLines, &PitVerge};
     int32 VenueSurfaceQuads = 0;
     FRoadEdgeArt EdgeArt;
+    GroundSeams::FPitGround PitGround;
+    const bool bSeams=CourseLook::GroundSeams();
     const bool bEdgeArt=bVenueSurfaces && !FSimAppOptions::Get().bNoRoadEdge;
 
     if (bVenueSurfaces)
@@ -568,8 +599,10 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         for (const FVenueSurfaceStrip& Surface : Track.VenueSurfaces)
         {
             if (bEdgeArt) { EdgeArt.AddRunoff(Surface, TrackFinish == nullptr); }
+            if (bSeams) { GroundSeams::RoundEnds(Surface,Verge,ShoulderUV); }
             for (const FVenueSurfaceQuad& Quad : Surface.Quads)
             {
+                if (bSeams && Quad.Material==6) { GroundSeams::AddPitGround(Quad,PitAsphalt,PitGround); ++VenueSurfaceQuads; continue; }
                 FStrip& Band = *VenueBands[Quad.Material];
                 const int32 Base = Band.Verts.Num();
                 Band.AddQuad(UePos(Quad.P[0]), UePos(Quad.P[1]), UePos(Quad.P[2]), UePos(Quad.P[3]),
@@ -622,24 +655,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
             }
         }
     }
-    auto FindVenueWall = [&Track](bool bLeft, double S) -> const FVenueWall*
-    {
-        for (const FVenueWall& Wall : Track.VenueWalls)
-        {
-            if (Wall.bLeft == bLeft && Wall.Points[0].S <= S && S < Wall.Points.Last().S)
-            {
-                return &Wall;
-            }
-        }
-        return nullptr;
-    };
     TBitArray<> SkipLeft(false, N), SkipRight(false, N);
     for (int32 I = 0; I < N && !Track.VenueWalls.IsEmpty(); ++I)
     {
         const int32 J = (I + 1) % N;
         const double S = (Track.Stations[I].S + (J == 0 ? Track.Length : Track.Stations[J].S)) * 0.5;
-        SkipLeft[I] = FindVenueWall(true, S) != nullptr;
-        SkipRight[I] = FindVenueWall(false, S) != nullptr;
+        SkipLeft[I] = FindVenueWall(Track, true, S) != nullptr;
+        SkipRight[I] = FindVenueWall(Track, false, S) != nullptr;
     }
     Barrier.AddStrip(VergeLo, BarLtop, Up, &SkipLeft);
     Barrier.AddStrip(VergeRo, BarRtop, Up, &SkipRight);
@@ -781,10 +803,10 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f, -1, 0},
         FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f, -1, 0},
         FBand{&Gravel, (TrackFinish ? (bGroundTone ? FLinearColor(0.150f, 0.122f, 0.096f) : FLinearColor(0.244f, 0.201f, 0.154f)) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
-        FBand{&PavedRunoff, bGroundTone ? FLinearColor(0.098f, 0.103f, 0.106f) : FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
-        FBand{&PitAsphalt, bGroundTone ? FLinearColor(0.073f, 0.076f, 0.078f) : FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
+        FBand{&PavedRunoff, bSeams ? FLinearColor(0.059f, 0.061f, 0.062f) : bGroundTone ? FLinearColor(0.098f, 0.103f, 0.106f) : FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
+        FBand{&PitAsphalt, bSeams ? FLinearColor(0.055f, 0.057f, 0.058f) : bGroundTone ? FLinearColor(0.073f, 0.076f, 0.078f) : FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
         FBand{&PitLines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
-        FBand{&PitVerge, CourseLook::Turf(FLinearColor(0.068f, 0.131f, 0.039f)), 0.95f, 3}};
+        FBand{bSeams ? &PitGround.Grass : &PitVerge, CourseLook::Turf(FLinearColor(0.068f, 0.131f, 0.039f)), 0.95f, 3}};
     // Dust tint follows the underlying gravel cutoff without creating bright floating patches.
     const FLinearColor EdgeColors[RoadEdgeParts] = {
         {0.215f,0.206f,0.180f}, {0.085f,0.11f,0.122f}, {0.038f,0.044f,0.046f},
@@ -880,7 +902,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		{
 			continue;
 		}
-		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : B.Strip==&KerbRed ? KerbUV[0] : B.Strip==&KerbWhite ? KerbUV[1] : NoUv, NoColor, NoTangent, false);
+		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : B.Strip==&PitGround.Grass ? PitGround.UV : B.Strip==&KerbRed ? KerbUV[0] : B.Strip==&KerbWhite ? KerbUV[1] : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
         const bool bStructure = !bTextured && Structure && B.StructureMode>=0;
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
