@@ -13,6 +13,7 @@ class FRoadHumanV2
 {
 public:
     static bool ValidAsset(USkeletalMesh* Asset);
+    static bool HasCalibratedGrip(int32 Family);
     bool Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFitV2::FCarFit& Fit,int32 Family,const TArray<FVector>& WheelVertices);
     bool IsBound() const {return Figure.IsValid();}
     bool Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,

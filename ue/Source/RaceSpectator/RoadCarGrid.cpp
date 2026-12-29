@@ -453,6 +453,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     Cars.SetNum(RaceLineup::Num());
     auto* Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
     const bool bHumanAsset=FRoadHumanV2::ValidAsset(Asset);
+    // Private experimental anatomical hand shares the exact same body;
+    // only statically certified operator profiles use the changed rest rig.
+    auto* AnatomicalAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+    const bool bAnatomicalAsset=FRoadHumanV2::ValidAsset(AnatomicalAsset);
     if(bDriverFigureV2&&!bHumanAsset)UE_LOG(LogTemp,Warning,TEXT("RoadDriverV2 adult asset unavailable; retaining legacy geometry"));
     FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],DriverSeat[RoadSportRoster::FamilyCount][2];
     const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
@@ -790,7 +794,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 const auto* Fit=RoadFitV2::Find(Id);
                 if(Fit)
                 {
-                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),Asset,*Fit,Id,Controls.P);
+                    const bool bUseAnatomical=FRoadHumanV2::HasCalibratedGrip(Id);
+                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),bUseAnatomical?(bAnatomicalAsset?AnatomicalAsset:nullptr):Asset,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
