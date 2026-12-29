@@ -69,12 +69,15 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - **KJ の指示で、次を確かめないまま配布した（2026-12-28）**: 固定視点と効果の全部（`visual-all`。小雨と効果は見比べていない）、8 周のピット（`pit-race`）、速さの予算と HUD の p95（前の版との比較）、混走の Rust の 1 ステップ、`HdrTest`。長いものは走らせる前に KJ に聞く。
 - ドライバーの個性の作業は、これが master に入ったら始められる。
 
-## F1 の車を実在の11チームに（2026-12-29、ブランチ `f1-rebuild-20261228`、第3段まで終了。`master`・GitHub・配布版には未反映）
-- 0〜21番は11チームの車、22・23番は架空車体のまま。画面の名前は「F1」。契約は [DESIGN-CONTRACT.md](docs/car-references/f1/measurements/DESIGN-CONTRACT.md)、測り方は [MEASURE-F1.md](docs/car-references/f1/MEASURE-F1.md)、ロゴの出典は [README-F1.md](docs/car-references/f1/README-F1.md)。ロゴを全部外すのは `FormulaTeamBody.h` の `TeamMarks`。
+## F1 の車を実在の11チームに（2026-12-29、KJ の指示で `master` と配布版へ反映。push なし）
+- 0〜21番は11チームの車、22・23番は架空車体（ノーズの番号の裏返しだけ KJ の指示で直した）。画面の名前は「F1」。契約は [DESIGN-CONTRACT.md](docs/car-references/f1/measurements/DESIGN-CONTRACT.md)、測り方は [MEASURE-F1.md](docs/car-references/f1/MEASURE-F1.md)、ロゴの出典は [README-F1.md](docs/car-references/f1/README-F1.md)。ロゴを全部外すのは `FormulaTeamBody.h` の `TeamMarks`。
 - `collision.height` を 1.02 m にした。S1〜S4 と製品7種のダイジェストは変わらない。**DLL とパッケージ内の `SimAssets/vehicles/formula_x.spec.json` は必ず一緒に入れ替える**（片方だけだと F1 のレースが始まらない）。
-- F1 の24台はレイトレーシング用メモリを 409 MB 使い、既定の枠 400 MB を超える。`DefaultEngine.ini` で 512 MB にした。コマンドラインで同じ値を入れて確かめたが、**設定ファイルからは再パッケージ後に確かめる**。
-- master の前に残る作業: master の取り込み（重なるファイル15、混走画面の「AX-26」を「F1」に直す）、`run_checks.py --level merge`、`visual-quick`、`check_budget.py`（描画の重さは未測定）、チーム名の音声22本を共有の `build/race-speech-generated` へ移す。
-- 配布の前に: 各社のロゴと名前の許諾を KJ が判断する。
+- F1 の24台はレイトレーシング用メモリを 409 MB 使い、既定の枠 400 MB を超える。`DefaultEngine.ini` で 512 MB にした（設定から効くこと、`evicted` のエラー0件を確認）。
+- **ビデオメモリは不合格のまま、KJ が受け入れた（2026-12-29）**: S3 で 3,870 MB（上限 3,685、前の配布版 3,677）。上限の値は変えていない。GPU 平均 11.40 ms（上限 11.4、前の版 11.16）、p95 13.32 ms（上限 13.7）、パッケージ 1,064 MB。
+- 合格: 取り込み後の製品7種と S3 のダイジェスト、自己テスト16種、混走（F1+GT3）の画面。S1・S2・S4・S5 の速さ、`visual-quick`、Rust の全試験は取り込み後に走らせていない。強いブレーキの光と排気の炎は、画像で未確認。
+- 混走では、チーム名・色・視点・読み上げを車ごとのクラス（`ClassOf`）で選ぶ。`bFormulaRace` は速いほうのクラスだけを言う。
+- 音声は共有の `build/race-speech-generated` にチーム名22本を足して 3,522 本。**`package_app.ps1` が 3,522 を知らない古いブランチは、先に master を取り込む**（取り込まないとパッケージが止まる）。
+- KJ は配布の予定なし（2026-12-29）。配布するときは、先に各社のロゴと名前の許諾を確かめる。
 
 ## 走行の刷新（2026-12-27、KJ の指示で `master`・GitHub・配布版へ反映）
 - **製品のプリセット（`app`・`app_gt3`・`app_road`・`app_road_laps`）でスイッチ `Pb2Config::racecraft_v2` は入**。戻すスイッチとして残し、`default()` は切。消してよい条件は `sim-session/src/lib.rs` のそのフィールドの説明。digest はこの版で取り直した。
