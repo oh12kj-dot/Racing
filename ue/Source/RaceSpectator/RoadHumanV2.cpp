@@ -535,7 +535,20 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
-        const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,FVector(0.,Sign*.12,1.),43.5,43.0);
+        FVector KneePole(0.,Sign*.12,1.);
+        // FL5 v2 footwell: the authored pedal was restored after opening the
+        // lower dash. Exact loaded wheel samples with the parked clutch boot
+        // +8 cm forward establish a 16-degree knee-plane adjustment; it
+        // lowers the knee without moving the pelvis or changing leg lengths.
+        // Rotate about the current hip-to-ankle span (not a fixed knee point),
+        // so clutch travel/boot pose remain the actual input. Other interiors
+        // have independent unresolved constraints and retain their own pole.
+        if(Side==0 && &Fit==RoadFitV2::Find(RoadSportRoster::Civic))
+        {
+            const FVector Span=(Ankle-HipAt).GetSafeNormal();
+            KneePole=FQuat(Span,FMath::DegreesToRadians(16.)).RotateVector(KneePole);
+        }
+        const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
         if(FVector::Dist(Lower.Root,HipAt)>1.)return Reject(Side?TEXT("leg_reach_positive"):TEXT("leg_reach_negative"));
         LastKnee[Side]=Angle(Lower.Root-Lower.Joint,Ankle-Lower.Joint);if(LastKnee[Side]<20.||LastKnee[Side]>160.)return Reject(TEXT("joint_limit_or_nan"));
         Set(Hip,Aim(Reference[Hip],At(Knee),Lower.Root,Lower.Joint));Set(Knee,Aim(Reference[Knee],At(Foot),Lower.Joint,Ankle));

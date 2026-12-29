@@ -248,8 +248,23 @@ struct FCivicGr86Coach
             };
             M.Line(Seam(J/58.),Seam((J+.697)/58.),-X,.102,Accent);
         }
-        M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,39.2,58.4},
-            {60.,D.Width-13.4,18.7,65.98}},DashLower,.48,31);
+        if(DriverSeat)
+        {
+            // A full solid lower-dash loft occupied the actual RHD pedal and
+            // shoe space (X38..60, Z18.7..39.2). Keep the upper dash and close
+            // the toe board ahead of the original controls instead. This is a
+            // visual interior-only v2 footwell; exterior and legacy unchanged.
+            M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,43.,58.4},
+                {60.,D.Width-13.4,45.,65.98}},DashLower,.48,31);
+            // Passenger lower kick panel retains its visual closure. The right
+            // driver-side lower area is open to the carpet/forward toe board.
+            M.Loft({{38.,(D.Width-12.7)*.48,39.2,47.,-(D.Width-12.7)*.50},
+                {60.,(D.Width-13.4)*.48,18.7,50.,-(D.Width-13.4)*.50}},DashLower,.40,24);
+            M.Loft({{62.,D.Width-13.4,17.6,48.},{64.,D.Width-13.4,17.6,48.}},DashLower,.22,24);
+        }
+        else
+            M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,39.2,58.4},
+                {60.,D.Width-13.4,18.7,65.98}},DashLower,.48,31);
         for(double Side:{-1.,1.})
         {
             // Soft cabin return closes the angled opening below the cowl and

@@ -868,12 +868,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                     if(Id<3){Centre=FVector(52.,-48.+K*11.,K==2?26.:31.);Half=FVector(.82,K==2?2.55:3.05,K==2?5.4:3.1);}
                     if(Fit->bPedalArtRoleMismatch){Centre.Z=K==2?25.1:29.36;Half.Z=K==2?5.76:3.38;}
                     const FVector SourcePivot=RoadFitV2::VisualPedalPivot(Id,K,Centre,Half);
-                    // Actual FL5 lower-dash trim occupies the original pad
-                    // plane (X55.8). RFIT V15 boot checks show X47.8 clears all
-                    // three pads (clutch/brake -8; throttle -6). Translate the
-                    // complete v2 visual assembly/pivot, not car physics.
-                    const FVector PedalAdjustment=Id==RoadFamily::Civic?FVector(-8.,0.,0.):FVector::ZeroVector;
-                    Centre+=PedalAdjustment;const FVector Pivot=SourcePivot+PedalAdjustment;
+                    // The v2 Civic/GR86 toe board opens the actual footwell;
+                    // retain the authored pedal and pivot instead of the prior
+                    // FL5 -8 cm workaround that forced an elevated knee.
+                    const FVector Pivot=SourcePivot;
                     for(FVector& V:Part.P)V-=SourcePivot;
                     Car.Pedals[K]=Part.Install(Owner,Surface);Car.Pedals[K]->SetRelativeLocation(Pivot);
                     Car.Pedals[K]->ComponentTags.Add(FName(*FString::Printf(TEXT("RoadHumanPedal%d"),K)));
