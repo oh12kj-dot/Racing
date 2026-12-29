@@ -221,6 +221,22 @@ mod tests {
         }
     }
 
+    /// The app builds a race led by Formula cars with their spec, road cars' attacks included.
+    #[test]
+    fn road_cars_qualify_beside_formula_cars() {
+        let s = RaceSetup {
+            mix: crate::mixed::MixPair::FormulaRoad,
+            ..setup(RaceClass::Mixed, 2)
+        };
+        let race = resolve(&s, 3).unwrap();
+        let course = Course {
+            spec: FORMULA_SPEC,
+            ..COURSE
+        };
+        let attacks = run(&course, &race, 3, 2).unwrap();
+        assert!(attacks.iter().all(|a| a.lap_ticks.is_some()));
+    }
+
     #[test]
     fn qualifying_is_timed_and_the_same_side_by_side_and_in_turn() {
         let race = resolve(&setup(RaceClass::Gt3, 2), 7).unwrap();

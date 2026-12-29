@@ -1789,6 +1789,8 @@ impl RaceSession {
         });
         let formula = foundation
             && !config.spectator_gt3
+            // A road car qualifying beside Formula cars is handed the Formula spec.
+            && !config.spectator_road
             && !config.mixed
             && spec_json
                 .lines()
