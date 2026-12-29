@@ -36,6 +36,7 @@ master の記録では、作戦 #94、ペナルティ #96、保存と復元 #91�
 - **予選（#103）**: master に入っている。もし KJPC でまだ仕上げが走っていれば、`race_setup.rs`、`lib.rs` の resolve、`RaceSetupDesk.*` がぶつかるので、第2段からは予選が終わってから。予選の計算ではトラブルを起こさない（既定）。
 - **セーフティーカー（#95、まだ貼っていない）**: `sim-session/src/lib.rs`、`incidents.rs`、`world.rs`、`sim-ffi`、`RaceHud`、`RaceAudio` を両方が変える。**同時には走らせない**。先に入ったほうに、あとのほうが合わせる（`incidents.rs` は種類を足すだけ）。トラブルでコースの上に止まった車は、セーフティーカーの側から見れば普通の「止まった車」。
 - **時刻と天気（#97、まだ貼っていない）**: `RaceConditions` を使う。先に master に入っていれば、その気温でエンジンの冷え方を決める。入っていなければ、晴れ 25 ℃・雨 15 ℃ の決めた値。`race_setup.rs` の条件の所を同時に変えないよう、同時には走らせない。
+- **ドライバーの能力（#105、同じ日に書いた別のプロンプト）**: `sim-session` の `lib.rs`、`race_setup.rs`（設定の行）、`sim-ffi`（どちらも ABI を 1 つ上げる）を両方が変える。**同時には走らせない**。先に master に入ったほうの次の ABI の番号を、あとのほうが使う。
 - **ピットの作業員（#104、まだ貼っていない）**: パンクの予定外の停止も、作業員は記録の出来事から動くので、ぶつかるファイルは無い。
 - **作戦（#94、master）**: パンクのピットは、今の作戦の停止とは別の「予定外の停止」として足す。作戦の判断は変えない。
 
@@ -156,7 +157,7 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 1. 今いるフォルダが Racing の作業ツリーか確かめる（`git rev-parse --show-toplevel`、`git remote -v` に github.com/oh12kj-dot/Racing）。CLAUDE.md の冒頭どおり `py -I tools/clean_workspaces.py check` を実行する。
 2. `git status --porcelain` が空か確かめる。空でなければ何も変えずに止まり、ファイルの一覧とブランチ名を報告する。
 3. 次を記録する（最後に変わっていないことを確かめる）: 今のブランチ名、`git rev-parse master`、`git rev-parse HEAD`、`git worktree list`、`git fetch origin` のあとの `git rev-list --left-right --count master...origin/master`（差があれば一覧にする。直さない）、`dist\RaceSpectator\SOURCE_COMMIT.txt`、デスクトップのショートカットの TargetPath と Arguments（読むだけ。Save しない）、`py -I tools/worktree/content_lock.py status`。
-4. 走っているほかの作業を調べる。`git branch -a --no-merged origin/master` と `git worktree list` で、まだ master に入っていないブランチと作業ツリーを並べ、それぞれが origin/master から変えているファイルのうち、このプロンプトが変えるファイル（下の「触るファイル」）に入るものを一覧にする（`git diff --name-only origin/master...<ブランチ>`）。作業ツリーのコミットしていない変更も `git -C <作業ツリー> status --porcelain` で見る（読むだけ）。特に、コースの地面（course-ground-*、PR #102）、ドライバー（driver-*、PR #99）、予選（qualifying-*、PR #103）、セーフティーカー（safety-car-*、PR #95）、時刻と天気（weather-time-*、PR #97）、ピットの作業員（pitcrew-* / pit-crew-*、PR #104）。いま UE のビルドやゲームやレースの計算が動いているかも見る（読むだけ。止めない）。結果は docs/mech-trouble/YYYY-MM-DD/00-inventory.md の最初の節に書く。
+4. 走っているほかの作業を調べる。`git branch -a --no-merged origin/master` と `git worktree list` で、まだ master に入っていないブランチと作業ツリーを並べ、それぞれが origin/master から変えているファイルのうち、このプロンプトが変えるファイル（下の「触るファイル」）に入るものを一覧にする（`git diff --name-only origin/master...<ブランチ>`）。作業ツリーのコミットしていない変更も `git -C <作業ツリー> status --porcelain` で見る（読むだけ）。特に、コースの地面（course-ground-*、PR #102）、ドライバー（driver-*、PR #99）、予選（qualifying-*、PR #103）、セーフティーカー（safety-car-*、PR #95）、時刻と天気（weather-time-*、PR #97）、ピットの作業員（pitcrew-* / pit-crew-*、PR #104）、ドライバーの能力（abilities-*、PR #105）。いま UE のビルドやゲームやレースの計算が動いているかも見る（読むだけ。止めない）。結果は docs/mech-trouble/YYYY-MM-DD/00-inventory.md の最初の節に書く。
 5. 作業フォルダとブランチを作る。本体のフォルダのブランチは切り替えない。
    - `powershell -ExecutionPolicy Bypass -File tools\worktree\new_worktree.ps1 -Name mechtrouble -Branch mech-trouble-YYYYMMDD`（YYYYMMDD は今日。同じ名前があれば -2 などを付ける）。docs/worktrees.md の手順どおり、作業フォルダに移って `.session-env.ps1` を読み込む。
    - 続けて `git fetch origin mech-trouble-prompt-2026-12-29` と `git checkout origin/mech-trouble-prompt-2026-12-29 -- docs/mech-trouble/` で、このプロンプトを作業ブランチに取り込み、最初のコミットにする。
