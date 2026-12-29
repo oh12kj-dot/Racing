@@ -67,26 +67,36 @@ def main():
     for steer,fore,side,heave,yaw in itertools.product((-53.,0.,53.),(-2.6,0.,3.2),(-3.4,0.,3.4),(-.58,0.,.58),(-30.,0.,30.)):
         turn=axis((1.,0.,-.32),steer);lean=quat(-fore*1.5,0.,-side*1.85);requested=(fore*.30,side*.32,heave*.35);n=norm(requested);requested=mul(requested,1.6/n) if n>1.6 else requested
         counter=clamp(-side*yaw*.045,0,1.45);pitch=clamp(-fore*1.42,-5,5);roll=clamp(-side*1.55+(1 if side>0 else -1 if side<0 else 0)*counter,-6,6);gaze=quat(pitch,yaw,roll)
-        for scale in (1.,.75,.5,.25,0.):
-            shift=mul(requested,scale);body=slerp0(lean,scale);valid=True
+        def fits(scale,may_reduce_gaze=False):
+            nonlocal gaze,shift,body
+            shift=mul(requested,scale);body=slerp0(lean,scale)
             for f in summary['fitted'].values():
                 sh=add(shift,rot(body,mul(f['shoulder'],100)));wr=add(W,rot(turn,sub(mul(f['wrist'],100),W)))
-                if norm(sub(sh,wr))>reachmax:valid=False
-            if valid:
-                for r in range(10):
-                    for j in range(5):
-                        rest=(back[r][j]+.30,-16+8*j,3+5*r);v=rot(inverse(seat),add(shift,rot(body,rot(seat,rest))))
-                        if 3<=v[2]<=48 and abs(v[1])<=16 and v[0]<surface(v[1],v[2])-.30:valid=False;break
-                    if not valid:break
-            if valid:
-                point=add(shift,rot(body,neck))
-                if scale==0 and not clears(point,gaze):
-                    for tilt in (.75,.5,.25,0.):
-                        gaze=quat(pitch*tilt,yaw,roll*tilt)
-                        if clears(point,gaze):break
-                valid=clears(point,gaze)
-            if valid:break
-        assert valid
+                if norm(sub(sh,wr))>reachmax:return False
+            for r in range(10):
+                for j in range(5):
+                    rest=(back[r][j]+.30,-16+8*j,3+5*r);v=rot(inverse(seat),add(shift,rot(body,rot(seat,rest))))
+                    if 3<=v[2]<=48 and abs(v[1])<=16 and v[0]<surface(v[1],v[2])-.30:return False
+            point=add(shift,rot(body,neck))
+            if clears(point,gaze):return True
+            if may_reduce_gaze:
+                for tilt in (.75,.5,.25,0.):
+                    gaze=quat(pitch*tilt,yaw,roll*tilt)
+                    if clears(point,gaze):return True
+            return False
+        shift=body=None
+        scale=failed=1.;valid=fits(1.)
+        if not valid:
+            for candidate in (.75,.5,.25,0.):
+                if fits(candidate,candidate==0.):
+                    scale=candidate;valid=True;break
+                failed=candidate
+            assert valid
+            for i in range(3):
+                mid=(scale+failed)/2
+                if fits(mid):scale=mid
+                else:failed=mid
+            assert fits(scale)
         scales[str(scale)]+=1
         loc=add(h,add(shift,rot(body,neck)));key=tuple(round(v,7) for v in (*loc,*gaze))
         if key not in cache:
