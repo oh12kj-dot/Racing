@@ -259,6 +259,26 @@ fn mixed_grid_keeps_its_classes_across_resume() {
 }
 
 #[test]
+fn mixed_grid_of_three_classes_resumes() {
+    use sim_session::{
+        mixed::MixPair,
+        race_setup::{resolve, RaceClass, RaceSetup},
+    };
+
+    let setup = RaceSetup {
+        class: RaceClass::Mixed,
+        mix: MixPair::FormulaGt3Road,
+        laps: 8,
+        ..RaceSetup::default()
+    };
+    let resolved = resolve(&setup, SEED).unwrap_or_else(|reason| panic!("{}", reason.text()));
+    let mut race = RaceSession::new_from_resolved(TRACK, CAR, PIT, SEED, &resolved).unwrap();
+    assert_eq!(race.classes().len(), 3);
+    race.step(210);
+    verify(&mut race, 180);
+}
+
+#[test]
 fn external_worker_spawner_rejects_snapshot() {
     let mut race = build(Pb2Config::app_road_laps(5));
     let workers = std::cell::RefCell::new(Vec::new());

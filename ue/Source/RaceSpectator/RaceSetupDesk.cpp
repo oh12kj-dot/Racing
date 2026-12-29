@@ -55,6 +55,9 @@ void FRaceSetupDesk::ApplyOptions()
 	bGivenSeed = Options.Seed.Read(Chosen.Seed);
 	if ((bGivenSeries = Options.Series.IsSet())) { Chosen.Series = 1; }
 	if (Launch == ERaceLaunch::MenuTest) { return; }
+	FString Word;
+	if ((bGivenQualifying = Options.Qualifying.Read(Word) && (Word == TEXT("on") || Word == TEXT("off")))) { Chosen.Qualifying = Word == TEXT("on"); }
+	if ((bGivenMixedGrid = Options.MixedGrid.Read(Word) && (Word == TEXT("qualifying") || Word == TEXT("slow_first")))) { Chosen.MixedGrid = Word == TEXT("slow_first"); }
 	if ((bGivenRain = Options.bLightRain)) { Chosen.Weather = 1; }
 	if ((bGivenDamage = Options.bContactDamage)) { Chosen.Damage = 1; }
 	uint32 Mixed = 0;
@@ -81,6 +84,8 @@ void FRaceSetupDesk::Remember()
 	if (bGivenDamage) { Kept.Damage = File.Last.Damage; }
 	if (bGivenSeed) { Kept.Seed = File.Last.Seed; }
 	if (bGivenSeries) { Kept.Series = File.Last.Series; }
+	if (bGivenQualifying) { Kept.Qualifying = File.Last.Qualifying; }
+	if (bGivenMixedGrid) { Kept.MixedGrid = File.Last.MixedGrid; }
 	if (bGivenTime) { Kept.Time = File.Last.Time; }
 	if (bGivenLineUp && File.Last.Class == Kept.Class)
 	{

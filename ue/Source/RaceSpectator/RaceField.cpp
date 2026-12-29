@@ -784,14 +784,16 @@ bool FRaceField::PreparePitCrew(const FString& PitJson)
     PitCrew.ServeOnly(RaceLineup::SlotsOf(First,First),true);
     if (!BuildPitCrew(PitCrew,First,PitJson)) return false;
     if (!Host.Run.bPitStops) return true; // the people beside the track are the first class's
-    for (const ERaceClass Class : RaceLineup::Classes)
+    // Every other class in the race has crews of its own, chained behind the first's, the faster first.
+    FPitCrewPlayback* Last=&PitCrew;
+    for (const ERaceClass Class : {ERaceClass::Formula, ERaceClass::GT3, ERaceClass::Road})
     {
-        if (Class==First) continue;
-        auto Second=MakeUnique<FPitCrewPlayback>();
-        Second->ServeOnly(RaceLineup::SlotsOf(Class,First),false);
-        if (!BuildPitCrew(*Second,Class,PitJson)) return false;
-        PitCrew.Partner=MoveTemp(Second);
-        break;
+        if (Class==First || !RaceLineup::Classes.Contains(Class)) continue;
+        auto Other=MakeUnique<FPitCrewPlayback>();
+        Other->ServeOnly(RaceLineup::SlotsOf(Class,First),false);
+        if (!BuildPitCrew(*Other,Class,PitJson)) return false;
+        Last->Partner=MoveTemp(Other);
+        Last=Last->Partner.Get();
     }
 	return true;
 }

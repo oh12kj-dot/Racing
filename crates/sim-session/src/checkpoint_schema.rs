@@ -7,7 +7,7 @@ sim_snapshot::state_record!(Pb2Config { 1 => surface_condition, 2 => pit_call_po
 
 sim_snapshot::state_record!(StageCWiring { 1 => timing, 2 => authority, 3 => between_classes, 4 => errors });
 
-sim_snapshot::owner_record!(PitWiringCheckpointCodec for PitWiring { 1 => ctl: sim_race::PitControlCheckpointCodec, 2 => call_policy, 3 => team_strategy, 4 => second_class, 5 => fit_temp_c, 6 => refuel_kg, 7 => refuel, 8 => refuel_s_per_kg, 9 => held_call, 10 => requested, 11 => retired_on_pit, 12 => race_running, 13 => strategy_v2 });
+sim_snapshot::owner_record!(PitWiringCheckpointCodec for PitWiring { 1 => ctl: sim_race::PitControlCheckpointCodec, 2 => call_policy, 3 => team_strategy, 4 => other_classes, 5 => fit_temp_c, 6 => refuel_kg, 7 => refuel, 8 => refuel_s_per_kg, 9 => held_call, 10 => requested, 11 => retired_on_pit, 12 => race_running, 13 => strategy_v2 });
 
 sim_snapshot::owner_record!(StrategyWiringCheckpointCodec for StrategyWiring { 1 => ai: sim_race::StrategyAiCheckpointCodec, 2 => mode });
 

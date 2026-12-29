@@ -136,6 +136,16 @@ void SRaceSetupScreen::Refresh()
 		}
 		if (Row.Kind == EKind::Feature)
 			State.Note = Row.Min ? TEXT("Individual driving styles and ability; spectator only.") : TEXT("Incident reviews and official results; spectator only.");
+		if (Row.Value == &FRaceSetup::MixedGrid)
+		{
+			const uint32 Why = Shown.Class != FRaceSetup::Mixed ? RaceSetupRules::MixedRacesOnly : !Shown.Qualifying ? RaceSetupRules::NeedsQualifying : 0;
+			if (Why)
+			{
+				State.Reasons.Init(Why, State.Reasons.Num());
+				State.Note = RaceSetupRules::Words(Why);
+			}
+		}
+		if (Row.Value == &FRaceSetup::Qualifying) { State.Note = TEXT("One timed lap each sets the grid."); }
 		if (State.bWarning || !bFacts) { continue; }
 		if (Row.Value == &FRaceSetup::Pit) { State.Note = RaceSetupRules::PitWords(Shown); }
         if (Row.Value == &FRaceSetup::Strategy)

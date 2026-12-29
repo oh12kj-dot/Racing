@@ -58,6 +58,7 @@ sim_snapshot::state_record!(Slot { 1 => class, 2 => model });
 sim_snapshot::state_record!(Resolved {
     1 => class, 2 => config, 3 => field, 4 => parts, 5 => arm, 6 => start_fuel_kg,
     7 => wear, 8 => start_tyre_wear, 9 => skill, 10 => stop_lap, 11 => initial_compounds, 12 => strategy_catalog,
+    13 => grid, 14 => attack_driver,
 });
 
 sim_snapshot::state_record!(StrategyWear {

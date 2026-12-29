@@ -164,6 +164,8 @@ bool FRaceSpectatorQa::ReadMenuTests()
 {
     FSimAppOptions::Get().SettingsTest.Read(Host.Run.SettingsTest);
     FSimAppOptions::Get().RaceSetupTest.Read(RaceSetupReport);
+    FSimAppOptions::Get().QualifyingCapture.Read(Host.Qualifying.CapturePath);
+    FSimAppOptions::Get().QualifyingEnter.Read(Host.Qualifying.AsIfEnter);
     if (bCmdGarageMenuTest) FSimAppOptions::Get().RaceMenuReport.Read(GarageCatalogReport);
     FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
     FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
@@ -322,6 +324,17 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
         Host.Menu.CloseSetupScreen(true);
 		break;
 	case 11: Picture(TEXT("menu_dark")); break;
+	case 12:
+		// The two rows of qualifying, on the setup they can be chosen for.
+		Setup = FRaceSetup();
+		Setup.Class = FRaceSetup::Mixed;
+		Setup.Mix = FRaceSetup::FormulaGT3Road;
+		Setup.Qualifying = 1;
+		Press(EKeys::C);
+		if (!Host.Screen.SetupScreen) Wrong(TEXT("setup screen for the qualifying rows"));
+		break;
+	case 13: Picture(TEXT("qualifying")); break;
+	case 14: Host.Menu.CloseSetupScreen(true); break;
 	default:
 		FFileHelper::SaveStringToFile(RaceSetupWrong.IsEmpty() ? FString(TEXT("race_setup=pass\n")) : TEXT("race_setup=fail\n") + RaceSetupWrong, *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP setup test %s"), RaceSetupWrong.IsEmpty() ? TEXT("pass") : *RaceSetupWrong);

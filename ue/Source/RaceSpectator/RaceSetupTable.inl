@@ -35,14 +35,16 @@
 
 RACE_ROW_GROUP(Cars, "CARS")
 RACE_ROW_CHOICE(Class, Cars, "Class", "GT3|F1|Road Sport|Mixed")
-RACE_ROW_CHOICE(Mix, Cars, "Two classes", "GT3 + Road Sport|F1 + GT3|F1 + Road Sport") // Mixed only
+RACE_ROW_CHOICE(Mix, Cars, "Classes", "GT3 + Road Sport|F1 + GT3|F1 + Road Sport|All three") // Mixed only
 RACE_ROW_STEPPER(Cars, Cars, "Cars on the grid", 1, FRaceSetup::MostCars)
 RACE_ROW_CHOICE(LineUp, Cars, "Line-up", "Auto|Three models|By model")
 RACE_ROW_COUNTS(LineUp, Cars, "")
 RACE_ROW_CHOICE(Order, Cars, "Starting order", "Usual|Shuffled")
+RACE_ROW_CHOICE(MixedGrid, Cars, "Mixed grid", "Qualifying order|Slow class first")
 RACE_ROW_GROUP(Race, "RACE")
 RACE_ROW_STEPPER(Laps, Race, "Laps", FRaceSetup::FewestLaps, FRaceSetup::MostLaps)
 RACE_ROW_CHOICE(Pit, Race, "Pit stops", "Default|None|Optional|1 stop")
+RACE_ROW_TOGGLE(Qualifying, Race, "Qualifying")
 RACE_ROW_GROUP(Conditions, "CONDITIONS")
 RACE_ROW_CHOICE(Weather, Conditions, "Weather", "Clear|Light rain")
 RACE_ROW_CHOICE(Time, Conditions, "Time of day", "Usual|09:00|13:00|17:00|19:30")

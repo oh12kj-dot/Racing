@@ -25,6 +25,19 @@ git に入っていない物は、写さずにジャンクションで指す。
 
 音声バンクを別の場所から使うときは、これまでどおり `RACE_SPEECH_ASSETS` で指定する。
 
+## ビルド・キャッシュの置き場所（2026-12-29）
+
+新規作業フォルダの `.session-env.ps1` は下記の Racing 専用パス情報（RACE_ 変数）のみを設定する。UE/Cargo/TEMP の実環境変数は標準ビルド入口がその実行の間だけ適用し、終了・失敗時とも元に戻す。他の UE プロジェクトや同じシェルの次の作業に影響しない。既存セッション、Windows/UE グローバル設定・キャッシュは変更しない。
+
+| 出力 | 場所 |
+|---|---|
+| UE の filesystem DDC | 本体の `build/shared/ue-ddc`（作業フォルダ共通、容量制限に含める） |
+| Cargo target | 各作業フォルダの `target`（並行作業を競合させない） |
+| UE UBA / Editor user dir | 各作業フォルダの `target/app1/uba` / `ue-user` |
+| TEMP / UAT・UBT ログ | 各作業フォルダの `target/app1/build-runs/<実行名>/` |
+
+標準の UE ビルド入口はセッションの環境変数に依存せず上記パスを実行時に設定する。手動 Cargo は作業フォルダで実行し、必要なら `--target-dir $env:RACE_CARGO_TARGET` を明示する。UE 5.8 の filesystem backend を明示し、外部共有 DDC/Zen/Cloud は無効にする。AppData の既存 DDC は移行・削除しない。UE 標準の不可避な KnownFolder ログ等は完全には禁止できないため、小さな標準ログ・トレース・マーカーのみ許可済み（毎回の許可は不要）。起動前後に限定的な外部パス・空き容量を記録し、観測済み外部ファイル増加の合計が256 MiBを超えたら次の処理を止める。所有不明の物は削除しない。大容量キャッシュ・独自生成物は例外にしない。`-Plan` は UE に触れず設定値を出す。手動で UE を起動する場合は `build_environment.ps1` の `Invoke-RacingScopedCommand`で環境を一時設定・復元し、 `-ddc=InstalledNoZenLocalFallback -LocalDataCachePath=<RacingのDDC> -SharedDataCachePath=None -ZenSharedDataCacheHost=None -CloudDataCacheHost=None` と作業内の UserDir・ログを明示する。環境変数だけでは UE の標準 ZenLocal グラフを切り替えられない。Rust の既存依存関係はインストールを変更せず `--locked --offline` で使う。
+
 ## 素材を変えるとき
 
 実物は 1 つなので、変えるとすべての作業フォルダに効く。変えてよいのは同時に 1 セッションだけ。
@@ -54,9 +67,9 @@ Shipping のパッケージは本体の `target\app1` に置く。作業フォ�
 tools\ue_build\package_app.ps1 -Config Shipping -NoMirror -ArchiveDir $env:RACE_PACKAGES
 ```
 
-別のセッションのビルドが動いているときは、終わるまで待つ（UE のビルドは 1 台で同時に 1 つ）。
+別のセッションのビルド・測定中は干渉しないようにする。UE のビルドは 1 台で同時に 1 つ。パッケージは共有素材の印も保持するため、別作業が素材を書いているときはその終了を待つ。上の許可フラグは KJ が今回に限り許可したときだけ指定する。
 
-`package_app.ps1` は、素材が目録（`tools/ue_build/content-manifest.json`）と違うと知らせる（止めない）。
+`package_app.ps1` は、素材が目録と違うと知らせる。そのような未統合の検証用パッケージは再利用の対象外。同一のクリーンコミット・source-key・実素材・DLL・音声・ツールチェーンと、過去に配布ゲートを通った archive の全バイト（PDB含む）が一致する Shipping NoMirror のときだけ再利用する。再利用せず作るときは `-Fresh`。
 
 ## 終わる
 

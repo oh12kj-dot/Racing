@@ -440,10 +440,10 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 		Cars = RaceSetupRules::CarsTitle(Host.Setup.Chosen.Cars);
 		Rules = RaceSetupRules::PitTitle(Host.Setup.Chosen);
 	}
-	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("F1   +   GT3"), TEXT("F1   +   ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("F1   +   GT3"), TEXT("F1   +   ROAD SPORT"), TEXT("F1   +   GT3   +   ROAD SPORT")};
 	const bool bPair = Host.Setup.InUse() && Host.Setup.Chosen.Class == FRaceSetup::Mixed;
 	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("F1") : TEXT("GT3 SPRINT");
-	const FString Tyres = bPair ? TEXT("TWO CLASSES") : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
+	const FString Tyres = bPair ? (Host.Setup.Chosen.Mix == FRaceSetup::FormulaGT3Road ? TEXT("THREE CLASSES") : TEXT("TWO CLASSES")) : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
 	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Title, Tyres)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(Host.Screen.BroadcastIntro.ToSharedRef(), 30);
@@ -560,6 +560,10 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 					const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
 					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
 				}
+			}
+			if (Host.Qualifying.Ran())
+			{
+				Line = FString::Printf(TEXT("GRID SET BY QUALIFYING   /   POLE  %s\n"), *RaceRoster::Label(int32(GridFrame.Classification[0]))) + Line;
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

@@ -44,6 +44,8 @@ wall-recoveryは実壁拘束をコース外で確認したrejoin開始3秒前か
 全比較tickの動的byte、構築binding、観測を照合、T/end本文も全byte照合し、
 比較計算時間を除いた開始からの走行時間とファイル読込・復元・区間走行時間を出す。
 `drive_review` と `collision_eval` の別exe読込は診断carry-overの扱いでゲート外。
+本文の schema は 4（2026-12-29、3 クラスの混走でピットの班の持ち方が変わった）。schema 3 以前の保存点は旧実行ファイルで使う。
+
 ## 接触・ペナルティ記録を含めて再開（schema 3）
 
 ケース名の末尾に `-observed`（接触・事故の記録のみ）、または `-stewards`（記録＋審議・裁定）を付ける。例:

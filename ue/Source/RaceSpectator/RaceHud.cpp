@@ -487,7 +487,7 @@ TSharedRef<SWidget> SRaceHud::MakeClassBar()
 		[
 			SNew(STextBlock).Font(Font(12, true))
 			.ColorAndOpacity_Lambda([M = Model]() { return FSlateColor(M->OnlyClass == INDEX_NONE ? TextColor : RaceCarPanel::ClassColor(M->OnlyClass)); })
-			.Text_Lambda([M = Model]() { return FText::FromString(M->OnlyClass == INDEX_NONE ? FString(TEXT("BOTH CLASSES  [G]"))
+			.Text_Lambda([M = Model]() { return FText::FromString(M->OnlyClass == INDEX_NONE ? FString(M->NumClasses > 2 ? TEXT("ALL CLASSES  [G]") : TEXT("BOTH CLASSES  [G]"))
 				: FString::Printf(TEXT("%s ONLY  [G]"), RaceCarPanel::ClassName(M->OnlyClass))); })
 		];
 }

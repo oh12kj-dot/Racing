@@ -87,7 +87,11 @@ fn preferences(race: &Resolved, seed: u64) -> Vec<TeamPreference> {
             TeamPreference::from_uniforms(
                 rng.next_f64(),
                 rng.next_f64(),
-                i - part.cars.start,
+                // The place within the class on the grid.
+                race.grid.as_ref().map_or(i - part.cars.start, |g| {
+                    let own = &g[part.cars.clone()];
+                    (g[i] - own.iter().copied().min().unwrap_or(0)) as usize
+                }),
                 part.cars.len(),
             )
         })

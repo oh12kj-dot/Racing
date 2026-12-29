@@ -402,7 +402,8 @@ void FRig::SetTeam(int32 Team)
 
 void FRig::SetVisible(bool bShow)
 {
-    if (bShow==bVisible) { return; }
+    // Not made yet: the mark must stay off, or the parts would come hidden and stay so.
+    if (!Parts[Torso] || bShow==bVisible) { return; }
     bVisible=bShow;
     for (auto* Part : Parts) { if (Part) { Part->SetVisibility(bShow); } }
 }

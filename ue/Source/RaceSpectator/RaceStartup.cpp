@@ -253,8 +253,21 @@ void FRaceStartup::StartRace(uint32 MenuLaps)
 	if (Host.Qa.RunSelfTests()) return;
 	// The race is computed on its own thread and needs nothing of the venue: it starts first, so that the seconds of
 	// lead it must have before the picture starts pass while the venue is built. A drive waits: its clock is the player's.
-	const bool bDrive = Inputs.bPlayerDrive;
 	if (!DrawNames(Inputs)) return;
+	if (Host.Qualifying.Begin(Inputs)) { HeldPlan = Plan; return; }
+	FinishStart(Plan, MoveTemp(Inputs));
+}
+
+bool FRaceStartup::TickQualifying()
+{
+	const FRaceQualifying::EStep Step = Host.Qualifying.TickRun();
+	if (Step == FRaceQualifying::EStep::Ready) { FinishStart(HeldPlan, Host.Qualifying.TakeInputs()); }
+	return Step == FRaceQualifying::EStep::Busy;
+}
+
+void FRaceStartup::FinishStart(const FRacePlan& Plan, FSimRaceInputs&& Inputs)
+{
+	const bool bDrive = Inputs.bPlayerDrive;
 	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();
@@ -643,7 +656,7 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     // the sim never sees them). Set before the opening card, the audio cast (surname callouts) and the HUD draw.
     // In a series they are drawn once for all its races.
     Inputs.PersonaApi = FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle);
-    if (sim_ffi_abi_version()==10 && !Inputs.PersonaApi.Ready())
+    if (sim_ffi_abi_version()>=10 && !Inputs.PersonaApi.Ready())
     {
         Host.Fail(TEXT("Incomplete ABI10 personality exports"),3);
         return false;

@@ -106,6 +106,20 @@ pub struct RaceSetup {
     pub series: bool,
     /// Opt in to the tyre and fuel strategy rules.
     pub strategy_v2: bool,
+    /// The grid is set by a qualifying session ([`crate::qualifying`]).
+    pub qualifying: bool,
+    /// Order of the two classes on a qualified grid; only read with [`RaceSetup::qualifying`].
+    pub mixed_grid: MixedGrid,
+}
+
+/// Which class of a mixed race starts in front.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MixedGrid {
+    /// The faster class, as without qualifying.
+    #[default]
+    Qualifying,
+    /// The whole slower class in front of the faster one.
+    SlowFirst,
 }
 
 impl Default for RaceSetup {
@@ -123,6 +137,8 @@ impl Default for RaceSetup {
             conditions: RaceConditions::default(),
             series: false,
             strategy_v2: false,
+            qualifying: false,
+            mixed_grid: MixedGrid::Qualifying,
         }
     }
 }
@@ -215,6 +231,12 @@ pub struct Resolved {
     pub initial_compounds: Option<Vec<crate::strategy_tyres::InitialCompound>>,
     /// Exact bundled replacement catalog, included in ON snapshot identity.
     pub strategy_catalog: Option<Vec<crate::strategy_tyres::InitialCompound>>,
+    /// Grid position of every car (car number - 1). `None`: car `i` starts from position `i`.
+    /// The car keeps its number, model and driver wherever it starts.
+    pub grid: Option<Vec<u32>>,
+    /// The one driver of a qualifying attack ([`crate::qualifying`]).
+    #[doc(hidden)]
+    pub attack_driver: Option<(usize, sim_core::DriverModel)>,
 }
 
 /// The tyre and fuel scale of a race (contract, chapter 4b), per car.
@@ -370,6 +392,7 @@ fn plan_tyres_and_fuel(
     rain: bool,
     seed: u64,
     scaled: bool,
+    places: Option<&[u32]>,
 ) -> Result<(), Reason> {
     let data = measured(race.class);
     let (life, burn) = (data.life[usize::from(rain)], data.burn[usize::from(rain)]);
@@ -442,7 +465,7 @@ fn plan_tyres_and_fuel(
         for i in 0..cars {
             // Heavy, middle or light; the back of the grid gambles on the light start more often.
             let back = if cars > 1 {
-                i as f64 / (cars - 1) as f64 - 0.5
+                places.map_or(i, |p| p[i] as usize) as f64 / (cars - 1) as f64 - 0.5
             } else {
                 0.0
             };
@@ -591,10 +614,33 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
 
 /// The race of `setup` with `seed`, or the first reason why it cannot be run.
 pub fn resolve(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    resolve_with(setup, seed, true)
+    resolve_with(setup, seed, true, None)
 }
 
-fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, Reason> {
+/// [`resolve`] with the grid of a qualifying session: `grid[car]` is the position of the car
+/// (see [`crate::qualifying::grid`]). Without [`RaceSetup::qualifying`] the grid is not read.
+pub fn resolve_qualified(setup: &RaceSetup, seed: u64, grid: &[u32]) -> Result<Resolved, Reason> {
+    resolve_with(setup, seed, true, setup.qualifying.then_some(grid))
+}
+
+fn resolve_with(
+    setup: &RaceSetup,
+    seed: u64,
+    scaled: bool,
+    grid: Option<&[u32]>,
+) -> Result<Resolved, Reason> {
+    if let Some(grid) = grid {
+        let mut seen = vec![false; setup.field_size as usize];
+        for &p in grid {
+            match seen.get_mut(p as usize) {
+                Some(s) if !*s => *s = true,
+                _ => return Err(Reason::OutOfRange),
+            }
+        }
+        if grid.len() != seen.len() {
+            return Err(Reason::OutOfRange);
+        }
+    }
     if !LAPS.contains(&setup.laps)
         || !(1..=CARS as u32).contains(&setup.field_size)
         || (setup.lineup == Lineup::AutoThree && setup.class != RaceClass::Gt3)
@@ -615,10 +661,11 @@ fn resolve_with(setup: &RaceSetup, seed: u64, scaled: bool) -> Result<Resolved, 
         chosen => chosen,
     };
     let mut resolved = if setup.class == RaceClass::Mixed {
-        crate::mixed::resolve_mixed(setup, pit, seed, scaled)?
+        crate::mixed::resolve_mixed(setup, pit, seed, scaled, grid)?
     } else {
-        resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled)?
+        resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled, grid)?
     };
+    resolved.grid = grid.map(<[u32]>::to_vec);
     if setup.strategy_v2 {
         crate::team_strategy_v2::select_initial(&mut resolved, seed)
             .map_err(|_| Reason::OutOfRange)?;
@@ -635,6 +682,7 @@ pub(crate) fn resolve_class(
     fuel_laps: &dyn Fn(usize) -> u32,
     seed: u64,
     scaled: bool,
+    places: Option<&[u32]>,
 ) -> Result<Resolved, Reason> {
     let field = grid_of(setup, seed)?;
 
@@ -685,6 +733,8 @@ pub(crate) fn resolve_class(
         stop_lap: None,
         initial_compounds: None,
         strategy_catalog: None,
+        grid: None,
+        attack_driver: None,
     };
     plan_tyres_and_fuel(
         &mut race,
@@ -694,6 +744,7 @@ pub(crate) fn resolve_class(
         setup.conditions.rain,
         seed,
         scaled,
+        places,
     )?;
     Ok(race)
 }
@@ -761,7 +812,7 @@ pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
 /// Tests only: [`resolve`] without the tyre and fuel scale of the race length.
 #[doc(hidden)]
 pub fn resolve_without_wear(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    resolve_with(setup, seed, false)
+    resolve_with(setup, seed, false, None)
 }
 
 /// How the rules that were written for 5 and 8 laps read the race length.

@@ -38,6 +38,16 @@ struct FTowerRow
 /** One line of the series standings. */
 struct FSeriesRow { FString Pos, Name, Points, Won; };
 
+namespace RaceTower
+{
+	/** The class filter after `Now`: all of them (INDEX_NONE), then each of `Present`, then all again. */
+	inline int32 NextClass(TConstArrayView<int32> Present, int32 Now)
+	{
+		const int32 Next = Present.IndexOfByKey(Now) + 1;
+		return Present.IsValidIndex(Next) ? Present[Next] : INDEX_NONE;
+	}
+}
+
 /** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
 struct FHudModel
 {
@@ -63,8 +73,9 @@ struct FHudModel
 	bool bTowerExpanded = false;
 	int32 ShownRow = INDEX_NONE;
 	static constexpr int32 TopRows = 10;
-	// Two classes in the race: every row carries its class, and the tower can show one of them alone.
+	// Mixed classes in the race: every row carries its class, and the tower can show one of them alone.
 	bool bTwoClasses = false;
+	int32 NumClasses = 0; // of a mixed race
 	int32 OnlyClass = INDEX_NONE;
 	bool RowListed(int32 I) const { return I >= 0 && I < NumRows && (OnlyClass == INDEX_NONE || Rows[I].Class == OnlyClass); }
 	// The row's place among the listed ones, from 0.

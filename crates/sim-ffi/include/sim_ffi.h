@@ -73,7 +73,7 @@
  * Combined persona and incident capture exports, version 9.
  * Independent strategy opt-in and read-only strategy exports, version 10.
  */
-#define SIM_FFI_ABI_VERSION 10
+#define SIM_FFI_ABI_VERSION 11
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -634,15 +634,45 @@ typedef struct SimRaceSetupV2 {
      */
     const struct SimRaceConditions *conditions;
     /**
-     * The two classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
-     * Road Sport. Not read for one class.
+     * The classes of a mixed race: 0 GT3 and Road Sport, 1 Formula and GT3, 2 Formula and
+     * Road Sport, 3 all three. Not read for one class.
      */
     uint32_t mix;
     /**
      * 0.
      */
     uint32_t reserved;
+    /**
+     * 1: a qualifying session sets the grid. A `size` that ends before this field reads as 0.
+     */
+    uint32_t qualifying;
+    /**
+     * With qualifying and mixed classes: 0 the faster class in front, 1 the slower one.
+     */
+    uint32_t mixed_grid;
+    /**
+     * Entries of `grid`: 0, or the cars of the race. Creating a qualified race needs them.
+     */
+    uint32_t grid_count;
+    /**
+     * `grid[car]` is the grid position of the car, as [`sim_qualifying_grid`] gives it.
+     */
+    uint8_t grid_places[24];
 } SimRaceSetupV2;
+
+/**
+ * One car's qualifying attack.
+ */
+typedef struct SimQualifyingAttack {
+    /**
+     * The timed lap in sim ticks, 0 without a time.
+     */
+    uint64_t lap_ticks;
+    /**
+     * Its three sectors, 0 without a time.
+     */
+    uint64_t sector_ticks[3];
+} SimQualifyingAttack;
 
 /**
  * One place on the grid.
@@ -1200,6 +1230,42 @@ int32_t sim_race_create_with_weather(const char *track_json,
                                      const struct SimRaceSetup *setup,
                                      uint32_t weather,
                                      struct SimRace **out);
+
+/**
+ * Runs the qualifying attack of `car` of the race `setup` describes: an out-lap and a timed
+ * lap alone. Blocks for some seconds; calls for different cars may run side by side.
+ * `venue_json` is null or the venue walls of the race. `persona` (0 or 1) and `roster_seed`
+ * are those the race is created with.
+ *
+ * # Safety
+ * The strings and `setup` as [`sim_race_create_from_setup`]; `out` is writable.
+ */
+
+int32_t sim_qualifying_attack(const char *track_json,
+                              const char *vehicle_spec_json,
+                              const char *pit_json,
+                              const char *venue_json,
+                              const struct SimRaceSetupV2 *setup,
+                              uint32_t persona,
+                              uint64_t roster_seed,
+                              uint32_t car,
+                              struct SimQualifyingAttack *out);
+
+/**
+ * The grid of the lap times of all cars (`lap_ticks[car]`, 0 without a time): `grid[car]` is
+ * the position of the car. `count` is the number of cars of the race.
+ *
+ * # Safety
+ * `setup` as [`sim_race_setup_check`]; `lap_ticks` holds `count` values; `out` has room for
+ * `cap` values, `written` is null or writable.
+ */
+
+int32_t sim_qualifying_grid(const struct SimRaceSetupV2 *setup,
+                            const uint64_t *lap_ticks,
+                            uint32_t count,
+                            uint8_t *out,
+                            uint32_t cap,
+                            uint32_t *written);
 
 /**
  * Whether the race can be started: [`SIM_OK`] with `*reason == 0`, or with the number of the

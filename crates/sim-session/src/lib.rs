@@ -67,6 +67,7 @@ pub use stewards::{
 mod pass_watch;
 pub mod personas;
 pub mod player;
+pub mod qualifying;
 pub mod race_setup;
 mod strategy_planner;
 pub mod strategy_tyres;
@@ -388,7 +389,8 @@ fn race_drivers(
     let seats = Rng::from_seed(config.personas.unwrap_or(seed));
     match mixed {
         Some(race) => {
-            drivers = mixed::share_drivers(&drivers, race.parts[0].cars.end);
+            let sizes: Vec<usize> = race.parts.iter().map(|p| p.cars.len()).collect();
+            drivers = mixed::share_drivers(&drivers, &sizes);
             for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
                 let part = &mut drivers[p.cars.clone()];
                 road_seats(&seats, part);
@@ -614,8 +616,8 @@ struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
     team_strategy: Option<team_pit::TeamPit>,
-    /// The teams of the slower class in a race of two: they have their own window and service.
-    second_class: Option<team_pit::TeamPit>,
+    /// The teams of the slower classes of a mixed race: each class has its own window and service.
+    other_classes: Vec<team_pit::TeamPit>,
     strategy_v2: Option<team_strategy_v2::TeamStrategyV2>,
     /// Temperature of the fresh set, per car [deg C].
     fit_temp_c: Vec<f64>,
@@ -639,7 +641,7 @@ impl PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
             call_policy: PitCallPolicy::Legacy,
             team_strategy: None,
-            second_class: None,
+            other_classes: Vec::new(),
             strategy_v2: None,
             fit_temp_c: vec![60.0; n],
             refuel_kg: 0.0,
@@ -688,8 +690,8 @@ impl PitWiring {
         } else if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
-                if let Some(second) = self.second_class.as_mut() {
-                    second.update(&mut self.ctl, world, &inputs, cross);
+                for other in &mut self.other_classes {
+                    other.update(&mut self.ctl, world, &inputs, cross);
                 }
             } else if let PitCallPolicy::Laps { first, last } = self.call_policy {
                 // One extra early stop per lap, only for a team with a
@@ -1788,6 +1790,8 @@ impl RaceSession {
         });
         let formula = foundation
             && !config.spectator_gt3
+            // A road car qualifying beside Formula cars is handed the Formula spec.
+            && !config.spectator_road
             && !config.mixed
             && spec_json
                 .lines()
@@ -1816,7 +1820,14 @@ impl RaceSession {
             && config.start_lanes
             && length.paired_grid
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
-        if let Some(ref specs) = road_specs {
+        // A qualifying attack is one car: only its own model needs a racing line.
+        let lone = race
+            .filter(|r| r.attack_driver.is_some())
+            .map(|r| r.field[0].model);
+        fn lines(specs: &[VehicleParams], lone: Option<usize>) -> &[VehicleParams] {
+            lone.map_or(specs, |m| &specs[m..=m])
+        }
+        if let Some(specs) = road_specs.as_ref().map(|s| lines(s, lone)) {
             world.enable_overtaking_foundation();
             if road_grid {
                 world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1824,7 +1835,7 @@ impl RaceSession {
                 world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
             }
             .map_err(SessionError::OvertakingLine)?;
-        } else if let Some(ref specs) = gt3_specs {
+        } else if let Some(specs) = gt3_specs.as_ref().map(|s| lines(s, lone)) {
             if foundation {
                 world.enable_overtaking_foundation();
             }
@@ -1944,17 +1955,24 @@ impl RaceSession {
             }
         };
         let race_rng = Rng::from_seed(seed);
-        let mut models: Vec<DriverModel> = race_drivers(config, seed, n, None)
-            .into_iter()
-            .map(|(_, m)| m)
-            .collect();
+        let mut models: Vec<DriverModel> = match race.and_then(|r| r.attack_driver.as_ref()) {
+            Some(&(_, m)) => vec![m],
+            None => race_drivers(config, seed, n, None)
+                .into_iter()
+                .map(|(_, m)| m)
+                .collect(),
+        };
         if let Some(skill) = race.and_then(|r| r.skill) {
             for m in &mut models {
                 (m.braking_skill, m.cornering_skill) = (skill, skill);
             }
         }
+        let position = |i: usize| {
+            race.and_then(|r| r.grid.as_ref())
+                .map_or(i, |g| g[i] as usize)
+        };
         for i in 0..coords.len() {
-            let coord = &coords[i];
+            let coord = &coords[position(i)];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race_rng, vid);
             let model = race.map(|r| r.field[i].model);
@@ -2084,7 +2102,7 @@ impl RaceSession {
                 let span = last - first + 1;
                 let phase = (seed % u64::from(span)) as u32;
                 for i in 0..n {
-                    plan.stop_lap[i] = first + (i as u32 + phase) % span;
+                    plan.stop_lap[i] = first + (position(i) as u32 + phase) % span;
                 }
             }
         }
@@ -3337,7 +3355,7 @@ impl RaceSession {
             .map(|i| {
                 let own = |t: &team_pit::TeamPit| t.decisions[i];
                 let d = (self.pit.team_strategy.as_ref().and_then(own))
-                    .or_else(|| self.pit.second_class.as_ref().and_then(own))?;
+                    .or_else(|| self.pit.other_classes.iter().find_map(own))?;
                 Some((d.lap, format!("{:?}", d.reason)))
             })
             .collect()

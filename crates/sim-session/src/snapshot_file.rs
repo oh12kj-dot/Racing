@@ -11,8 +11,9 @@ use std::{
 const MAGIC: &[u8; 8] = b"RACESNAP";
 const VERSION: u32 = 4;
 // Schema 3 adds complete incident/stewards history, observation buffers and
-// effective incident mode identity. Earlier bodies stay with their old executable.
-const BODY_SCHEMA: u32 = 3;
+// effective incident mode identity. Schema 4 keeps the pit teams of every slower class of a mixed
+// race. Earlier bodies stay with their old executable.
+const BODY_SCHEMA: u32 = 4;
 const MAX_INFO: usize = 256 * 1024;
 const MAX_BODY: usize = 128 * 1024 * 1024;
 // Entire retained incident history is required. Keep the old OFF cap and
