@@ -201,10 +201,13 @@ static void StrategyAbiTest(){
         assert(api.Load(10,[&](const char* n){return std::strcmp(n,Missing)==0?nullptr:Complete(n);})==S::Mode::Incompatible);
         assert(RaceStrategy::DecideLaunch(S::Mode::Incompatible,false,true)==RaceStrategy::LaunchDecision::Incompatible);
     }
-    assert(api.Load(11,Complete)==S::Mode::Incompatible&&!api.Complete());
+    assert(api.Load(11,Complete)==S::Mode::Ready&&api.Complete());
+    assert(api.Load(12,Complete)==S::Mode::Incompatible&&!api.Complete());
     RacePenalty::Api penalty;
     assert(penalty.Load(9,Resolve)==RacePenalty::Api::Mode::Ready);
     assert(penalty.Load(10,Resolve)==RacePenalty::Api::Mode::Ready);
+    assert(penalty.Load(11,Resolve)==RacePenalty::Api::Mode::Ready);
+    assert(RacePersonaPolicy::AcceptAbi(11,11));
     assert(penalty.Load(10,[](const char* n){return std::strcmp(n,"sim_race_official_classification")==0?nullptr:Resolve(n);})==RacePenalty::Api::Mode::Incompatible);
 }
 static void AbiTest(){
