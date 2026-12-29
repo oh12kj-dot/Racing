@@ -87,7 +87,7 @@ def main():
   # All moving and stationary lower skin including mixed pelvis/waist boundary.
   lower_weights=np.sum(np.isin(names[m.joints],[n+'_'+side for n in ('thigh','shin','foot')for side in ('L','R')])*m.weights,axis=1);seat_weights=np.sum(np.isin(names[m.joints],['pelvis'])*m.weights,axis=1)
   ltri=m.triangles[np.any((lower_weights+seat_weights)[m.triangles]>1e-6,axis=1)];legmask=np.any(lower_weights[ltri]>1e-6,axis=1);li,lix=np.unique(ltri,return_inverse=True);lix=lix.reshape(-1,3)
-  
+
   # True active geometry with calibrated contact and floor, not AABB target.
   def active(k,t):
    s=spec[k];mesh,face=op(k,t);y=s['c'][1];xx=55.36
