@@ -50,6 +50,12 @@ namespace FormulaAdultTurn
     inline void SharedLip(FCorner& V)
     {
         if(V.P.X<20||V.P.X>38||V.P.Z<29||V.P.Z>55.1)return;
+        // The actual native RFIT hit nine occurrences of these two
+        // shared source vertices at +/-33 degrees. The sampled body maximum
+        // 24.1019cm + .5 margin leaves 1.2cm to the adjacent outer 25.802.
+        if(FMath::Abs(V.P.X-33.)<.001&&FMath::Abs(V.P.Z-54.4375)<.001
+            &&FMath::Abs(FMath::Abs(V.P.Y)-23.2188)<.004)
+        {V.P.Y=(V.P.Y<0?-1.:1.)*24.602;return;}
         const int32 X=FMath::RoundToInt(1000*V.P.X),Y=FMath::RoundToInt(1000*V.P.Y),Z=FMath::RoundToInt(1000*V.P.Z);
         for(const auto& Q:TurnLip)
             if(X==Q.X&&Y==Q.Y&&Z==Q.Z){V.P.Y=.001*Q.NewY;return;}
@@ -94,13 +100,45 @@ namespace FormulaAdultTurn
         for(int32 J=1;J+1<Poly.Num();++J)
         {FTriangle Q={Poly[0],Poly[J],Poly[J+1]};Emit(M,Q,true);}
     }
+    // Local subdivision can generate thousands of tiny faces that never
+    // changed geometry. Collapse a complete unchanged subtree to its original
+    // triangle only if every emitted vertex lies on and inside that exact
+    // source face and the pieces' total area equals it. No material remap:
+    // the original corner attributes are restored. Partial cuts and displaced
+    // lip vertices fail this test and remain explicitly represented.
+    inline void CollapseEquivalent(FMesh& M,const FTriangle& T,int32 FirstVertex,int32 FirstIndex)
+    {
+        if(M.I.Num()-FirstIndex<=3)return;
+        const FVector A=T[0].P,U=T[1].P-A,V=T[2].P-A,N=FVector::CrossProduct(U,V);
+        const double Area=N.Size(),AA=U.SizeSquared(),BB=U|V,CC=V.SizeSquared(),Den=AA*CC-BB*BB;
+        if(Area<1.e-7||Den<1.e-10)return;
+        const FVector Unit=N/Area;
+        double Sum=0.;
+        for(int32 I=FirstIndex;I+2<M.I.Num();I+=3)
+        {
+            FVector P[3];
+            for(int32 J=0;J<3;++J)
+            {
+                const FVector R=M.P[M.I[I+J]]-A;P[J]=R;
+                const double RU=R|U,RV=R|V,X=(CC*RU-BB*RV)/Den,Y=(AA*RV-BB*RU)/Den;
+                if(FMath::Abs(R|Unit)>.0001||X<-1.e-5||Y<-1.e-5||X+Y>1.+1.e-5)return;
+            }
+            Sum+=FVector::CrossProduct(P[1]-P[0],P[2]-P[0]).Size();
+        }
+        if(FMath::Abs(Sum-Area)>FMath::Max(.0004,Area*2.e-6))return;
+        M.I.SetNum(FirstIndex);M.P.SetNum(FirstVertex);M.N.SetNum(FirstVertex);
+        M.C.SetNum(FirstVertex);M.UV.SetNum(FirstVertex);
+        Emit(M,T,false);
+    }
     inline void Split(FMesh& M,const FTriangle& T,const FSurface& Outer,bool bLocal)
     {
         const double MaxEdge=FMath::Max3(FVector::Dist(T[0].P,T[1].P),FVector::Dist(T[1].P,T[2].P),FVector::Dist(T[2].P,T[0].P));
         if(!bLocal||MaxEdge<=2.){ClipOne(M,T,Outer);return;}
+        const int32 FirstVertex=M.P.Num(),FirstIndex=M.I.Num();
         const auto A=Blend(T[0],T[1],.5),B=Blend(T[1],T[2],.5),C=Blend(T[2],T[0],.5);
         Split(M,FTriangle{T[0],A,C},Outer,true);Split(M,FTriangle{A,T[1],B},Outer,true);
         Split(M,FTriangle{C,B,T[2]},Outer,true);Split(M,FTriangle{A,B,C},Outer,true);
+        CollapseEquivalent(M,T,FirstVertex,FirstIndex);
     }
     inline bool NearFootprint(const FTriangle& T)
     {
