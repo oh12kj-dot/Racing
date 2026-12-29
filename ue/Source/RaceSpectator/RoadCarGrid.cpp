@@ -907,6 +907,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             else if(Id==RoadFamily::Db11)Candidate=RoadArt::MeasuredDB11Seat(J!=0);
                             else if(Id==RoadFamily::Civic)Candidate=RoadArt::MeasuredCivicSeat(J!=0);
                             else if(Id==RoadFamily::Gtr)Candidate=RoadArt::MeasuredGtrSeat(J!=0);
+                            else if(Id==RoadFamily::Mustang&&J==1)Candidate=RoadArt::MeasuredMustangHighBack();
                             else if(Id==RoadFamily::Charger&&J==1&&!RoadArt::AdjustChargerLumbarCandidate(Candidate))UE_LOG(LogTemp,Warning,TEXT("RoadChargerLumbar calibration mismatch"));
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);

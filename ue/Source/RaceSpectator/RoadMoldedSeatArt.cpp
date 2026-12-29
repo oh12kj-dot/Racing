@@ -19,6 +19,7 @@ const FColor Black(20,23,28,114), Hide(41,45,50,193), Fabric(52,55,60,240), Stee
 #include "RoadCivicMoldedSeatMounts.inl"
 #include "RoadGtrMoldedSeat.inl"
 #include "RoadGtrMoldedSeatMounts.inl"
+#include "RoadMustangHighBack.inl"
 
 void AppendMoldedSeatGrid(FMesh& M,const FVector* Grid,int32 Rows,int32 Cols,
     const FVector& Inward,double Thickness,FColor CentreColour,FColor BolsterColour,FColor Stripe=FColor(0,0,0,0))
@@ -146,6 +147,15 @@ FMesh MeasuredGtrSeat(bool bBack)
         AppendMoldedSeatGrid(M,GtrMoldedCushionSurface,GtrMoldedCushionRows,GtrMoldedCushionCols,GtrMoldedCushionDirection,GtrMoldedCushionThickness,Centre,Bolster);
         AppendMoldedSeatMount(M,GtrMoldedBaseRailsTriangles,GtrMoldedBaseRailsTriangleCount,Steel);
     }
+    return M;
+}
+
+FMesh MeasuredMustangHighBack()
+{
+    FMesh M;
+    AppendMoldedSeatGrid(M,MustangMoldedBackSurface,MustangMoldedBackRows,MustangMoldedBackCols,MustangMoldedBackDirection,MustangMoldedBackThickness,Fabric,Hide);
+    AppendMoldedSeatGrid(M,MustangMoldedHeadSurface,MustangMoldedHeadRows,MustangMoldedHeadCols,MustangMoldedHeadDirection,MustangMoldedHeadThickness,Hide,Hide);
+    AppendMoldedSeatMount(M,MustangMoldedBridgeTriangles,MustangMoldedBridgeTriangleCount,Hide);
     return M;
 }
 
