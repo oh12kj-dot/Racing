@@ -210,7 +210,8 @@ void FRoadHumanV2::ReportLOD(int32 Slot,int64 Frame) const
     const auto* Asset=C->GetSkinnedAsset();
     const int32 Count=C->GetNumLODs();
     const auto* Info=Asset&&Count>1?Asset->GetLODInfo(1):nullptr;
-    const float ObjectScreen=Object&&Count>1?Object->GetScreenSize(1):-1.f;
+    // GetScreenSize is not exported from UE Engine; retain unknown marker.
+    const float ObjectScreen=-1.f;
     const float DistanceFactor=Object?Object->MaxDistanceFactor:-1.f;
     const double LastScreen=FMath::IsFinite(DistanceFactor)&&DistanceFactor>=0.f?2.*FMath::Sqrt(DistanceFactor):-1.;
     const FVector Extent=C->Bounds.BoxExtent;
