@@ -283,7 +283,9 @@ void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat)
     for(double S:{-1.,1.})
     {
         const double V=37.*S;
-        M.Patch(7,21,[&](int J,int K){
+        // The final upholstered insert belongs to the driver cushion, not hard trim.
+        FMesh& Insert=(S<0.&&DriverSeat)?DriverSeat[0]:M;
+        Insert.Patch(7,21,[&](int J,int K){
             const double T=J/6.,U=K/10.-1.;
             return FVector(-47.+35.*T,V+15.2*U,39.31+.74*FMath::Sin(T*UE_DOUBLE_PI*.5)-1.36*Sq(U));
         },FColor(Mid?46:35,Mid?45:32,Mid?46:33,237));
@@ -293,7 +295,7 @@ void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat)
             const auto Seam=[&](double T){
                 return FVector(-48.+37.*T,V+13.*S,39.74+.65*FMath::Sin(T*UE_DOUBLE_PI*.5));
             };
-            M.Rod(Seam(P),Seam(Q),.145,Stitch,6);
+            Insert.Rod(Seam(P),Seam(Q),.145,Stitch,6);
         }
     }
     FMesh& Legs=LegacyLegs?*LegacyLegs:M;

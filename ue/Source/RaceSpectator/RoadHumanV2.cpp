@@ -9,6 +9,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Misc/FileHelper.h"
+#include "Misc/App.h"
 #endif
 
 namespace
@@ -578,7 +579,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             }
         }
     }
-    if(C->IsVisible() && Data && !Data->LODRenderData.IsEmpty() && !Cabin.IsEmpty())
+    if(C->IsVisible() && FApp::CanEverRender() && Data && !Data->LODRenderData.IsEmpty() && !Cabin.IsEmpty())
     {
         TArray<FFinalSkinVertex> V;C->GetCPUSkinnedVertices(V,0);TArray<uint32> I;Data->LODRenderData[0].MultiSizeIndexContainer.GetIndexBuffer(I);
         TArray<HumanRuntimeQA::FTri> Body,Other;TArray<int32> BodySource;const FTransform Ref=Cabin[0]->GetComponentTransform();const FTransform T=C->GetComponentTransform();
@@ -791,6 +792,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         // keep the component classification and don't call upholstery contact safe.
         Line+=FString::Printf(TEXT(" body_tri=%d cabin_tri=%d pairs=%d crossings=%d geometry_coverage=%d"),Body.Num(),Tris,Pairs,All,Body.Num()>0&&Tris>0?1:0);
     }
+    else if(C->IsVisible())Line+=TEXT(" geometry_coverage=0 skin_mesh_unavailable");
     Line+=TEXT("\n");FFileHelper::SaveStringToFile(Line,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
 }
 #endif
