@@ -355,7 +355,8 @@ namespace RoadArt
         if(Pedals)for(int32 K=0;K<3;++K)if(!Pedals[K].P.IsEmpty())Form.Tuck(Pedals[K],0,Pan);
         if(Seat)for(int32 K=0;K<2;++K)if(!Seat[K].P.IsEmpty())Form.Tuck(Seat[K],0,Pan);
         if(OriginalToeBoard&&!OriginalToeBoard->P.IsEmpty())Form.Tuck(*OriginalToeBoard,0,Pan);
-        if(CandidateToeBoard&&!CandidateToeBoard->P.IsEmpty())Form.Tuck(*CandidateToeBoard,0,Pan);
+        // M2 candidate is reconstructed from exact post-Tuck RFIT coordinates.
+        if(Family!=RoadFamily::M2&&CandidateToeBoard&&!CandidateToeBoard->P.IsEmpty())Form.Tuck(*CandidateToeBoard,0,Pan);
         return CabinStart;
     }
     // The Charger is the black film-style car whoever drives it.
