@@ -572,8 +572,8 @@ namespace FormulaTeam
             const double TY=FMath::Abs(Dir.Y)>1.e-9?Opening.X/FMath::Abs(Dir.Y):1.e9;
             const double TZ=FMath::Abs(Dir.Z)>1.e-9?.5*(Z1-Z0)/FMath::Abs(Dir.Z):1.e9;
             const double T=FMath::Min3(TY,TZ,1.-.8/Dir.Size());
-            M.Vertex(V,-X,FormulaArt::Carbon);
-            M.Vertex(C+Dir*T,-X,FormulaArt::Carbon);
+            M.Vertex(V,-FormulaArt::X,FormulaArt::Carbon);
+            M.Vertex(C+Dir*T,-FormulaArt::X,FormulaArt::Carbon);
         }
         for(int32 J=0;J<Sides;++J)
         {
