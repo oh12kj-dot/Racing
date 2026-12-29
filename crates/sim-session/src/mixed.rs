@@ -150,7 +150,8 @@ pub(crate) fn resolve_mixed(
             own.iter().map(|p| p - first).collect::<Vec<u32>>()
         })
     };
-    let (first_places, second_places) = (places(0..a as usize), places(a as usize..(a + b) as usize));
+    let (first_places, second_places) =
+        (places(0..a as usize), places(a as usize..(a + b) as usize));
     let (fast, slow) = setup.mix.classes();
     let rain = setup.conditions.rain;
     let part = |class,

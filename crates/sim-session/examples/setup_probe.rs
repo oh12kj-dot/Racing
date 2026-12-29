@@ -134,7 +134,9 @@ fn main() {
         let seconds = clock.elapsed().as_secs_f64();
         let times: Vec<_> = attacks.iter().map(|a| a.lap_ticks).collect();
         let grid = qualifying::grid(&race, &times, setup.mixed_grid);
-        let mut csv = format!("# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n");
+        let mut csv = format!(
+            "# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n"
+        );
         for (i, a) in attacks.iter().enumerate() {
             let [s1, s2, s3] = a.sector_ticks;
             writeln!(

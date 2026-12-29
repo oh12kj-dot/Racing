@@ -109,8 +109,7 @@ pub fn attack(
         .derive("qualifying")
         .derive(&car.to_string())
         .next_u64();
-    let mut session =
-        RaceSession::new_from_resolved(course.track, spec, course.pit, own, &one)?;
+    let mut session = RaceSession::new_from_resolved(course.track, spec, course.pit, own, &one)?;
     if course.contact_damage {
         session.configure_contact_consequence(true);
     }

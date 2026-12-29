@@ -2289,10 +2289,11 @@ pub mod ffi {
                     let ticks = unsafe { std::slice::from_raw_parts(lap_ticks, count as usize) };
                     let times: Vec<Option<u64>> =
                         ticks.iter().map(|&t| (t != 0).then_some(t)).collect();
-                    let places: Vec<u8> = sim_session::qualifying::grid(&race, &times, s.mixed_grid)
-                        .into_iter()
-                        .map(|p| p as u8)
-                        .collect();
+                    let places: Vec<u8> =
+                        sim_session::qualifying::grid(&race, &times, s.mixed_grid)
+                            .into_iter()
+                            .map(|p| p as u8)
+                            .collect();
                     copy_to_buffer(places, out, cap, written)
                 }
                 Err(e) => {
