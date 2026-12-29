@@ -23,6 +23,12 @@
 #include "FormulaA526.h"
 #include "FormulaMAC26.h"
 #include "FormulaW17.h"
+#if !UE_BUILD_SHIPPING
+#include "SimAppOptions.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/BufferArchive.h"
+#endif
 
 namespace
 {
@@ -54,6 +60,56 @@ namespace
         return Body ? Body->Cockpit : FVector::ZeroVector;
     }
 
+#if !UE_BUILD_SHIPPING
+    // Explicit diagnostic export of the exact procedural chassis and control
+    // triangles installed by Bind, in axle-centred cm. No production work.
+    // Reuse the RFIT reader; the Formula slot is the family identifier.
+    void ExportFormulaFit(int32 Slot,const FVector& Cockpit,
+                          const FormulaArt::FMesh& Tub,const FormulaArt::FMesh& Wheel)
+    {
+        FString Report,Directory;
+        const auto& Opt=FSimAppOptions::Get();
+        if(!Opt.GT3CockpitReport.Read(Report)||!Report.EndsWith(TEXT("formula-fit-export"))
+            ||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
+        Directory=FPaths::ConvertRelativePathToFull(Directory);
+        FPaths::NormalizeDirectoryName(Directory);
+        FPaths::CollapseRelativeDirectories(Directory);
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+        FString Out=FPaths::ConvertRelativePathToFull(Report+FString::Printf(TEXT(".%02d.bin"),Slot));
+        FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);
+        if(!Out.StartsWith(Directory+TEXT("/"),ESearchCase::IgnoreCase)
+            ||!Directory.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)
+            ||FPaths::FileExists(Out))return;
+        const FBox Near(Cockpit+FVector(-95,-48,5),Cockpit+FVector(145,48,100));
+        const FTransform Grip(FRotator(9.,0.,0.),Cockpit+FVector(34.,0.,56.8));
+        FBufferArchive Archive;uint32 Magic=0x54494652u,Version=1;
+        int32 Parts=2,Id=Slot;Archive<<Magic;Archive<<Version;Archive<<Id;Archive<<Parts;
+        for(int32 Kind:{1,7})
+        {
+            const auto& Mesh=Kind==1?Tub:Wheel;
+            TArray<FVector> Points;
+            for(int32 K=0;K+2<Mesh.I.Num();K+=3)
+            {
+                FVector V[3];FBox Bounds(ForceInit);
+                for(int32 J=0;J<3;++J)
+                {
+                    V[J]=Mesh.P[Mesh.I[K+J]];
+                    if(Kind==7)V[J]=Grip.TransformPosition(V[J]);
+                    Bounds+=V[J];
+                }
+                if(Kind==1&&!Near.Intersect(Bounds))continue;
+                Points.Append(V,3);
+            }
+            int32 Count=Points.Num()/3,Part=Kind;Archive<<Part;Archive<<Count;
+            for(const FVector& V:Points)
+            { float X=float(V.X),Y=float(V.Y),Z=float(V.Z);Archive<<X;Archive<<Y;Archive<<Z; }
+        }
+        const bool Ok=FFileHelper::SaveArrayToFile(Archive,*Out);
+        UE_LOG(LogTemp,Display,TEXT("FormulaFitExport slot=%d bytes=%lld ok=%d"),Slot,int64(Archive.Num()),Ok?1:0);
+    }
+#endif
+
     FColor TrimOf(int32 Slot)
     {
         if(const auto* Body=TeamBody(Slot)) return Body->Finish[FormulaTeam::Accent];
@@ -80,9 +136,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto* Team=TeamBody(J);
         auto& Car=Cars.AddDefaulted_GetRef();
         Car.OriginalPaint=Livery;
-        Car.Tub=(Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1)).Install(Owner,Material);
+        const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
+        const auto WheelMesh=Controls(Trim);
+#if !UE_BUILD_SHIPPING
+        ExportFormulaFit(J,Seat(J),TubMesh,WheelMesh);
+#endif
+        Car.Tub=TubMesh.Install(Owner,Material);
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
-        Car.Controls=Controls(Trim).Install(Owner,Material);
+        Car.Controls=WheelMesh.Install(Owner,Material);
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
