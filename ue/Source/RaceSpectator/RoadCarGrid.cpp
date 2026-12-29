@@ -11,6 +11,9 @@
 #include "RoadDriverFitV2.h"
 #include "HumanDriverMotion.h"
 #include "Engine/SkeletalMesh.h"
+#if !UE_BUILD_SHIPPING
+#include "DriverLODMetadata.h"
+#endif
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Algo/Reverse.h"
@@ -1335,6 +1338,7 @@ bool FRoadCarGrid::View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target
 #if !UE_BUILD_SHIPPING
 void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame,double Alpha) const
 {
+    if(Path.EndsWith(TEXT("driver-lod-resource"))){DriverLODMetadata::Report();return;}
     if(!Cars.IsValidIndex(Index))return;
     const auto& C=Cars[Index];const int32 F=RoadSportRoster::FamilyBySlot(Index);
     if(Path.EndsWith(TEXT("fit-export")))
