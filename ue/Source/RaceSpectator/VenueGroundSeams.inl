@@ -32,6 +32,17 @@ namespace GroundSeams
         Out.UV.Append({{E0,0.},{E0+W0-P0,0.},{E1,0.},{E1+W1-P1,0.}});
     }
 
+    // Turf from the end line of a strip (inner to outer edge, from the share From on) 1.2 m outward, sinking from the lift of
+    // the rounded turf into the verge, which lies up to a few cm lower: an edge above it showed as a dark line.
+    void Flap(FStrip& Turf,const FVector3d& Inner,const FVector3d& Outer,const FVector3d& Along,double From)
+    {
+        const FVector3d A=FMath::Lerp(Inner,Outer,From), Out=Along.GetSafeNormal()*1.2;
+        const int32 K=Turf.Verts.Num();
+        Turf.Verts.Append({UePos(A)+FVector(0.,0.,2.3),UePos(Outer)+FVector(0.,0.,2.3),UePos(Outer+Out)+FVector(0.,0.,-15.),UePos(A+Out)+FVector(0.,0.,-15.)});
+        for (int32 I=0; I<4; ++I) { Turf.Normals.Add(FVector::UpVector); }
+        Turf.Tris.Append({K,K+1,K+2,K,K+2,K+1,K,K+2,K+3,K,K+3,K+2});
+    }
+
     // Gravel and paved run-off ended in a square cut across the grass. Turf over the outer corners rounds both ends; its
     // edge wanders a little, and the bare soil of the verge material breaks it up.
     void RoundEnds(const FVenueSurfaceStrip& Surface,FStrip& Turf,TArray<FVector2D>& UV)
@@ -64,6 +75,9 @@ namespace GroundSeams
                 const FVector2D Shape[]={{0.,V0},{1.,V1},{1.,1.},{0.,1.}};
                 const int32 First=Turf.Verts.Num();
                 FRoadEdgeArt::Patch(Turf,Q,MakeArrayView(Shape),2.3);
+                // The verge ends a hair before the strip: the first and the last piece run on over it.
+                if (At-Len<.01) { Flap(Turf,Q.P[0],Q.P[1],Q.P[0]-Q.P[2],V0); }
+                if (Total-At<.01) { Flap(Turf,Q.P[2],Q.P[3],Q.P[2]-Q.P[0],V1); }
                 const FVector2D O(UePos(Q.P[0])), Run=(FVector2D(UePos(Q.P[2]))-O).GetSafeNormal();
                 for (int32 I=First; I<Turf.Verts.Num(); ++I)
                 {
