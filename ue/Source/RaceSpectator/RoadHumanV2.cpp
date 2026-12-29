@@ -764,6 +764,11 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             }
             if(bWheel||bSelector)
             {
+                // Whole-body contact is independent of the hand contact metric.
+                // Keep this explicit Development-only requested-frame QA: a knee
+                // or sleeve can intersect a physically correct palm grip.
+                const auto Whole=HumanRuntimeQA::Compare(Body,Other);
+                Line+=FString::Printf(TEXT(" %s_whole_skin_tri=%d control_tri=%d crossings=%d"),bWheel?TEXT("wheel"):TEXT("selector"),Body.Num(),Other.Num(),Whole.Crossings);
                 const auto* Fit=RoadFitV2::Find(Family);if(!Fit)continue;
                 const int32 Shifting=Fit->Wheel.Y>0.?0:1;
                 for(int32 Side=0;Side<2;++Side)
