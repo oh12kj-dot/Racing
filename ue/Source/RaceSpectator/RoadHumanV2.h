@@ -18,7 +18,7 @@ public:
     bool IsBound() const {return Figure.IsValid();}
     bool Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,
         const RoadShiftV2::FPose& Shift,const FRotator& Gaze,const FVector& Load,
-        const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas);
+        const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas,double FootBlend);
     void SetVisible(bool Visible);
 #if !UE_BUILD_SHIPPING
     void Report(const FString& Path,int32 Family,int32 Slot,int64 Frame,double Alpha,const FTransform& Wheel,const FVector& Knob,

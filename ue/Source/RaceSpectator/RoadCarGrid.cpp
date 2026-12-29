@@ -31,15 +31,16 @@ namespace RoadArt
     const FColor Pixel(149,224,251,19), Gold(244,161,53,19), Screen(11,24,33,51);
 #include "RoadCamaroLowSeat.inl"
 #include "RoadR8LowSeat.inl"
+#include "Road296LowSeat.inl"
     // Exact prototype support surfaces, sampled from the adult skin and
     // verified against the existing immutable body/trim/glass. Separate from
     // the legacy vehicle seat. Closed thin upholstered shells with actual
     // contour, no body or vehicle geometry scaling.
-    FMesh MeasuredLowSeat(bool bBack,bool bR8)
+    FMesh MeasuredLowSeat(bool bBack,bool bR8,bool b296=false)
     {
-        const FVector* Grid=bR8?(bBack?R8BackSurface:R8CushionSurface):(bBack?CamaroBackSurface:CamaroCushionSurface);
-        const int32 Rows=bR8?(bBack?R8BackRows:R8CushionRows):(bBack?CamaroBackRows:CamaroCushionRows);
-        const int32 Cols=bR8?(bBack?R8BackCols:R8CushionCols):(bBack?CamaroBackCols:CamaroCushionCols);
+        const FVector* Grid=b296?(bBack?F296BackSurface:F296CushionSurface):bR8?(bBack?R8BackSurface:R8CushionSurface):(bBack?CamaroBackSurface:CamaroCushionSurface);
+        const int32 Rows=b296?(bBack?F296BackRows:F296CushionRows):bR8?(bBack?R8BackRows:R8CushionRows):(bBack?CamaroBackRows:CamaroCushionRows);
+        const int32 Cols=b296?(bBack?F296BackCols:F296CushionCols):bR8?(bBack?R8BackCols:R8CushionCols):(bBack?CamaroBackCols:CamaroCushionCols);
         const int32 Count=Rows*Cols;
         const FVector Front=bBack?FVector::ForwardVector:FVector::UpVector;
         const FVector Depth=-Front*(bBack?2.2:2.0);
@@ -898,7 +899,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                 }
                                 else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
                             }
-                            if(Id==RoadFamily::Camaro||Id==RoadFamily::R8)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8);
+                            if(Id==RoadFamily::Camaro||Id==RoadFamily::R8||Id==RoadFamily::Ferrari)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8,Id==RoadFamily::Ferrari);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
@@ -1130,6 +1131,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     if(auto* Helm=Car.Helm.Get()) Helm->SetRelativeLocationAndRotation(HelmAt+Cue.Shift,Cue.Look);
     const auto* Fit=RoadFitV2::Find(Family);
     const bool bV2=Car.bRoadV2 && Fit;
+    if(bV2 && Family==RoadSportRoster::R8)GripAt+=FVector(1.,0.,3.);
     const double RoadInput=A.bSteeringValid&&B.bSteeringValid?.5*FMath::Lerp(A.Steering[Index],B.Steering[Index],Alpha):Steer;
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp((bV2?RoadInput:Steer)*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
@@ -1182,7 +1184,22 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             else Pads[K]=FVector(Fit->Wheel.X+42.,Fit->Wheel.Y-12.,Fit->FloorTopCm+9.);
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
-        bHuman=Car.Human.IsBound() && Car.Human.Apply(*Fit,Grip,Knob,Stroke,ManualPose,Cue.Look,Load,Pads[1],Pads[2],Pads[0],Brake,Gas);
+        double FootBlend=0.;
+        if(Family==RoadSportRoster::R8)
+        {
+            // Causal finite history; deterministic direct seek, no future
+            // actuator or invisible clutch. Transfer takes up to .25s and
+            // leaves both pedals while the right boot moves across.
+            constexpr int32 Samples=15;
+            for(int32 J=0;J<Samples;++J)
+            {
+                const auto& Hist=Recording.Get(FMath::Max<int64>(0,Frame-J));
+                const auto& P=Hist.Pedals[Index];
+                FootBlend+=(P.brake>.04f && P.brake>=P.throttle)?1.:0.;
+            }
+            FootBlend/=Samples;
+        }
+        bHuman=Car.Human.IsBound() && Car.Human.Apply(*Fit,Grip,Knob,Stroke,ManualPose,Cue.Look,Load,Pads[1],Pads[2],Pads[0],Brake,Gas,FootBlend);
         Car.Human.SetVisible(bHuman);Car.bHumanVisible=bHuman;
     }
     Car.HumanWheel=Grip;Car.HumanKnob=Knob;Car.HumanShift=ManualPose;

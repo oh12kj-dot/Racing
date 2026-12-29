@@ -357,7 +357,7 @@ namespace HeroRoad
         }
     };
 
-    inline void Dash(FMesh& M,const FCoachSkin& S)
+    inline void Dash(FMesh& M,const FCoachSkin& S,bool bAdultR8=false)
     {
         const bool Audi=S.R8();
         const FDashSkin Face(S);
@@ -466,8 +466,10 @@ namespace HeroRoad
         }
         Face.Seams(M);
         const FVector Wheel=HeroDriverRig(S.Model).Grip;
-        M.Rod(Wheel+X*27.63+Z*1.89,Wheel+X*.13+Z*.18,4.43,Lower,22,.81);
-        M.Rod(Wheel+X*12.24,Wheel+X*3.93,3.74,Seal,19,.85);
+        // Audi production steering column height/depth adjustable +/-30mm; retain fixed dashboard-side mount.
+        const FVector Adjust=bAdultR8?FVector(1.,0.,3.):FVector::ZeroVector;
+        M.Rod(Wheel+X*27.63+Z*1.89,Wheel+X*.13+Z*.18+Adjust,4.43,Lower,22,.81);
+        M.Rod(Wheel+X*12.24+Adjust*.5,Wheel+X*3.93+Adjust,3.74,Seal,19,.85);
     }
 
     inline void Tunnel(FMesh& M,bool R8)
@@ -523,7 +525,7 @@ namespace HeroRoad
         }
         RearRoom(M,R8);
         Doors(M,Skin);
-        Dash(M,Skin);
+        Dash(M,Skin,R8&&DriverSeat!=nullptr);
         Tunnel(M,R8);
         // Both road trims use a dual-clutch transmission. One fixed
         // footrest on the left and two tread plates, not three upright sticks.

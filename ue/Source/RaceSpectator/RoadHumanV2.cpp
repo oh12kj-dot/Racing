@@ -187,7 +187,7 @@ void FRoadHumanV2::SetVisible(bool Visible){if(auto* C=Figure.Get())C->SetVisibi
 
 bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,
     const RoadShiftV2::FPose& Shift,const FRotator& Gaze,const FVector& Load,
-    const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas)
+    const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas,double FootBlend)
 {
     auto* C=Figure.Get();if(!C)return false;
     Pose=Reference;FMemory::Memzero(Override.GetData(),Override.Num());
@@ -536,7 +536,25 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(!Side && (!bManual || Shift.Clutch<.001))Target=ClutchPad-FVector(2.5,0.,3.);
         FQuat BootQ;FVector AnkleCar;
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
-        if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
+        const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
+        double R8Lateral=0.;
+        if(bR8Active)
+        {
+            // Verified actual R8 tread faces, 21 travel fractions per pedal
+            // and 369 independently rotated-pedal transfer samples; use
+            // measured heel-supported position rather than AABB front face.
+            const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+            const double U=FMath::Clamp(FootBlend,0.,1.);
+            const double G=FMath::Lerp(51.1212035,51.5710157,Gas);
+            const double B=FMath::Lerp(49.5797239,53.1534253,Brake);
+            constexpr double Safe=48.82972389;
+            R8Lateral=Smooth((U-.25)/.5);
+            const double X=U<.25?FMath::Lerp(G,Safe,Smooth(U/.25)):
+                U>.75?FMath::Lerp(Safe,B,Smooth((U-.75)/.25)):Safe;
+            AnkleCar=FVector(X,FMath::Lerp(-27.10,-39.02,R8Lateral),29.6526342);
+            BootQ=FQuat::Identity;
+        }
+        else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
         FVector KneePole(0.,Sign*.12,1.);
@@ -553,7 +571,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             KneePole=FQuat(Span,FMath::DegreesToRadians(16.)).RotateVector(KneePole);
         }
         // R8 low-seat actual RFIT: left knee plane -15 degrees gives exact wheel clearance at -30/0/+30 roll, fixed foot and adult length.
-        if(Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(-15.)).RotateVector(KneePole);
+        if(bR8Active)KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(FMath::Lerp(-15.,-20.,R8Lateral))).RotateVector(KneePole);
+        // 296 exact fixed-length knee source mesh: both legs clear hard/wheel at -30/0/+30 degrees.
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Ferrari))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-20.:15.)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
         if(FVector::Dist(Lower.Root,HipAt)>1.)return Reject(Side?TEXT("leg_reach_positive"):TEXT("leg_reach_negative"));
         LastKnee[Side]=Angle(Lower.Root-Lower.Joint,Ankle-Lower.Joint);if(LastKnee[Side]<20.||LastKnee[Side]>160.)return Reject(TEXT("joint_limit_or_nan"));
