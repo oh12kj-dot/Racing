@@ -317,31 +317,91 @@ def fit_glove_surface(obj,wheel,side):
             d,hit,n=best;vtx.co=wheel+hit+n*.0006;max_shift=max(max_shift,d+.0006)
     return max_shift
 
-def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim):
+def neutral_palm(side,wrist,middle,u,across,mat,suffix):
+    # Neutral hand skin, independent of any steering wheel. Keep V15 adult
+    # MCP breadth and length. Dorsal/central palmar thickness at MCP is
+    # 26-34mm; thenar/hypothenar pads are raised separately. Mid-palm hollow
+    # is intentional, not a globally shrunken hand. Wrist ring matches suit.
+    # Each row: t, half breadth, dorsal depth, central palmar depth, pad rise.
+    rows=[(0.,.030,.0235,.0235,0.),(.20,.033,.021,.018,.003),
+          (.45,.038,.0178,.016,.006),(.70,.044,.016,.016,.005),
+          (.90,.043,.015,.014,.003),(1.02,.039,.013,.013,.001)]
+    n=26;verts=[];faces=[];normal=u.cross(across).normalized()
+    for t,a,d,p,pad in rows:
+        c=lerp(wrist,middle,t)
+        for k in range(n):
+            angle=TAU*k/n;x=math.cos(angle);y=math.sin(angle)
+            # u×across points toward palmar side for R, mirrored for L.
+            palmar=y*side>0.;lobe=max(math.exp(-((x-.58)/.30)**2),.82*math.exp(-((x+.60)/.29)**2))
+            depth=(p+pad*lobe) if palmar else d
+            verts.append(c+across*(a*x)+normal*(depth*y))
+    for j in range(len(rows)-1):
+        for k in range(n):
+            a=j*n+k;b=j*n+(k+1)%n;faces.append((a,b,b+n,a+n))
+    faces += [tuple(reversed(range(n))),tuple(range((len(rows)-1)*n,len(rows)*n))]
+    return make_mesh("Glove_Palm_"+suffix,verts,faces,mat)
+
+def closest_segment(p,a,b):
+    axis=b-a;t=max(0.,min(1.,(p-a).dot(axis)/axis.length_squared))
+    return a+axis*t,t
+
+def neutral_proximal_web(obj,own,others):
+    # Fixed adjacent adult finger centre-lines may approach one another at
+    # MCP web. Flatten ONLY facing soft-glove surfaces at real proximity,
+    # preserving all other surfaces and bone/phalange dimensions. No fusion
+    # of distal fingers or overlap hidden by a stock-wheel projection.
+    max_shift=0.
+    for vertex in obj.data.vertices:
+        p=vertex.co;cur,t=closest_segment(p,own[0],own[1])
+        if t>.65:continue
+        for other in others:
+            q,ot=closest_segment(cur,other[0],other[1])
+            if ot>.70:continue
+            sep=q-cur
+            if not .0001<sep.length<.021:continue
+            normal=sep.normalized()
+            # Mid-plane of the two proximal centre-lines; slight separation
+            # of glove surfaces represents soft-tissue contact without mesh
+            # penetration. Falloff avoids a step at the distal web transition.
+            mid=(cur+q)*.5
+            excess=(p-mid).dot(normal)+.00015
+            if excess>0:
+                before=p.copy();p-=normal*excess
+                max_shift=max(max_shift,(p-before).length)
+        vertex.co=p
+    return max_shift
+
+def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim,neutral=False):
     suffix="R" if side>0 else "L";hand="hand_"+suffix
     wrist,middle,u,across=palm_layout(wheel,side)
     # ANSUR II 176–180cm male: hand width 8.9cm, circumference 21.4cm,
     # wrist circumference 17.7cm. Authored thin glove allowances, not a fist balloon.
     rows=[(lerp(wrist,middle,t),a,b,0.) for t,a,b in [(0.,.030,.0235),(.20,.033,.023),(.45,.038,.022),(.70,.044,.020),(.90,.043,.017),(1.02,.039,.013)]]
-    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=across);uv(obj)
-    shifts=[fit_glove_surface(obj,wheel,side)];bind(obj,arm,bones,rigid=hand)
+    obj=neutral_palm(side,wrist,middle,u,across,glove_mat,suffix) if neutral else loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=across);uv(obj)
+    shifts=[0. if neutral else fit_glove_surface(obj,wheel,side)];bind(obj,arm,bones,rigid=hand)
     for i in range(4):
         key=f"finger_{i}_"; pts=finger_chain(wheel,side,i);rad=FINGER_RADII[i]
         z,*angles=FINGER_CURVE[i];centers=[];radii=[]
-        # MCP -> PIP has its own genuine proximal phalanx length; PIP/DIP
-        # continue around the physical rim section rather than a sphere.
-        for k in range(4):
-            f=k/4;centers.append(lerp(pts[0],pts[1],f));radii.append(rad[0]+(rad[1]-rad[0])*f)
-        for j in range(2):
+        # Neutral skin follows the fixed anatomical phalange axes, not a
+        # wheel-dependent projected surface; existing seated skeleton remains.
+        if neutral:
+            for j in range(3):
+                for k in range(4):
+                    f=k/4;centers.append(lerp(pts[j],pts[j+1],f));radii.append(lerp(rad[j],rad[j+1],f))
+        else:
             for k in range(4):
-                f=k/4;a=angles[j]+(angles[j+1]-angles[j])*f
-                r=rad[j+1]+(rad[j+2]-rad[j+1])*f
-                centers.append(finger_point(wheel,side,z,a,r));radii.append(r)
+                f=k/4;centers.append(lerp(pts[0],pts[1],f));radii.append(rad[0]+(rad[1]-rad[0])*f)
+            for j in range(2):
+                for k in range(4):
+                    f=k/4;a=angles[j]+(angles[j+1]-angles[j])*f
+                    r=rad[j+1]+(rad[j+2]-rad[j+1])*f
+                    centers.append(finger_point(wheel,side,z,a,r));radii.append(r)
         centers.append(pts[-1]);radii.append(rad[-1]);obj=tube(f"Glove_Finger_{i}_{suffix}",centers,radii,glove_mat,n=12)
-        shifts.append(fit_glove_surface(obj,wheel,side))
+        if neutral:shifts.append(neutral_proximal_web(obj,pts,[finger_chain(wheel,side,j) for j in (i-1,i+1) if 0<=j<4]))
+        else:shifts.append(fit_glove_surface(obj,wheel,side))
         bind(obj,arm,bones,allowed={f"{key}{j}_{suffix}" for j in range(1,4)})
     pts=thumb_chain(wheel,side)
-    obj=tube("Glove_Thumb_"+suffix,pts,[.0100,.0090,.0076,.0062],glove_mat,n=14);shifts.append(fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
+    obj=tube("Glove_Thumb_"+suffix,pts,[.0100,.0090,.0076,.0062],glove_mat,n=14);shifts.append(0. if neutral else fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
     return max(shifts)
 def boot(ankle,foot_axis,suffix,arm,bones,mat,sole):
     # Low racing boot: long heel/forefoot, flat sole, tapered rounded toe.
@@ -357,6 +417,7 @@ def main():
     for k in ("profile","fit","out","summary"):ap.add_argument("--"+k,type=Path,required=True)
     ap.add_argument("--preview",type=Path,default=None)
     ap.add_argument("--pose",type=Path,default=None)
+    ap.add_argument("--neutral-glove",action="store_true",help="Anatomical skin independent of GT3 wheel; fixed adult skeleton")
     args=ap.parse_args(sys.argv[sys.argv.index("--")+1:])
     started=time.monotonic()
     profile=json.loads(args.profile.read_text(encoding="utf-8-sig"));d=profile["rig_dimensions_m"]
@@ -436,7 +497,7 @@ def main():
         sh=limbs[suf][1];a=shoulder+V((.04,side*.116,.012));b=mid+V((.121,side*.083,0));c=pelvis+V((.13,side*.043,.035))
         strap=loft("Shoulder_Webbing_"+suf,[(a,.027,.004,0),(lerp(a,b,.48),.027,.004,0),(b,.025,.004,0),(c,.024,.004,0)],trim,n=8)
         bind(strap,arm,bones,allowed={"pelvis","spine_lower","spine_upper","chest"})
-        fitted[suf]["maximum_glove_surface_fit_m"]=glove(side,limbs[suf][3],limbs[suf][4],wheel,arm,bones,glove_mat,trim)
+        fitted[suf]["maximum_glove_surface_fit_m"]=glove(side,limbs[suf][3],limbs[suf][4],wheel,arm,bones,glove_mat,trim,neutral=args.neutral_glove)
         boot(limbs[suf][7],limbs[suf][8]-limbs[suf][7],suf,arm,bones,boot_mat,sole)
     helmet(head,arm,bones,shell,visor,trim)
     # Count exact exported triangulation and skin validity.
@@ -463,7 +524,7 @@ def main():
     arm.select_set(True);model.select_set(True)
     bpy.context.view_layer.objects.active=arm
     bpy.ops.export_scene.gltf(filepath=str(args.out),export_format="GLB",use_selection=True,export_animations=False,export_yup=True)
-    summary={"ok":True,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],"recline_deg":candidate.get("recline_deg",28.),
+    summary={"ok":True,"neutral_glove":args.neutral_glove,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],"recline_deg":candidate.get("recline_deg",28.),
              "bones":[{"name":n,"head":list(a),"tail":list(b),"parent":p} for n,a,b,p in bones],"bone_count":len(bones),
              "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),"authored_parts":source_objects,
              "fitted":fitted,"body_mesh":suit.name,"body_faces":len(suit.data.polygons),
