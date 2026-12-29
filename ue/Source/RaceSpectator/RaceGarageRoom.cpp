@@ -522,7 +522,7 @@ void FRaceGarageRoom::GarageAim(float DeltaSeconds)
         FVector SeatEye, SeatTarget;
         const int32 Slot = GarageSlots[GarageIndex];
         const bool bOk = Host.Run.bRoadRace ? FRoadCarGrid::View(Slot, GarageView==2, SeatEye, SeatTarget)
-            : Host.Run.bFormulaRace ? FFormulaGrid::View(SeatEye, SeatTarget) : Host.Field.GT3Cockpit.View(Slot, SeatEye, SeatTarget);
+            : Host.Run.bFormulaRace ? FFormulaGrid::View(Slot, SeatEye, SeatTarget) : Host.Field.GT3Cockpit.View(Slot, SeatEye, SeatTarget);
         if (bOk)
         {
             FRotator Look = (SeatTarget - SeatEye).Rotation();

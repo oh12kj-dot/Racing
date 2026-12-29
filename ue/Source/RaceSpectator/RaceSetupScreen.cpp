@@ -492,7 +492,7 @@ TSharedRef<SWidget> SRaceSetupScreen::MakeCounts(int32 Row)
 				[Words([this]()
 				{
 					const int32 Rest = Setup().RestCars();
-					return (Setup().Class == FRaceSetup::Mixed && Setup().Has(ERaceClass::Formula) ? FString::Printf(TEXT("Formula AX-26: the other %d      "), Rest) : FString())
+					return (Setup().Class == FRaceSetup::Mixed && Setup().Has(ERaceClass::Formula) ? FString::Printf(TEXT("F1: the other %d      "), Rest) : FString())
 						+ FString::Printf(TEXT("total %d / %u"), Setup().CountedCars() + Rest, Setup().Cars);
 				}, [this]() { return Reason == RaceSetupRules::CountsDoNotAddUp ? Gold : Lime; }, 13)];
 		}

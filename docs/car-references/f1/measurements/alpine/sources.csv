@@ -1,0 +1,6 @@
+photo_id,page_url,file,sha256,saved_width_px,saved_height_px,taken,event,camera,focal_mm,use
+side,https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(3).jpg,target/car-references/f1/alpine/side.jpg,90df949fb8a5f551cffd8a7ed4f1ef32df11cde0a518dfab4b4501a886c10d74,3840,1920,2026:06:26 17:07:12,オーストリアGP,Canon EOS R5,248,measured
+s2,https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(1).jpg,target/car-references/f1/alpine/s2.jpg,b0fb7d62207015b44d6a5040a81bd035208c06684207736f6aaf85355cfeac0e,3840,1920,2026:06:26 13:46:32,オーストリアGP,Canon EOS R5,400,measured
+f2,https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._43_Colapinto_(2).jpg,target/car-references/f1/alpine/f2.jpg,124598c3734a7d72952d5e8204923cd4a75b9fdeae7d597ba3dd2a13016c8019,8191,5463,2026:06:26 14:25:33,オーストリアGP,Canon EOS R5,400,measured
+f4,https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(4).jpg,target/car-references/f1/alpine/f4.jpg,d10d5e95edfc55d0f5e74aa9ab5342bcba39ff9eb3c3e7e254c83e80ca5736d4,8191,5463,2026:06:26 17:03:35,オーストリアGP,Canon EOS R5,400,measured
+h,https://commons.wikimedia.org/wiki/File:FIA_F1_Austria_2026_Nr._10_Gasly_(2).jpg,target/car-references/f1/alpine/h.jpg,b282a09837651327fc20e0cac9cc6aef83a2b57cc0c8fc19854f65258c7e51af,8191,5463,2026:06:26 14:26:31,オーストリアGP,Canon EOS R5,400,check only

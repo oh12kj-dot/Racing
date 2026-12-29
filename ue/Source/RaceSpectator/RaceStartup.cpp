@@ -292,7 +292,7 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
     Host.RaceAudio.SetWetness(Host.Run.bRaceRain ? 1.f : 0.f);
     if (Host.Run.bRaceRain && !Plan.bWetOrDamage)
     {
-        Host.Fail(TEXT("Light rain requires a GT3, Formula AX-26 or Road Sport race"), 3);
+        Host.Fail(TEXT("Light rain requires a GT3, F1 or Road Sport race"), 3);
         return false;
     }
     RaceRain::SetTrailFix(Host.Run.bRaceRain);
@@ -366,10 +366,12 @@ bool FRaceStartup::ReadScript()
     Host.Run.GaragePhotoCamera = FGaragePhotoCamera{};
     if (const auto& PhotoArgs = FSimAppOptions::Get().GaragePhoto)
     {
-        if (!Host.Run.bGarage || !Host.Run.bRoadRace || Host.Run.bTestDrive || !RoadSportRoster::IsFamily(Host.Run.GarageStartIndex) || !Host.Run.bScripted
+        const int32 Index = Host.Run.GarageStartIndex;
+        const bool bKnownCar = Host.Run.bRoadRace ? RoadSportRoster::IsFamily(Index) : Host.Run.bFormulaRace && Index >= 0 && Index < SimMaxCars;
+        if (!Host.Run.bGarage || !bKnownCar || Host.Run.bTestDrive || !Host.Run.bScripted
             || !Host.Run.GaragePhotoCamera.Parse(*PhotoArgs))
         {
-            Host.Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport garage capture"), 3);
+            Host.Fail(TEXT("SimAppGaragePhoto requires a valid scripted Road Sport or Formula garage capture"), 3);
             return false;
         }
         Host.Run.bNoHud = true;
@@ -547,7 +549,7 @@ bool FRaceStartup::FillFromOptions(FRacePlan& Plan, FSimRaceInputs& Inputs)
     {
         if (!Plan.bWetOrDamage)
         {
-            Host.Fail(TEXT("Optional contact damage requires a GT3, Formula AX-26 or Road Sport race"), 3);
+            Host.Fail(TEXT("Optional contact damage requires a GT3, F1 or Road Sport race"), 3);
             return false;
         }
         Inputs.EnableContactDamage = reinterpret_cast<decltype(Inputs.EnableContactDamage)>(

@@ -1,4 +1,5 @@
 #include "RaceCarPanel.h"
+#include "FormulaRoster.h"
 #include "GT3Roster.h"
 #include "RaceFiles.h"
 #include "RaceText.h"
@@ -85,7 +86,7 @@ FString RaceCarPanel::ModelName(ERaceClass Class, int32 Slot, int32 GT3Style)
 		const int32 Family = RoadSportRoster::FamilyBySlot(Slot);
 		return RoadSportRoster::IsFamily(Family) ? RoadSportRoster::DisplayNames[Family] : TEXT("Road Sport");
 	}
-	return Class == ERaceClass::Formula ? TEXT("Formula AX-26") : GT3Roster::DisplayName(GT3Style);
+	return Class == ERaceClass::Formula ? FormulaRoster::CarName(Slot) : GT3Roster::DisplayName(GT3Style);
 }
 
 FLinearColor RaceCarPanel::ClassColor(int32 Class)
@@ -97,7 +98,7 @@ FLinearColor RaceCarPanel::ClassColor(int32 Class)
 
 const TCHAR* RaceCarPanel::ClassName(int32 Class)
 {
-	static const TCHAR* const Names[] = {TEXT("GT3"), TEXT("FORMULA"), TEXT("ROAD")};
+	static const TCHAR* const Names[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD")};
 	return Class >= 0 && Class < UE_ARRAY_COUNT(Names) ? Names[Class] : TEXT("");
 }
 

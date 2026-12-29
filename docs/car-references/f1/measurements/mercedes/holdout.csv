@@ -1,0 +1,2 @@
+photo_id,focal_px,yaw_deg,pitch_deg,points,median_pct,p90_pct,max_pct,iou_before,iou_after,verdict
+f1_x03,56433.778,20.64,11.29,42,0.078,0.166,0.43,0.857,0.988,pass

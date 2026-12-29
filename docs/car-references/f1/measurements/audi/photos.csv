@@ -1,0 +1,5 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,audi/side.jpg,1,29205,side,9,11
+s2,audi/s2.jpg,1,58704,s2,20,14
+f2,audi/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,audi/f4.jpg,1,91022,400mm/36mmx8192,80,4

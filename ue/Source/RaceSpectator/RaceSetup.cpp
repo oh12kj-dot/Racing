@@ -338,8 +338,8 @@ FString RaceSetupRules::PitWords(const FRaceSetup& Setup)
 
 FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 {
-	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("FORMULA AX-26"), TEXT("ROAD SPORT")};
-	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("FORMULA AX-26 + GT3"), TEXT("FORMULA AX-26 + ROAD SPORT")};
+	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("F1 + GT3"), TEXT("F1 + ROAD SPORT")};
 	FString Out = Setup.Class == FRaceSetup::Mixed ? Pairs[Setup.Mix] : Classes[Setup.Class];
 	const auto Add = [&Out](const FString& Text) { Out += TEXT("  /  ") + Text; };
 	if (Setup.Cars != FRaceSetup::MostCars) { Add(CarsTitle(Setup.Cars)); }

@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -439,9 +440,9 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 		Cars = RaceSetupRules::CarsTitle(Host.Setup.Chosen.Cars);
 		Rules = RaceSetupRules::PitTitle(Host.Setup.Chosen);
 	}
-	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("FORMULA AX-26   +   GT3"), TEXT("FORMULA AX-26   +   ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("F1   +   GT3"), TEXT("F1   +   ROAD SPORT")};
 	const bool bPair = Host.Setup.InUse() && Host.Setup.Chosen.Class == FRaceSetup::Mixed;
-	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("FORMULA   /   AX-26") : TEXT("GT3 SPRINT");
+	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("F1") : TEXT("GT3 SPRINT");
 	const FString Tyres = bPair ? TEXT("TWO CLASSES") : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
 	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Title, Tyres)
 		.Visibility(EVisibility::HitTestInvisible);
@@ -554,7 +555,11 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < FMath::Min<int32>(5, GridFrame.ClassCount); ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
+				{
+					const int32 Car = int32(GridFrame.Classification[P]);
+					const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
+				}
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

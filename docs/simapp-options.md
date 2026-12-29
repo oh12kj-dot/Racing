@@ -15,7 +15,7 @@
 | `-SimAppContactDamage` | 切 | 2026-12-13 |  | 接触による損傷あり |
 | `-SimAppExposureBias=` | -0.5 | 2026-12-13 |  | 露出の補正[EV]（-8〜8、既定 -0.5） |
 | `-SimAppFollowGap=` | 1 | 2026-12-08 |  | 車間の調整 C-d1 + C-d2（0 / 1） |
-| `-SimAppFormula` | 切 | 2026-12-14 |  | Formula AX-26 で、メニューを出さずに始める |
+| `-SimAppFormula` | 切 | 2026-12-14 |  | F1 で、メニューを出さずに始める |
 | `-SimAppGarage=` | なし | 2026-12-19 |  | ガレージで始める。クラス（gt3 / formula / road） |
 | `-SimAppGarageCar=` | 0 | 2026-12-19 |  | ガレージで最初に見せる車の番号 |
 | `-SimAppHeatShimmerGain=` | 1 | 2026-12-26 |  | 陽炎の強さの倍率（既定 1、0〜20）。目で強さを決めるため |
@@ -182,7 +182,7 @@
 | `-SimAppGarageFocal=` | 35 | 2026-12-19 |  | 撮影用。ガレージのカメラの焦点距離[mm] |
 | `-SimAppGarageFocus=` | 62（Formula 48） | 2026-12-19 |  | 撮影用。ガレージのカメラが見る高さ |
 | `-SimAppGarageMenuTest` | 切 | 2026-12-19 |  | メニューから V キーでガレージに入る自動確認 |
-| `-SimAppGaragePhoto=` | なし | 2026-12-21 |  | 撮影用。Road のガレージ写真のカメラ指定（Script= が必要） |
+| `-SimAppGaragePhoto=` | なし | 2026-12-21 |  | 撮影用。Road と Formula のガレージ写真のカメラ指定（Script= が必要） |
 | `-SimAppGaragePhotoBrake` | 切 | 2026-12-21 |  | ガレージ写真で尾灯を点ける |
 | `-SimAppGaragePhotoThrottle=` | 0 | 2026-12-25 |  | ガレージの撮影で使うアクセル開度（0〜1）。吸気口のフラップの確認用 |
 | `-SimAppGaragePitch=` | 12 | 2026-12-19 |  | 撮影用。ガレージのカメラの上下角[度] |

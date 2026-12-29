@@ -330,7 +330,8 @@ private:
     // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
     // 160-169 lap tenths, 170-185 nations, 186-209 teams.
     // 233-238 (docs/commentary/design-contract.md): "about two laps." ... "about seven laps." (castnum-lc2 ... lc7).
-    static constexpr int32 CastSlotCount=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+    // 239-249: the real Formula teams (castnum-kf1 ... kf11), in the order of FormulaRoster::ETeam.
+    static constexpr int32 CastSlotCount=250, CastFirstRealTeam=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
         CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);
@@ -339,7 +340,7 @@ private:
     static int32 CastSecondsSlot(int32 Seconds) { return Seconds>=3 && Seconds<=9 ? 53+Seconds-3 : Seconds>=10 && Seconds<=40 ? 66+Seconds-10 : INDEX_NONE; }
     static bool CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int32& Tenth);
     static int32 CastNationSlot(int32 Car);
-    static int32 CastTeamSlot(int32 Car) { return Car>=0 && Car<24 ? CastFirstTeam+Car : INDEX_NONE; }
+    int32 CastTeamSlot(int32 Car) const;
     static FString CastSlotName(int32 Slot);
     TArray<FCastClip> CastSlots; // [slot*2+female]
     // A call built from parts: [car callout] + cue + [number] or [car name]. A missing part refuses the call.

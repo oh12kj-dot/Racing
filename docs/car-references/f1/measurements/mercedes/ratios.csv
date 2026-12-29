@@ -1,0 +1,4 @@
+photo_id,part,ratio,photo,model,difference_pct,limit_pct,verdict,how
+f1_x07,mirror,width / thickness,3.53,3.49,-1.1,5,pass,"both read on the same crop, 26.5 px/cm"
+f1_x07,airbox and nose,rim width / nose width 10 cm behind the tip,1.024,1.067,4.2,5,pass,"rim: outer edge of the turquoise line"
+f1_x07,halo centre pillar,width at mid height / rim width of the airbox,0.158,0.153,-3.2,5,pass,""

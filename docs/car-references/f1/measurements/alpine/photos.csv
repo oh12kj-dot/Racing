@@ -1,0 +1,5 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,alpine/side.jpg,1,30629,side,9,11
+s2,alpine/s2.jpg,1,59413,s2,20,12
+f2,alpine/f2.jpg,1,91022,400mm/36mmx8192,65,6
+f4,alpine/f4.jpg,1,91022,400mm/36mmx8192,75,4
