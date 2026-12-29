@@ -27,6 +27,12 @@ try:
     models=[a for a in imported if isinstance(a,u.SkeletalMesh)]
     assert len(models)==1,[(a.get_name(),a.get_class().get_name()) for a in imported if a]
     mesh=models[0];skeleton=mesh.get_editor_property('skeleton');assert skeleton is not None
+    dest='/Game/DriverRedesign20261229/DriverCrestAdult'
+    if str(mesh.get_path_name()).split('.')[0]!=dest:
+        assert not u.EditorAssetLibrary.does_asset_exist(dest)
+        assert u.EditorAssetLibrary.rename_asset(str(mesh.get_path_name()),dest)
+        mesh=u.EditorAssetLibrary.load_asset(dest)
+    assert isinstance(mesh,u.SkeletalMesh) and u.EditorAssetLibrary.save_loaded_asset(mesh)
     assert all(str(x).startswith('/Game/DriverRedesign20261229/') for x in paths),paths
     report.write_text(json.dumps({'ok':True,'source':str(asset),'mesh':mesh.get_path_name(),'skeleton':skeleton.get_path_name(),'assets':[str(x) for x in paths]},indent=2),encoding='utf8')
 except Exception as e:

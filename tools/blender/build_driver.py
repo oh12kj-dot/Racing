@@ -84,6 +84,21 @@ def textile(name,color):
     image.pixels.foreach_set(pix);image.pack()
     nd=m.node_tree.nodes;node=nd.new("ShaderNodeTexImage");node.image=image
     m.node_tree.links.new(node.outputs["Color"],nd.get("Principled BSDF").inputs["Base Color"])
+    # Tangent normal texture from derivative of a self-authored crossing yarn
+    # height field; exported glTF normal map, no proprietary textile/image.
+    normal=bpy.data.images.new(name+"_fabric_normal",width=N,height=N,alpha=True)
+    normal.colorspace_settings.name="Non-Color";pixels=[]
+    for y in range(N):
+        for x in range(N):
+            dx=-.21*math.sin(TAU*x/8)+.035*math.cos(TAU*(x+y)/16)
+            dy=-.17*math.sin(TAU*y/8)+.035*math.cos(TAU*(x+y)/16)
+            n=norm(V((-dx,-dy,1.)))
+            pixels.extend([.5+.5*n.x,.5+.5*n.y,.5+.5*n.z,1.])
+    normal.pixels.foreach_set(pixels);normal.pack()
+    tex=nd.new("ShaderNodeTexImage");tex.image=normal
+    normal_node=nd.new("ShaderNodeNormalMap");normal_node.inputs["Strength"].default_value=.65
+    m.node_tree.links.new(tex.outputs["Color"],normal_node.inputs["Color"])
+    m.node_tree.links.new(normal_node.outputs["Normal"],nd.get("Principled BSDF").inputs["Normal"])
     return m
 
 def uv(obj,scale=18.):
@@ -218,6 +233,19 @@ def helmet(head,arm,bones,mat,visor,trim):
     for i in range(6):
         for j in range(38):k=i*39+j;fs.append((k,k+1,k+40,k+39))
     panel=make_mesh("Smoked_Optical_Visor",pts,fs,visor)
+    # Two shaped chin intake details following the existing shell contour;
+    # no oversized protrusions or changes to the measured head envelope.
+    for side in (-1,1):
+        vent=[];faces=[]
+        for i,z in enumerate((-.105,-.099,-.092,-.086)):
+            for j in range(11):
+                a=side*(.07+.35*j/10)
+                k=next(k for k in range(len(rows)-1) if rows[k][0]<=z<=rows[k+1][0]);r0,r1=rows[k],rows[k+1];q=(z-r0[0])/(r1[0]-r0[0])
+                w,rx,shift=[r0[k]+(r1[k]-r0[k])*q for k in range(1,4)]
+                vent.append(head+V((shift+(rx*1.04+.0016)*math.cos(a),(w+.0016)*math.sin(a),z)))
+                if i and j:
+                    k=i*11+j;faces.append((k,k-1,k-12,k-11))
+        obj=make_mesh("Helmet_ChinVent_"+str(side),vent,faces,trim);bind(obj,arm,bones,rigid="head")
     # Dark perimeter gasket follows the visor surface.
     bind(panel,arm,bones,rigid="head")
     for k,edge in enumerate([pts[:39],pts[-39:],pts[::39],pts[38::39]]):
@@ -228,7 +256,46 @@ def helmet(head,arm,bones,mat,visor,trim):
         obj=loft("Visor_Pivot_"+str(s),[(center+V((0,s*d,0)),r,r,0) for d,r in [(0,.012),(.005,.013),(.007,.008)]],trim,n=20,hint=V((1,0,0)))
         bind(obj,arm,bones,rigid="head")
 
-def glove(side,wrist,grip,arm,bones,glove_mat,trim):
+# Crest stock grip is an elliptical 16-sided section at 11 z heights.
+# Its centerline moves in x/y with z. Model the actual existing profile, not
+# a circular torus; solve gloved finger centers outside the source section.
+GRIP_Z=(-.061,-.056,-.048,-.036,-.020,0.,.017,.034,.0465,.0522,.0557)
+FINGER_RADII=(.0093,.0086,.0078,.0053)
+FINGER_ANGLES=(2.58,1.66,.65,-.43)
+def grip_section(z,side):
+    def row(z):
+        end=(abs(z+.0025)/.0587)**4;r=.0135+.0031*(z/.059)**2-.0057*end
+        return .32*z,side*(.1218-.0155*end),r
+    i=next((i for i in range(len(GRIP_Z)-1) if GRIP_Z[i]<=z<=GRIP_Z[i+1]),None)
+    if i is None:return None
+    a,b=GRIP_Z[i:i+2];t=(z-a)/(b-a);return tuple(x+(y-x)*t for x,y in zip(row(a),row(b)))
+
+def finger_point(wheel,side,z,angle,radius):
+    cx,cy,r=grip_section(z,side)
+    sa=math.sin(angle)*side;ca=math.cos(angle)
+    normal=norm(V((ca/1.17,sa,0)))
+    return wheel+V((cx+r*1.17*ca,cy+r*sa,z))+normal*(radius+.0017)
+
+def fit_glove_surface(obj,wheel,side):
+    # The glove's soft fabric must not penetrate the exact cross-section.
+    # Correct only contacting vertices, not the skeleton or human dimensions.
+    max_shift=0.
+    for vtx in obj.data.vertices:
+        p=vtx.co-wheel;section=grip_section(p.z,side)
+        if section is None:continue
+        cx,cy,r=section
+        polygon=[V((cx+r*1.17*math.cos(k*TAU/16),cy+r*math.sin(k*TAU/16),p.z)) for k in range(16)]
+        inside=True;best=None
+        for a,b in zip(polygon,polygon[1:]+polygon[:1]):
+            q=b-a;d0=p-a
+            if q.x*d0.y-q.y*d0.x<0:inside=False
+            hit=a+q*max(0.,min(1.,d0.dot(q)/q.length_squared));d=(p-hit).length
+            if best is None or d<best[0]:best=(d,hit,norm(V((q.y,-q.x,0))))
+        if inside:
+            d,hit,n=best;vtx.co=wheel+hit+n*.0006;max_shift=max(max_shift,d+.0006)
+    return max_shift
+
+def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim):
     suffix="R" if side>0 else "L";hand="hand_"+suffix
     # Palm from wrist to knuckles, full adult breadth. Fingers curl around the
     # wheel's tubular grip independently rather than a mitten-like sphere.
@@ -236,17 +303,28 @@ def glove(side,wrist,grip,arm,bones,glove_mat,trim):
     knuckle=grip+V((-.022,side*.014,.006))
     rows=[(wrist,.035,.026,0),(wrist+V((.02,0,.007)),.038,.027,.025),
           (palm,.045,.030,.03),(knuckle,.041,.022,0),(knuckle+V((.009,0,0)),.038,.018,0)]
-    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=V((0,0,1)));uv(obj);bind(obj,arm,bones,rigid=hand)
+    obj=loft("Glove_Palm_"+suffix,rows,glove_mat,n=26,hint=V((0,0,1)));uv(obj)
+    shifts=[fit_glove_surface(obj,wheel,side)];bind(obj,arm,bones,rigid=hand)
     for i,z0 in enumerate([-0.031,-.010,.011,.032]):
         key=f"finger_{i}_"
         pts=[next(b[1] for b in bones if b[0]==f"{key}1_{suffix}")]
         pts += [next(b[2] for b in bones if b[0]==f"{key}{j}_{suffix}") for j in range(1,4)]
-        radii=[.0093,.0086,.0078,.0053]
-        obj=tube(f"Glove_Finger_{i}_{suffix}",pts,radii,glove_mat,n=12)
+        # Sample curved finger skin between the three anatomical phalanges so
+        # a straight bone chord never cuts through the wheel.
+        z=grip.z-wheel.z+z0;centers=[];radii=[]
+        for j in range(3):
+            for k in range(4):
+                f=k/4;angle=FINGER_ANGLES[j]+(FINGER_ANGLES[j+1]-FINGER_ANGLES[j])*f
+                radius=FINGER_RADII[j]+(FINGER_RADII[j+1]-FINGER_RADII[j])*f
+                centers.append(finger_point(wheel,side,z,angle,radius));radii.append(radius)
+        centers.append(pts[-1]);radii.append(FINGER_RADII[-1])
+        obj=tube(f"Glove_Finger_{i}_{suffix}",centers,radii,glove_mat,n=12)
+        shifts.append(fit_glove_surface(obj,wheel,side))
         bind(obj,arm,bones,allowed={f"{key}{j}_{suffix}" for j in range(1,4)})
     pts=[next(b[1] for b in bones if b[0]==f"thumb_1_{suffix}")]
     pts += [next(b[2] for b in bones if b[0]==f"thumb_{j}_{suffix}") for j in range(1,4)]
-    obj=tube("Glove_Thumb_"+suffix,pts,[.0115,.0105,.009,.0065],glove_mat,n=14);bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
+    obj=tube("Glove_Thumb_"+suffix,pts,[.0115,.0105,.009,.0065],glove_mat,n=14);shifts.append(fit_glove_surface(obj,wheel,side));bind(obj,arm,bones,allowed={f"thumb_{j}_{suffix}" for j in range(1,4)})
+    return max(shifts)
 
 def boot(ankle,foot_axis,suffix,arm,bones,mat,sole):
     # Low racing boot: long heel/forefoot, flat sole, tapered rounded toe.
@@ -261,11 +339,14 @@ def main():
     ap=argparse.ArgumentParser()
     for k in ("profile","fit","out","summary"):ap.add_argument("--"+k,type=Path,required=True)
     ap.add_argument("--preview",type=Path,default=None)
+    ap.add_argument("--pose",type=Path,default=None)
     args=ap.parse_args(sys.argv[sys.argv.index("--")+1:])
     started=time.monotonic()
     profile=json.loads(args.profile.read_text(encoding="utf-8-sig"));d=profile["rig_dimensions_m"]
     data=json.loads(args.fit.read_text());crest=next(x for x in data if x["source"]=="gt_grid_crest.glb")
     candidate=min((x for x in crest["adult_trials"] if x["reach_ok"] and x["occupant_above_original_floor"]),key=lambda x:abs(x["pelvis"][0]-crest["legacy"]["hip"][0]))
+    if args.pose:
+        candidate=json.loads(args.pose.read_text(encoding="utf8"));assert candidate["source"]==crest["source"]
     origin=v(candidate["pelvis"])/100.;legacy=v(crest["legacy"]["hip"])/100.
     wheel=v(crest["legacy"]["wheel"])/100.-origin
     head=v(candidate["head"])/100.-origin
@@ -299,7 +380,7 @@ def main():
         bones += [segmented_bone("clavicle_"+suf,shoulder,sh,"chest"),segmented_bone("upperarm_"+suf,sh,elbow,"clavicle_"+suf),segmented_bone("forearm_"+suf,elbow,wrist,"upperarm_"+suf),segmented_bone("hand_"+suf,wrist,grip,"forearm_"+suf),
                   segmented_bone("thigh_"+suf,hip,knee,"pelvis"),segmented_bone("shin_"+suf,knee,ankle,"thigh_"+suf),segmented_bone("foot_"+suf,ankle,toe,"shin_"+suf)]
         for i,z in enumerate([-.031,-.010,.011,.032]):
-            pts=[grip+V((-.024,side*.018,z)),grip+V((.003,side*.025,z)),grip+V((.027,side*.008,z-.002)),grip+V((.016,-side*.018,z-.003))]
+            pts=[finger_point(wheel,side,grip.z-wheel.z+z,a,r) for a,r in zip(FINGER_ANGLES,FINGER_RADII)]
             for j in range(3):bones.append(segmented_bone(f"finger_{i}_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"finger_{i}_{j}_{suf}"))
         pts=[grip+V((-.031,-side*.029,-.040)),grip+V((-.010,-side*.042,-.023)),grip+V((.014,-side*.033,-.003)),grip+V((.021,-side*.012,.007))]
         for j in range(3):bones.append(segmented_bone(f"thumb_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"thumb_{j}_{suf}"))
@@ -330,7 +411,7 @@ def main():
         sh=limbs[suf][1];a=shoulder+V((.04,side*.116,.012));b=mid+V((.121,side*.083,0));c=pelvis+V((.13,side*.043,.035))
         strap=loft("Shoulder_Webbing_"+suf,[(a,.027,.004,0),(lerp(a,b,.48),.027,.004,0),(b,.025,.004,0),(c,.024,.004,0)],trim,n=8)
         bind(strap,arm,bones,allowed={"pelvis","spine_lower","spine_upper","chest"})
-        glove(side,limbs[suf][3],limbs[suf][4],arm,bones,glove_mat,trim)
+        fitted[suf]["maximum_glove_surface_fit_m"]=glove(side,limbs[suf][3],limbs[suf][4],wheel,arm,bones,glove_mat,trim)
         boot(limbs[suf][7],limbs[suf][8]-limbs[suf][7],suf,arm,bones,boot_mat,sole)
     helmet(head,arm,bones,shell,visor,trim)
     # Count exact exported triangulation and skin validity.
@@ -357,7 +438,7 @@ def main():
     arm.select_set(True);model.select_set(True)
     bpy.context.view_layer.objects.active=arm
     bpy.ops.export_scene.gltf(filepath=str(args.out),export_format="GLB",use_selection=True,export_animations=False,export_yup=True)
-    summary={"ok":True,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],
+    summary={"ok":True,"blender_version":bpy.app.version_string,"source_fit":crest["source"],"pelvis_vehicle_cm":candidate["pelvis"],"head_vehicle_cm":candidate["head"],"recline_deg":candidate.get("recline_deg",28.),
              "bones":[{"name":n,"head":list(a),"tail":list(b),"parent":p} for n,a,b,p in bones],"bone_count":len(bones),
              "triangles":triangles,"vertices":sum(len(o.data.vertices) for o in objects),"objects":len(objects),"authored_parts":source_objects,
              "fitted":fitted,"body_mesh":suit.name,"body_faces":len(suit.data.polygons),
