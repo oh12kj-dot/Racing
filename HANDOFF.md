@@ -77,6 +77,12 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - **KJ の指示で、次を確かめないまま配布した（2026-12-28）**: 固定視点と効果の全部（`visual-all`。小雨と効果は見比べていない）、8 周のピット（`pit-race`）、速さの予算と HUD の p95（前の版との比較）、混走の Rust の 1 ステップ、`HdrTest`。長いものは走らせる前に KJ に聞く。
 - ドライバーの個性の作業は、これが master に入ったら始められる。
 
+## ピットの作業員がいない車（2026-12-29、修正済み。`master` と GitHub へ反映、配布版は未反映）
+- 原因: 作業員の組が 8 つ固定。8 周レースでは同時に最大 F1 15 組・GT3 13 組・Road 8 組要る（種 42 と 7、`drive_review` の停車時刻から）。F1 の種 42 は 7 台が作業員なしだった。組は車ごとに 1 つ（24）にした。
+- 重くしないため、遠い組と画面の外の組は 4 フレームに 1 回だけ動かし（`InPicture`）、人は車が来る前に 1 フレーム 1 人ずつ作る（`BuildCrew`）。
+- 一番混む 25 秒（F1 種 42、2560×1440、ほかの作業なし、各 1 回）: フレーム p95 18.70→18.52 ms、最大 48→20 ms、33 ms 超え 8→0 回。GPU は同じ。
+- 確認: 画像で F1 4 台（各 10 人）と GT3 2 台（各 4 人）。`-SimAppPitCrewReport` に `peak_crews_at_once` と `car_frames_without_crew`（0 が正しい）を足した。人数の記録は「見えている」証明にならないので、画像も見る。Road と混走、8 周の `pit-race` の比較は走らせていない。
+
 ## F1 の車を実在の11チームに（2026-12-29、KJ の指示で `master`・配布版・GitHub へ反映）
 - 0〜21番は11チームの車、22・23番は架空車体（ノーズの番号の裏返しだけ KJ の指示で直した）。画面の名前は「F1」。契約は [DESIGN-CONTRACT.md](docs/car-references/f1/measurements/DESIGN-CONTRACT.md)、測り方は [MEASURE-F1.md](docs/car-references/f1/MEASURE-F1.md)、ロゴの出典は [README-F1.md](docs/car-references/f1/README-F1.md)。ロゴを全部外すのは `FormulaTeamBody.h` の `TeamMarks`。
 - `collision.height` を 1.02 m にした。S1〜S4 と製品7種のダイジェストは変わらない。**DLL とパッケージ内の `SimAssets/vehicles/formula_x.spec.json` は必ず一緒に入れ替える**（片方だけだと F1 のレースが始まらない）。
@@ -99,7 +105,8 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
 - 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
 
-## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
+## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み）
+- 録音と試聴ページ（`shrimp` の `target/sound/`）は、KJ の指示で 2026-12-29 に消した。下と `docs/sound/` に出てくる `target/sound/…` はもう無い。小さい記録（数値・ログ・スクリプト）だけ本体の `build/retention-manifests/shrimp-sound-20261229-records.zip` に残した。ブランチ `sound-real-20261225` は残る。
 - KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。その時の控え（`ef32d045`・`703cb9a7`）は KJ の指示で 2026-12-28 に消した。今の控えは `86746b57` の 1 つ。
 - 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
 - 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
