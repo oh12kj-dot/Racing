@@ -159,7 +159,7 @@ struct FGmRoadCoach
                 if(J*J+K*K<14) M.Oval({43.+2.66*K,S*70.,50.+2.2*J},{.17,.16,.17},Steel,6);
         }
     }
-    void Cabin(FMesh* Pedals=nullptr)
+    void Cabin(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         DoorCards();
         const double F=Zr?55.:46.,R=Zr?-94.:-118.;
@@ -218,10 +218,12 @@ struct FGmRoadCoach
         {
             const double Y0=Rig.Grip.Y*S;
             const double Hip=Zr?-50.:-60.;
+            FMesh& Bottom=(Y0<0.&&DriverSeat)?DriverSeat[0]:M;
+            FMesh& Back=(Y0<0.&&DriverSeat)?DriverSeat[1]:M;
             const FColor Side=Zr?FColor(61,36,38,193):Hide;
-            M.Loft({{Hip-21.,20.,32.,44.,Y0},{Hip-13.,22.8,32.,44.,Y0},{Hip+11.,23.,32.,49.,Y0},
+            Bottom.Loft({{Hip-21.,20.,32.,44.,Y0},{Hip-13.,22.8,32.,44.,Y0},{Hip+11.,23.,32.,49.,Y0},
                 {Hip+31.,20.5,34.,48.,Y0},{Hip+35.,17.4,35.,44.,Y0}},Fabric,.57,24);
-            M.Skin(19,20,[&](int J,double T){
+            Back.Skin(19,20,[&](int J,double T){
                 const double V=J/18.,W=21.3-4.*V+1.8*Bell((V-.63)/.24);
                 const double Y1=Y0+W*FMesh::Round(FMath::Cos(T),.67);
                 return FVector(Hip-14.-18.5*V+4.4*FMesh::Round(FMath::Sin(T),.51),
@@ -229,11 +231,11 @@ struct FGmRoadCoach
             },Fabric);
             for(double E:{-1.,1.})
             {
-                M.Rod({Hip+25.,Y0+E*18.,46.},{Hip-8.,Y0+E*20.,48.},4.09,Side,13,.78);
-                M.Rod({Hip-9.,Y0+E*20.,45.},{Hip-27.,Y0+E*16.,81.},4.2,Side,13,.88);
-                M.Line({Hip-8.,Y0+E*18.2,48.},{Hip-25.,Y0+E*15.9,80.},-X,.25,FColor(134,42,49,193));
+                Bottom.Rod({Hip+25.,Y0+E*18.,46.},{Hip-8.,Y0+E*20.,48.},4.09,Side,13,.78);
+                Back.Rod({Hip-9.,Y0+E*20.,45.},{Hip-27.,Y0+E*16.,81.},4.2,Side,13,.88);
+                Back.Line({Hip-8.,Y0+E*18.2,48.},{Hip-25.,Y0+E*15.9,80.},-X,.25,FColor(134,42,49,193));
             }
-            M.Pad({Hip-30.,Y0,Zr?94.:103.},{5.4,11.4,8.4},Side);
+            Back.Pad({Hip-30.,Y0,Zr?94.:103.},{5.4,11.4,8.4},Side);
             M.Rod({Hip-2.,Y0-S*26.,29.},{Hip+2.,Y0-S*26.,49.},1.63,Black,10);
             M.Oval({Hip+2.,Y0-S*26.,49.},{2.3,2.01,3.17},Ruby,11);
         }
@@ -332,7 +334,7 @@ struct FGmRoadCoach
             }
         }
     }
-    int32 Build(FMesh* Pedals=nullptr)
+    int32 Build(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         FSculptedShell Shell;
         const auto& Form=Zr?RoadSculptData::Zr1:RoadSculptData::Camaro;
@@ -340,9 +342,11 @@ struct FGmRoadCoach
         PlatePos=Form.Plate;
         const int32 I=M.P.Num();
         const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
-        Cabin(Pedals);
+        const int32 SeatStart[2]={DriverSeat?DriverSeat[0].P.Num():0,DriverSeat?DriverSeat[1].P.Num():0};
+        Cabin(Pedals,DriverSeat);
         Shell.Tuck(M,I);
         if(Pedals) for(int32 K=0;K<3;++K) Shell.Tuck(Pedals[K],PedalStart[K]);
+        if(DriverSeat) for(int32 K=0;K<2;++K) Shell.Tuck(DriverSeat[K],SeatStart[K]);
         return I;
     }
 };

@@ -1,4 +1,9 @@
 #include "Components/PoseableMeshComponent.h"
+#if !UE_BUILD_SHIPPING
+#include "HumanDriverV2QA.h"
+#include "Serialization/BufferArchive.h"
+#include "Misc/Paths.h"
+#endif
 #include "RoadCarGrid.h"
 #include "PitCrewPlayback.h"
 #include "SimAppOptions.h"
@@ -449,7 +454,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     auto* Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
     const bool bHumanAsset=FRoadHumanV2::ValidAsset(Asset);
     if(bDriverFigureV2&&!bHumanAsset)UE_LOG(LogTemp,Warning,TEXT("RoadDriverV2 adult asset unavailable; retaining legacy geometry"));
-    FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],SupraSeat[2];
+    FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],DriverSeat[RoadSportRoster::FamilyCount][2];
     const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
     // The cooked trim path quantises to *linear* vertex bytes. The old
     // injection plastic (20 sRGB) was only two steps above actual black;
@@ -788,18 +793,20 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                     const bool bBound=Car.Human.Bind(Car.Shell.Get(),Asset,*Fit);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
-                    if(Id==RoadFamily::Supra && !SupraSeat[0].P.IsEmpty())
+                    if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
                     {
-                        // Preserve the original seat in the legacy fallback and
-                        // mount only the driver's adjusted seat with the human.
-                        // Both remain within the car's component hierarchy.
+                        // Separate original driver chair from the rest of the
+                        // cabin without moving it. Only the tested Supra has a
+                        // separate adjustable prototype chair at this stage.
                         TArray<UPoseableMeshComponent*> Humans;Owner->GetComponents(Humans);
                         for(int32 J=0;J<2;++J)
                         {
-                            auto* Original=SupraSeat[J].Install(Owner,Surface);
+                            if(DriverSeat[Id][J].P.IsEmpty())continue;
+                            auto* Original=DriverSeat[Id][J].Install(Owner,Surface);
+                            Original->ComponentTags.Add(J?TEXT("RoadSeatOriginal1"):TEXT("RoadSeatOriginal0"));
+                            if(Id!=RoadFamily::Supra||!bBound||Humans.Num()!=1)continue;
                             if(Car.LegacyBody.IsValid())Original->AttachToComponent(Car.LegacyBody.Get(),FAttachmentTransformRules::KeepRelativeTransform);
-                            if(!bBound||Humans.Num()!=1)continue;
-                            FMesh Candidate=SupraSeat[J];const FVector Pivot(-48.,-37.,38.3);
+                            FMesh Candidate=DriverSeat[Id][J];const FVector Pivot(-48.,-37.,38.3);
                             const FQuat Q(FVector::RightVector,J?-FMath::DegreesToRadians(25.):0.);
                             const FVector Delta(8.,0.,0.);
                             for(FVector& P:Candidate.P)P=Pivot+Q.RotateVector(P-Pivot)+Delta;
@@ -849,12 +856,12 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
         if(Id<3)
         {
             FCoach Body(Id,BasePaint);
-            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset&&Id==RoadFamily::Supra?SupraSeat:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,nullptr,bHumanAsset&&Id==RoadFamily::Supra?SupraSeat:nullptr))) return false;
+            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,nullptr,bHumanAsset?DriverSeat[Id]:nullptr))) return false;
         }
         else if(Id<RoadFamily::R8)
         {
             FNewCoach Body(Id,BasePaint);
-            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr))) return false;
+            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr))) return false;
         }
         else if(IsHero(Id))
         {
@@ -862,32 +869,32 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             const HeroRoad::FCoachSkin Skin(HeroFor(Id),BasePaint);
             const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{
                 if(Id==RoadFamily::R8) HeroRoad::EngineGlassBay(Body.M);
-                HeroRoad::Cabin(Body.M,Skin,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr);
-            },0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr);
+                HeroRoad::Cabin(Body.M,Skin,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
+            },0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsGm(Id))
         {
             FGmRoadCoach Body(Id==RoadFamily::Zr1,BasePaint);
-            const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr);
+            const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsEuro(Id))
         {
             FEuroCoach Body(Id==RoadFamily::Mc20,BasePaint);
-            const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr);
+            const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(RoadFamily::IsRightHandDrive(Id))
         {
             FCivicGr86Coach Body(Id==RoadFamily::Civic,BasePaint);
-            const int32 CabinStart=Body.Build(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr);
+            const int32 CabinStart=Body.Build(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsAdd4(Id))
         {
             FEuroCoach Body(true,BasePaint);
-            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Cabin(Body.M,Id,bHumanAsset?DriverPedals[Id]:nullptr);},16.,nullptr,bHumanAsset?DriverPedals[Id]:nullptr);
+            const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Cabin(Body.M,Id,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);},16.,nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             if(!InstallFamily(Id,Body,CabinStart)) return false;
         }
         else return false;
@@ -1152,6 +1159,47 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
 {
     if(!Cars.IsValidIndex(Index))return;
     const auto& C=Cars[Index];const int32 F=RoadSportRoster::FamilyBySlot(Index);
+    if(Path.EndsWith(TEXT("fit-export")))
+    {
+        const auto* Fit=RoadFitV2::Find(F);if(!Fit||!C.Shell.IsValid())return;
+        FString Directory;if(!FSimAppOptions::Get().Out.Read(Directory)||Directory.IsEmpty())return;
+        Directory=FPaths::ConvertRelativePathToFull(Directory);FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+        FString Out=FPaths::ConvertRelativePathToFull(Path+FString::Printf(TEXT(".%02d.bin"),F));FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);
+        if(!Out.StartsWith(Directory+TEXT("/"),ESearchCase::IgnoreCase)||!Directory.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase))return;
+        if(FPaths::FileExists(Out))return; // explicitly unique run directory; no overwrite
+        TArray<TPair<int32,UProceduralMeshComponent*>> Parts;
+        const auto Add=[&](int32 Kind,UProceduralMeshComponent* Component){if(Component)Parts.Emplace(Kind,Component);};
+        Add(1,C.Shell.Get());Add(2,C.CabinTrim.Get());Add(3,C.Glass.Get());
+        TArray<UProceduralMeshComponent*> All;C.Shell->GetOwner()->GetComponents(All);
+        for(auto* Part:All)if(Part)
+        {
+            if(Part->ComponentHasTag(TEXT("RoadSeatOriginal0")))Add(4,Part);
+            if(Part->ComponentHasTag(TEXT("RoadSeatOriginal1")))Add(5,Part);
+            if(Part->ComponentHasTag(TEXT("RoadHumanSeat")))Add(6,Part);
+        }
+        Add(7,C.Controls.Get());Add(8,C.Selector.Get());
+        for(int32 K=0;K<3;++K)Add(9+K,C.Pedals[K].Get());
+        // Exact triangles in the assembled vehicle coordinates. Crop only
+        // outside a conservative full adult/seat/control near-cabin envelope;
+        // retain all control triangles irrespective of crop. Never export an
+        // entire vehicle/track or follow a file path outside QA's run output.
+        const FTransform Frame=C.Shell->GetComponentTransform();const double DriverY=Fit->Wheel.Y;
+        const FBox Near(FVector(Fit->PelvisCandidate.X-64.,DriverY-37.,Fit->FloorMinCm-5.),FVector(Fit->Wheel.X+100.,DriverY+37.,Fit->RoofOuterMinCm+10.));
+        FBufferArchive Ar;uint32 Magic=0x54494652u,Version=1;int32 Family=F,Num=Parts.Num();Ar<<Magic;Ar<<Version;Ar<<Family;Ar<<Num;
+        int32 Total=0;
+        for(const auto& Entry:Parts)
+        {
+            int32 Kind=Entry.Key;const auto Tri=HumanRuntimeQA::ReadProc(Entry.Value,Frame);int32 Count=0;
+            for(const auto& T:Tri)if(Kind>=4||T.Box.Intersect(Near))++Count;
+            Ar<<Kind;Ar<<Count;Total+=Count;
+            for(const auto& T:Tri)if(Kind>=4||T.Box.Intersect(Near))for(const FVector& P:T.V)
+            {float Xcoord=float(P.X),Ycoord=float(P.Y),Zcoord=float(P.Z);Ar<<Xcoord;Ar<<Ycoord;Ar<<Zcoord;}
+            UE_LOG(LogTemp,Display,TEXT("RoadFitExport family=%d part=%d retained=%d total=%d"),F,Kind,Count,Tri.Num());
+        }
+        const bool Ok=FFileHelper::SaveArrayToFile(Ar,*Out);
+        UE_LOG(LogTemp,Display,TEXT("RoadFitExport family=%d triangles=%d bytes=%lld ok=%d"),F,Total,int64(Ar.Num()),Ok?1:0);return;
+    }
     if(!C.Human.IsBound())
     {
         const FString L=FString::Printf(TEXT("family=%d car=%d frame=%lld fallback=1 candidate_bound=0 knob=%s gate=%.3f,%.3f reach=%.5f clutch_est=%.5f\n"),F,Index+1,Frame,*C.HumanKnob.ToString(),C.HumanShift.Gate.X,C.HumanShift.Gate.Y,C.HumanShift.Reach,C.HumanShift.Clutch);
@@ -1160,7 +1208,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     TArray<UProceduralMeshComponent*> Parts;
     for(auto* P:{C.Shell.Get(),C.CabinTrim.Get(),C.Glass.Get()})if(P)Parts.Add(P);
     TArray<UProceduralMeshComponent*> Meshes;C.Shell->GetOwner()->GetComponents(Meshes);
-    for(auto* P:Meshes)if(P&&P->IsVisible()&&P->ComponentHasTag(TEXT("RoadHumanSeat")))Parts.Add(P);
+    for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);
 }

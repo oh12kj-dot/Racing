@@ -58,7 +58,7 @@ void FNewCoach::ArchVent(double V,FColor Leather)
     }
 }
 
-void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals)
+void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat)
 {
     // Leave the seating volume hollow. Roof, rear bulkhead and sill
     // closures are distinct from the seats, pedals and centre tunnel.
@@ -103,27 +103,29 @@ void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals)
         M.Ring({31.,S*65.,39.},8.1,.59,Black,24);
         M.Ring({31.,S*64.,39.},6.6,.65,Fabric,24);
         M.Rod({-56.,S*70.,67.},{22.,S*70.,71.},.23,Stitch,6);
-        M.Loft({{-61.,18.,19.,36.,V},{-41.,23.,20.,39.,V},{-14.,23.,23.,39.,V},
+        FMesh& Bottom=(S<0.&&DriverSeat)?DriverSeat[0]:M;
+        FMesh& BackSeat=(S<0.&&DriverSeat)?DriverSeat[1]:M;
+        Bottom.Loft({{-61.,18.,19.,36.,V},{-41.,23.,20.,39.,V},{-14.,23.,23.,39.,V},
             {-4.,18.,26.,36.,V}},Fabric,.46,18);
-        M.Rod({-52.,V,36.},{-68.,V,94.},6.49,Leather,20,2.71);
-        M.Pad({-67.,V,100.},{5.4,12.3,10.6},Leather);
+        BackSeat.Rod({-52.,V,36.},{-68.,V,94.},6.49,Leather,20,2.71);
+        BackSeat.Pad({-67.,V,100.},{5.4,12.3,10.6},Leather);
         for(double B:{-1.,1.})
         {
-            M.Rod({-49.,V+18.*B,37.},{-64.,V+18.*B,88.},5.,Mid?Hide:Stitch,14,1.12);
-            M.Rod({-64.,V+B*18.,88.},{-69.,V+B*7.,103.},4.,Mid?Hide:Stitch,12);
-            M.Rod({-52.,V+B*19.,38.},{-9.,V+B*18.,39.},3.9,Leather,14);
-            M.Rod({-46.,V+B*17.,40.},{-60.,V+B*17.,86.},.28,Mid?Stitch:Steel,6);
+            BackSeat.Rod({-49.,V+18.*B,37.},{-64.,V+18.*B,88.},5.,Mid?Hide:Stitch,14,1.12);
+            BackSeat.Rod({-64.,V+B*18.,88.},{-69.,V+B*7.,103.},4.,Mid?Hide:Stitch,12);
+            Bottom.Rod({-52.,V+B*19.,38.},{-9.,V+B*18.,39.},3.9,Leather,14);
+            BackSeat.Rod({-46.,V+B*17.,40.},{-60.,V+B*17.,86.},.28,Mid?Stitch:Steel,6);
         }
         const auto Insert=[&](double T,double U) {
             const double H=37.5+T*51.35, C=FMath::Lerp(-44.93,-58.42,T);
             return FVector(C+3.11*Sq(U)+1.58*Bell((T-.28)/.21),
                 V+(15.46+1.63*Bell((T-.74)/.18)-2.93*Sq(T))*U,H-1.64*Sq(U));
         };
-        M.Patch(19,19,[&](int J,int K){
+        BackSeat.Patch(19,19,[&](int J,int K){
             return Insert(J/18.,1.-K/9.);
         },Mid?FColor(64,62,62,240):FColor(87,41,46,179));
         for(int Band=0;Band<4;++Band){
-            M.Patch(3,19,[&](int J,int K){
+            BackSeat.Patch(3,19,[&](int J,int K){
                 const double U=K/9.-1.;
                 return Insert(.162+.208*Band+J*.007+.021*Sq(U),U)+.172*X;
             },Leather);

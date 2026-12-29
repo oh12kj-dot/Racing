@@ -125,7 +125,7 @@ struct FCivicGr86Coach
     // from the centre to the wing. Z and every return depth are in cm.
     double JoinX() const { return D.Axle+D.FrontR+(Civic?4.24:4.02); }
 
-    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
         const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
@@ -145,9 +145,11 @@ struct FCivicGr86Coach
         {
             M.Loft({{Rear-24.,13.4,66.,87.,Side*35.},{Rear-12.,13.1,66.,84.,Side*35.}},Hide,.66,20);
             const double Y0=Side*37.;
-            M.Loft({{-67.,17.,24.,43.01,Y0},{-54.,24.,25.,44.9,Y0},{-23.,22.67,22.,42.9,Y0},
+            FMesh& Bottom=(Side>0.&&DriverSeat)?DriverSeat[0]:M;
+            FMesh& BackSeat=(Side>0.&&DriverSeat)?DriverSeat[1]:M;
+            Bottom.Loft({{-67.,17.,24.,43.01,Y0},{-54.,24.,25.,44.9,Y0},{-23.,22.67,22.,42.9,Y0},
                    {-6.,20.38,23.,40.8,Y0},{-1.8,18.6,26.,37.85,Y0}},Seat,.42,24);
-            M.Patch(14,23,[&](int J,int K) {
+            Bottom.Patch(14,23,[&](int J,int K) {
                 const double P=J/13.,R=K/11.-1.;
                 return FVector(-56.+49.*P,Y0+14.82*R,40.4+1.52*FMath::Sin(P*UE_DOUBLE_PI)+.83*Sq(R));
             },Insert);
@@ -159,30 +161,30 @@ struct FCivicGr86Coach
                     4.8*Bell((H-.715)/.21)-1.84*Bell((H-.29)/.17));
                 return FVector(-50.-17.25*H+4.42*Sq(R)+2.19*Bell((R-.85)/.14),Y0+U*SeatShape,Z0);
             };
-            M.Patch(25,25,[&](int J,int K) {
+            BackSeat.Patch(25,25,[&](int J,int K) {
                 return Back(J/24.,1.-K/12.);
             },Seat);
-            M.Patch(25,25,[&](int J,int K) {
+            BackSeat.Patch(25,25,[&](int J,int K) {
                 const double H=J/24.,U=K/12.-1.;
                 return Back(H,U)-X*((7.47+1.2*(1.-Sq(U)))*(1.-.39*Sq(H)));
             },Civic?FColor(51,37,43,129):Hide);
             for(double S:{-1.,1.})
-                M.Patch(24,7,[&](int J,int K) {
+                BackSeat.Patch(24,7,[&](int J,int K) {
                     const double H=J/23.,T=K/6.;
                     return Back(H,S)+S*Y*.64*FMath::Sin(T*UE_DOUBLE_PI*.5)-X*(T*7.47*(1.-.39*Sq(H)));
                 },Seat);
             for(double H:{0.,1.})
-                M.Patch(6,25,[&](int J,int K) {
+                BackSeat.Patch(6,25,[&](int J,int K) {
                     const double V=K/12.-1.;
                     return Back(H,V)-X*(J/5.*(7.47+1.2*(1.-Sq(V)))*(1.-.39*Sq(H)));
                 },Seat);
-            M.Patch(23,19,[&](int J,int K) {
+            BackSeat.Patch(23,19,[&](int J,int K) {
                 return Back(.126+J/22.*.727,1.42*(.5-K/18.))+X*.22;
             },Insert);
             for(double S:{-1.,1.}) for(int J=0;J<18;++J)
             {
                 const double H=.13+.716*J/18.;
-                M.Rod(Back(H,S*.753)+X*.35,Back(H+.024,S*.753)+X*.35,.107,Accent,6);
+                BackSeat.Rod(Back(H,S*.753)+X*.35,Back(H+.024,S*.753)+X*.35,.107,Accent,6);
             }
             const auto Door=[&](double Q,double H) {
                 return Skin(Q,Side*.875,.214+.776*H)-Side*Y*(1.42+2.48*(1.-H));
@@ -466,7 +468,7 @@ struct FCivicGr86Coach
         }
     }
 
-    int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
+    int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         FSculptedShell Form;
         const FSculptBody& Body=Civic?RoadSculptData::Civic:RoadSculptData::Gr86;
@@ -476,10 +478,12 @@ struct FCivicGr86Coach
         const int32 CabinStart=M.P.Num();
         const int32 LegStart=LegacyLegs?LegacyLegs->P.Num():0;
         const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
-        Cabin(LegacyLegs,Pedals);
+        const int32 SeatStart[2]={DriverSeat?DriverSeat[0].P.Num():0,DriverSeat?DriverSeat[1].P.Num():0};
+        Cabin(LegacyLegs,Pedals,DriverSeat);
         Form.Tuck(M,CabinStart,Civic?17.6:0.);
         if(LegacyLegs) Form.Tuck(*LegacyLegs,LegStart,Civic?17.6:0.);
         if(Pedals) for(int32 K=0;K<3;++K) Form.Tuck(Pedals[K],PedalStart[K],Civic?17.6:0.);
+        if(DriverSeat) for(int32 K=0;K<2;++K) Form.Tuck(DriverSeat[K],SeatStart[K],Civic?17.6:0.);
         return CabinStart;
     }
 };

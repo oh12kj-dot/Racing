@@ -56,25 +56,27 @@ namespace HeroRoad
             M.Line(Top(L,U)+Z*.064,Top(L,U+.087)+Z*.064,Z,.108,SoftRoad?Hide:Stitch);
         }
     }
-    inline void FrontChair(FMesh& M,double Centre,bool Gtr)
+    inline void FrontChair(FMesh& M,double Centre,bool Gtr,FMesh* DriverSeat=nullptr)
     {
         // Occupied volume in front of the actual backrest, not a solid loft
         // between upholstery and the windscreen. Feet remain in a footwell.
         const double Tall=Gtr?64.5:59.1;
-        Cushion(M,Centre,-26.8,31.7,23.6,47.9,Gtr);
+        FMesh& Bottom=DriverSeat?DriverSeat[0]:M;
+        FMesh& Back=DriverSeat?DriverSeat[1]:M;
+        Cushion(Bottom,Centre,-26.8,31.7,23.6,47.9,Gtr);
         const auto Point=[&](double T,double U) {
             FVector V=SeatBack(Centre,Tall,T,U);
             V.X+=Gtr?-.39:.64*Bell((T-.63)/.29);
             return V;
         };
-        M.Skin(26,48,[&](int J,double A){
+        Back.Skin(26,48,[&](int J,double A){
             const double T=J/25.;
             const double U=FMesh::Round(FMath::Sin(A),Gtr?.71:.52);
             const FVector V=Point(T,U);
             return V+X*(FMath::Cos(A)>0.?2.15*FMath::Cos(A):5.32*FMath::Cos(A));
         },Gtr?FColor(67,76,83,190):Alcantara);
         const double FixedZ=Gtr?106.8:101.8;
-        M.Loft({{-64.7,8.2,FixedZ-9.8,FixedZ+5.24,Centre},{-61.9,11.0,FixedZ-12.4,FixedZ+6.5,Centre},
+        Back.Loft({{-64.7,8.2,FixedZ-9.8,FixedZ+5.24,Centre},{-61.9,11.0,FixedZ-12.4,FixedZ+6.5,Centre},
             {-57.5,10.0,FixedZ-10.1,FixedZ+6.1,Centre},{-54.1,7.35,FixedZ-6.21,FixedZ+3.15,Centre}},
             Gtr?Hide:Alcantara,.69,28);
         for(double S:{-1.,1.}) {
@@ -84,7 +86,7 @@ namespace HeroRoad
             };
             for(int J=0;J<22;++J) {
                 const double T=.03+J*.0428;
-                M.Line(Seam(T),Seam(T+.026),X,.132,Stitch);
+                Back.Line(Seam(T),Seam(T+.026),X,.132,Stitch);
             }
             M.Rod({-44.,Centre+S*18.95,24.},{-9.5,Centre+S*18.95,24.02},1.38,Seal,12);
         }
@@ -508,7 +510,7 @@ namespace HeroRoad
         }
     }
 
-    inline void Cabin(FMesh& M,const FCoachSkin& Skin,FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr)
+    inline void Cabin(FMesh& M,const FCoachSkin& Skin,FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const bool R8=Skin.R8();
         const double Y0=R8?36.2:38.;
@@ -517,7 +519,7 @@ namespace HeroRoad
         for(double S:{-1.,1.}) {
             M.Loft({{-43.,18.3,20.91,22.35,S*Y0},{0.,19.1,21.1,22.43,S*Y0},{61.7,19.1,21.0,23.3,S*Y0}},
                 Alcantara,.68,24);
-            FrontChair(M,S*Y0,!R8);
+            FrontChair(M,S*Y0,!R8,S<0.?DriverSeat:nullptr);
         }
         RearRoom(M,R8);
         Doors(M,Skin);

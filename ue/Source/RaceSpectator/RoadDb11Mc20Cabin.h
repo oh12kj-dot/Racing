@@ -29,12 +29,14 @@ namespace EuroRoad
             return At(-2.*PI*K/44.,.895*(1.-J/3.),.09);
         },Fill,true);
     }
-    inline void Chair(FMesh& M,bool Mc,double Y0)
+    inline void Chair(FMesh& M,bool Mc,double Y0,FMesh* DriverSeat=nullptr)
     {
         const FColor Stitch=Mc?Blue:Lime;
         const double Seat=Mc?35.:40.;
         const double Back=Mc?95.:99.;
-        HeroRoad::Cushion(M,Y0,-19.,Seat,21.5,29.,!Mc);
+        FMesh& Bottom=DriverSeat?DriverSeat[0]:M;
+        FMesh& BackMesh=DriverSeat?DriverSeat[1]:M;
+        HeroRoad::Cushion(Bottom,Y0,-19.,Seat,21.5,29.,!Mc);
         const auto BackAt=[&](double T,double A){
             const double Spread=13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23);
             const double Side=FMesh::Round(FMath::Cos(A),.60), Depth=FMesh::Round(FMath::Sin(A),.72);
@@ -45,23 +47,23 @@ namespace EuroRoad
         {
             constexpr double Below=.685, Above=.808, HalfAngle=1.045;
             for(FSpan S0:{FSpan{0.,Below},FSpan{Above,1.}})
-                M.Skin(18,34,[&](int J,double A){return BackAt(FMath::Lerp(S0.Low,S0.High,J/17.),A);},Hide,false);
+                BackMesh.Skin(18,34,[&](int J,double A){return BackAt(FMath::Lerp(S0.Low,S0.High,J/17.),A);},Hide,false);
             for(double Centre:{0.,UE_DOUBLE_PI})
             {
                 // These are the two surviving seat shells; no patch is
                 // produced between them in the harness-hole interval.
-                M.Patch(11,20,[&](int J,int K) {
+                BackMesh.Patch(11,20,[&](int J,int K) {
                     return BackAt(FMath::Lerp(Below,Above,J/10.),Centre+HalfAngle*(1.-2.*K/19.));
                 },Hide);
                 const double Orientation=Centre==0.?1.:-1.;
-                M.Patch(11,9,[&](int J,int K){
+                BackMesh.Patch(11,9,[&](int J,int K){
                     const double T=FMath::Lerp(Below,Above,J/10.);
                     const double V=(Orientation>0.?K:8-K)/8.;
                     return FMath::Lerp(BackAt(T,Centre-HalfAngle),BackAt(T,Centre+HalfAngle),V);
                 },Carbon);
             }
             for(double T:{Below,Above})
-                M.Patch(11,9,[&](int J,int K){
+                BackMesh.Patch(11,9,[&](int J,int K){
                     const double B=T==Below?K/8.:(8-K)/8.;
                     const double A=FMath::Lerp(HalfAngle,PI-HalfAngle,J/10.);
                     return FMath::Lerp(BackAt(T,A),BackAt(T,2.*PI-A),B);
@@ -69,11 +71,11 @@ namespace EuroRoad
         }
         else
         {
-            M.Skin(35,34,[&](int J,double A){return BackAt(J/34.,A);},Hide);
-            M.Patch(25,7,[&](int J,int K){
+            BackMesh.Skin(35,34,[&](int J,double A){return BackAt(J/34.,A);},Hide);
+            BackMesh.Patch(25,7,[&](int J,int K){
                 return BackAt(FMath::Lerp(.071,.755,J/24.),PI*.5+.0175*(3-K))+X*.128;
             },Lime);
-            M.Patch(21,7,[&](int J,int K){
+            Bottom.Patch(21,7,[&](int J,int K){
                 const double L=FMath::Lerp(.065,.95,J/20.), U=.0208*(3-K);
                 return FVector(-19.+29.*(L-.52)-Sq(U)*2.,Y0+21.5*U,
                     Seat-2.81*L+3.89*Bell((L-.68)/.54)+.12);
@@ -86,7 +88,7 @@ namespace EuroRoad
                 const auto Sew=[&](double T){return FVector(-30.84-(Mc?24.:26.)*T+3.92*Sq(.77),
                     Y0+Side*(13.5+9.7*Bell((T-.48)/.34)-5.68*Ease((T-.77)/.23))*.77,
                     FMath::Lerp(Seat-2.,Back,T));};
-                M.Line(Sew(.09+.85*J/15.),Sew(.09+.85*(J+1)/15.),X,.24,Stitch);
+                BackMesh.Line(Sew(.09+.85*J/15.),Sew(.09+.85*(J+1)/15.),X,.24,Stitch);
             }
         }
     }
@@ -221,7 +223,7 @@ namespace EuroRoad
             }
         }
     }
-    inline void Cabin(FMesh& M,const FSkin& S,FMesh* Pedals=nullptr)
+    inline void Cabin(FMesh& M,const FSkin& S,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const bool Mc=S.Mc;
         const double Z0=Mc?71.:78.;
@@ -254,7 +256,7 @@ namespace EuroRoad
             for(int J=0;J<6;++J)
                 M.Line({30.-.57*J,Side*68.72,40.5+.8*J},
                     {35.+.39*J,Side*68.72,40.5+.8*J},-Y*Side,.33,Matrix);
-            Chair(M,Mc,Side*37.);
+            Chair(M,Mc,Side*37.,Side<0.?DriverSeat:nullptr);
         }
         if(Mc)
         {
