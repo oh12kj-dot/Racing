@@ -124,6 +124,95 @@ namespace
         const bool Ok=FFileHelper::SaveArrayToFile(Archive,*Out);
         UE_LOG(LogTemp,Display,TEXT("FormulaFitExport slot=%d bytes=%lld ok=%d"),Slot,int64(Archive.Num()),Ok?1:0);
     }
+
+    void ExportTeamOrigin(int32 Slot,const FVector& D,const FormulaArt::FMesh& Tub,
+                          const FormulaArt::FMesh& Wheel,const FormulaArt::FMesh* Interior,
+                          const FormulaTeamOrigin::FCapture& C)
+    {
+        FString Report,Directory;const auto& Opt=FSimAppOptions::Get();
+        if(Slot<0||Slot>=22||!Interior||!Opt.GT3CockpitReport.Read(Report)
+            ||!Report.EndsWith(TEXT("formula-team-origin-export"))||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
+        Directory=FPaths::ConvertRelativePathToFull(Directory);
+        FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+        FString Out=FPaths::ConvertRelativePathToFull(Report+FString::Printf(TEXT(".%02d.bin"),Slot));
+        FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);
+        if(!Out.StartsWith(Directory+TEXT("/"),ESearchCase::IgnoreCase)
+            ||!Directory.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||FPaths::FileExists(Out))return;
+        if(!C.bValid||C.Face.Num()*3!=Tub.I.Num()||C.Raw.IsEmpty())
+        {UE_LOG(LogTemp,Error,TEXT("FormulaOrigin slot=%d invalid lineage"),Slot);return;}
+        // Legacy RFIT near ROI, expressed in actual axle-centred space.
+        const FBox Near(D+FVector(-95,-48,5),D+FVector(145,48,100));
+        const auto Relevant=[](uint16 Kind)
+        {return (Kind>=FormulaTeamOrigin::NoseHull&&Kind<=FormulaTeamOrigin::ThroatHullR)
+          ||Kind==FormulaTeamOrigin::Floor||Kind==FormulaTeamOrigin::Keel;};
+        TArray<int32> Final;TBitArray<> RawKeep(false,C.Raw.Num());
+        for(int32 K=0;K<Tub.I.Num();K+=3)
+        {
+            const uint32 R=C.Face[K/3];if(R>=uint32(C.Raw.Num())){UE_LOG(LogTemp,Error,TEXT("FormulaOrigin invalid parent"));return;}
+            FBox B(ForceInit);for(int J=0;J<3;++J)B+=Tub.P[Tub.I[K+J]];
+            if(Near.Intersect(B)||Relevant(C.Raw[R].Kind)){Final.Add(K/3);RawKeep[int32(R)]=true;}
+        }
+        // Full directional source surfaces for every relevant primitive, not
+        // only hit triangles. Protected raw parents of exported final faces also retained.
+        for(int32 K=0;K<C.Raw.Num();++K)if(Relevant(C.Raw[K].Kind))RawKeep[K]=true;
+        int32 RawCount=0;for(int32 K=0;K<RawKeep.Num();++K)if(RawKeep[K])++RawCount;
+        FBufferArchive A;uint32 Magic=0x314F5446u,Version=1;int32 S=Slot,Team=Slot/2,Car=Slot+1;
+        int32 TotalRaw=C.Raw.Num(),TotalFinal=Tub.I.Num()/3,FinalCount=Final.Num(),Parts=5;
+        TBitArray<> VertexKeep(false,Tub.P.Num());
+        for(int32 F:Final)for(int J=0;J<3;++J)VertexKeep[Tub.I[3*F+J]]=true;
+        int32 VertexCount=0;for(int32 V=0;V<VertexKeep.Num();++V)if(VertexKeep[V])++VertexCount;
+        // Exact little-endian byte count (not a scenario estimate), before
+        // allocation or disk writes. Keep one slot scoped and bounded.
+        int64 ExactBytes=68+78ll*RawCount+22ll*FinalCount+84ll*VertexCount;
+        for(int32 J=0;J<5;++J)
+        {
+            const auto& M=J==4?Wheel:Interior[J];if(M.I.Num()%3){UE_LOG(LogTemp,Error,TEXT("FormulaOrigin invalid part"));return;}
+            TBitArray<> Keep(false,M.P.Num());for(int32 V:M.I)Keep[V]=true;
+            int32 N=0;for(int32 V=0;V<Keep.Num();++V)if(Keep[V])++N;
+            ExactBytes+=10+16ll*(M.I.Num()/3)+84ll*N;
+        }
+        constexpr int64 MaxArchiveBytes=32ll*1024*1024;
+        if(ExactBytes>MaxArchiveBytes){UE_LOG(LogTemp,Error,TEXT("FormulaOrigin slot=%d archive bound exceeded bytes=%lld"),Slot,ExactBytes);return;}
+        A.Reserve(int32(ExactBytes));
+        A<<Magic;A<<Version;A<<S;A<<Team;A<<Car;
+        const auto Vec=[&](const FVector& V){double X=V.X,Y=V.Y,Z=V.Z;A<<X;A<<Y;A<<Z;};
+        const auto UV=[&](const FVector2D& V){double X=V.X,Y=V.Y;A<<X;A<<Y;};
+        const auto Col=[&](const FLinearColor& C0){float R=C0.R,G=C0.G,B=C0.B,Alpha=C0.A;A<<R;A<<G;A<<B;A<<Alpha;};
+        Vec(D);A<<TotalRaw;A<<TotalFinal;A<<RawCount;A<<FinalCount;A<<Parts;A<<VertexCount;
+        for(int32 K=0;K<RawKeep.Num();++K)if(RawKeep[K])
+        {
+            uint32 R=uint32(K);uint16 Kind=C.Raw[K].Kind;A<<R;A<<Kind;
+            for(const FVector& P:C.Raw[K].P)Vec(P-D);
+        }
+        const auto Vertex=[&](const FormulaArt::FMesh& M,int32 V,const FTransform& Transform,bool bLocal)
+        {
+            int32 Id=V;A<<Id;
+            Vec(bLocal?Transform.TransformPosition(M.P[V]):M.P[V]-D);
+            Vec(bLocal?Transform.TransformVectorNoScale(M.N[V]):M.N[V]);UV(M.UV[V]);Col(M.C[V]);
+        };
+        for(int32 F:Final)
+        {
+            uint32 Ord=uint32(F),R=C.Face[F];uint16 Kind=C.Raw[R].Kind;A<<Ord;A<<R;A<<Kind;
+            for(int J=0;J<3;++J){int32 V=Tub.I[3*F+J];A<<V;}
+        }
+        for(int32 V=0;V<VertexKeep.Num();++V)if(VertexKeep[V])Vertex(Tub,V,FTransform::Identity,false);
+        const FTransform Grip(FRotator(9.,0.,0.),FVector(34.,0.,56.8));
+        for(int32 J=0;J<5;++J)
+        {
+            uint16 Kind=uint16(FormulaTeamOrigin::SeatCushion+J);
+            const auto& M=J==4?Wheel:Interior[J];int32 Count=M.I.Num()/3;
+            TBitArray<> Keep(false,M.P.Num());for(int32 V:M.I)Keep[V]=true;
+            int32 N=0;for(int32 V=0;V<Keep.Num();++V)if(Keep[V])++N;
+            A<<Kind;A<<Count;A<<N;
+            for(int32 F=0;F<Count;++F){uint32 Ord=F;A<<Ord;for(int K=0;K<3;++K){int32 V=M.I[3*F+K];A<<V;}}
+            for(int32 V=0;V<Keep.Num();++V)if(Keep[V])Vertex(M,V,Grip,J==4);
+        }
+        if(A.Num()!=ExactBytes){UE_LOG(LogTemp,Error,TEXT("FormulaOrigin slot=%d archive count mismatch actual=%lld expected=%lld"),Slot,int64(A.Num()),ExactBytes);return;}
+        const bool Ok=FFileHelper::SaveArrayToFile(A,*Out);
+        UE_LOG(LogTemp,Display,TEXT("FormulaOrigin slot=%d raw=%d/%d final=%d/%d bytes=%lld ok=%d"),Slot,RawCount,TotalRaw,FinalCount,TotalFinal,int64(A.Num()),Ok?1:0);
+    }
 #endif
 
     FColor TrimOf(int32 Slot)
@@ -163,7 +252,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING
         FString FitReport;
-        if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"))))
+        if(Team&&J<22&&FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)
+            &&FitReport.EndsWith(TEXT("formula-team-origin-export")))
+        {
+            FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
+            const auto Mesh=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
+            ExportTeamOrigin(J,Seat(J),Mesh,WheelMesh,Interior,Origin);
+        }
+        else if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"))))
         {
             FMesh Interior[4];
             const bool bTurn=FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"));
