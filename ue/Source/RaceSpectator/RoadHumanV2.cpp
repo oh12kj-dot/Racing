@@ -556,22 +556,25 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
         const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
+        const bool bDB11=&Fit==RoadFitV2::Find(RoadSportRoster::Db11);
+        const bool bEuroPedals=bMC20||bDB11;
         double PedalLateral=0.;
         if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
-        else if(bR8Active||(bMC20&&Side==1))
+        else if(bDB11&&Side==0){AnkleCar=FVector(43.,-56.,30.41999802);BootQ=FQuat::Identity;}
+        else if(bR8Active||(bEuroPedals&&Side==1))
         {
             // Verified actual R8/MC20 tread faces, 21 travel fractions per pedal
             // and 369 independently rotated-pedal transfer samples; use
             // measured heel-supported position rather than AABB front face.
             const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
             const double Transfer=FMath::Clamp(FootBlend,0.,1.);
-            const double G=bMC20?FMath::Lerp(48.631900404,49.693836790,Gas):FMath::Lerp(51.1212035,51.5710157,Gas);
-            const double B=bMC20?FMath::Lerp(48.295103707,50.376579512,Brake):FMath::Lerp(49.5797239,53.1534253,Brake);
-            const double Safe=bMC20?47.545103707:48.82972389;
+            const double G=bEuroPedals?FMath::Lerp(48.631900404,49.693836790,Gas):FMath::Lerp(51.1212035,51.5710157,Gas);
+            const double B=bEuroPedals?FMath::Lerp(48.295103707,50.376579512,Brake):FMath::Lerp(49.5797239,53.1534253,Brake);
+            const double Safe=bEuroPedals?47.545103707:48.82972389;
             PedalLateral=Smooth((Transfer-.25)/.5);
             const double X=Transfer<.25?FMath::Lerp(G,Safe,Smooth(Transfer/.25)):
                 Transfer>.75?FMath::Lerp(Safe,B,Smooth((Transfer-.75)/.25)):Safe;
-            AnkleCar=FVector(X,bMC20?FMath::Lerp(-31.,-44.3,PedalLateral):FMath::Lerp(-27.10,-39.02,PedalLateral),bMC20?32.352634218:29.6526342);
+            AnkleCar=FVector(X,bEuroPedals?FMath::Lerp(-31.,-44.3,PedalLateral):FMath::Lerp(-27.10,-39.02,PedalLateral),bEuroPedals?32.352634218:29.6526342);
             BootQ=FQuat::Identity;
         }
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
@@ -598,6 +601,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const double AngleDeg=Side?-16.-9.*LateralSmooth-FMath::Sin(UE_DOUBLE_PI*PedalLateral):5.;
             KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(AngleDeg)).RotateVector(KneePole);
         }
+        if(bDB11)
+        {
+            const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+            const double Arrive=FMath::Clamp((Transfer-.75)/.25,0.,1.);
+            const double SmoothArrive=Arrive*Arrive*(3.-2.*Arrive);
+            const double AngleDeg=Side?(Transfer<=.75?-5.-15.*PedalLateral-5.*FMath::Sin(UE_DOUBLE_PI*PedalLateral):-20.+(5.+5.*Brake)*SmoothArrive):5.;
+            KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(AngleDeg)).RotateVector(KneePole);
+        }
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Charger))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-15.:20.)).RotateVector(KneePole);
         // 296 exact fixed-length knee source mesh: both legs clear hard/wheel at -30/0/+30 degrees.
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Ferrari))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-20.:15.)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);

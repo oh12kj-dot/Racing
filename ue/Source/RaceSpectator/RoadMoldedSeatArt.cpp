@@ -1,3 +1,10 @@
+#include "RoadMoldedSeatArt.h"
+
+namespace RoadArt
+{
+using namespace SpectatorBody;
+// Same colors as original RoadCarGrid seat visual implementation.
+const FColor Black(20,23,28,114), Hide(41,45,50,193), Fabric(52,55,60,240), Steel(148,157,166,122);
 // Independent visual seating, only selected by the new driver. Geometry data
 // is measured against exact live neutral/hold/return skin and actual RFIT.
 #include "RoadM2MoldedSeat.inl"
@@ -5,9 +12,16 @@
 #include "RoadM2MoldedSeatMounts.inl"
 #include "RoadCaymanMoldedSeatMounts.inl"
 #include "RoadChargerLumbarCandidate.inl"
+#include "RoadDb11MoldedSeat.inl"
+#include "RoadDb11MoldedSeatMounts.inl"
+#include "RoadDB11Footrest.inl"
+#include "RoadCivicMoldedSeat.inl"
+#include "RoadCivicMoldedSeatMounts.inl"
+#include "RoadGtrMoldedSeat.inl"
+#include "RoadGtrMoldedSeatMounts.inl"
 
 void AppendMoldedSeatGrid(FMesh& M,const FVector* Grid,int32 Rows,int32 Cols,
-    const FVector& Inward,double Thickness,FColor CentreColour,FColor BolsterColour)
+    const FVector& Inward,double Thickness,FColor CentreColour,FColor BolsterColour,FColor Stripe=FColor(0,0,0,0))
 {
     const int32 Count=Rows*Cols,Start=M.P.Num();
     const FVector Front=-Inward,Depth=Inward*Thickness;
@@ -17,7 +31,8 @@ void AppendMoldedSeatGrid(FMesh& M,const FVector* Grid,int32 Rows,int32 Cols,
         const FVector V=Grid[FMath::Min(Rows-1,R+1)*Cols+K]-Grid[FMath::Max(0,R-1)*Cols+K];
         FVector N=U.Cross(V).GetSafeNormal();if(N.Dot(Front)<0.)N=-N;
         const bool Bolster=FMath::Abs(2.*double(K)/double(Cols-1)-1.)>.72;
-        M.Vertex(Grid[R*Cols+K]+Layer*Depth,Layer?-N:N,Layer||Bolster?BolsterColour:CentreColour);
+        const bool IsStripe=Stripe.A>0 && FMath::Abs(double(K)-double(Cols-1)*.5)<=.75;
+        M.Vertex(Grid[R*Cols+K]+Layer*Depth,Layer?-N:N,Layer||Bolster?BolsterColour:IsStripe?Stripe:CentreColour);
     }
     for(int32 R=0;R<Rows-1;++R)for(int32 K=0;K<Cols-1;++K)
     {
@@ -79,4 +94,59 @@ FMesh MeasuredMoldedSeat(bool bBack,bool bCayman)
         AppendMoldedSeatMount(M,CaymanMoldedBaseRailsTriangles,CaymanMoldedBaseRailsTriangleCount,Steel);
     }
     return M;
+}
+FMesh MeasuredDB11Seat(bool bBack)
+{
+    FMesh M;const FColor Centre(52,55,59,240),Stripe(156,186,42,179);
+    if(bBack)
+    {
+        AppendMoldedSeatGrid(M,Db11MoldedBackSurface,Db11MoldedBackRows,Db11MoldedBackCols,Db11MoldedBackDirection,Db11MoldedBackThickness,Centre,Hide,Stripe);
+        AppendMoldedSeatGrid(M,Db11MoldedHeadSurface,Db11MoldedHeadRows,Db11MoldedHeadCols,Db11MoldedHeadDirection,Db11MoldedHeadThickness,Hide,Hide,Stripe);
+        AppendMoldedSeatMount(M,Db11MoldedUpperBridgeTriangles,Db11MoldedUpperBridgeTriangleCount,Hide);
+    }
+    else
+    {
+        AppendMoldedSeatGrid(M,Db11MoldedBaseSurface,Db11MoldedBaseRows,Db11MoldedBaseCols,Db11MoldedBaseDirection,Db11MoldedBaseThickness,Black,Black);
+        AppendMoldedSeatGrid(M,Db11MoldedCushionSurface,Db11MoldedCushionRows,Db11MoldedCushionCols,Db11MoldedCushionDirection,Db11MoldedCushionThickness,Centre,Hide,Stripe);
+        AppendMoldedSeatMount(M,Db11MoldedBaseRailsTriangles,Db11MoldedBaseRailsTriangleCount,Steel);
+    }
+    return M;
+}
+
+FMesh MeasuredCivicSeat(bool bBack)
+{
+    FMesh M;const FColor Centre(142,17,22,234),Bolster(163,21,27,205);
+    if(bBack)
+    {
+        AppendMoldedSeatGrid(M,CivicMoldedBackSurface,CivicMoldedBackRows,CivicMoldedBackCols,CivicMoldedBackDirection,CivicMoldedBackThickness,Centre,Bolster);
+        AppendMoldedSeatGrid(M,CivicMoldedHeadSurface,CivicMoldedHeadRows,CivicMoldedHeadCols,CivicMoldedHeadDirection,CivicMoldedHeadThickness,Bolster,Bolster);
+        AppendMoldedSeatMount(M,CivicMoldedUpperBridgeTriangles,CivicMoldedUpperBridgeTriangleCount,Hide);
+    }
+    else
+    {
+        AppendMoldedSeatGrid(M,CivicMoldedBaseSurface,CivicMoldedBaseRows,CivicMoldedBaseCols,CivicMoldedBaseDirection,CivicMoldedBaseThickness,Black,Black);
+        AppendMoldedSeatGrid(M,CivicMoldedCushionSurface,CivicMoldedCushionRows,CivicMoldedCushionCols,CivicMoldedCushionDirection,CivicMoldedCushionThickness,Centre,Bolster);
+        AppendMoldedSeatMount(M,CivicMoldedBaseRailsTriangles,CivicMoldedBaseRailsTriangleCount,Steel);
+    }
+    return M;
+}
+
+FMesh MeasuredGtrSeat(bool bBack)
+{
+    FMesh M;const FColor Centre(52,55,60,240),Bolster(41,45,50,193);
+    if(bBack)
+    {
+        AppendMoldedSeatGrid(M,GtrMoldedBackSurface,GtrMoldedBackRows,GtrMoldedBackCols,GtrMoldedBackDirection,GtrMoldedBackThickness,Centre,Bolster);
+        AppendMoldedSeatGrid(M,GtrMoldedHeadSurface,GtrMoldedHeadRows,GtrMoldedHeadCols,GtrMoldedHeadDirection,GtrMoldedHeadThickness,Bolster,Bolster);
+        AppendMoldedSeatMount(M,GtrMoldedUpperBridgeTriangles,GtrMoldedUpperBridgeTriangleCount,Hide);
+    }
+    else
+    {
+        AppendMoldedSeatGrid(M,GtrMoldedBaseSurface,GtrMoldedBaseRows,GtrMoldedBaseCols,GtrMoldedBaseDirection,GtrMoldedBaseThickness,Black,Black);
+        AppendMoldedSeatGrid(M,GtrMoldedCushionSurface,GtrMoldedCushionRows,GtrMoldedCushionCols,GtrMoldedCushionDirection,GtrMoldedCushionThickness,Centre,Bolster);
+        AppendMoldedSeatMount(M,GtrMoldedBaseRailsTriangles,GtrMoldedBaseRailsTriangleCount,Steel);
+    }
+    return M;
+}
+
 }

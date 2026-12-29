@@ -19,6 +19,7 @@
 #include "DriverPlayback.h"
 #include "CourseLook.h"
 #include "SpectatorBodyMesh.h"
+#include "RoadMoldedSeatArt.h"
 
 // Original road coupes. All dimensions are centimetres about
 // the axle midpoint. The recorded poses, not this mesh, locate the wheels.
@@ -34,7 +35,6 @@ namespace RoadArt
 #include "Road296LowSeat.inl"
 #include "RoadMC20LowSeat.inl"
 #include "RoadMC20Footrest.inl"
-#include "RoadMoldedSeatArt.inl"
     // Exact prototype support surfaces, sampled from the adult skin and
     // verified against the existing immutable body/trim/glass. Separate from
     // the legacy vehicle seat. Closed thin upholstered shells with actual
@@ -904,6 +904,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             }
                             if(Id==RoadFamily::Camaro||Id==RoadFamily::R8||Id==RoadFamily::Ferrari||Id==RoadFamily::Mc20)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8,Id==RoadFamily::Ferrari,Id==RoadFamily::Mc20);
                             else if(Id==RoadFamily::M2||Id==RoadFamily::Cayman)Candidate=RoadArt::MeasuredMoldedSeat(J!=0,Id==RoadFamily::Cayman);
+                            else if(Id==RoadFamily::Db11)Candidate=RoadArt::MeasuredDB11Seat(J!=0);
+                            else if(Id==RoadFamily::Civic)Candidate=RoadArt::MeasuredCivicSeat(J!=0);
+                            else if(Id==RoadFamily::Gtr)Candidate=RoadArt::MeasuredGtrSeat(J!=0);
                             else if(Id==RoadFamily::Charger&&J==1&&!RoadArt::AdjustChargerLumbarCandidate(Candidate))UE_LOG(LogTemp,Warning,TEXT("RoadChargerLumbar calibration mismatch"));
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
@@ -932,6 +935,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             }
             if(bHumanAsset && Id==RoadFamily::Mc20)
                 RoadArt::MeasuredMC20Footrest().Install(Owner,Surface)->ComponentTags.Add(TEXT("RoadHumanFootrest"));
+            if(bHumanAsset&&Id==RoadFamily::Db11)RoadArt::MeasuredDB11Footrest().Install(Owner,Surface)->ComponentTags.Add(TEXT("RoadHumanFootrest"));
             Car.Controls=Controls.Install(Owner,Surface);if(bDriverFigureV2)Car.Controls->ComponentTags.Add(TEXT("RoadHumanWheel"));
             Car.Cluster=FamilyReadout(0,0,Id).Install(Owner,Surface);
             Car.Cluster->SetCastShadow(false);
@@ -1140,6 +1144,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     const bool bV2=Car.bRoadV2 && Fit;
     if(bV2 && Family==RoadSportRoster::R8)GripAt+=FVector(1.,0.,3.);
     if(bV2 && Family==RoadSportRoster::Mc20)GripAt+=FVector(-2.,0.,3.);
+    if(bV2 && Family==RoadSportRoster::Db11)GripAt+=FVector(-2.,0.,0.);
     const double RoadInput=A.bSteeringValid&&B.bSteeringValid?.5*FMath::Lerp(A.Steering[Index],B.Steering[Index],Alpha):Steer;
     const FTransform Grip(FRotator(-14.,0.,FMath::Clamp((bV2?RoadInput:Steer)*510.,-71.,71.)),GripAt);
     if(auto* Rim=Car.Controls.Get()) Rim->SetRelativeTransform(Grip);
@@ -1193,7 +1198,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
         double FootBlend=0.;
-        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20)
+        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11)
         {
             // Causal finite history; deterministic direct seek, no future
             // actuator or invisible clutch. Transfer takes up to .25s and

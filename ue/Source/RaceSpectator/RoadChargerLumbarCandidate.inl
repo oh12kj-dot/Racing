@@ -2,7 +2,7 @@
 // only (J==1 && Id==RoadFamily::Charger), never Original or passenger.
 // Current source geometry provenance and neutral/hold/turn proof are recorded
 // in target/driver-redesign-20261229/road-charger-lumbar-local-proof.json.
-inline bool AdjustChargerLumbarCandidate(SpectatorBody::FMesh& Candidate)
+bool AdjustChargerLumbarCandidate(SpectatorBody::FMesh& Candidate)
 {
     if(Candidate.I.Num()!=1642*3 || Candidate.P.Num()!=Candidate.N.Num())return false;
     FBox Bounds(ForceInit);for(const FVector& P:Candidate.P)Bounds+=P;
