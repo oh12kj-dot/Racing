@@ -24,7 +24,7 @@ namespace
     TMap<const FRoadHumanV2*,FDebugPose> DebugPose;
 #endif
     double GripStation(const RoadFitV2::FCarFit& F)
-    {return &F==RoadFitV2::Find(RoadSportRoster::Civic)?18.:&F==RoadFitV2::Find(RoadSportRoster::Supra)?10.:0.;}
+    {return &F==RoadFitV2::Find(RoadSportRoster::Civic)?28.:&F==RoadFitV2::Find(RoadSportRoster::Supra)?25.:0.;}
     // Actual V15 source GLB boot cross-section convex hull relative to ankle
     // (cm), identical both sides. Rotation support extrema preserve the mesh.
     static constexpr double BootHull[][2]={{-5.37842,3.19133},{-5.24605,-2.27960},{-5.16581,-3.77746},{-5.15473,-3.98427},{-5.13906,-4.27674},{-2.23090,-5.09017},{4.83874,-6.20264},{21.82228,-2.83238},{21.85906,-.51900},{21.85382,-.42107},{21.72653,1.95508},{21.67851,2.85137},{18.82410,3.79200},{4.14838,6.68410},{-2.76194,4.82270}};
@@ -97,10 +97,10 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
 {
     if(!Root||!ReadRig(Asset))return false;
     H=Fit.PelvisCandidate;
-    // Supra prototype: the separately authored v2 chair is shifted 8 cm
+    // Supra prototype: the separately authored v2 chair is shifted 12 cm
     // forward and reclined about its backrest base. No global ride/body scale.
     const bool bSupra=&Fit==RoadFitV2::Find(RoadSportRoster::Supra);
-    if(bSupra)H.X+=8.;
+    if(bSupra)H.X+=12.;
     // First bounded adult fit: upper roof envelope and neutral reach. Never
     // reduce scale. The Development per-car skin report remains the real gate.
     bool bFit=false;
@@ -149,7 +149,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // A supported pelvis and fixed-length torso: rotate above the lumbar
     // joint. Keep the head upright relative to the car, independently of seat.
     const FQuat Seat(FVector::RightVector,-FMath::DegreesToRadians(ReclineDeg));
-    const FQuat Lean=FRotator(FMath::Clamp(-Load.X*.12,-1.8,1.8)-(Fit.IsManual()?3.*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
+    // The FL5 test geometry admits a forward lumbar lean during the long
+    // manual reach without extra hard-cabin crossings or moving the chair.
+    // Neutral posture is unchanged. Other manual car reach remains unvalidated.
+    const double ManualLean=&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?7.:3.;
+    const FQuat Lean=FRotator(FMath::Clamp(-Load.X*.12,-1.8,1.8)-(Fit.IsManual()?ManualLean*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
@@ -181,7 +185,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FVector OldDirection=ProjectAxis(StationDelta.RotateVector(GripDirection));
         const FVector DesiredDirection=ProjectAxis((Rim-ShoulderSeed).GetSafeNormal());
         const double GripRoll=FMath::Clamp(FMath::Atan2(GripAxis.Dot(OldDirection.Cross(DesiredDirection)),OldDirection.Dot(DesiredDirection)),-FMath::DegreesToRadians(35.),FMath::DegreesToRadians(35.));
-        const FQuat WheelGrip=(FQuat(GripAxis,GripRoll)*StationDelta).GetNormalized();
+        // Physically measured neutral support calibration: the named source
+        // wheel/pelvis configurations are trial settings, not altered anatomy.
+        // The on-rim palm pad remains constrained as the contact rotates.
+        const double SupportRoll=&Fit==RoadFitV2::Find(RoadSportRoster::Supra)?30.:&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.:0.;
+        const FQuat WheelGrip=(FQuat(GripAxis,GripRoll+Sign*FMath::DegreesToRadians(SupportRoll))*StationDelta).GetNormalized();
         // A shifter is approached from the shoulder, not with the orientation
         // of a hand wrapped around a steering wheel. Align the fixed-length
         // wrist-to-grip vector to that hand approach to avoid over-reaching
@@ -192,7 +200,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FVector BaseDorsal=(FVector::UpVector-BaseApproach*FVector::UpVector.Dot(BaseApproach)).GetSafeNormal();
         // Palm support rotates toward the approaching shoulder rather than
         // forcing contact on the far top of the knob at full elbow extension.
-        const double KnobSideAngle=FMath::DegreesToRadians(33.);
+        const double KnobSideAngle=FMath::DegreesToRadians(&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?38.:33.);
         const FVector BaseAxis=BaseApproach*FMath::Cos(KnobSideAngle)+BaseDorsal*FMath::Sin(KnobSideAngle);
         const FVector BaseSupport=BaseDorsal*FMath::Cos(KnobSideAngle)-BaseApproach*FMath::Sin(KnobSideAngle);
         // Real steering grip remains a palm-supported grasp. For a manual

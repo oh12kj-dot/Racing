@@ -808,7 +808,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             if(Car.LegacyBody.IsValid())Original->AttachToComponent(Car.LegacyBody.Get(),FAttachmentTransformRules::KeepRelativeTransform);
                             FMesh Candidate=DriverSeat[Id][J];const FVector Pivot(-48.,-37.,38.3);
                             const FQuat Q(FVector::RightVector,J?-FMath::DegreesToRadians(25.):0.);
-                            const FVector Delta(8.,0.,0.);
+                            const FVector Delta(12.,0.,0.);
                             for(FVector& P:Candidate.P)P=Pivot+Q.RotateVector(P-Pivot)+Delta;
                             for(FVector& N:Candidate.N)N=Q.RotateVector(N);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
