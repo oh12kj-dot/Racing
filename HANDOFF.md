@@ -95,7 +95,8 @@ master cfa4851c（個性ABI8）を専用枝にmerge b9517497、両機能をABI9�
 - 走りを変える時は、最初の 15 秒と 40 秒の接触も数える（`target/driving/launch.sh`・`l40.sh`）。1 周目の数字だけでは退行が見えなかった。
 - 計測の記録と映像は、KJ の指示で 2026-12-28 に消した（数字は `docs/driving/results.md` と `notes.md` に残る。文書の中の `target/driving/…` の記録はもう無い）。残したのは `porpoise` の `target/driving/` の小さな道具（`launch.sh`・`l40.sh`・`launchchk/`・`run_races.sh` ほか、Git 管理外）だけ。
 
-## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み、push なし）
+## 車の音の合成調整（2026-12-27、`master`・配布版へ反映済み）
+- 録音と試聴ページ（`shrimp` の `target/sound/`）は、KJ の指示で 2026-12-29 に消した。下と `docs/sound/` に出てくる `target/sound/…` はもう無い。小さい記録（数値・ログ・スクリプト）だけ本体の `build/retention-manifests/shrimp-sound-20261229-records.zip` に残した。ブランチ `sound-real-20261225` は残る。
 - KJ が全27種の試聴候補を承認し、KJ の指示で `703cb9a7` を `master` と `dist/RaceSpectator` へ反映した。その時の控え（`ef32d045`・`703cb9a7`）は KJ の指示で 2026-12-28 に消した。今の控えは `86746b57` の 1 つ。
 - 配布版の録音: M キー・一時停止とシーク・4倍速で無音、true peak −2.2 dBTP、音割れなし、無線と場内放送あり。実況は短い車内の録音では鳴らず、今回は未確認。
 - 未実行: `run_checks.py --level merge` の全体（基準記録が無い。通したのは構造・オプション・予算の形・素材・C++・Python の6件）。画面、カメラ記録、digest S1〜S4、速さは未確認。
