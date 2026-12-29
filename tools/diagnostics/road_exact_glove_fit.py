@@ -4,6 +4,7 @@ joint lengths; rigid-body skin weights used directly. This is a candidate
 screen, not actual runtime contacts/pose or signed penetration proof.
 """
 from road_palm_support_sweep import *
+from road_v2_geometry import inverse_bind_rest
 
 def point_surface_dist(p,t):
     # Exact closest point to triangle: orthogonal projection inside or nearest
@@ -20,7 +21,7 @@ def skin_subset(m,ids,poses):
     for k,(a,b) in poses.items():i=m.names.index(k);R[i]=a;P[i]=b
     q=m.vertices[ids,None,:]-rest[j];return np.sum((np.einsum('nkij,nkj->nki',R[j],q)+P[j])*m.weights[ids,:,None],axis=1)
 
-def digit(m,rest,geom,hand,side,digitnames,axis,base_poses,opposition=False):
+def digit(m,rest,geom,hand,side,digitnames,axis,base_poses,opposition=False,neutral_joints=False):
     names=np.array(m.names); dom=names[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]]; mask=np.any(np.isin(dom[m.triangles],digitnames),axis=1);tri=m.triangles[mask];ids,ix=np.unique(tri,return_inverse=True);ix=ix.reshape(-1,3);H,W=hand
     # Anchor each digit at the posed proximal/metacarpal root; flex the three
     # phalanges about anatomical across-palm axis, not arbitrary translocations.
@@ -38,6 +39,12 @@ def digit(m,rest,geom,hand,side,digitnames,axis,base_poses,opposition=False):
             ax2=normal; thumb_long=unit(H@v1); axis=unit(np.cross(normal,thumb_long))
         else:ax2=normal
     ranges=((-30,-15,0,15,30),(-30,-15,0,15,30),(-20,0,20),(-15,0,15)) if is_thumb else ((-10,0,10),(-30,-15,0,15,30),(-30,-15,0,15,30),(0,15))
+    if neutral_joints and not is_thumb:
+        # Absolute flex in a palm anatomical plane: neutral proximal ray is
+        # projected into palm plane; MCP fan ±10°, MCP/PIP/DIP bend only
+        # toward palmar side, no relative GT3 curled reference offsets.
+        palm_u=H@unit(rest['finger_2_1_'+side]-rest['hand_'+side]);palm_v=unit(axis-palm_u*np.dot(axis,palm_u));palm_n=np.cross(palm_u,palm_v)*(-1 if side=='L' else 1)
+        straight=unit(H@v1-palm_n*np.dot(H@v1,palm_n));ranges=((-10,0,10),(0,25,50,75),(0,25,50,75,100),(0,30))
     for spread in ranges[0]:
      for a0 in ranges[1]:
       for a1 in ranges[2]:
@@ -46,6 +53,9 @@ def digit(m,rest,geom,hand,side,digitnames,axis,base_poses,opposition=False):
        for a2 in ranges[3]:
         if is_thumb:
             R0=axis_rot(ax2,spread)@axis_rot(thumb_long,a1)@axis_rot(axis,a0)@H;R1=axis_rot(R0@H.T@axis,a2)@R0;R2=axis_rot(R1@H.T@axis,a2*.5)@R1
+        elif neutral_joints:
+            base_dir=unit(axis_rot(palm_n,spread)@straight);flex_axis=unit(np.cross(base_dir,-palm_n));d0=axis_rot(flex_axis,a0)@base_dir;d1=axis_rot(flex_axis,a0+a1)@base_dir;d2=axis_rot(flex_axis,a0+a1+a2)@base_dir
+            R0=align(H@v1,d0)@H;R1=align(R0@v2,d1)@R0;R2=align(R1@v2,d2)@R1
         else:R0=axis_rot(ax2,spread)@axis_rot(axis,a0)@H;R1=axis_rot(R0@H.T@axis,a1)@R0;R2=axis_rot(R1@H.T@axis,a2)@R1
         b0=root+R0@v1;c0=b0+R1@v2;poses=dict(base_poses); dp={a:(R0,root),b:(R1,b0),c:(R2,c0)};poses.update(dp)
         bend=angle(b0-root,c0-b0)
@@ -78,8 +88,19 @@ def pair_detail(t0,t1):
     return dict(triangle_pairs=len(pairs),aabb_min_cm=aa.min((0,1)).tolist(),aabb_max_cm=aa.max((0,1)).tolist(),local_plane_span_cm=float(np.maximum(span(qa,qb),span(qb,qa)).max()))
 
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,required=True);ap.add_argument('--opposition',action='store_true');ap.add_argument('--representative-only',action='store_true');ap.add_argument('--remaining-only',action='store_true');ap.add_argument('--alternate-palm',action='store_true');ap.add_argument('--glb',type=Path);ap.add_argument('--direct-wheel-palm',action='store_true');args=ap.parse_args()
-    root=Path(__file__).resolve().parents[2];p=root/'target/driver-redesign-20261229';m=load_v15(args.glb or p/'driver-crest-v15.glb',p/'runtime-v15-scapula/cockpit.txt.bones.csv');rest=m.rest;fits=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');results=[]
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,required=True);ap.add_argument('--opposition',action='store_true');ap.add_argument('--representative-only',action='store_true');ap.add_argument('--remaining-only',action='store_true');ap.add_argument('--alternate-palm',action='store_true');ap.add_argument('--glb',type=Path);ap.add_argument('--direct-wheel-palm',action='store_true');ap.add_argument('--inverse-bind-rest',action='store_true');ap.add_argument('--neutral-joints',action='store_true');args=ap.parse_args()
+    root=Path(__file__).resolve().parents[2];p=root/'target/driver-redesign-20261229';m=load_v15(args.glb or p/'driver-crest-v15.glb',None if args.inverse_bind_rest else p/'runtime-v15-scapula/cockpit.txt.bones.csv');rest=m.rest;
+    if args.inverse_bind_rest:
+        baseline=load_v15(p/'driver-crest-v15.glb',p/'runtime-v15-scapula/cockpit.txt.bones.csv').rest
+        unchanged=[n for n in rest if not n.startswith(('finger_','thumb_'))]
+        if max(np.linalg.norm(rest[n]-baseline[n]) for n in unchanged)>.01:raise ValueError('non-hand reference changed')
+        for side in ('R','L'):
+            for stem in [f'finger_{j}_' for j in range(4)]+['thumb_']:
+                chain0=[f'{stem}{i}_{side}' for i in (1,2,3)]
+                for i,n in enumerate(chain0[:-1]):
+                    e=chain0[i+1];
+                    if abs(np.linalg.norm(rest[n]-rest[e])-np.linalg.norm(baseline[n]-baseline[e]))>.15:raise ValueError('digit segment length changed: '+n)
+    fits=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');results=[]
     names=np.array(m.names);dom=names[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]]
     for id,h,tilt,sta,roll,pitch,twist,shift in [(0,[-24,-37,50.35],25,25,30,0,20,1.75),(7,[-36,37,52.2],0,28,20,-15,-20,2.)]:
       if args.representative_only and id!=0:continue
@@ -149,7 +170,7 @@ def main():
         base={n:(D,ww+D@(rest[n]-rest[hn])) for n in rest if n==hn or n.endswith('_'+side) and n.startswith(('finger_','thumb_'))};palm_tri=m.triangles[np.all(dom[m.triangles]==hn,axis=1)];ids,ix=np.unique(palm_tri,return_inverse=True);v=skin_subset(m,ids,base);palm_cross=int(len(geom.intersection_pairs(v[ix.reshape(-1,3)]))); near=geom.query(v.min(0)-1,v.max(0)+1);dist=point_surface_dist(v,geo[near]);print(NAMES[id],side,'palm',palm_cross,'near',int(np.sum(dist<.3)),flush=True)
         found=[];details={};
         for label,digits in [(name,[f'finger_{j}_{i}_{side}' for i in (1,2,3)]) for j,name in enumerate(('little','ring','middle','index'))]+[('thumb',[f'thumb_{i}_{side}' for i in (1,2,3)])]:
-            candidates=digit(m,rest,geom,(D,ww),side,digits,wide,base,args.opposition);found.append((label,digits,candidates));print(label,candidates[0][:5],flush=True)
+            candidates=digit(m,rest,geom,(D,ww),side,digits,wide,base,args.opposition,args.neutral_joints);found.append((label,digits,candidates));print(label,candidates[0][:5],flush=True)
         # Exact inter-digit collision matrix is cached across bounded beam search.
         # Different digit interiors use disjoint dominant groups; shared webs are
         # excluded. Baseline source self crossings are reported separately.
@@ -182,7 +203,7 @@ def main():
         best_combo=beam[0];pose=dict(base)
         chosen=[]
         for j,(label,digits,candidates) in enumerate(found):
-            best=candidates[best_combo[1][j]];chosen.append((label,digits,best));pose.update(best[5]);details[label]={'crossings':best[1],'sample_contacts':best[2],'min_gap_cm':best[3],'angles_spread_proximal_middle_distal':best[4], 'angle_convention':'thumb CMC spread/flex/opposition/MCP-IP flex' if args.opposition and label=='thumb' else 'finger spread/proximal/middle/distal flex','targets_cm':{k:v[1].tolist() for k,v in best[5].items()}, 'wheel_local_targets_cm':{k:(rot_y(-14.)@(v[1]-f['wheel'])).tolist() for k,v in best[5].items()}, 'wheel_local_rotation_from_reference':{k:(rot_y(-14.)@v[0]).tolist() for k,v in best[5].items()}}
+            best=candidates[best_combo[1][j]];chosen.append((label,digits,best));pose.update(best[5]);details[label]={'crossings':best[1],'sample_contacts':best[2],'min_gap_cm':best[3],'angles_spread_proximal_middle_distal':best[4], 'angle_convention':'thumb CMC spread/flex/opposition/MCP-IP flex' if args.opposition and label=='thumb' else 'absolute anatomical finger abduction/MCP/PIP/DIP flex' if args.neutral_joints else 'finger spread/proximal/middle/distal flex','targets_cm':{k:v[1].tolist() for k,v in best[5].items()}, 'wheel_local_targets_cm':{k:(rot_y(-14.)@(v[1]-f['wheel'])).tolist() for k,v in best[5].items()}, 'wheel_local_rotation_from_reference':{k:(rot_y(-14.)@v[0]).tolist() for k,v in best[5].items()}}
         alltri=m.triangles[np.all(np.isin(dom[m.triangles],list(base)),axis=1)];ids,ix=np.unique(alltri,return_inverse=True);v=skin_subset(m,ids,pose);contacts=int(len(geom.intersection_pairs(v[ix.reshape(-1,3)])))
         # Disjoint strongly dominated digit interiors, not shared web/transition triangles.
         groups={}
