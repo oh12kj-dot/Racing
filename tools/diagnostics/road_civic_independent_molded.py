@@ -65,10 +65,31 @@ def main():
                 ps=np.column_stack([poly,np.ones(len(poly))]);delta=ps@(np.linalg.solve(pa,a[:,0])-np.linalg.solve(pb,b[:,0]));uv=ps@np.linalg.solve(pa,wt[fi]);required=max(required,float(np.max((delta+.055)/np.maximum(uv,1e-10))))
         if required>.75:return gg,t,dict(additional_rejected_depth_cm=required)
         qg=gg.copy();qg[:,:,0]-=np.ceil(required*1e4)/1e4*w;v,ix=closed_grid(qg,[-1,0,0],thick);tt=v[ix];return qg,tt,dict(additional_relief_cm=required,additional_bounds=[lo.tolist(),hi.tolist()],additional_fade_cm=fade,remaining=len(body.intersection_pairs(tt)))
+    def slope_limit(g,axis,limit):
+        # Maximal feasible smooth surface <= proven original at each node.
+        # Multi-source shortest-path solves all adjacent slope inequalities
+        # deterministically (only moves padding away from the body).
+        import heapq
+        ii=[a for a in range(3) if a!=axis];r,c=g.shape[:2];val=g[:,:,axis].copy();heap=[(float(val[i,j]),i,j) for i in range(r) for j in range(c)];heapq.heapify(heap)
+        while heap:
+            x,i,j=heapq.heappop(heap)
+            if x>val[i,j]+1.e-10:continue
+            for a,b in ((i-1,j),(i+1,j),(i,j-1),(i,j+1)):
+                if not(0<=a<r and 0<=b<c):continue
+                y=x+limit*float(np.linalg.norm(g[i,j,ii]-g[a,b,ii]))
+                if val[a,b]>y+1e-10:val[a,b]=y;heapq.heappush(heap,(y,a,b))
+        out=g.copy();out[:,:,axis]=val;return out,float((g[:,:,axis]-val).max())
+    def max_slope(g,axis):
+        ii=[a for a in range(3) if a!=axis];res=[]
+        for direction in (0,1):
+            d=np.diff(g,axis=direction);a=abs(d[:,:,axis]);plan=np.linalg.norm(d[:,:,ii],axis=2);ratio=a/plan;q=np.unravel_index(ratio.argmax(),ratio.shape);j=list(q);j[direction]+=1;res.append(dict(slope=float(ratio[q]),step=float(a[q]),spacing=float(plan[q]),a=g[q].tolist(),b=g[tuple(j)].tolist()))
+        return max(res,key=lambda v:v['slope'])
     for name,grid,axis,thick,lim in [('Base',base,2,10.7,0.),('Cushion',cushion,2,4.,1.25),('Back',back,0,4.,1.75),('Head',head,0,4.,1.)]:
         gg,t,rec=seat_mesh(grid,axis,thick,body,union,lim)
         if name=='Back' and 0<rec['remaining']<=10:
             gg,t,relief=back_residual(gg,t,thick);rec.update(relief)
+        if name in ('Cushion','Back') and rec['remaining']==0:
+            sp=max_slope(gg,axis);gg,extra=slope_limit(gg,axis,1.10 if name=='Cushion' else 1.20);v,i=closed_grid(gg,-np.eye(3)[axis],thick);t=v[i];rec.update(slope_original=sp,slope_final=max_slope(gg,axis),slope_limit_max_extra_cm=extra,remaining=len(body.intersection_pairs(t)))
         rec['hard']=len(hard.intersection_pairs(t));rec['bounds']=[t.reshape(-1,3).min(0).tolist(),t.reshape(-1,3).max(0).tolist()];rec['frame_crossings']=[len(TriangleHash(s,3.).intersection_pairs(t)) for s in skins];rec['max_adjacent_step_cm']=float(max(abs(np.diff(gg[:,:,axis],axis=0)).max(),abs(np.diff(gg[:,:,axis],axis=1)).max()));
         if name in ('Cushion','Back'):rec['support']=[support(s,t,name) for s in skins]
         results[name]=rec;grids.append((name,gg,axis,thick));print(name,rec,flush=True)
