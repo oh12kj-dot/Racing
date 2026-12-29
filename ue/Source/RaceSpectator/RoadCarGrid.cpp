@@ -790,25 +790,27 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 const auto* Fit=RoadFitV2::Find(Id);
                 if(Fit)
                 {
-                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),Asset,*Fit);
+                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),Asset,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
                     {
                         // Separate original driver chair from the rest of the
-                        // cabin without moving it. Only the tested Supra has a
-                        // separate adjustable prototype chair at this stage.
+                        // cabin without moving it. Candidate chairs use only
+                        // the measured RFIT visual fit transform; retain legacy
+                        // geometry and visibility for failed/unresolved figures.
                         TArray<UPoseableMeshComponent*> Humans;Owner->GetComponents(Humans);
                         for(int32 J=0;J<2;++J)
                         {
                             if(DriverSeat[Id][J].P.IsEmpty())continue;
                             auto* Original=DriverSeat[Id][J].Install(Owner,Surface);
                             Original->ComponentTags.Add(J?TEXT("RoadSeatOriginal1"):TEXT("RoadSeatOriginal0"));
-                            if(Id!=RoadFamily::Supra||!bBound||Humans.Num()!=1)continue;
+                            const auto* SeatFit=RoadFitV2::FindSeat(Id);
+                            if(!SeatFit||!bBound||Humans.Num()!=1)continue;
                             if(Car.LegacyBody.IsValid())Original->AttachToComponent(Car.LegacyBody.Get(),FAttachmentTransformRules::KeepRelativeTransform);
-                            FMesh Candidate=DriverSeat[Id][J];const FVector Pivot(-48.,-37.,38.3);
-                            const FQuat Q(FVector::RightVector,J?-FMath::DegreesToRadians(25.):0.);
-                            const FVector Delta(12.,0.,0.);
+                            FMesh Candidate=DriverSeat[Id][J];const FVector Pivot=SeatFit->BackPivot;
+                            const FQuat Q(FVector::RightVector,J?-FMath::DegreesToRadians(SeatFit->Recline):0.);
+                            const FVector Delta=SeatFit->Translation;
                             for(FVector& P:Candidate.P)P=Pivot+Q.RotateVector(P-Pivot)+Delta;
                             for(FVector& N:Candidate.N)N=Q.RotateVector(N);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
@@ -825,9 +827,16 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                     FVector Centre=Fit->Pedals[K].Centre,Half=Fit->Pedals[K].HalfSize;
                     if(Id<3){Centre=FVector(52.,-48.+K*11.,K==2?26.:31.);Half=FVector(.82,K==2?2.55:3.05,K==2?5.4:3.1);}
                     if(Fit->bPedalArtRoleMismatch){Centre.Z=K==2?25.1:29.36;Half.Z=K==2?5.76:3.38;}
-                    const FVector Pivot=RoadFitV2::VisualPedalPivot(Id,K,Centre,Half);
-                    for(FVector& V:Part.P)V-=Pivot;
+                    const FVector SourcePivot=RoadFitV2::VisualPedalPivot(Id,K,Centre,Half);
+                    // Actual FL5 lower-dash trim occupies the original pad
+                    // plane (X55.8). RFIT V15 boot checks show X47.8 clears all
+                    // three pads (clutch/brake -8; throttle -6). Translate the
+                    // complete v2 visual assembly/pivot, not car physics.
+                    const FVector PedalAdjustment=Id==RoadFamily::Civic?FVector(-8.,0.,0.):FVector::ZeroVector;
+                    Centre+=PedalAdjustment;const FVector Pivot=SourcePivot+PedalAdjustment;
+                    for(FVector& V:Part.P)V-=SourcePivot;
                     Car.Pedals[K]=Part.Install(Owner,Surface);Car.Pedals[K]->SetRelativeLocation(Pivot);
+                    Car.Pedals[K]->ComponentTags.Add(FName(*FString::Printf(TEXT("RoadHumanPedal%d"),K)));
                     Car.PedalCentre[K]=Centre;Car.PedalHalf[K]=Half;Car.PedalPivot[K]=Pivot;
                 }
             }
@@ -1089,7 +1098,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             else Pads[K]=FVector(Fit->Wheel.X+42.,Fit->Wheel.Y-12.,Fit->FloorTopCm+9.);
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
-        bHuman=Car.Human.IsBound() && Car.Human.Apply(*Fit,Grip,Knob,ManualPose,Cue.Look,Load,Pads[1],Pads[2],Pads[0],Brake,Gas);
+        bHuman=Car.Human.IsBound() && Car.Human.Apply(*Fit,Grip,Knob,Stroke,ManualPose,Cue.Look,Load,Pads[1],Pads[2],Pads[0],Brake,Gas);
         Car.Human.SetVisible(bHuman);Car.bHumanVisible=bHuman;
     }
     Car.HumanWheel=Grip;Car.HumanKnob=Knob;Car.HumanShift=ManualPose;
@@ -1210,6 +1219,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     TArray<UProceduralMeshComponent*> Meshes;C.Shell->GetOwner()->GetComponents(Meshes);
     for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
+    for(int32 Pedal=0;Pedal<3;++Pedal)if(C.Pedals[Pedal].IsValid())Parts.Add(C.Pedals[Pedal].Get());
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);
 }
 #endif

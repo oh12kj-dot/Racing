@@ -13,9 +13,9 @@ class FRoadHumanV2
 {
 public:
     static bool ValidAsset(USkeletalMesh* Asset);
-    bool Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFitV2::FCarFit& Fit);
+    bool Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFitV2::FCarFit& Fit,int32 Family,const TArray<FVector>& WheelVertices);
     bool IsBound() const {return Figure.IsValid();}
-    bool Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,
+    bool Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,
         const RoadShiftV2::FPose& Shift,const FRotator& Gaze,const FVector& Load,
         const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas);
     void SetVisible(bool Visible);
@@ -35,5 +35,9 @@ private:
     FVector JointGoal[2]{};
     double LastReach=0.,LastClutch=0.,LastElbow[2]{},LastWrist[2]{},LastKnee[2]{},LastGripError[2]{};
     uint32 Failures=0;
+    struct FRimSample { double Angle=0.,Axial=0.,Radial=0.;FVector Centre{},Tangent{},Ax{},Rad{}; };
+    TArray<FRimSample> RimSamples;
+    bool ReadRim(int32 Family,const TArray<FVector>& Points);
+    FRimSample RimAt(const FVector& LocalPoint) const;
     bool ReadRig(USkeletalMesh* Asset);
 };

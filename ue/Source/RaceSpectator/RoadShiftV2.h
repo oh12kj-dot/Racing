@@ -9,7 +9,7 @@
 namespace RoadShiftV2
 {
     struct FGate { double X=0.,Y=0.; }; // vehicle +X front, +Y right, cm
-    struct FPose { FGate Gate{};double Reach=0.,Clutch=0.; };
+    struct FPose { FGate Gate{};double Reach=0.,Clutch=0.; FGate Guide{}; };
     struct FEvent { int From=0,To=0;double Tick=0.; };
     constexpr double Duration=29.;
     constexpr bool Forward(int Gear,int Gears){return Gear>=1 && Gear<=Gears;}
@@ -32,6 +32,13 @@ namespace RoadShiftV2
         P.Clutch=Mix(Start.Clutch,1.,ClutchIn)*ClutchOut;
         P.Gate.X=Age<13.?Mix(Start.Gate.X,0.,Ease(8.,13.,Age)):Target.X*Ease(16.,21.,Age);
         P.Gate.Y=Mix(Start.Gate.Y,Target.Y,Ease(13.,16.,Age));
+        // Guidance direction is observed gate phase, never predicted gear.
+        // Blend direction continuously through the neutral crossing. Palm
+        // supports the knob opposite the movement (push/pull, not fist).
+        const double Across=Ease(11.,14.,Age)*(1.-Ease(15.,18.,Age));
+        const double Forward=Ease(14.,18.,Age);
+        const double GuideIn=Ease(0.,4.,Age);
+        P.Guide={Mix(Start.Guide.X,Mix(-Start.Gate.X,Target.X,Forward)*(1.-Across),GuideIn),Mix(Start.Guide.Y,(Target.Y-Start.Gate.Y)*Across,GuideIn)};
         return P;
     }
     // Up to a bounded history window, observed events are given oldest first.

@@ -145,6 +145,29 @@ namespace RoadFitV2
          EGearbox::ManualH4,{Pad(62,-46,37,1.6,4,3),Pad(62,-35,37,1.6,4,3),Pad(62,-24,33,1.6,2.6,8)},false,{}}
     };
     static_assert(UE_ARRAY_COUNT(Fits)==RoadSportRoster::FamilyCount);
+    // RFIT-backed static candidates only. Unresolved families retain legacy
+    // until an adult can physically fit. Candidate geometry still requires
+    // real neutral/dynamic QA; never a blanket visual or collision pass.
+    struct FSeatCandidate { bool bPresent=false; FVector H{},Translation{},BackPivot{};double Recline=0.; };
+    inline const FSeatCandidate SeatFits[]={
+        {true,{-24,-37,50.35},{12,0,0},{-48,-37,38.3},25}, // Supra actual coupled body fit
+        {true,{-24,-37,50.512},{12,0,0},{-49.4565,-37,38.1621},20},
+        {true,{-32,-37,50.512},{4,0,0},{-49.4565,-37,38.1621},0},
+        {true,{-36,-37,49.2853},{0,0,0},{-65.7166,-37,32.2161},0},
+        {true,{-24,-37,49.2853},{12,0,0},{-65.7166,-37,32.2161},30},
+        {}, // R8 reach
+        {true,{-18,-38,44.0355},{12,0,0},{-37.9479,-38,39},0},
+        {true,{-36,37,52.2},{0,0,0},{-51.7425,37,38.6},0}, // Civic actual coupled reach; no seat advance
+        {true,{-24,37,53.0885},{12,0,-1},{-51.7425,37,38.6},30},
+        {},{}, {}, // ZR1/Camaro/DB11 unresolved
+        {true,{-13,-37,42.5437},{12,0,-4.37804},{-42.0112,-37,12.3354},25},
+        {},{}, {}, // 296/765LT/Revuelto unresolved
+        {true,{-28,-37,57.69},{0,0,0},{-41.00005,-37,41.25},15}
+    };
+    static_assert(UE_ARRAY_COUNT(SeatFits)==RoadSportRoster::FamilyCount);
+    inline const FSeatCandidate* FindSeat(int32 Family)
+    {return RoadSportRoster::IsFamily(Family)&&SeatFits[Family].bPresent?&SeatFits[Family]:nullptr;}
+
     // Match the actual support location authored by each family, rather than
     // rotating every pedal about one arbitrary point. The Euro/Add4 panel-only
     // models and missing plates have estimated visual pivots (not physics).

@@ -93,34 +93,72 @@ bool FRoadHumanV2::ReadRig(USkeletalMesh* Asset)
 
 bool FRoadHumanV2::ValidAsset(USkeletalMesh* Asset){FRoadHumanV2 Test;return Test.ReadRig(Asset);}
 
-bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFitV2::FCarFit& Fit)
+// Read the actual authored rim vertex rows, not a replacement ring. The
+// first source mesh component is always the ring; known row topology is from
+// FamilySteering dispatch and FMesh::Skin/Rod. Other trim/spokes are unchanged
+// and remain in the exact CPU-triangle QA. Partial/invalid data fails closed.
+bool FRoadHumanV2::ReadRim(int32 Family,const TArray<FVector>& Points)
 {
-    if(!Root||!ReadRig(Asset))return false;
-    H=Fit.PelvisCandidate;
-    // Supra prototype: the separately authored v2 chair is shifted 12 cm
-    // forward and reclined about its backrest base. No global ride/body scale.
-    const bool bSupra=&Fit==RoadFitV2::Find(RoadSportRoster::Supra);
-    if(bSupra)H.X+=12.;
-    // First bounded adult fit: upper roof envelope and neutral reach. Never
-    // reduce scale. The Development per-car skin report remains the real gate.
-    bool bFit=false;
-    for(double Tilt:{0.,5.,10.,15.,20.,25.,30.,35.})
+    int32 Rows=0,Sides=0;bool bRod=false,bDuplicate=false;
+    if(Family<5){Rows=65;Sides=12;bDuplicate=true;}
+    else if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Gtr){Rows=76;Sides=17;bDuplicate=true;}
+    else if(Family==RoadSportRoster::Civic||Family==RoadSportRoster::Gr86){Rows=57;Sides=13;bDuplicate=true;}
+    else if(Family==RoadSportRoster::Zr1||Family==RoadSportRoster::Camaro){Rows=67;Sides=16;bDuplicate=true;}
+    else if(Family==RoadSportRoster::Db11){Rows=96;Sides=18;}
+    else
     {
-        if(bSupra&&Tilt!=25.)continue;
-        const FQuat Q(FVector::RightVector,-FMath::DegreesToRadians(Tilt));
-        const FVector Crown=H+Q.RotateVector(Reference[Head].GetLocation())+FVector(-5.7244,0.,27.272);
-        if(Crown.Z>Fit.RoofOuterMinCm-2.2)continue;
-        bool Reach=true;
-        for(int32 Side=0;Side<2;++Side)
-        {
-            const double Sign=Side?1.:-1.;
-            const FVector Grip=Fit.Wheel+FVector(-10.5,Sign*Fit.WheelRadiusCm,0.);
-            const FVector Shoulder=H+Q.RotateVector(Reference[Arm[Side][0]].GetLocation());
-            if(FVector::Dist(Grip,Shoulder)>59.0)Reach=false;
-        }
-        if(Reach){ReclineDeg=Tilt;bFit=true;break;}
+        bRod=true;Sides=10;Rows=Family==RoadSportRoster::Mc20?52:Family==RoadSportRoster::Charger?72:60;
     }
-    if(!bFit)return false;
+    const int32 Stride=bRod?4*Sides+2:Sides,Count=Rows-(bDuplicate?1:0);
+    if(Points.Num()<Rows*Stride||Count<3)return false;
+    const auto CentreAt=[&](int32 Row,int32 Offset=0)
+    {
+        FVector P=FVector::ZeroVector;
+        for(int32 K=0;K<Sides;++K)P+=Points[Row*Stride+Offset+K];
+        return P/double(Sides);
+    };
+    RimSamples.Reset(Count);
+    for(int32 Row=0;Row<Count;++Row)
+    {
+        FRimSample S;S.Centre=CentreAt(Row);
+        S.Tangent=(bRod?CentreAt(Row,Sides)-S.Centre:CentreAt((Row+1)%Count)-CentreAt((Row+Count-1)%Count)).GetSafeNormal();
+        S.Ax=(FVector::ForwardVector-S.Tangent*S.Tangent.X).GetSafeNormal();
+        S.Rad=S.Tangent.Cross(S.Ax).GetSafeNormal();
+        if(S.Rad.Dot(FVector(0.,S.Centre.Y,S.Centre.Z))<0.)S.Rad=-S.Rad;
+        if(S.Tangent.IsNearlyZero()||S.Ax.IsNearlyZero()||S.Rad.IsNearlyZero())return false;
+        for(int32 K=0;K<Sides;++K)
+        {
+            const FVector D=Points[Row*Stride+K]-S.Centre;
+            S.Axial=FMath::Max(S.Axial,FMath::Abs(D.Dot(S.Ax)));
+            S.Radial=FMath::Max(S.Radial,FMath::Abs(D.Dot(S.Rad)));
+        }
+        S.Angle=FMath::Atan2(S.Centre.Z,S.Centre.Y);
+        if(!FMath::IsFinite(S.Angle)||S.Axial<.1||S.Radial<.1||S.Axial>4.||S.Radial>4.)return false;
+        RimSamples.Add(S);
+    }
+    RimSamples.Sort([](const FRimSample& A,const FRimSample& B){return A.Angle<B.Angle;});
+    return true;
+}
+
+FRoadHumanV2::FRimSample FRoadHumanV2::RimAt(const FVector& LocalPoint) const
+{
+    double Angle0=FMath::Atan2(LocalPoint.Z,LocalPoint.Y);
+    const int32 N=RimSamples.Num();int32 Lo=0,Hi=N;
+    while(Lo<Hi){const int32 M=(Lo+Hi)/2;if(RimSamples[M].Angle<=Angle0)Lo=M+1;else Hi=M;}
+    const int32 J=Lo%N,I=(J+N-1)%N;const auto& A=RimSamples[I];const auto& B=RimSamples[J];
+    const double End=B.Angle+(J?0.:2.*UE_DOUBLE_PI);if(Angle0<A.Angle)Angle0+=2.*UE_DOUBLE_PI;
+    const double T=FMath::Clamp((Angle0-A.Angle)/FMath::Max(.000001,End-A.Angle),0.,1.);
+    FRimSample S;S.Centre=FMath::Lerp(A.Centre,B.Centre,T);S.Tangent=FMath::Lerp(A.Tangent,B.Tangent,T).GetSafeNormal();
+    S.Ax=FMath::Lerp(A.Ax,B.Ax,T).GetSafeNormal();S.Rad=FMath::Lerp(A.Rad,B.Rad,T).GetSafeNormal();
+    S.Axial=FMath::Lerp(A.Axial,B.Axial,T);S.Radial=FMath::Lerp(A.Radial,B.Radial,T);return S;
+}
+
+bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFitV2::FCarFit& Fit,int32 Family,const TArray<FVector>& WheelVertices)
+{
+    const auto* Seat=RoadFitV2::FindSeat(Family);
+    if(!Root||!Seat||!ReadRig(Asset)||!ReadRim(Family,WheelVertices))return false;
+    H=Seat->H;ReclineDeg=Seat->Recline;
+    if(H.ContainsNaN()||FMath::Abs(H.Y-Fit.Wheel.Y)>.1||ReclineDeg<0.||ReclineDeg>35.)return false;
     auto* Owner=Root->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
     C->SetupAttachment(Root);C->SetRelativeLocation(H);C->SetSkinnedAssetAndUpdate(Asset);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);C->RegisterComponent();
@@ -130,7 +168,7 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
 
 void FRoadHumanV2::SetVisible(bool Visible){if(auto* C=Figure.Get())C->SetVisibility(Visible,true);}
 
-bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,
+bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,const FVector& Knob,const FQuat& KnobQ,
     const RoadShiftV2::FPose& Shift,const FRotator& Gaze,const FVector& Load,
     const FVector& BrakePad,const FVector& ThrottlePad,const FVector& ClutchPad,double Brake,double Gas)
 {
@@ -203,17 +241,24 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double KnobSideAngle=FMath::DegreesToRadians(&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?38.:33.);
         const FVector BaseAxis=BaseApproach*FMath::Cos(KnobSideAngle)+BaseDorsal*FMath::Sin(KnobSideAngle);
         const FVector BaseSupport=BaseDorsal*FMath::Cos(KnobSideAngle)-BaseApproach*FMath::Sin(KnobSideAngle);
-        // Real steering grip remains a palm-supported grasp. For a manual
-        // selector the palm cups the upper/near side and supports opposite
-        // the observed H-gate movement in the subsequent batch; no forced closed-fist posture.
-        // Test isolated palm-support geometry first; observed gate-direction
-        // guidance is a separate tested header-layout change for the batch fit.
-        const FVector Dorsal=BaseSupport;
-        const FVector Approach=BaseAxis;
+        // Manual selector palm cups the upper/near side and guides opposite
+        // the actual observed H-gate direction. Bounded slight support-normal
+        // change preserves contact whilst returning smoothly in neutral.
+        const FVector GateMotion(Shift.Guide.X,Shift.Guide.Y,0.);
+        const FVector Guide=GateMotion/FMath::Max(1.,GateMotion.Size());
+        const FVector Dorsal=(BaseSupport-.20*Guide).GetSafeNormal();
+        const FVector Approach=(BaseAxis-Dorsal*BaseAxis.Dot(Dorsal)).GetSafeNormal();
         const FQuat Orient=FQuat::FindBetweenVectors(RefU,Approach);
         const FVector N0=Orient.RotateVector(RefN);
         const FQuat KnobDelta=(FQuat(Approach,FMath::Atan2(Approach.Dot(N0.Cross(Dorsal)),N0.Dot(Dorsal)))*Orient).GetNormalized();
-        const auto KnobRadius=[](const FVector& Dir){return 1./FMath::Sqrt(FMath::Square(Dir.X/3.01)+FMath::Square(Dir.Y/3.16)+FMath::Square(Dir.Z/3.36));};
+        const auto KnobRadius=[&](const FVector& Dir)
+        {
+            const FVector D=KnobQ.UnrotateVector(Dir.GetSafeNormal());if(D.IsNearlyZero())return 0.;
+            const double BodyRadius=1./FMath::Sqrt(FMath::Square(D.X/3.01)+FMath::Square(D.Y/3.16)+FMath::Square(D.Z/3.36));
+            const FVector Q(D.X/1.85,D.Y/2.10,D.Z/.52),P(.37/1.85,0.,-2.91/.52);
+            const double A=Q.SizeSquared(),B=P.Dot(Q),C0=P.SizeSquared()-1.,Disc=B*B-A*C0;
+            return Disc>=0.?FMath::Max(BodyRadius,(-B+FMath::Sqrt(Disc))/A):BodyRadius;
+        };
         // Measured V15 central palmar surface, from actual hand-weighted
         // GLB vertices in the UE reference frame: at 5.265cm along the
         // wrist-middle ray, palmar half-depth 2.184cm. Anchor this surface
@@ -230,6 +275,10 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const auto Section=[&](const FVector& P,FVector& Centreline,double& Axial,double& Radial)
         {
             const FVector LocalP=Wheel.InverseTransformPosition(P+H);
+            if(!bCoachGrip&&!bGr86Grip)
+            {
+                const auto Actual=RimAt(LocalP);Centreline=Wheel.TransformPosition(Actual.Centre)-H;Axial=Actual.Axial;Radial=Actual.Radial;return;
+            }
             const double R=FMath::Sqrt(FMath::Square(LocalP.Y)+FMath::Square(LocalP.Z));
             const double U=R>1.e-5?LocalP.Y/R:Sign,V=R>1.e-5?LocalP.Z/R:0.;
             const double ThumbB=bCoachGrip?FMath::Exp(-FMath::Square((FMath::Abs(V)-.264)/.167)):0.;
@@ -243,8 +292,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             FVector Centreline;double A,B;Section(P,Centreline,A,B);
             const FVector LocalC=Wheel.InverseTransformPosition(Centreline+H);
-            const FVector Radial=WheelQ.RotateVector(FVector(0.,LocalC.Y,LocalC.Z).GetSafeNormal()),Ax=WheelQ.RotateVector(FVector::ForwardVector);
-            const FVector Axis=Radial.Cross(Ax);
+            FVector Radial=WheelQ.RotateVector(FVector(0.,LocalC.Y,LocalC.Z).GetSafeNormal()),Ax=WheelQ.RotateVector(FVector::ForwardVector);
+            if(!bCoachGrip&&!bGr86Grip){const auto Actual=RimAt(LocalC);Radial=WheelQ.RotateVector(Actual.Rad);Ax=WheelQ.RotateVector(Actual.Ax);}
+            const FVector Axis=Radial.Cross(Ax).GetSafeNormal();
             FVector N=(Direction-Direction.Dot(Axis)*Axis).GetSafeNormal();if(N.IsNearlyZero())N=Radial;
             const double Radius=1./FMath::Sqrt(FMath::Square(N.Dot(Ax)/A)+FMath::Square(N.Dot(Radial)/B));
             return Centreline+N*(Radius+Extra);
@@ -253,7 +303,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             const FVector Centreline=WheelNearest(P),D=P-Centreline;return D.Size()-FVector::Dist(Centreline,WheelSurface(P,D,0.));
         };
-        const bool bMeasuredRim=bCoachGrip||bGr86Grip;
+        const bool bMeasuredRim=RimSamples.Num()>2;
         const FVector WheelPad=WheelSurface(Rim+GripAxis*WheelGrip.RotateVector(RefPad-RefGrip).Dot(GripAxis),WheelGrip.RotateVector(RefN),.08);
         const FVector KnobPad=KnobLocal+Dorsal*(KnobRadius(Dorsal)+.08);
         const FVector Arc=FVector(-6.5,Sign*4.,4.1)*(4.*Reach*(1.-Reach));
@@ -269,10 +319,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // The palm rolls about the measured contact pad; that surface stays supported.
         double Best=1.e9,BestPole=0.,BestPro=0.,BestPalm=0.;FVector BestWrist=HandAt(Hand);
         const FVector NeutralShoulder=Shoulder;
-        for(double Pro:{0.,5.})for(double Pole:{-.45,-.20,.12})
+        for(double Pro:{0.,5.,8.})for(double Pole:{-.45,-.20,.12})
         {
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
+            if(Pro>5.&&(Reach<.8||FVector::Dist(S,NeutralShoulder)>2.))continue;
             auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(-.42,Sign*Pole,-1.),33.9,27.2);};
             const FVector W0=HandAt(Hand);const auto A0=Solve(W0);
             const double Raw=Flex((W0-A0.Joint).GetSafeNormal(),U0);
@@ -325,9 +376,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // V15 thin-glove digit radii; joints retain their real segment lengths.
         const double Wrap=FMath::Clamp((Reach-.85)/.15,0.,1.);
         const double GripBlend=Wrap*Wrap*(3.-2.*Wrap);
-        const auto WrapDigit=[&](int32 A,int32 B,int32 E,const FVector& Root,const FVector& Direction,double Rad,bool IsThumb,bool Relaxed)
+        const auto WrapDigit=[&](int32 A,int32 B,int32 E,const FVector& Root,const FVector& Direction,const FVector& Rads,bool IsThumb,bool Relaxed)
         {
-            const double ALength=FVector::Dist(At(A),At(B)),BLength=FVector::Dist(At(B),At(E));
+            const double ALength=FVector::Dist(At(A),At(B)),BLength=FVector::Dist(At(B),At(E)),Rad=Rads.Z;
             const FVector StartRadial=(Root-KnobLocal).GetSafeNormal();
             const FVector AlongSurface=(Direction-StartRadial*Direction.Dot(StartRadial)).GetSafeNormal();
             double BestCost=1.e9;FVector BestJoint=PalmAt(B),BestEnd=PalmAt(E);bool bFound=false;
@@ -339,9 +390,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 const auto Digit=RaceAnatomy::Arm(Root,End,StartRadial,ALength,BLength);
                 if(FVector::Dist(Digit.Root,Root)>.2)continue;
                 double Min=1.e9;
-                for(double T:{0.,.25,.5,.75,1.}){Min=FMath::Min(Min,Clearance(FMath::Lerp(Root,Digit.Joint,T)));Min=FMath::Min(Min,Clearance(FMath::Lerp(Digit.Joint,End,T)));}
+                for(double T:{0.,.25,.5,.75,1.}){Min=FMath::Min(Min,Clearance(FMath::Lerp(Root,Digit.Joint,T))-FMath::Lerp(Rads.X,Rads.Y,T));Min=FMath::Min(Min,Clearance(FMath::Lerp(Digit.Joint,End,T))-FMath::Lerp(Rads.Y,Rads.Z,T));}
                 const double Bend=Angle(Digit.Joint-Digit.Root,End-Digit.Joint);
-                const double Cost=FMath::Max(0.,Rad+.04-Min)*100.+FMath::Abs(AngleStep-(IsThumb?.70:Relaxed?.50:1.0))*2.+FMath::Max(0.,Bend-(IsThumb?70.:105.))*.5;
+                const double Cost=FMath::Max(0.,.04-Min)*100.+FMath::Abs(AngleStep-(IsThumb?.70:Relaxed?.50:1.0))*2.+FMath::Max(0.,Bend-(IsThumb?70.:105.))*.5;
                 if(Cost<BestCost){BestCost=Cost;BestJoint=Digit.Joint;BestEnd=End;bFound=true;}
             }
             if(!bFound)return false;
@@ -356,18 +407,23 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             Set(E,FTransform(FQuat::Slerp(HandDelta*Reference[E].GetRotation(),TipQ,GripBlend).GetNormalized(),End));return true;
         };
         const double WheelWrap=FMath::Clamp(1.-Reach/.15,0.,1.);
-        const auto WrapWheelDigit=[&](int32 J0,int32 J1,int32 J2,const FVector& Root,double Rad)
+        const auto WrapWheelDigit=[&](int32 J0,int32 J1,int32 J2,const FVector& Root,const FVector& Rads)
         {
-            const double AL=FVector::Dist(At(J0),At(J1)),BL=FVector::Dist(At(J1),At(J2));
-            const FVector EndRest=PalmAt(J2),CentreRest=WheelNearest(EndRest),Normal=(EndRest-CentreRest).GetSafeNormal();
+            const double Rad=Rads.Z,AL=FVector::Dist(At(J0),At(J1)),BL=FVector::Dist(At(J1),At(J2));
+            const FVector EndRest=PalmAt(J2),CentreRest=WheelNearest(EndRest);
+            // Transport the authored finger's wrap direction, not its displaced
+            // GT3 position. Fingertips must curl around the rim from the pad.
+            const double Zref=At(J2).Z-RefWheel.Z,Eref=FMath::Pow(FMath::Abs(Zref+.25)/5.87,4.);
+            const FVector RefCentre=RefWheel+FVector(.32*Zref,Sign*(12.18-1.55*Eref),Zref);
+            const FVector Normal=HandDelta.RotateVector((At(J2)-RefCentre).GetSafeNormal());
             const FVector Out=(Root-WheelNearest(Root)).GetSafeNormal();
             double BestCost=1.e9;FVector BestJ=PalmAt(J1),BestE=EndRest;bool Found=false;
-            for(double Roll:{-24.,-12.,0.,12.,24.})for(double Slide:{-.5,0.,.5})
+            for(double Roll:{-48.,-24.,0.,24.,48.})for(double Slide:{-.5,0.,.5})
             {
                 const FVector E=WheelSurface(CentreRest+GripAxis*Slide,FQuat(GripAxis,FMath::DegreesToRadians(Roll)).RotateVector(Normal),Rad+.08);
                 const auto D=RaceAnatomy::Arm(Root,E,Out,AL,BL);if(FVector::Dist(D.Root,Root)>.25)continue;
-                double Clear=1.e9;for(double T:{0.,.25,.5,.75,1.}){const FVector P0=FMath::Lerp(Root,D.Joint,T),P1=FMath::Lerp(D.Joint,E,T);Clear=FMath::Min(Clear,WheelClear(P0));Clear=FMath::Min(Clear,WheelClear(P1));}
-                const double Score=FMath::Max(0.,Rad-.05-Clear)*100.+FMath::Abs(Roll)*.015+FMath::Abs(Slide)*.5;
+                double Clear=1.e9;for(double T:{0.,.25,.5,.75,1.}){const FVector P0=FMath::Lerp(Root,D.Joint,T),P1=FMath::Lerp(D.Joint,E,T);Clear=FMath::Min(Clear,WheelClear(P0)-FMath::Lerp(Rads.X,Rads.Y,T));Clear=FMath::Min(Clear,WheelClear(P1)-FMath::Lerp(Rads.Y,Rads.Z,T));}
+                const double Score=FMath::Max(0.,-.05-Clear)*100.+FMath::Abs(Roll)*.015+FMath::Abs(Slide)*.5;
                 if(Score<BestCost){BestCost=Score;BestJ=D.Joint;BestE=E;Found=true;}
             }
             if(!Found)return false;
@@ -379,19 +435,22 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const FQuat Tip=FQuat::FindBetweenVectors(HandDelta.RotateVector((At(J2)-At(J1)).GetSafeNormal()),Tangent)*HandDelta*Reference[J2].GetRotation();
             Set(J2,FTransform(FQuat::Slerp(HandDelta*Reference[J2].GetRotation(),Tip,WheelWrap).GetNormalized(),End));return true;
         };
+        // Actual V15 glove radii (MCP, PIP, DIP in cm; source build_driver.py).
+        // Per-segment tapered clearance avoids using distal radius at the root.
+        const FVector DigitRadius[]={FVector(.70,.64,.55),FVector(.83,.76,.68),FVector(.88,.79,.70),FVector(.84,.77,.68)};
+        const FVector ThumbRadius(1.,.90,.76);
         for(int32 F=0;F<4;++F)
         {
             const int32 First=Fingers[Side][F][0];const FVector B=PalmAt(First);
             const FQuat Open(Across,FMath::DegreesToRadians(-Sign*Reach*(1.-GripBlend)*12.));
             if(GripBlend>.001)
             {
-                const double Radii[]={.55,.68,.70,.68};
-                if(!WrapDigit(First,Fingers[Side][F][1],Fingers[Side][F][2],B,Approach,Radii[F],false,F<2))
+                if(!WrapDigit(First,Fingers[Side][F][1],Fingers[Side][F][2],B,Approach,DigitRadius[F],false,F<2))
                 {if(Reach>=.999 && F>=2)return Reject(TEXT("knob_finger_reach"));Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));}
             }
             else if(WheelWrap>.001&&bMeasuredRim)
             {
-                const double Radii[]={.55,.68,.70,.68};if(!WrapWheelDigit(First,Fingers[Side][F][1],Fingers[Side][F][2],B,Radii[F]))Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));
+                if(!WrapWheelDigit(First,Fingers[Side][F][1],Fingers[Side][F][2],B,DigitRadius[F]))Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));
             }
             else Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));
         }
@@ -399,10 +458,10 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FVector TRoot=PalmAt(T0),TEnd=PalmAt(T2);
         if(GripBlend>.001)
         {
-            if(!WrapDigit(T0,T1,T2,TRoot,-Across,.76,true,false))
+            if(!WrapDigit(T0,T1,T2,TRoot,-Across,ThumbRadius,true,false))
             {if(Reach>=.999)return Reject(TEXT("knob_thumb_reach"));Set(T0,FTransform(HandDelta*Reference[T0].GetRotation(),TRoot));}
         }
-        else if(WheelWrap>.001&&bMeasuredRim&&WrapWheelDigit(T0,T1,T2,TRoot,.76)){}
+        else if(WheelWrap>.001&&bMeasuredRim&&WrapWheelDigit(T0,T1,T2,TRoot,ThumbRadius)){}
         else
         {
             const auto T=RaceAnatomy::Arm(TRoot,TEnd,HandDelta.RotateVector(At(T1)-At(T0)),FVector::Dist(At(T0),At(T1)),FVector::Dist(At(T1),At(T2)));
@@ -418,7 +477,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(!Side && (!bManual || Shift.Clutch<.001))Target=ClutchPad-FVector(2.5,0.,3.);
         FQuat BootQ;FVector AnkleCar;
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
-        if(!FootPose(Target,Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
+        if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,FVector(0.,Sign*.12,1.),43.5,43.0);
@@ -455,11 +514,42 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         TArray<HumanRuntimeQA::FTri> Body,Other;const FTransform Ref=Cabin[0]->GetComponentTransform();const FTransform T=C->GetComponentTransform();
         for(int32 K=0;K+2<I.Num();K+=3)if(I[K]<uint32(V.Num())&&I[K+1]<uint32(V.Num())&&I[K+2]<uint32(V.Num()))
             Body.Emplace(Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K+1]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[K+2]].Position))));
+        // Actual foot skin triangles (majority skin influence on foot bone).
+        TArray<HumanRuntimeQA::FTri> Boots[2];TArray<int8> BootSide;BootSide.Init(-1,V.Num());
+        const auto& LOD0=Data->LODRenderData[0];const auto* Weights0=LOD0.GetSkinWeightVertexBuffer();
+        if(Weights0)for(const auto& Section:LOD0.RenderSections)
+        for(uint32 Vertex=Section.BaseVertexIndex;Vertex<Section.BaseVertexIndex+Section.NumVertices&&Vertex<uint32(V.Num());++Vertex)
+        {
+            uint32 Mass0[2]{},Total0=0;
+            for(uint32 Inf=0;Inf<Weights0->GetMaxBoneInfluences();++Inf)
+            {
+                const uint32 W=Weights0->GetBoneWeight(Vertex,Inf);if(!W)continue;Total0+=W;
+                const uint32 LocalBone=Weights0->GetBoneIndex(Vertex,Inf);
+                if(!Section.BoneMap.IsValidIndex(int32(LocalBone)))continue;
+                for(int32 Side=0;Side<2;++Side)if(Section.BoneMap[LocalBone]==Leg[Side][2])Mass0[Side]+=W;
+            }
+            for(int32 Side=0;Side<2;++Side)if(Total0&&Mass0[Side]*2>=Total0)BootSide[Vertex]=int8(Side);
+        }
+        for(int32 J=0;J+2<I.Num();J+=3)if(I[J]<uint32(V.Num())&&I[J+1]<uint32(V.Num())&&I[J+2]<uint32(V.Num()))
+        {
+            const int32 Votes0=(BootSide[I[J]]==0)+(BootSide[I[J+1]]==0)+(BootSide[I[J+2]]==0);
+            const int32 Votes1=(BootSide[I[J]]==1)+(BootSide[I[J+1]]==1)+(BootSide[I[J+2]]==1);
+            if(Votes0>=2||Votes1>=2)Boots[Votes1>=2?1:0].Emplace(Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[J]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[J+1]].Position))),Ref.InverseTransformPosition(T.TransformPosition(FVector(V[I[J+2]].Position))));
+        }
         int32 All=0,Pairs=0,Tris=0;
         for(int32 K=0;K<Cabin.Num();++K)
         {
             Other=HumanRuntimeQA::ReadProc(Cabin[K],Ref);
             const bool bWheel=Cabin[K]->ComponentHasTag(TEXT("RoadHumanWheel")),bSelector=Cabin[K]->ComponentHasTag(TEXT("RoadHumanSelector"));
+            int32 Pedal0=INDEX_NONE;for(int32 J=0;J<3;++J)if(Cabin[K]->ComponentHasTag(FName(*FString::Printf(TEXT("RoadHumanPedal%d"),J))))Pedal0=J;
+            if(Pedal0!=INDEX_NONE)
+            {
+                // Clutch left boot, brake/throttle right boot. Actual boot/pad
+                // control contacts are not counted as hard-cabin collisions.
+                const auto& Boot=Boots[Pedal0?1:0];const auto Hit=HumanRuntimeQA::Compare(Boot,Other);
+                Line+=FString::Printf(TEXT(" pedal%d_boot_tri=%d control_tri=%d gap=%.3f crossings=%d"),Pedal0,Boot.Num(),Other.Num(),HumanRuntimeQA::NearestGap(Boot,Other,0,Other.Num()),Hit.Crossings);
+                continue;
+            }
             if(bWheel||bSelector)
             {
                 const auto* Fit=RoadFitV2::Find(Family);if(!Fit)continue;
@@ -476,9 +566,17 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
                     HandBounds=HandBounds.ExpandBy(1.8);TArray<HumanRuntimeQA::FTri> Glove,Control;
                     for(const auto& Q:Body)if(Q.Box.Intersect(HandBounds)&&Q.Box.Intersect(NearControl))Glove.Add(Q);
                     for(const auto& Q:Other)if(Q.Box.Intersect(NearControl))Control.Add(Q);
-                    const auto GripHit=HumanRuntimeQA::Compare(Glove,Control);
+                    TArray<FIntPoint> GripHits;const auto GripHit=HumanRuntimeQA::Compare(Glove,Control,&GripHits);
+                    double GripSpan=0.;
+                    for(const auto& Hit:GripHits)
+                    {
+                        const auto& SkinTri=Glove[Hit.X];const auto& ControlTri=Control[Hit.Y];
+                        const FVector N=(ControlTri.V[1]-ControlTri.V[0]).Cross(ControlTri.V[2]-ControlTri.V[0]).GetSafeNormal();
+                        double Lo=1.e9,Hi=-1.e9;for(const auto& P:SkinTri.V){const double D=(P-ControlTri.V[0]).Dot(N);Lo=FMath::Min(Lo,D);Hi=FMath::Max(Hi,D);}
+                        if(Lo<0.&&Hi>0.)GripSpan=FMath::Max(GripSpan,FMath::Min(-Lo,Hi));
+                    }
                     const double Gap=HumanRuntimeQA::NearestGap(Glove,Control,0,Control.Num());
-                    Line+=FString::Printf(TEXT(" %s_hand%d_glove_tri=%d control_tri=%d gap=%.4f crossings=%d"),bWheel?TEXT("wheel"):TEXT("knob"),Side,Glove.Num(),Control.Num(),Gap,GripHit.Crossings);
+                    Line+=FString::Printf(TEXT(" %s_hand%d_glove_tri=%d control_tri=%d gap=%.4f crossings=%d grip_plane_span=%.4f"),bWheel?TEXT("wheel"):TEXT("knob"),Side,Glove.Num(),Control.Num(),Gap,GripHit.Crossings,GripSpan);
                     // A single closest point can hide a floating palm or fingers buried in
                     // a control. Group actual LOD skin vertices by summed hand-bone
                     // weights. Contact is actual vertex-to-triangle distance, not a target
@@ -543,6 +641,28 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             Line+=FString::Printf(TEXT(" %s_%d_tri=%d crossings_%d=%d local_plane_span_%d=%.4f"),Name,K,R.OtherTriangles,K,R.Crossings,K,PlaneSpan);
             if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" hit_body_min_%d=%s hit_body_max_%d=%s hit_cabin_min_%d=%s hit_cabin_max_%d=%s"),K,*BodyHits.Min.ToString(),K,*BodyHits.Max.ToString(),K,*CabinHits.Min.ToString(),K,*CabinHits.Max.ToString());
             All+=R.Crossings;Pairs+=R.Pairs;Tris+=R.OtherTriangles;
+        }
+        if(Path.EndsWith(TEXT(".batch")))
+        {
+            // One actual neutral car sample, not all motion frames. Seat
+            // assembly / hard cabin contacts are separate from body contacts.
+            TArray<HumanRuntimeQA::FTri> Chair,Hard;
+            for(auto* Part:Cabin)if(Part)
+            {
+                if(Part->ComponentHasTag(TEXT("RoadHumanSeat"))||Part->ComponentHasTag(TEXT("RoadSeatOriginal0"))||Part->ComponentHasTag(TEXT("RoadSeatOriginal1")))Chair.Append(HumanRuntimeQA::ReadProc(Part,Ref));
+                else if(!Part->ComponentHasTag(TEXT("RoadHumanWheel"))&&!Part->ComponentHasTag(TEXT("RoadHumanSelector"))&&!Part->ComponentHasTag(TEXT("RoadHumanPedal0"))&&!Part->ComponentHasTag(TEXT("RoadHumanPedal1"))&&!Part->ComponentHasTag(TEXT("RoadHumanPedal2")))Hard.Append(HumanRuntimeQA::ReadProc(Part,Ref));
+            }
+            TArray<FIntPoint> Hits;const auto R=HumanRuntimeQA::Compare(Chair,Hard,&Hits);
+            double Span=0.;FBox Aabb(ForceInit);
+            for(const auto& Hit:Hits)
+            {
+                const auto& A=Chair[Hit.X];const auto& B=Hard[Hit.Y];Aabb+=A.Box;
+                const FVector N=(B.V[1]-B.V[0]).Cross(B.V[2]-B.V[0]).GetSafeNormal();
+                double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double D=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,D);Hi=FMath::Max(Hi,D);}
+                if(Lo<0.&&Hi>0.)Span=FMath::Max(Span,FMath::Min(-Lo,Hi));
+            }
+            Line+=FString::Printf(TEXT(" chair_hard_cover=%d,%d chair_hard_crossings=%d chair_hard_plane_span=%.3f"),Chair.Num(),Hard.Num(),R.Crossings,Span);
+            if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" chair_hard_aabb_min=%s chair_hard_aabb_max=%s"),*Aabb.Min.ToString(),*Aabb.Max.ToString());
         }
         // Local signed plane span is not a closed-solid penetration distance;
         // keep the component classification and don't call upholstery contact safe.
