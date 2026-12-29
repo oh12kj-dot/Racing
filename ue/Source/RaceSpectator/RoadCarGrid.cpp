@@ -30,15 +30,16 @@ namespace RoadArt
     const FColor Ice(181,210,228,62), Ruby(153,9,24,52), Hot(255,29,19,19);
     const FColor Pixel(149,224,251,19), Gold(244,161,53,19), Screen(11,24,33,51);
 #include "RoadCamaroLowSeat.inl"
+#include "RoadR8LowSeat.inl"
     // Exact prototype support surfaces, sampled from the adult skin and
     // verified against the existing immutable body/trim/glass. Separate from
     // the legacy vehicle seat. Closed thin upholstered shells with actual
     // contour, no body or vehicle geometry scaling.
-    FMesh CamaroLowSeat(bool bBack)
+    FMesh MeasuredLowSeat(bool bBack,bool bR8)
     {
-        const FVector* Grid=bBack?CamaroBackSurface:CamaroCushionSurface;
-        const int32 Rows=bBack?CamaroBackRows:CamaroCushionRows;
-        const int32 Cols=bBack?CamaroBackCols:CamaroCushionCols;
+        const FVector* Grid=bR8?(bBack?R8BackSurface:R8CushionSurface):(bBack?CamaroBackSurface:CamaroCushionSurface);
+        const int32 Rows=bR8?(bBack?R8BackRows:R8CushionRows):(bBack?CamaroBackRows:CamaroCushionRows);
+        const int32 Cols=bR8?(bBack?R8BackCols:R8CushionCols):(bBack?CamaroBackCols:CamaroCushionCols);
         const int32 Count=Rows*Cols;
         const FVector Front=bBack?FVector::ForwardVector:FVector::UpVector;
         const FVector Depth=-Front*(bBack?2.2:2.0);
@@ -897,7 +898,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                 }
                                 else UE_LOG(LogTemp,Warning,TEXT("RoadSeatUnderbody calibration mismatch family=%d matched=%d,%d"),Id,Matches[0],Matches[1]);
                             }
-                            if(Id==RoadFamily::Camaro)Candidate=RoadArt::CamaroLowSeat(J!=0);
+                            if(Id==RoadFamily::Camaro||Id==RoadFamily::R8)Candidate=RoadArt::MeasuredLowSeat(J!=0,Id==RoadFamily::R8);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);

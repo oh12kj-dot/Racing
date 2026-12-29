@@ -548,6 +548,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const FVector Span=(Ankle-HipAt).GetSafeNormal();
             KneePole=FQuat(Span,FMath::DegreesToRadians(16.)).RotateVector(KneePole);
         }
+        // R8 low-seat actual RFIT: left knee plane -15 degrees gives exact wheel clearance at -30/0/+30 roll, fixed foot and adult length.
+        if(Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(-15.)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
         if(FVector::Dist(Lower.Root,HipAt)>1.)return Reject(Side?TEXT("leg_reach_positive"):TEXT("leg_reach_negative"));
         LastKnee[Side]=Angle(Lower.Root-Lower.Joint,Ankle-Lower.Joint);if(LastKnee[Side]<20.||LastKnee[Side]>160.)return Reject(TEXT("joint_limit_or_nan"));

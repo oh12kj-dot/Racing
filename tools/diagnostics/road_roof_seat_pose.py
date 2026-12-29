@@ -84,11 +84,12 @@ def test_candidate(f,parts,model,prof,cand,geometry_only=False):
     return dict(status='static candidate only',arm=arm,legs=legs,crossings=counts,body_hit_aabb=areas,seat_support=body_region,support_candidates=support_candidates,seat_hard_hit_aabb_and_parts=seat_hits,seat_floor=floor,source_bottom=start,back_pivot=pivot.tolist())
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,required=True);a=ap.parse_args();root=Path(__file__).resolve().parents[2];work=root/'target/driver-redesign-20261229';base=work/'runtime-road-v2-fit-export-null';m=load_v15(work/'driver-crest-v17-anatomical.glb');f=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');src=json.loads((work/'road-roof-seat-audit-v2.json').read_text());out=[]
-    for i in (10,):
-        _,parts=load_export(base/f'cockpit.txt.fit-export.{i:02}.bin');r=next(v for v in src if v['family']==i);prof=load_profile(base,i)
-        candidates=[v for v in r['best'] if v['head_pitch_deg']==0 and v['gaps_cm']['trim'] is not None and v['gaps_cm']['trim']>.3][:1]
+    ap=argparse.ArgumentParser();ap.add_argument('--out',type=Path,required=True);ap.add_argument('--families',nargs='+',type=int,default=[10]);a=ap.parse_args();root=Path(__file__).resolve().parents[2];work=root/'target/driver-redesign-20261229';base=work/'runtime-road-v2-fit-export-null';m=load_v15(work/'driver-crest-v17-anatomical.glb');f=load_fits(root/'ue/Source/RaceSpectator/RoadDriverFitV2.h');src=json.loads((work/'road-roof-seat-audit-v2.json').read_text());out=[]
+    for i in a.families:
+        _,parts=load_export(base/f'cockpit.txt.fit-export.{i:02}.bin');r=next(v for v in src if v['family']==i) if i in (5,10) else (json.loads((work/'road-mc20-roof-seat-v2.json').read_text())[0] if i==12 else next(v for v in json.loads((work/'road-roof-seat-column-v2.json').read_text()) if v['family']==i));prof=load_profile(base,i);model=m if i!=12 else load_v15(work/'driver-crest-v17-mc20-pad.glb')
+        candidates=[v for v in r['best'] if v['head_pitch_deg']==0 and v['gaps_cm']['trim'] is not None and v['gaps_cm']['trim']>.3 and not any(v.get('visual_column_shift_cm',[0,0,0]))][:1]
+        if i==5:candidates=[v for v in r['best'] if v['translation_x_cm']==12 and v['head_pitch_deg']==0 and v['gaps_cm']['trim'] is not None][:2]
         for c in candidates:
-            q=test_candidate(f[i],parts,m,prof,c);out.append(dict(family=i,candidate=c,result=q));print(NAMES[i],c['pelvis_cm'],c['recline_deg'],q,flush=True)
+            q=test_candidate(f[i],parts,model,prof,c);out.append(dict(family=i,candidate=c,result=q));print(NAMES[i],c['pelvis_cm'],c['recline_deg'],q,flush=True)
     with a.out.open('x',encoding='utf8') as fo:json.dump(out,fo,indent=2)
 if __name__=='__main__':main()
