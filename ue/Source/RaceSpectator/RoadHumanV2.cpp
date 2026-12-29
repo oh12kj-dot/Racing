@@ -777,6 +777,35 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):TEXT("seat");
             Line+=FString::Printf(TEXT(" %s_%d_tri=%d crossings_%d=%d local_plane_span_%d=%.4f"),Name,K,R.OtherTriangles,K,R.Crossings,K,PlaneSpan);
             if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" hit_body_min_%d=%s hit_body_max_%d=%s hit_cabin_min_%d=%s hit_cabin_max_%d=%s"),K,*BodyHits.Min.ToString(),K,*BodyHits.Max.ToString(),K,*CabinHits.Min.ToString(),K,*CabinHits.Max.ToString());
+            // Development-only actual hit evidence for hard shell/trim/glass.
+            // Six distinct cabin faces max per component, not blanket skin dumps.
+            if(K<=2 && !Hits.IsEmpty())
+            {
+                TSet<int32> ReportedFaces;int32 Sample=0;
+                for(const auto& Pair:Hits)
+                {
+                    if(ReportedFaces.Contains(Pair.Y))continue;
+                    ReportedFaces.Add(Pair.Y);const int32 BodyId=BodySource[Pair.X]/3,HardId=Pair.Y;
+                    const auto& A0=Body[Pair.X];const auto& B0=Other[HardId];
+                    Line+=FString::Printf(TEXT(" hit_hard_%d_%d=%d:%d"),K,Sample++,BodyId,HardId);
+                    for(int32 Corner=0;Corner<3;++Corner)
+                    {
+                        const uint32 VI=I[BodyId*3+Corner];const auto Source=LOD0.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(VI);
+                        Line+=FString::Printf(TEXT(" [v=%u actual=%s ref=%s weights="),VI,*A0.V[Corner].ToString(),*FVector(Source).ToString());
+                        if(Weights0)for(const auto& Sec:LOD0.RenderSections)if(VI>=Sec.BaseVertexIndex&&VI<Sec.BaseVertexIndex+Sec.NumVertices)
+                        {
+                            for(uint32 Inf=0;Inf<Weights0->GetMaxBoneInfluences();++Inf)
+                            {
+                                const uint32 Wt=Weights0->GetBoneWeight(VI,Inf),LocalBone=Weights0->GetBoneIndex(VI,Inf);
+                                if(Wt&&Sec.BoneMap.IsValidIndex(int32(LocalBone)))Line+=FString::Printf(TEXT("%s:%u,"),*Asset->GetRefSkeleton().GetBoneName(Sec.BoneMap[LocalBone]).ToString(),Wt);
+                            }
+                            break;
+                        }
+                        Line+=FString::Printf(TEXT("] control=%s"),*B0.V[Corner].ToString());
+                    }
+                    if(Sample>=6)break;
+                }
+            }
             All+=R.Crossings;Pairs+=R.Pairs;Tris+=R.OtherTriangles;
         }
         if(Path.EndsWith(TEXT(".batch")))
