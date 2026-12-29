@@ -261,7 +261,11 @@ def helmet(head,arm,bones,mat,visor,trim):
 # a circular torus; solve gloved finger centers outside the source section.
 GRIP_Z=(-.061,-.056,-.048,-.036,-.020,0.,.017,.034,.0465,.0522,.0557)
 FINGER_RADII=(.0093,.0086,.0078,.0053)
-FINGER_ANGLES=(2.58,1.66,.65,-.43)
+FINGER_ANGLES=(2.85,1.85,.75,-.15)
+def finger_angles(i):
+    # Upper index finger clears the real paddle at rest. The other fingers
+    # retain the proven stock-rim wrap.
+    return (3.05,2.05,.90,.13) if i==3 else FINGER_ANGLES
 def grip_section(z,side):
     def row(z):
         end=(abs(z+.0025)/.0587)**4;r=.0135+.0031*(z/.059)**2-.0057*end
@@ -314,7 +318,7 @@ def glove(side,wrist,grip,wheel,arm,bones,glove_mat,trim):
         z=grip.z-wheel.z+z0;centers=[];radii=[]
         for j in range(3):
             for k in range(4):
-                f=k/4;angle=FINGER_ANGLES[j]+(FINGER_ANGLES[j+1]-FINGER_ANGLES[j])*f
+                f=k/4;angles=finger_angles(i);angle=angles[j]+(angles[j+1]-angles[j])*f
                 radius=FINGER_RADII[j]+(FINGER_RADII[j+1]-FINGER_RADII[j])*f
                 centers.append(finger_point(wheel,side,z,angle,radius));radii.append(radius)
         centers.append(pts[-1]);radii.append(FINGER_RADII[-1])
@@ -380,9 +384,9 @@ def main():
         bones += [segmented_bone("clavicle_"+suf,shoulder,sh,"chest"),segmented_bone("upperarm_"+suf,sh,elbow,"clavicle_"+suf),segmented_bone("forearm_"+suf,elbow,wrist,"upperarm_"+suf),segmented_bone("hand_"+suf,wrist,grip,"forearm_"+suf),
                   segmented_bone("thigh_"+suf,hip,knee,"pelvis"),segmented_bone("shin_"+suf,knee,ankle,"thigh_"+suf),segmented_bone("foot_"+suf,ankle,toe,"shin_"+suf)]
         for i,z in enumerate([-.031,-.010,.011,.032]):
-            pts=[finger_point(wheel,side,grip.z-wheel.z+z,a,r) for a,r in zip(FINGER_ANGLES,FINGER_RADII)]
+            pts=[finger_point(wheel,side,grip.z-wheel.z+z,a,r) for a,r in zip(finger_angles(i),FINGER_RADII)]
             for j in range(3):bones.append(segmented_bone(f"finger_{i}_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"finger_{i}_{j}_{suf}"))
-        pts=[grip+V((-.031,-side*.029,-.040)),grip+V((-.010,-side*.042,-.023)),grip+V((.014,-side*.033,-.003)),grip+V((.021,-side*.012,.007))]
+        pts=[grip+V((-.031,-side*.029,-.040)),grip+V((-.041,-side*.025,-.022)),grip+V((-.035,-side*.016,-.004)),grip+V((-.026,-side*.010,.013))]
         for j in range(3):bones.append(segmented_bone(f"thumb_{j+1}_{suf}",pts[j],pts[j+1],"hand_"+suf if j==0 else f"thumb_{j}_{suf}"))
         fitted[suf]={"shoulder":list(sh),"elbow":list(elbow),"wrist":list(wrist),"grip":list(grip),"hip":list(hip),"knee":list(knee),"ankle":list(ankle),"bone_lengths_m":[(elbow-sh).length,(wrist-elbow).length,(knee-hip).length,(ankle-knee).length]}
     arm=create_armature(bones)

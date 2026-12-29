@@ -23,13 +23,15 @@ def intersect(p,q,tri):
 def cells(b,k=5):
     a,c=b;return itertools.product(*(range(math.floor(x/k),math.floor(y/k)+1) for x,y in zip(a,c)))
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('driver',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('out',type=Path);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('driver',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--material');a=ap.parse_args()
     cd,cb=load_glb(a.car);_,cage=mesh(cd,cb,'roll_cage');index=defaultdict(list);boxes=[bounds(t) for t in cage]
     for i,b in enumerate(boxes):
         for cell in cells(b):index[cell].append(i)
     md,mb=load_glb(a.driver);h=json.loads(a.summary.read_text())['pelvis_vehicle_cm'];res={};examples=[]
     for p in md['meshes'][0]['primitives']:
-        material=md['materials'][p['material']]['name'];pos=[(100*x+h[0],-100*z+h[1],100*y+h[2]) for x,y,z in buffer(md,mb,p['attributes']['POSITION'])];ix=[v[0] for v in buffer(md,mb,p['indices'])];n=0;total=0
+        material=md['materials'][p['material']]['name']
+        if a.material and material!=a.material:continue
+        pos=[(100*x+h[0],-100*z+h[1],100*y+h[2]) for x,y,z in buffer(md,mb,p['attributes']['POSITION'])];ix=[v[0] for v in buffer(md,mb,p['indices'])];n=0;total=0
         for j in range(0,len(ix),3):
             t=tuple(pos[ix[j+i]] for i in range(3));box=bounds(t);candidates={v for c in cells(box) for v in index.get(c,())}
             for i in candidates:

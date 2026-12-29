@@ -15,7 +15,12 @@ def rotate(a,axis,angle):
 def angle(a,b,l1,l2):
     d=norm(sub(a,b));return math.degrees(math.acos(max(-1,min(1,(l1*l1+l2*l2-d*d)/(2*l1*l2)))))
 
-out={s:{"arm":[],"leg":[]} for s in data['fitted']};scales={k:0 for k in (1.,.75,.5,.25,0.)};failed=0
+def two_bone(a,b,l1,l2,pole):
+    d=sub(b,a);span=norm(d);u=mul(d,1/span);D=max(abs(l1-l2)+.0015,min(l1+l2-.0015,span));root=sub(b,mul(u,D));center=.5*(D+(l1*l1-l2*l2)/D);bow=math.sqrt(max(0,l1*l1-center*center));bend=sub(pole,mul(u,dot(u,pole)));return root,add(add(root,mul(u,center)),mul(bend,bow/norm(bend))),b
+
+def direction_angle(a,b):return math.degrees(math.acos(max(-1,min(1,dot(a,b)/(norm(a)*norm(b))))))
+
+out={s:{"arm":[],"leg":[],"wrist":[]} for s in data['fitted']};scales={k:0 for k in (1.,.75,.5,.25,0.)};failed=0
 reach_max=math.sqrt(.345**2+.28**2-2*.345*.28*math.cos(math.radians(150)))
 for deg in range(-53,54):
   for fore,lateral,heave in itertools.product((-.026,0,.032),(-.034,0,.034),(-.0058,0,.0058)):
@@ -30,14 +35,16 @@ for deg in range(-53,54):
       if all(v[2]<=reach_max for v in targets.values()):break
     if any(v[2]>reach_max for v in targets.values()):failed+=1
     scales[scale]+=1
-    for s,(sh,wr,dist) in targets.items():out[s]['arm'].append((dist,angle(sh,wr,.345,.28),deg))
+    for s,(sh,wr,dist) in targets.items():
+      out[s]['arm'].append((dist,angle(sh,wr,.345,.28),deg))
+      sign=1 if s=='R' else -1;_,el,w=two_bone(sh,wr,.345,.28,(-.42,sign*.26,-1.));grip=add(W,rotate(sub(data['fitted'][s]['grip'],W),(1,0,-.32),deg));out[s]['wrist'].append(direction_angle(sub(w,el),sub(grip,w)))
 for side,f in data['fitted'].items():
-    sign=1 if side=='R' else -1;a,b,c,d=f['bone_lengths_m'];legs=[];arms=out[side]['arm']
+    sign=1 if side=='R' else -1;a,b,c,d=f['bone_lengths_m'];legs=[];arms=out[side]['arm'];wrists=out[side]['wrist']
     pivot=[.836, sign*.095,-.201]
     for deg in range(0,24 if side=='R' else 16):
       foot=add(pivot,rotate(sub(f['ankle'],pivot),(0,1,0),deg))
       for fore,lateral,heave in itertools.product((-.026,0,.032),(-.034,0,.034),(-.0058,0,.0058)):
         hip=add(rotate(rotate(f['hip'],(1,0,0),-lateral*185),(0,1,0),-fore*150),[fore*.30,lateral*.32,heave*.35]);reach=norm(sub(hip,foot));legs.append((reach,angle(hip,foot,c,d),deg))
-    out[side]={'arm_samples':len(arms),'arm_reach_cm':[min(x[0] for x in arms)*100,max(x[0] for x in arms)*100], 'arm_internal_elbow_deg':[min(x[1] for x in arms),max(x[1] for x in arms)],'arm_over_reach':sum(x[0]>a+b for x in arms),'leg_samples':len(legs),'leg_reach_cm':[min(x[0] for x in legs)*100,max(x[0] for x in legs)*100],'leg_internal_knee_deg':[min(x[1] for x in legs),max(x[1] for x in legs)],'leg_over_reach':sum(x[0]>c+d for x in legs)}
+    out[side]={'arm_samples':len(arms),'arm_reach_cm':[min(x[0] for x in arms)*100,max(x[0] for x in arms)*100], 'arm_internal_elbow_deg':[min(x[1] for x in arms),max(x[1] for x in arms)],'arm_over_reach':sum(x[0]>a+b for x in arms),'wrist_deg':[min(wrists),max(wrists)],'wrist_over_60':sum(x>60 for x in wrists),'leg_samples':len(legs),'leg_reach_cm':[min(x[0] for x in legs)*100,max(x[0] for x in legs)*100],'leg_internal_knee_deg':[min(x[1] for x in legs),max(x[1] for x in legs)],'leg_over_reach':sum(x[0]>c+d for x in legs)}
 out['both_arms_constraint']={'samples':sum(scales.values()),'scale_counts':scales,'failed':failed,'note':'source-space sweep; Euler composition approximates engine slerp; actual runtime sweep pending'}
 (p/f'pose-sweep-{version}.json').write_text(json.dumps(out,indent=2));print(json.dumps(out))
