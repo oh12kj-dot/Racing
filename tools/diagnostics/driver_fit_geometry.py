@@ -39,6 +39,20 @@ def mesh(doc,data,name):
         tris.extend((pos[ix[i]],pos[ix[i+1]],pos[ix[i+2]]) for i in range(0,len(ix),3))
     return points,tris
 
+def actual_ue_triangles(path,name):
+    """Exact UE Editor MeshDescription in the visible seat frame. Reflect UE Y
+    into the authored source convention before reusing source geometry fixtures.
+    Refuse simplified Nanite fallback or absent samples."""
+    import csv
+    out=[]
+    with Path(path).open(encoding='utf-8-sig') as f:
+        for row in csv.DictReader(f):
+            if row['mesh']!=name+'_source':continue
+            out.append(tuple((float(row[p+'x']),-float(row[p+'y']),float(row[p+'z'])) for p in 'abc'))
+    if not out:raise ValueError(f'No full imported UE source triangles: {name}')
+    return out
+
+
 def bounds(points):
     return [[min(v[i] for v in points) for i in range(3)],[max(v[i] for v in points) for i in range(3)]]
 

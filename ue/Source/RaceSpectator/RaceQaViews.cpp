@@ -154,14 +154,26 @@ void Gt3Feet(const FScene& S, FPose& P)
     {
         const int32 C=FCString::Atoi(*S.Name.Mid(7))-1;
         FVector Eye,Target;
-        if(S.Cars.IsValidIndex(C) && S.Cockpit.View(C,Eye,Target))
+        if(S.Cars.IsValidIndex(C) && S.Cockpit.FeetView(C,Eye,Target))
         {
             const auto& Body=S.Cars[C];
-            const FVector LocalEye(Eye.X+68.,-Eye.Y*1.52,Target.Z-13.0);
-            const FVector LocalTarget(Eye.X+95.,-Eye.Y*.94,Target.Z-22.);
-            P.Loc=Body.TransformPosition(LocalEye);
-            P.Rot=Body.TransformRotation((LocalTarget-LocalEye).Rotation().Quaternion()).Rotator();
+            P.Loc=Body.TransformPosition(Eye);
+            P.Rot=Body.TransformRotation((Target-Eye).Rotation().Quaternion()).Rotator();
             P.Focal=16.f;
+        }
+    }
+}
+
+void Gt3Human(const FScene& S, FPose& P)
+{
+    if(S.Name.StartsWith(TEXT("gt3human")))
+    {
+        const int32 C=FCString::Atoi(*S.Name.Mid(8))-1;
+        FVector Eye,Target;
+        if(S.Cars.IsValidIndex(C) && S.Cockpit.FigureInspectView(C,Eye,Target))
+        {
+            const auto& Body=S.Cars[C];P.Loc=Body.TransformPosition(Eye);
+            P.Rot=Body.TransformRotation((Target-Eye).Rotation().Quaternion()).Rotator();P.Focal=16.f;
         }
     }
 }
@@ -367,6 +379,7 @@ void Cars(const FScene& S, FPose& P)
     Formula(S, P);
     Gt3Front(S, P);
     Gt3Feet(S, P);
+    Gt3Human(S, P);
     Gt3Parts(S, P);
     Reference(S, P);
     Gt3Side(S, P);

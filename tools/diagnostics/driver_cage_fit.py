@@ -5,7 +5,7 @@ coplanar contact does not prove penetration; actual skinned motion still needed.
 import argparse,itertools,json,math
 from pathlib import Path
 from collections import defaultdict
-from driver_fit_geometry import load_glb,mesh,buffer,bounds
+from driver_fit_geometry import load_glb,mesh,buffer,bounds,actual_ue_triangles
 
 def sub(a,b):return tuple(x-y for x,y in zip(a,b))
 def dot(a,b):return sum(x*y for x,y in zip(a,b))
@@ -23,8 +23,8 @@ def intersect(p,q,tri):
 def cells(b,k=5):
     a,c=b;return itertools.product(*(range(math.floor(x/k),math.floor(y/k)+1) for x,y in zip(a,c)))
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('driver',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--material');a=ap.parse_args()
-    cd,cb=load_glb(a.car);_,cage=mesh(cd,cb,'roll_cage');index=defaultdict(list);boxes=[bounds(t) for t in cage]
+    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('driver',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--material');ap.add_argument('--actual-ue-csv',type=Path);a=ap.parse_args()
+    cd,cb=load_glb(a.car);_,cage=mesh(cd,cb,'roll_cage');cage=actual_ue_triangles(a.actual_ue_csv,'cage') if a.actual_ue_csv else cage;index=defaultdict(list);boxes=[bounds(t) for t in cage]
     for i,b in enumerate(boxes):
         for cell in cells(b):index[cell].append(i)
     md,mb=load_glb(a.driver);h=json.loads(a.summary.read_text())['pelvis_vehicle_cm'];res={};examples=[]
@@ -42,5 +42,5 @@ def main():
                     n+=1
                     if len(examples)<10:examples.append({'material':material,'driver_triangle':t,'cage_triangle':u})
         res[material]={'triangle_pairs_tested':total,'intersections':n}
-    result={'source':str(a.car),'model':str(a.driver),'cage_triangles':len(cage),'by_material':res,'examples':examples,'warning':'source rest pose, triangle surfaces only, excludes generated cage stays, coplanar/tangent and fully contained bodies, no UE world transforms'};a.out.write_text(json.dumps(result,indent=2));print(json.dumps(result))
+    result={'source':str(a.actual_ue_csv or a.car),'model':str(a.driver),'cage_triangles':len(cage),'by_material':res,'examples':examples,'warning':'source rest pose, triangle surfaces only, excludes generated cage stays, coplanar/tangent and fully contained bodies, no UE world transforms'};a.out.write_text(json.dumps(result,indent=2));print(json.dumps(result))
 if __name__=='__main__':main()

@@ -8,6 +8,17 @@
 #include "TrackMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/PoseableMeshComponent.h"
+#if !UE_BUILD_SHIPPING
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
+#include "HumanDriverV2QA.h"
+#if WITH_EDITOR
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+#endif
+#endif
 #include "StaticMeshResources.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -23,7 +34,7 @@ namespace
     #include "GT3CabinControls.inl"
 }
 
-void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry)
+void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry,bool bDriverFigureV2)
 {
     Track=&Geometry;
     if(!World || FSimAppOptions::Get().bNoGT3Cockpit) {return;}
@@ -31,6 +42,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
     if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/CabinSurfaces/M_GT3CabinSurfaces.M_GT3CabinSurfaces"));
+    // Optional asset does not change legacy geometry or the default cook.
+    auto* HumanAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
     const bool bTrim=Mat!=nullptr;
     if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Cockpit/M_GT3Cockpit.M_GT3Cockpit"));
     if(!Mat) {return;} // Never hide original furniture if the add-on is unavailable.
@@ -45,7 +59,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
     for(int32 Car=0;Car<Actors.Num();++Car)
     {
-        UStaticMeshComponent *Seat=nullptr,*Wheel=nullptr,*Display=nullptr,*Harness=nullptr,*Cage=nullptr,*TubDash=nullptr,*Liner=nullptr,*Canopy=nullptr;
+        UStaticMeshComponent *Seat=nullptr,*Wheel=nullptr,*Display=nullptr,*Harness=nullptr,*Cage=nullptr,*TubDash=nullptr,*Liner=nullptr,*Canopy=nullptr,*FloorMesh=nullptr;
         for(const auto& W : Actors[Car])
         {
             auto* Actor=Cast<AStaticMeshActor>(W.Get());
@@ -60,6 +74,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             else if(M->GetFName()==TEXT("cockpit_liner")) {Liner=C;}
             else if(M->GetFName()==TEXT("glass")) {Canopy=C;}
             else if(M->GetFName()==TEXT("cockpit_dash")) {TubDash=C;}
+            else if(M->GetFName()==TEXT("cockpit_floor")) {FloorMesh=C;}
         }
         if(!Seat || !Wheel || !Display) {continue;}
         const FBox SB=Seat->GetStaticMesh()->GetBoundingBox(), WB=Wheel->GetStaticMesh()->GetBoundingBox();
@@ -149,8 +164,111 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const bool bMesa=A.Style==3, bIon=A.Style==4;
         const bool bCrest=A.Style==0 || bMesa, bFlare=A.Style==1 || bIon, bRidge=A.Style==2;
         const bool bCoachCrest=A.Style==0;
+        // Measured adult Crest reference only. Verify imported rig axis/unit and
+        // actual cooked wheel anchor before replacing the old seat-contact parts.
+        const FVector AdultH=W+FVector(-37.,0.,-54.2281923);
+        const auto MatchesBox=[](const UStaticMeshComponent* C,const FVector& Min,const FVector& Max)
+        {
+            if(!C || !C->GetStaticMesh())return false;
+            const auto B=C->GetStaticMesh()->GetBoundingBox();return B.IsValid && B.Min.Equals(Min,.50) && B.Max.Equals(Max,.50);
+        };
+        const auto SameFrame=[&](const UStaticMeshComponent* C)
+        {
+            if(!C)return false;
+            const FTransform& T=C->GetComponentTransform();const auto& M=Seat->GetComponentTransform();
+            return !T.ContainsNaN() && !M.ContainsNaN() && T.GetLocation().Equals(M.GetLocation(),.50)
+                && T.GetRotation().AngularDistance(M.GetRotation())<FMath::DegreesToRadians(.30)
+                && T.GetScale3D().Equals(M.GetScale3D(),.001);
+        };
+        // UE Interchange mirrors glTF source Y exactly. Nanite asset bounds are
+        // conservative; full MeshDescription confirmed the retained cage matches
+        // the source triangles to 0.000009 cm. Keep exact actual asset bounds.
+        const bool bCrestFrame=bDriverFigureV2 && bCoachCrest && H.Equals(FVector(-41.,-28.495,71.415),.50)
+            && W.Equals(FVector(-4.,-28.495,88.5),.50)
+            && AdultH.Equals(FVector(-41.,-28.495,34.2718),.50)
+            && MatchesBox(Seat,FVector(-39.3037,-46.995,70.25),FVector(8.2,-9.995,119.5511))
+            && MatchesBox(Wheel,FVector(-10.3988,-41.3777,77.2588),FVector(18.6612,-15.6123,100.7412))
+            && MatchesBox(Display,FVector(3.2250,-38.4950,83.3292),FVector(8.7750,-18.4950,90.6708))
+            && MatchesBox(Canopy,FVector(-203.,-83.1928,72.1727),FVector(47.957,83.1928,125.066))
+            && MatchesBox(Cage,FVector(-142.8754,-48.0529,73.),FVector(37.0164,50.2801,120.9153))
+            && MatchesBox(FloorMesh,FVector(-75.,-63.9,10.2),FVector(45.,63.9,10.2))
+            && SameFrame(Cage) && SameFrame(Canopy);
+#if !UE_BUILD_SHIPPING
+        // Explicit, single-specimen fit probe: exact imported reference skeleton
+        // and actual wheel-fit cage/glass CPU triangles, even on safe fallback.
+        if(bDriverFigureV2 && bCoachCrest && Car==0 && HumanAsset)
+        {
+            FString Probe;
+            if(FSimAppOptions::Get().GT3CockpitReport.Read(Probe))
+            {
+                FString BonesCsv=TEXT("name,parent,x_cm,y_cm,z_cm,sx,sy,sz\n");
+                const auto& Ref=HumanAsset->GetRefSkeleton();const auto& Local=Ref.GetRefBonePose();
+                TArray<FTransform> Comp;Comp.SetNum(Local.Num());
+                for(int32 I=0;I<Local.Num();++I)
+                {
+                    const int32 ParentIndex=Ref.GetParentIndex(I);Comp[I]=ParentIndex==INDEX_NONE?Local[I]:Local[I]*Comp[ParentIndex];
+                    const FVector P=Comp[I].GetLocation(),S=Comp[I].GetScale3D();
+                    BonesCsv+=FString::Printf(TEXT("%s,%s,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f\n"),*Ref.GetBoneName(I).ToString(),
+                        ParentIndex==INDEX_NONE?TEXT(""):*Ref.GetBoneName(ParentIndex).ToString(),P.X,P.Y,P.Z,S.X,S.Y,S.Z);
+                }
+                FFileHelper::SaveStringToFile(BonesCsv,*(Probe+TEXT(".bones.csv")));
+                FString TriCsv=TEXT("mesh,ax,ay,az,bx,by,bz,cx,cy,cz\n");
+                const auto Append=[&](const TCHAR* Label,UStaticMeshComponent* Part)
+                {
+                    for(const auto& T:HumanRuntimeQA::ReadStatic(Part,Seat->GetComponentTransform()))
+                        TriCsv+=FString::Printf(TEXT("%s,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f\n"),Label,
+                            T.V[0].X,T.V[0].Y,T.V[0].Z,T.V[1].X,T.V[1].Y,T.V[1].Z,T.V[2].X,T.V[2].Y,T.V[2].Z);
+                };
+                Append(TEXT("cage"),Cage);Append(TEXT("glass"),Canopy);
+#if WITH_EDITOR
+                // Full imported mesh, not Nanite's reduced render fallback LOD.
+                const auto AppendSource=[&](const TCHAR* Label,UStaticMeshComponent* Part)
+                {
+                    if(!Part || !Part->GetStaticMesh())return;
+                    const FMeshDescription* Desc=Part->GetStaticMesh()->GetMeshDescription(0);if(!Desc)return;
+                    const FStaticMeshConstAttributes Attr(*Desc);const auto Positions=Attr.GetVertexPositions();
+                    const FTransform Frame=Seat->GetComponentTransform(),T=Part->GetComponentTransform();
+                    for(const FTriangleID Id:Desc->Triangles().GetElementIDs())
+                    {
+                        const auto V=Desc->GetTriangleVertices(Id);if(V.Num()!=3)continue;
+                        const auto At=[&](int32 I){return Frame.InverseTransformPosition(T.TransformPosition(FVector(Positions[V[I]])));};
+                        const FVector X=At(0),Y=At(1),Z=At(2);
+                        TriCsv+=FString::Printf(TEXT("%s,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f,%.7f\n"),Label,
+                            X.X,X.Y,X.Z,Y.X,Y.Y,Y.Z,Z.X,Z.Y,Z.Z);
+                    }
+                };
+                AppendSource(TEXT("cage_source"),Cage);AppendSource(TEXT("glass_source"),Canopy);
+#endif
+                FFileHelper::SaveStringToFile(TriCsv,*(Probe+TEXT(".fit-triangles.csv")));
+            }
+        }
+#endif
+        const bool bHuman=bDriverFigureV2 && bCrestFrame && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH);
+        if(bDriverFigureV2 && bCoachCrest)
+        {
+            UE_LOG(LogTemp,Display,TEXT("SIMAPP driver_figure car=%d mode=%s asset=%d crest_frame=%d wheel=%s legacy_hip=%s adult_hip=%s"),
+                Car,bHuman?TEXT("v2"):TEXT("legacy (asset, frame or rig unavailable)"),HumanAsset?1:0,bCrestFrame?1:0,*W.ToString(),*H.ToString(),*AdultH.ToString());
+            if(!bCrestFrame)
+                UE_LOG(LogTemp,Warning,TEXT("SIMAPP driver_v2 fit anchors rejected car=%d seat_box=%d wheel_box=%d display_box=%d canopy_box=%d cage_box=%d floor_box=%d canopy_frame=%d cage_frame=%d"),Car,
+                    MatchesBox(Seat,FVector(-39.3037,-46.995,70.25),FVector(8.2,-9.995,119.5511))?1:0,
+                    MatchesBox(Wheel,FVector(-10.3988,-41.3777,77.2588),FVector(18.6612,-15.6123,100.7412))?1:0,
+                    MatchesBox(Display,FVector(3.2250,-38.4950,83.3292),FVector(8.7750,-18.4950,90.6708))?1:0,
+                    MatchesBox(Canopy,FVector(-203.,-83.1928,72.1727),FVector(47.957,83.1928,125.066))?1:0,
+                    MatchesBox(Cage,FVector(-142.8754,-48.0529,73.),FVector(37.0164,50.2801,120.9153))?1:0,
+                    MatchesBox(FloorMesh,FVector(-75.,-63.9,10.2),FVector(45.,63.9,10.2))?1:0,SameFrame(Canopy)?1:0,SameFrame(Cage)?1:0);
+        }
+        const double AdultFloor=AdultH.Z-23.;
+
         const FCabinLook Look{bPorsche,bMesa,bIon,bCrest,bFlare,bRidge,bCoachCrest};
         FShape Cabin;
+#if !UE_BUILD_SHIPPING
+        FString GroupReport;const bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
+        FString CabinGroups=TEXT("group,first_triangle\n");
+        const auto Group=[&](const TCHAR* Label){if(bGroupProbe)CabinGroups+=FString::Printf(TEXT("%s,%d\n"),Label,Cabin.I.Num()/3);};
+#else
+        const auto Group=[](const TCHAR*){};
+#endif
+        Group(TEXT("rear_cabin"));
         if(Cage && Liner)
         {
             const FBox CageBounds=Cage->GetStaticMesh()->GetBoundingBox();
@@ -158,7 +276,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             const int32 Layout=A.Style;
             if(CageBounds.IsValid && LinerBounds.IsValid && Layout>=0 && Layout<UE_ARRAY_COUNT(RearBound))
             {
-                BuildRearCabin(Cabin,H,CageBounds,LinerBounds,Layout);
+                BuildRearCabin(Cabin,H,CageBounds,LinerBounds,Layout,bHuman?&AdultH:nullptr);
                 ++RearBound[Layout];
             }
         }
@@ -166,6 +284,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // over the cluster is part of the skin, not a separate pedestal.
         // The photos show three distinct mounts: inset beneath the AMG brow,
         // nested in the Porsche fascia, and a lower exposed pod on the BMW.
+        Group(TEXT("dashboard"));
         FVector Screen=W+(bCoachCrest ? FVector(15.9,.15,5.12) : bMesa ? FVector(16.7,.42,3.5) : bIon ? FVector(12.65,1.10,2.85) : bCrest ? FVector(17.5,.80,-.85) :
             bFlare ? FVector(13.75,4.60,1.80) : FVector(16.3,.50,3.65));
         const FQuat ScreenQ=FQuat(FVector::UpVector,bFlare?-.14:bRidge?-.18:-.10)*
@@ -286,19 +405,23 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         for(int32 C=0;C<DashCols;++C)
             ReturnLip.Add(Apron[3*DashCols+C]+FVector(R*11.,0.,R*2.3));
         Cabin.Skin(ReturnLip,2,DashCols,FloorMat,true);
+        Group(TEXT("floor_and_toe_return"));
         for(double S : {-1.,1.})
         {
             // Seat rails and the pedal box sit in the bottom of a pressed tub.
             // The two open bays span from the narrow tunnel to the formed sills.
             TArray<FVector> Pan;
-            const double PanX[]={H.X-29.,H.X-17.,H.X+10.,H.X+27.,H.X+51.,H.X+66.,ToeX};
+            const bool bAdultBay=bHuman && S==A.Sign;
+            const double BayToe=bAdultBay?AdultH.X+86.:ToeX;
+            const double BayFloor=bAdultBay?AdultFloor:FloorZ;
+            const double PanX[]={H.X-29.,H.X-17.,H.X+10.,H.X+27.,H.X+51.,H.X+66.,BayToe};
             const double Rise[]={2.,.65,0.,0.,0.,.10,2.2};
             for(int32 I=0;I<7;++I)
             {
                 const double Side=DoorSide+(I>=5 ? -2.0 : 2.0);
-                const double X=PanX[I], Z=FloorZ+Rise[I];
-                Pan.Append({FVector(X,S*4.,Z+1.0),FVector(X,S*10.,Z+.12),
-                    FVector(X,S*21.,Z),FVector(X,S*37.,Z),FVector(X,S*(Side-4.),Z+.05),
+                const double X=PanX[I], Z=FloorZ+Rise[I], B=BayFloor+Rise[I];
+                Pan.Append({FVector(X,S*4.,Z+1.0),FVector(X,S*10.,B+.12),
+                    FVector(X,S*21.,B),FVector(X,S*37.,B),FVector(X,S*(Side-4.),B+.05),
                     FVector(X,S*Side,Z+4.5),FVector(X,S*(Side+1.4),Z+13.0)});
             }
             Cabin.Skin(Pan,7,7,FloorMat,S<0.);
@@ -307,7 +430,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             {
                 const double U=I/3.;
                 for(double Y : {3.5,11.,24.,39.,DoorSide-2.})
-                    Firewall.Add(FVector(ToeX+4.*U,S*Y,FloorZ+2.0+19.*U));
+                    Firewall.Add(FVector(BayToe+4.*U,S*Y,BayFloor+2.0+19.*U));
             }
             Cabin.Skin(Firewall,4,5,FloorMat,S<0.);
             // Turn the top edge back into the underside of the demister,
@@ -325,7 +448,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
             Cabin.Skin(ToeReturn,4,5,Carbon,S<0.);
             for(double Y : {16.,43.})
-                Cabin.Enclosure(FVector(H.X+30.,S*Y,FloorZ+.32),FVector(28.,.79,.52),.58,.24,SillMat);
+                Cabin.Enclosure(FVector(H.X+30.,S*Y,BayFloor+.32),FVector(28.,.79,.52),.58,.24,SillMat);
             // Shoulder and recessed centre of the passenger-side floor
             // fixings: keep them on the raised rib, clear of the pedal sweep.
             if(S*A.Sign<0.)
@@ -357,6 +480,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                     }
             }
         }
+        Group(TEXT("front_stays_and_door"));
         // The authored stays stop at windscreen height. Sleeve each original
         // end down to a bolted spreader atop the outer pressed floor, never a
         // second bar running beside the one in the glass. In the authored cm
@@ -500,7 +624,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         {
             Cabin.Box(Screen+ScreenQ.RotateVector(FVector(-3,0,0)),FVector(.12,ScreenHalfWidth,ScreenHalfHeight),FColor(30,51,62,110),ScreenQ);
         }
+        Group(TEXT("switch_console"));
         SwitchConsole(Cabin,Look,{W,H,Screen,ScreenQ,WH,HT,FloorZ,ToeX,DoorSide,A.Sign},Apron,MinConsoleGap,MinConsoleDashGap);
+        if(!bHuman)
+        {
         Cabin.Enclosure(FVector(H.X+56.,H.Y,FloorZ+.45),FVector(14.2,15.3,.7),2.15,.32,Coating);
         Cabin.Enclosure(FVector(H.X+65.,H.Y,FloorZ+3.9),FVector(4.,14.1,3.55),1.3,.5,DarkMetal);
         // Low heel rest underneath the boots; open air in front of the knees.
@@ -549,6 +676,41 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         Cabin.Oval(H+FVector(-15.9,0,15.2),FVector(5.32,14.7,20.7),Carbon,Pitch);
         Cabin.Oval(H+FVector(-12.4,0,14.6),FVector(2.9,10.8,17.),Cloth,Pitch);
         Cabin.Oval(H+FVector(-19,0,27.6),FVector(5.3,12.3,10.7),Coating,Pitch);
+        }
+        else
+        {
+            // V2 only: sized to adult pelvis and original wheel. Seat surface
+            // below mesh underside; matching seat-back angle and side bolsters.
+            const FQuat AdultPitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
+            Group(TEXT("seat_cushion"));
+            Cabin.Enclosure(AdultH+FVector(12,0,-15.),FVector(25.,20.5,3.0),3.2,1.4,Carbon);
+            Cabin.Enclosure(AdultH+FVector(11,0,-11.9),FVector(23.,18.2,.7),2.5,.45,Cloth);
+            // Sculpted contact surface follows the independently measured adult
+            // garment rear contour, not a scaled version of the old cushion.
+            Group(TEXT("seatback"));
+            TArray<FVector> Back,Shell;
+            for(int32 R=0;R<10;++R)
+                for(int32 C=0;C<5;++C)
+                {
+                    const FVector P(HumanSeatFit::Back[R][C]-HumanSeatFit::BackReliefCm,HumanSeatFit::PhysicalColumn(C),HumanSeatFit::Rows[R]);
+                    Back.Add(AdultH+AdultPitch.RotateVector(P));
+                    Shell.Add(AdultH+AdultPitch.RotateVector(P-FVector(2.1,0,0)));
+                }
+            Cabin.Skin(Back,10,5,Cloth,true);
+            Cabin.Skin(Shell,10,5,Carbon);
+            for(int32 C:{0,4})
+                for(int32 R=1;R<10;++R)
+                    Cabin.Tube(Shell[(R-1)*5+C],Shell[R*5+C],1.15,1.15,Carbon,10);
+            for(double S:{-1.,1.})
+            {
+                Group(TEXT("adult_side_bolsters"));
+                Cabin.Enclosure(AdultH+FVector(8,S*22.5,-9.4),FVector(19.,2.3,5.0),2.1,.9,Carbon);
+                Cabin.Enclosure(AdultH+FVector(14,S*16.,AdultFloor-AdultH.Z+1.0),FVector(19.,1.8,1.),.8,.4,DarkMetal);
+            }
+            Group(TEXT("heelrest"));
+            Cabin.Enclosure(AdultH+FVector(61.,0.,-23.+.25),FVector(12.,15.2,.30),1.3,.3,Coating);
+        }
+        Group(TEXT("remaining_front_trim"));
         // A formed demister strip rather than floating thin pieces on the curved dash.
         // Bilinear patches follow the same fairing samples, spaced 3.4 mm above it
         // to avoid a grazing view intersecting or depth-fighting the surface.
@@ -698,9 +860,12 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         {
             const double S=Side==0 ? -1. : 1.;
             const FVector Hip=H+FVector(1,S*7,0), Knee=KneeFor(H,S), Foot=FootFor(H,S);
-            Cabin.Tube(Hip,Knee,6.,5.,Cloth);
-            Cabin.Oval(Knee,FVector(5.2,5.2,5.2),Cloth);
-            A.PedalPivot[Side]=Foot+FVector(9.6,0,-4.1);
+            if(!bHuman)
+            {
+                Cabin.Tube(Hip,Knee,6.,5.,Cloth);
+                Cabin.Oval(Knee,FVector(5.2,5.2,5.2),Cloth);
+            }
+            A.PedalPivot[Side]=bHuman?AdultH+FVector(83.6,S*9.5,-20.1):Foot+FVector(9.6,0,-4.1);
             FShape Calf,Boot,Pedal;
             Calf.Tube(FVector(-.06,0,0),FVector(1.05,0,0),4.95,3.15,Cloth);
             Boot.Oval(FVector(2,0,-1),FVector(6.0,3.45,3.2),Rubber);
@@ -733,7 +898,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
             }
             MinShoeHeelGap=FMath::Min(MinShoeHeelGap,ShoeFloorGap);
-            A.Calf[Side]=Calf.Create(Seat,Mat); A.Boot[Side]=Boot.Create(Seat,Mat);
+            if(!bHuman) {A.Calf[Side]=Calf.Create(Seat,Mat); A.Boot[Side]=Boot.Create(Seat,Mat);}
             A.Pedal[Side]=Pedal.Create(Seat,Mat);
             Cabin.Tube(A.PedalPivot[Side]-FVector(0,1.2,0),A.PedalPivot[Side]+FVector(0,1.2,0),.75,.75,Metal);
         }
@@ -752,8 +917,12 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // cage/door brackets are outside this dashboard clearance invariant.
         for(FVector& V:Cabin.P)
             if(V.X>=W.X+8. && V.Z>W.Z-13.) Envelope.Fit(V,2.4);
-        A.Static=Cabin.Create(Seat,Mat); A.Torso=Driver.Create(Seat,Mat);
-        A.Head=Head.Create(Seat,Mat); A.Rim=Rim.Create(Seat,Mat);
+#if !UE_BUILD_SHIPPING
+        if(bGroupProbe){Group(TEXT("end"));FFileHelper::SaveStringToFile(CabinGroups,*(GroupReport+TEXT(".cabin-groups.csv")));}
+#endif
+        A.Static=Cabin.Create(Seat,Mat);
+        if(!bHuman) {A.Torso=Driver.Create(Seat,Mat); A.Head=Head.Create(Seat,Mat);}
+        A.Rim=Rim.Create(Seat,Mat);
         for(int32 Side=0;Side<2;++Side)
         {
             FShape Upper,Lower,Hand,Fingers;
@@ -785,8 +954,11 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             Hand.Tube(FVector(-1.19,-S*2.02,1.71),FVector(.22,-S*2.68,2.49),.99,.81,Glove,15);
             Hand.Oval(FVector(.22,-S*2.68,2.49),FVector(.82,.80,.78),Glove);
             Hand.Tube(FVector(-2.39,-S*2.26,1.77),FVector(-.59,-S*3.01,2.46),.114,.102,Seam,9);
-            A.Upper[Side]=Upper.Create(Seat,Mat); A.Lower[Side]=Lower.Create(Seat,Mat); A.Glove[Side]=Hand.Create(Seat,Mat);
-            A.Fingers[Side]=Fingers.Create(Seat,Mat);
+            if(!bHuman)
+            {
+                A.Upper[Side]=Upper.Create(Seat,Mat); A.Lower[Side]=Lower.Create(Seat,Mat); A.Glove[Side]=Hand.Create(Seat,Mat);
+                A.Fingers[Side]=Fingers.Create(Seat,Mat);
+            }
         }
 
         Seat->SetVisibility(false,false); Wheel->SetVisibility(false,false);
@@ -999,6 +1171,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         if(auto* Part=A.Glove[I].Get())
             MaxGripError=FMath::Max(MaxGripError,(Part->GetRelativeLocation()-Grip).Size());
     }
+    FQuat HumanPress[2];
     for(int32 I=0;I<2;++I)
     {
         const double S=I==0 ? -1. : 1.;
@@ -1007,12 +1180,30 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         const double Input=FMath::Clamp(FMath::Lerp(V0,V1,Alpha),0.,1.);
         const double Deflection=Input*(I==0 ? 15. : 23.);
         const FQuat Press(FVector::RightVector,FMath::DegreesToRadians(Deflection));
+        HumanPress[I]=Press;
         const FVector Pivot=A.PedalPivot[I];
         const FVector Foot=Pivot+Press.RotateVector(FVector(-9.6,0,4.1));
         Put(A.Pedal[I].Get(),Pivot,Press);
         Put(A.Boot[I].Get(),Foot,Press);
         Limb(A.Calf[I].Get(),KneeFor(A.Hip,S),Foot);
         MaxPedal[I]=FMath::Max(MaxPedal[I],Deflection);
+    }
+    if(A.Human.IsBound())
+    {
+        const bool bValid=A.Human.Apply(A.Wheel,Turn,BodyShift,Lean,Look,FVector(Fore,Side,Heave),A.PedalPivot,HumanPress,Shift.Side,Shift.Pull);
+        A.HumanShiftSide=Shift.Side;A.HumanShiftPull=Shift.Pull;
+        // A failed pose is not a successful reference-pose or legacy fallback:
+        // hide it for this frame rather than show hands detached from moving
+        // controls. The next pose is evaluated independently (seek-stable).
+        A.Human.SetPoseVisible(bValid);
+        #if !UE_BUILD_SHIPPING
+        if(bValid && FSimAppOptions::Get().GT3CockpitReport.IsSet())A.Human.CheckSeekSample(Frame,Alpha);
+        #endif
+        if(!bValid)
+        {
+            ++A.HumanPoseFailures;
+            if(A.HumanPoseFailures==1) UE_LOG(LogTemp,Error,TEXT("SIMAPP adult driver pose rejected car=%d"),Car);
+        }
     }
     ++PoseUpdates;
     MaxSteering=FMath::Max(MaxSteering,FMath::Abs(Degrees));
@@ -1036,6 +1227,33 @@ bool FGT3Cockpit::View(int32 Car,FVector& Eye,FVector& Target) const
     return true;
 }
 
+bool FGT3Cockpit::FeetView(int32 Car,FVector& Eye,FVector& Target) const
+{
+    if(!Seats.IsValidIndex(Car) || !Seats[Car].Rim.IsValid())return false;
+    const auto& A=Seats[Car];
+    if(!A.Human.IsBound())
+    {
+        FVector PrevEye,PrevTarget;if(!View(Car,PrevEye,PrevTarget))return false;
+        Eye=FVector(PrevEye.X+68.,-PrevEye.Y*1.52,PrevTarget.Z-13.);
+        Target=FVector(PrevEye.X+95.,-PrevEye.Y*.94,PrevTarget.Z-22.);
+        return true;
+    }
+    // QA camera inside the measured adult driver's bay, below the old high
+    // dashboard camera, looking toward the actual pedal contact midpoint.
+    Eye=A.Human.Pelvis+FVector(25.,-A.Sign*19.,9.);
+    Target=(A.PedalPivot[0]+A.PedalPivot[1])*.5+FVector(-12.,0,3.);
+    Eye.X*=A.CameraX;Target.X*=A.CameraX;return true;
+}
+
+bool FGT3Cockpit::FigureInspectView(int32 Car,FVector& Eye,FVector& Target) const
+{
+    if(!Seats.IsValidIndex(Car) || !Seats[Car].Rim.IsValid())return false;
+    const auto& A=Seats[Car];
+    // Identical wheel-relative interior QA composition for old/new figures.
+    Eye=A.Wheel+FVector(-7.,-A.Sign*63.,10.);
+    Target=A.Wheel+FVector(-35.,0.,-19.);
+    Eye.X*=A.CameraX;Target.X*=A.CameraX;return true;
+}
 bool FGT3Cockpit::InstrumentView(int32 Car,FVector& Eye,FVector& Target) const
 {
     if(!Seats.IsValidIndex(Car) || !Seats[Car].Dash.IsValid()) {return false;}
@@ -1056,10 +1274,22 @@ bool FGT3Cockpit::ShiftView(int32 Car,FVector& Eye,FVector& Target) const
     return true;
 }
 
+#if !UE_BUILD_SHIPPING
+void FGT3Cockpit::RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm)
+{
+    if(!Seats.IsValidIndex(Car) || !Seats[Car].Human.IsBound())return;
+    auto& S=Seats[Car];S.QACameraFrame=S.LastFrame;S.QACameraAlpha=S.LastAlpha;
+    S.QAEye=Eye;S.QARotation=Rotation;S.QATanH=TanHalfH;S.QATanV=TanHalfV;S.QANear=NearCm;
+}
+#endif
+
 void FGT3Cockpit::WriteReport(const FString& Path) const
 {
     if(Path.IsEmpty()) {return;}
     FString Aux=FString::Printf(TEXT("driver_max_yaw=%.3f\ndriver_mirror_samples=%d\n"),MaxDriverYaw,DriverMirrorSamples);
+    #if !UE_BUILD_SHIPPING
+    bool bFullBodyProbed=false;
+    #endif
     for(int32 J=0;J<Seats.Num();++J)
     {
         const auto& S=Seats[J];
@@ -1100,6 +1330,196 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 J+1,S.StayEnd.X,S.StayEnd.Y,S.StayEnd.Z,Chassis.GetScale3D().X,Glass.GetScale3D().X,
                 Mount.GetScale3D().X,Cell.GetScale3D().X,Error,GlassError,Gap,Covered,Vertices);
         }
+        #if !UE_BUILD_SHIPPING
+        // Explicit QA report only: actual CPU-skinned final vertices, no per-
+        // frame readback or render synchronization in the product path.
+        if(auto* Human=S.Human.Mesh.Get())
+        {
+            double HeadGap=1000.,SeatGap=1000.,FloorGap=1000.,GripGap[2]={1000.,1000.},PaddleGap[2]={1000.,1000.},ToeForward[2]={-1000.,-1000.};
+            FVector WorstSeat=FVector::ZeroVector;int32 SeatDeep=0;
+            int32 HeadVertices=0,SeatVertices=0,FloorVertices=0,GripVertices[2]={},GripContact[2]={},PaddleVertices[2]={},PaddleContact[2]={},ToeVertices[2]={};
+            const bool bNearCoverage=S.QACameraFrame==S.LastFrame && S.QACameraFrame>=0
+                && FMath::Abs(S.QACameraAlpha-S.LastAlpha)<1.e-6 && S.QATanH>0. && S.QATanV>0. && S.QANear>0.;
+            int32 NearVertices=0,NearClipped=0,NearTriangles=0,NearCrossings=0;
+            auto* Asset=Cast<USkeletalMesh>(Human->GetSkinnedAsset());
+            const auto* Data=Asset?Asset->GetResourceForRendering():nullptr;
+            if(Data && Data->LODRenderData.Num() && S.Canopy.IsValid() && S.Seat.IsValid())
+            {
+                TArray<FFinalSkinVertex> Vertices;Human->GetCPUSkinnedVertices(Vertices,0);
+                const FCabinEnvelope Roof(S.Canopy->GetStaticMesh());
+                const FTransform& Glass=S.Canopy->GetComponentTransform();
+                const FTransform& Mount=S.Seat->GetComponentTransform();
+                const FTransform& Model=Human->GetComponentTransform();
+                const FQuat Pitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
+                const auto& LOD=Data->LODRenderData[0];
+                TArray<uint32> NearIndices;
+                if((bNearCoverage || !bFullBodyProbed) && LOD.MultiSizeIndexContainer.GetIndexBuffer())LOD.MultiSizeIndexContainer.GetIndexBuffer(NearIndices);
+                TArray<HumanRuntimeQA::FTri> BodyTriangles;TArray<int32> BodyMaterial;
+                const bool bFullProbe=!bFullBodyProbed && !NearIndices.IsEmpty();
+                for(const auto& Section:LOD.RenderSections)
+                {
+                    if(!Asset->GetMaterials().IsValidIndex(Section.MaterialIndex))continue;
+                    if(bFullProbe)
+                        for(uint32 K=Section.BaseIndex;K+2<Section.BaseIndex+3*Section.NumTriangles && K+2<uint32(NearIndices.Num());K+=3)
+                        {
+                            FVector V[3];bool bTri=true;
+                            for(uint32 I=0;I<3;++I)
+                            {
+                                const uint32 Id=NearIndices[K+I];if(Id>=uint32(Vertices.Num())){bTri=false;break;}
+                                V[I]=Mount.InverseTransformPosition(Model.TransformPosition(FVector(Vertices[Id].Position)));
+                            }
+                            if(bTri){BodyTriangles.Emplace(V[0],V[1],V[2]);BodyMaterial.Add(Section.MaterialIndex);}
+                        }
+                    const auto& M=Asset->GetMaterials()[Section.MaterialIndex];
+                    const FString Name=M.MaterialSlotName.ToString()+(M.MaterialInterface?M.MaterialInterface->GetName():FString());
+                    const bool bHelmet=Name.Contains(TEXT("Helmet_Ceramic")) || Name.Contains(TEXT("Dark_Visor"));
+                    const bool bCloth=Name.Contains(TEXT("Graphite_Aramid")) || Name.Contains(TEXT("Scarlet_Aramid"));
+                    const bool bBoot=Name.Contains(TEXT("Boot")),bGlove=Name.Contains(TEXT("Glove_Leather"));
+                    if(!bHelmet && !bCloth && !bBoot && !bGlove)continue;
+                    if(bNearCoverage && (bHelmet || bCloth))
+                    {
+                        for(uint32 K=Section.BaseIndex;K+2<Section.BaseIndex+3*Section.NumTriangles && K+2<uint32(NearIndices.Num());K+=3)
+                        {
+                            FVector V[3];bool bTri=true;
+                            for(uint32 I=0;I<3;++I)
+                            {
+                                const uint32 Id=NearIndices[K+I];
+                                if(Id>=uint32(Vertices.Num())){bTri=false;break;}
+                                V[I]=S.QARotation.UnrotateVector(Model.TransformPosition(FVector(Vertices[Id].Position))-S.QAEye);
+                            }
+                            if(!bTri)continue;
+                            ++NearTriangles;
+                            bool bCross=false;
+                            for(int32 I=0;I<3;++I)
+                            {
+                                const FVector A=V[I],B=V[(I+1)%3];
+                                if((A.X-S.QANear)*(B.X-S.QANear)>=0.)continue;
+                                const FVector Q=FMath::Lerp(A,B,(S.QANear-A.X)/(B.X-A.X));
+                                if(FMath::Abs(Q.Y)<=S.QANear*S.QATanH && FMath::Abs(Q.Z)<=S.QANear*S.QATanV)bCross=true;
+                            }
+                            if(bCross)++NearCrossings;
+                        }
+                    }
+                    for(uint32 K=Section.BaseVertexIndex;K<Section.BaseVertexIndex+Section.NumVertices && K<uint32(Vertices.Num());++K)
+                    {
+                        const FVector World=Model.TransformPosition(FVector(Vertices[K].Position));
+                        if(bNearCoverage && (bHelmet || bCloth))
+                        {
+                            const FVector Q=S.QARotation.UnrotateVector(World-S.QAEye);
+                            ++NearVertices;
+                            if(Q.X>=0. && Q.X<S.QANear && FMath::Abs(Q.Y)<=Q.X*S.QATanH && FMath::Abs(Q.Z)<=Q.X*S.QATanV)
+                                ++NearClipped;
+                        }
+                        if(bHelmet)
+                        {
+                            const FVector P=Glass.InverseTransformPosition(World);const double Z=Roof.Height(P.X,P.Y);
+                            if(Z>-500.) {++HeadVertices;HeadGap=FMath::Min(HeadGap,(Z-P.Z)*Glass.GetScale3D().Z);}
+                        }
+                        else if(bGlove && S.Rim.IsValid())
+                        {
+                            const FVector P=S.Rim->GetComponentTransform().InverseTransformPosition(World);
+                            const int32 Side=P.Y>=0.?1:0;
+                            if(S.Paddles[Side].IsValid())
+                            {
+                                const double Pad=HumanSeatFit::PaddleGap(S.Paddles[Side]->GetComponentTransform().InverseTransformPosition(World),Side);
+                                ++PaddleVertices[Side];PaddleGap[Side]=FMath::Min(PaddleGap[Side],Pad);
+                                if(Pad>=-.30 && Pad<=.50)++PaddleContact[Side];
+                            }
+                            const auto Gap=HumanSeatFit::GripGap(P);
+                            if(Gap.IsSet())
+                            {
+                                ++GripVertices[Side];GripGap[Side]=FMath::Min(GripGap[Side],Gap.GetValue());
+                                if(Gap.GetValue()>=-.30 && Gap.GetValue()<=.50)++GripContact[Side];
+                            }
+                        }
+                        else
+                        {
+                            const FVector P=Mount.InverseTransformPosition(World)-S.Human.Pelvis;
+                            if(bCloth)
+                            {
+                                const FVector Q=Pitch.UnrotateVector(P);
+                                if(FMath::Abs(Q.Y)<=16. && Q.Z>=3. && Q.Z<=48.)
+                                {++SeatVertices;const double G=Q.X-HumanSeatFit::Surface(Q.Y,Q.Z);if(G<SeatGap){SeatGap=G;WorstSeat=Q;}if(G<-.30)++SeatDeep;}
+                            }
+                            if(bBoot && P.X>=49. && P.X<=73. && FMath::Abs(P.Y)<=15.2)
+                            {++FloorVertices;FloorGap=FMath::Min(FloorGap,P.Z+22.45);}
+                            if(bBoot)
+                            {
+                                const int32 Side=P.Y>=0.?1:0;
+                                if(S.Pedal[Side].IsValid())
+                                {
+                                    const FVector Toe=S.Pedal[Side]->GetComponentTransform().InverseTransformPosition(World);
+                                    ++ToeVertices[Side];ToeForward[Side]=FMath::Max(ToeForward[Side],Toe.X);
+                                }
+                            }
+                        }
+                    }
+                }
+                if(bFullProbe && !BodyTriangles.IsEmpty())
+                {
+                    // One current specimen per report: actual current skinned triangle
+                    // surfaces against generated cabin/dash/door/seat and retained cage/glass.
+                    // Positive crossing count requires depth/contact review; it is not an
+                    // automatic failure or proof of interpenetration depth.
+                    bFullBodyProbed=true;
+                    const auto CabinTriangles=HumanRuntimeQA::ReadProc(S.Static.Get(),Mount);
+                    TArray<FIntPoint> Pairs;
+                    const auto Cabin=HumanRuntimeQA::Compare(BodyTriangles,CabinTriangles,&Pairs);
+                    FString CrossCsv=TEXT("body_idx,cabin_idx,material,body_min_x,body_min_y,body_min_z,body_max_x,body_max_y,body_max_z,cabin_min_x,cabin_min_y,cabin_min_z,cabin_max_x,cabin_max_y,cabin_max_z\n");
+                    for(const auto& Pair:Pairs)
+                    {
+                        const auto& B=BodyTriangles[Pair.X].Box;const auto& C=CabinTriangles[Pair.Y].Box;
+                        const FString Mat=Asset->GetMaterials()[BodyMaterial[Pair.X]].MaterialSlotName.ToString();
+                        CrossCsv+=FString::Printf(TEXT("%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),Pair.X,Pair.Y,*Mat,
+                            B.Min.X,B.Min.Y,B.Min.Z,B.Max.X,B.Max.Y,B.Max.Z,C.Min.X,C.Min.Y,C.Min.Z,C.Max.X,C.Max.Y,C.Max.Z);
+                    }
+                    FFileHelper::SaveStringToFile(CrossCsv,*(Path+TEXT(".cabin-crossings.csv")));
+                    const auto Cage=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Cage.Get(),Mount));
+                    const auto GlassProbe=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Canopy.Get(),Mount));
+                    Aux+=FString::Printf(TEXT("human_v2_cabin_tri car=%d body_tri=%d generated_cabin_tri=%d cabin_pairs=%d cabin_crossings=%d cage_tri=%d cage_pairs=%d cage_crossings=%d glass_tri=%d glass_pairs=%d glass_crossings=%d coverage=%d\n"),
+                        J+1,BodyTriangles.Num(),Cabin.OtherTriangles,Cabin.Pairs,Cabin.Crossings,Cage.OtherTriangles,Cage.Pairs,Cage.Crossings,
+                        GlassProbe.OtherTriangles,GlassProbe.Pairs,GlassProbe.Crossings,Cabin.OtherTriangles>0 && Cage.OtherTriangles>0 && GlassProbe.OtherTriangles>0?1:0);
+                }
+            }
+            double ToeGap[2]={0.,0.};int32 PedalVertices[2]={};
+            for(int32 I=0;I<2;++I)
+                if(auto* Pedal=S.Pedal[I].Get())
+                    if(const auto* Section=Pedal->GetProcMeshSection(0))
+                    {
+                        double Rear=1000.;for(const auto& V:Section->ProcVertexBuffer){Rear=FMath::Min(Rear,V.Position.X);++PedalVertices[I];}
+                        if(PedalVertices[I]>0 && ToeVertices[I]>0)ToeGap[I]=Rear-ToeForward[I];
+                    }
+            const bool bToeCoverage=ToeVertices[0]>0 && ToeVertices[1]>0 && PedalVertices[0]>0 && PedalVertices[1]>0;
+            Aux+=FString::Printf(TEXT("human_v2_pedals car=%d coverage=%d left_gap_cm=%.4f right_gap_cm=%.4f pass=%d\n"),
+                J+1,bToeCoverage?1:0,ToeGap[0],ToeGap[1],bToeCoverage && ToeGap[0]>=-.30 && ToeGap[1]>=-.30 && ToeGap[0]<=.50 && ToeGap[1]<=.50?1:0);
+            const bool bCoverage=HeadVertices>0 && SeatVertices>0 && FloorVertices>0 && GripVertices[0]>0 && GripVertices[1]>0;
+            Aux+=FString::Printf(TEXT("human_v2_seat_depth car=%d deep_vertices=%d worst_panel_space=%.4f,%.4f,%.4f\n"),J+1,SeatDeep,WorstSeat.X,WorstSeat.Y,WorstSeat.Z);
+            const bool bContact=bCoverage && HeadGap>=-.30 && SeatGap>=-.30 && FloorGap>=-.30
+                && GripGap[0]>=-.30 && GripGap[1]>=-.30 && GripContact[0]>0 && GripContact[1]>0 && S.HumanPoseFailures==0;
+            Aux+=FString::Printf(TEXT("human_v2 car=%d pelvis=%s failed_poses=%d coverage=%d measured_contact_pass=%d head_gap_cm=%.4f head_vertices=%d seat_gap_cm=%.4f seat_vertices=%d heel_gap_cm=%.4f heel_vertices=%d grip_l_gap_cm=%.4f grip_l_vertices=%d grip_l_contact=%d grip_r_gap_cm=%.4f grip_r_vertices=%d grip_r_contact=%d\n"),
+                J+1,*S.Human.Pelvis.ToString(),S.HumanPoseFailures,bCoverage?1:0,bContact?1:0,
+                HeadVertices?HeadGap:0.,HeadVertices,SeatVertices?SeatGap:0.,SeatVertices,FloorVertices?FloorGap:0.,FloorVertices,
+                GripVertices[0]?GripGap[0]:0.,GripVertices[0],GripContact[0],GripVertices[1]?GripGap[1]:0.,GripVertices[1],GripContact[1]);
+            const bool bPadCoverage=PaddleVertices[0]>0 && PaddleVertices[1]>0;
+            const bool bPadPass=bPadCoverage && PaddleGap[0]>=-.30 && PaddleGap[1]>=-.30 &&
+                (S.HumanShiftPull<.80 || (S.HumanShiftSide>=0 && S.HumanShiftSide<2 && PaddleContact[S.HumanShiftSide]>0));
+            Aux+=FString::Printf(TEXT("human_v2_paddle car=%d coverage=%d shift_side=%d pull=%.4f left_gap=%.4f left_contact=%d right_gap=%.4f right_contact=%d pass=%d\n"),
+                J+1,bPadCoverage?1:0,S.HumanShiftSide,S.HumanShiftPull,PaddleVertices[0]?PaddleGap[0]:0.,PaddleContact[0],
+                PaddleVertices[1]?PaddleGap[1]:0.,PaddleContact[1],bPadPass?1:0);
+            Aux+=FString::Printf(TEXT("human_v2_pose car=%d elbows_deg=%.4f,%.4f wrists_deg=%.4f,%.4f knees_deg=%.4f,%.4f seek_samples=%d seek_repeated=%d seek_max_cm=%.6f seek_max_deg=%.6f seek_pass=%d\n"),
+                J+1,S.Human.LastElbowDeg[0],S.Human.LastElbowDeg[1],S.Human.LastWristDeg[0],S.Human.LastWristDeg[1],
+                S.Human.LastKneeDeg[0],S.Human.LastKneeDeg[1],S.Human.SeekSamples.Num(),S.Human.SeekRepeated,S.Human.SeekMaxCm,S.Human.SeekMaxDeg,
+                S.Human.SeekRepeated>0 && S.Human.SeekMaxCm<=.01 && S.Human.SeekMaxDeg<=.01 && S.HumanPoseFailures==0 ? 1:0);
+            Aux+=FString::Printf(TEXT("human_v2_motion car=%d samples=%d nonzero_requested=%d scale_full=%d scale_ge75=%d scale_ge50=%d scale_lt50_nonzero=%d scale_0=%d scale_mean=%.6f requested_shift_cm=%.4f actual_shift_cm=%.4f requested_lean_deg=%.4f actual_lean_deg=%.4f\n"),
+                J+1,S.Human.MotionSamples,S.Human.NonzeroRequested,S.Human.BodyScaleCounts[0],S.Human.BodyScaleCounts[1],S.Human.BodyScaleCounts[2],
+                S.Human.BodyScaleCounts[3],S.Human.BodyScaleCounts[4],S.Human.MotionSamples?S.Human.BodyScaleSum/S.Human.MotionSamples:0.,S.Human.MaxRequestedShift,S.Human.MaxActualShift,S.Human.MaxRequestedLeanDeg,S.Human.MaxActualLeanDeg);
+            Aux+=FString::Printf(TEXT("human_v2_motion_axes car=%d fore_scale_mean=%.6f lateral_scale_mean=%.6f\n"),J+1,S.Human.MotionSamples?S.Human.ForeScaleSum/S.Human.MotionSamples:0.,S.Human.MotionSamples?S.Human.LateralScaleSum/S.Human.MotionSamples:0.);
+            Aux+=FString::Printf(TEXT("human_v2_motion_limits car=%d reach=%d seat=%d cage=%d\n"),J+1,S.Human.InitialLimitCounts[0],S.Human.InitialLimitCounts[1],S.Human.InitialLimitCounts[2]);
+            Aux+=FString::Printf(TEXT("human_v2_nearplane car=%d coverage=%d vertices=%d clipped_vertices=%d triangles=%d plane_crossings=%d pass=%d\n"),
+                J+1,bNearCoverage && NearVertices>0 && NearTriangles>0?1:0,NearVertices,NearClipped,NearTriangles,NearCrossings,
+                bNearCoverage && NearVertices>0 && NearTriangles>0 && NearClipped==0 && NearCrossings==0?1:0);
+        }
+        #endif
         if(S.Rim.IsValid())
             Aux+=FString::Printf(TEXT("%d wheel=%s hip=%s head_roof_fit=%.3f original_gap=%.3f seat_drop_cm=%.3f roof_samples=%d\n"),
                 J+1,*S.Wheel.ToString(),*S.Hip.ToString(),S.HeadFitGap,S.OriginalHeadFitGap,S.SeatDrop,S.HeadFitSamples);

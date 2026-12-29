@@ -259,7 +259,7 @@ void FRaceField::BindCarEffects()
 	}
 	LensDrops.Bind(&Host, Host.Run.bRaceRain);
     const bool bGT3=Host.Run.Has(ERaceClass::GT3);
-    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track);
+    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track,Host.Run.bDriverFigureV2);
     if (Host.Run.bRaceRain) WetVisuals.Bind(&Host,CarActors,bGT3,Host.Run.Has(ERaceClass::Road)?&RoadGrid:nullptr);
 }
 

@@ -54,6 +54,7 @@ SIMAPP_SWITCH(bContactDamage, "SimAppContactDamage", Product, "2026-12-13", "", 
 SIMAPP_VALUE(ExposureBias, double, "SimAppExposureBias=", Product, "-0.5", "2026-12-13", "", "露出の補正[EV]（-8〜8、既定 -0.5）")
 SIMAPP_VALUE(FollowGap, uint32, "SimAppFollowGap=", Product, "1", "2026-12-08", "", "車間の調整 C-d1 + C-d2（0 / 1）")
 SIMAPP_SWITCH(bFormula, "SimAppFormula", Product, "2026-12-14", "", "F1 で、メニューを出さずに始める")
+SIMAPP_VALUE(DriverFigure, FString, "SimAppDriverFigure=", Product, "legacy", "2026-12-29", "", "Driver figure: legacy / v2 (experimental GT3 human rig)")
 SIMAPP_VALUE(Garage, FString, "SimAppGarage=", Product, "なし", "2026-12-19", "", "ガレージで始める。クラス（gt3 / formula / road）")
 SIMAPP_VALUE(GarageCar, int32, "SimAppGarageCar=", Product, "0", "2026-12-19", "", "ガレージで最初に見せる車の番号")
 SIMAPP_VALUE(HeatShimmerGain, float, "SimAppHeatShimmerGain=", Product, "1", "2026-12-26", "", "陽炎の強さの倍率（既定 1、0〜20）。目で強さを決めるため")

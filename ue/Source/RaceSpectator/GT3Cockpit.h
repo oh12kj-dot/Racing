@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HumanDriverV2.h"
 
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
@@ -13,21 +14,34 @@ struct FSimFrame;
 class FGT3Cockpit
 {
 public:
-    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry);
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry,bool bDriverFigureV2=false);
     void Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
     FVector MirrorAnchor(int32 Car) const;
     bool View(int32 Car,FVector& Eye,FVector& Target) const;
+    bool FeetView(int32 Car,FVector& Eye,FVector& Target) const;
+    bool FigureInspectView(int32 Car,FVector& Eye,FVector& Target) const;
     bool InstrumentView(int32 Car,FVector& Eye,FVector& Target) const;
     bool ShiftView(int32 Car,FVector& Eye,FVector& Target) const;
     int32 BodyStyle(int32 Car) const { return Seats.IsValidIndex(Car) ? Seats[Car].Style : INDEX_NONE; }
     void SetTachLimit(int32 Car,double Rpm) { if(Seats.IsValidIndex(Car)) Seats[Car].TachLimit=Rpm; }
     FVector PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const;
     void WriteReport(const FString& Path) const;
+    #if !UE_BUILD_SHIPPING
+    void RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm);
+    #endif
 private:
     struct FSeat
     {
         FVector Wheel=FVector::ZeroVector, Hip=FVector::ZeroVector, Instrument=FVector::ZeroVector;
         TWeakObjectPtr<UProceduralMeshComponent> Static, Rim, Torso, Head;
+        FHumanDriverV2 Human;
+        int32 HumanPoseFailures=0,HumanShiftSide=INDEX_NONE;
+        double HumanShiftPull=0.;
+        #if !UE_BUILD_SHIPPING
+        int32 QACameraFrame=INDEX_NONE;double QACameraAlpha=-1.;
+        FVector QAEye=FVector::ZeroVector;FQuat QARotation=FQuat::Identity;
+        double QATanH=0.,QATanV=0.,QANear=0.;
+        #endif
         TWeakObjectPtr<UStaticMeshComponent> Cage,Canopy,Seat;
         FVector StayEnd=FVector::ZeroVector;
         double CameraX=1.;

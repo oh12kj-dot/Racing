@@ -70,6 +70,7 @@ struct FSimRaceInputs
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
     // Borrowed function pointers; the game thread keeps sim_ffi loaded for the process.
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_steering) ReadSteering=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
     bool bStopAtFieldFinish = false;
     // Test drive (garage): car `PlayerCar` is driven by the human, solo on the track, and the

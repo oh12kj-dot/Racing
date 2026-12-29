@@ -452,6 +452,19 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     Inputs.bStopAtFieldFinish = (Host.Run.RunSeconds <= 0.0 && !Host.Run.bScripted) ||
 		FSimAppOptions::Get().bStopAtFinish;
     if (!(Host.Setup.InUse() ? FillFromSetup(Plan, Inputs) : FillFromOptions(Plan, Inputs))) return false;
+    FString Figure=TEXT("legacy");
+    FSimAppOptions::Get().DriverFigure.Read(Figure);
+    if (Figure.Equals(TEXT("v2"),ESearchCase::IgnoreCase))
+    {
+        Inputs.ReadSteering=reinterpret_cast<decltype(Inputs.ReadSteering)>(
+            FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,TEXT("sim_race_steering")));
+        if (!Inputs.ReadSteering)
+            UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP driver_figure=v2 steering export missing; retaining legacy figure"));
+    }
+    else if (!Figure.Equals(TEXT("legacy"),ESearchCase::IgnoreCase))
+        UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP unknown driver figure; retaining legacy figure"));
+    Host.Run.bDriverFigureV2=Inputs.ReadSteering!=nullptr;
+
     const auto Mode=Inputs.PenaltyApi.Load(sim_ffi_abi_version(),[this](const char* Name)->void* {
         return FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,UTF8_TO_TCHAR(Name));
     });

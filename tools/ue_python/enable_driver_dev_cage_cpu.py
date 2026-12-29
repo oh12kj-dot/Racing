@@ -11,14 +11,13 @@ assert not (content.stat(follow_symlinks=False).st_file_attributes & stat.FILE_A
 assert os.environ.get('RACE_DRIVER_DEV_QA')=='1', 'explicit Development QA only'
 out=root.parent/'target'/'driver-redesign-20261229'/'dev-cage-cpu-access-backup'
 assert not out.exists(), 'restore existing QA backup first'
-paths=u.EditorAssetLibrary.list_assets('/Game',recursive=True,include_folder=False)
-assets=[]
-for path in paths:
-    if 'gt_grid_crest' in str(path).lower() and str(path).rsplit('/',1)[-1].split('.')[-1].lower()=='roll_cage':
-        item=u.EditorAssetLibrary.load_asset(path)
-        if isinstance(item,u.StaticMesh):assets.append(item)
-assert len(assets)==1,[x.get_path_name() for x in assets]
-cage=assets[0];package=str(cage.get_path_name()).split('.')[0]
+# Production map uses the wheel-fitted reimport from import_gt3_openings.py,
+# not the retained Spike/Vehicles source cage. Keep the original source asset untouched.
+path='/Game/GT3WheelFit/gt_grid_crest/StaticMeshes/roll_cage.roll_cage'
+cage=u.EditorAssetLibrary.load_asset(path)
+assert isinstance(cage,u.StaticMesh),path
+assert str(cage.get_path_name())==path
+package=str(cage.get_path_name()).split('.')[0]
 assert package.startswith('/Game/')
 asset_base=content/package[len('/Game/'):];original=asset_base.with_suffix('.uasset').resolve()
 assert original.is_relative_to(content) and original.exists()

@@ -5,7 +5,7 @@ Pure geometry, no UE or race. Actual skinned torso/other body parts pending.
 import argparse,json,math,itertools
 from collections import defaultdict,Counter
 from pathlib import Path
-from driver_fit_geometry import load_glb,mesh,buffer,bounds,tri_envelope
+from driver_fit_geometry import load_glb,mesh,buffer,bounds,tri_envelope,actual_ue_triangles
 from driver_cage_fit import cells,intersect
 
 def add(a,b):return tuple(x+y for x,y in zip(a,b))
@@ -28,12 +28,12 @@ def slerp0(q,u):
     t=math.acos(clamp(q[3],-1,1));s=math.sin(t)
     return (0.,0.,0.,1.) if abs(s)<1e-9 else (*mul(q[:3],math.sin(u*t)/s),math.cos(u*t))
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('model',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('header',type=Path);ap.add_argument('out',type=Path);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('car',type=Path);ap.add_argument('model',type=Path);ap.add_argument('summary',type=Path);ap.add_argument('header',type=Path);ap.add_argument('out',type=Path);ap.add_argument('--actual-ue-csv',type=Path);ap.add_argument('--rail',type=float,nargs=6);a=ap.parse_args()
     import re
     text=a.header.read_text(encoding='utf8').split('Back[10][5]=')[1].split('};')[0];back=[list(map(float,re.findall(r'-?\d+\.\d+|-?\d+',line))) for line in text.splitlines() if re.search(r'\{[-\d]',line)];assert len(back)==10
     def surface(y,z):
         r=clamp((z-3)/5,0,9);c=clamp((y+16)/8,0,4);i=min(int(r),8);j=min(int(c),3);u=r-i;v=c-j;A,B,C,D=back[i][j],back[i][j+1],back[i+1][j],back[i+1][j+1];return A+(C-A)*u+(D-C)*v if u>=v else A+(B-A)*v+(D-B)*u
-    cd,cb=load_glb(a.car);_,cage=mesh(cd,cb,'roll_cage');_,glass=mesh(cd,cb,'glass');idx=defaultdict(list);boxes=[bounds(t) for t in cage]
+    cd,cb=load_glb(a.car);_,cage=mesh(cd,cb,'roll_cage');_,glass=mesh(cd,cb,'glass');cage=actual_ue_triangles(a.actual_ue_csv,'cage') if a.actual_ue_csv else cage;glass=actual_ue_triangles(a.actual_ue_csv,'glass') if a.actual_ue_csv else glass;idx=defaultdict(list);boxes=[bounds(t) for t in cage]
     for i,b in enumerate(boxes):
         for k in cells(b):idx[k].append(i)
     roof_cells=defaultdict(list)
@@ -50,10 +50,11 @@ def main():
         start=len(pts);pts += [sub((100*x,-100*z,100*y),neck) for x,y,z in buffer(md,mb,pr['attributes']['POSITION'])];ix=[v[0]+start for v in buffer(md,mb,pr['indices'])];indices += [tuple(ix[j+i] for i in range(3)) for j in range(0,len(ix),3)]
     seat=axis((0,1,0),-20.);W=(37.,0.,54.2281923);reachmax=math.sqrt(34.5**2+28.**2-2*34.5*28*math.cos(math.radians(150)));results=[];cache={};scales=Counter();examples=[]
     hc=sub(summary['head_vehicle_cm'],h);rings=((-13.9,7.3,8.9,1.2),(-12.5,10.1,12.4,2.4),(-10.1,11.6,14.5,2.6),(-6.9,12.2,14.7,1.6),(-2.7,12.4,14.3,.4),(1.8,12.3,14.3,-.2),(5.9,11.4,13.7,-.2),(9.6,9.3,11.5,-.8),(12.5,6.1,8.1,-1.8),(14.4,.9,1.3,-3.0))
+    rail=(tuple(a.rail[:3]),tuple(a.rail[3:])) if a.rail else ((-95.,35.15,115.30),(-25.,39.70,119.80))
     def clears(point,gaze):
         up=rot(inverse(gaze),(0,0,1))
-        if max(h[2]+point[2]+dot(up,add(sub(hc,neck),(shift,0,z)))+math.hypot(up[0]*rx*1.04,up[1]*w) for z,w,rx,shift in rings)<=115.30:return True
-        rail=((-95.,35.15,115.30),(-25.,39.70,119.80));prev=None
+        if max(h[2]+point[2]+dot(up,add(sub(hc,neck),(shift,0,z)))+math.hypot(up[0]*rx*1.04,up[1]*w) for z,w,rx,shift in rings)<=rail[0][2]:return True
+        prev=None
         for z,w,rx,shift in rings:
             row=[]
             for k in range(48):
