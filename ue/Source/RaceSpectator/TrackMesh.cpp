@@ -720,7 +720,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const bool bLeft = Side == 0;
-                const FVenueWall* Wall = FindVenueWall(bLeft, (S0 + Track.Stations[J].S) * 0.5);
+                const FVenueWall* Wall = FindVenueWall(Track, bLeft, (S0 + Track.Stations[J].S) * 0.5);
                 if (Wall && (!Wall->bKeepLegacyBoards || bDressWalls)) { continue; }
                 // The packaged course is covered by baked walls. If future
                 // data leaves a procedural gap, do not add a free-standing board.
