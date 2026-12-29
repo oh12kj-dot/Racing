@@ -65,14 +65,28 @@ if (Test-Path -LiteralPath $Check) {
 }
 
 # Read by the session: . .\.session-env.ps1
-# The derived data cache is one for all folders. This is the place UE uses anyway; naming it keeps a changed editor setting out.
+# The DDC is shared *inside Racing*. Keep Cargo and UBA worktree-local.
+# Use the helper in the creating checkout (the selected Base may predate it).
+. (Join-Path $Here "tools\ue_build\build_environment.ps1")
+$SessionPaths = Get-RacingBuildPaths $Tree
+# Create the filesystem cache before UE looks for it; no copy/move from AppData.
+foreach ($Dir in @($SessionPaths.Ddc,$SessionPaths.CargoTarget,$SessionPaths.Uba,$SessionPaths.UserDir,$SessionPaths.Temp)) {
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+}
+function EnvLine([string]$Name,[string]$Value) {
+    # PowerShell literal value; apostrophes in paths must be escaped.
+    return ('$' + '{env:' + $Name + "} = '" + $Value.Replace("'","''") + "'")
+}
 @(
-    "# Written by tools/worktree/new_worktree.ps1. Load it with:  . .\.session-env.ps1"
-    "`${env:UE-LocalDataCachePath} = `"`$env:LOCALAPPDATA\UnrealEngine\Common\DerivedDataCache`""
-    "# cargo keeps its own target\ in this folder: a shared one would make two sessions wait for each other."
-    "`$env:CARGO_TARGET_DIR = '$(Join-Path $Tree "target")'"
-    "# Shipping packages: package_app.ps1 -Config Shipping -NoMirror -ArchiveDir `$env:RACE_PACKAGES"
-    "`$env:RACE_PACKAGES = '$(Join-Path $Main "target\app1")'"
+    "# Written by tools/worktree/new_worktree.ps1. Load it with: . .\.session-env.ps1"
+    "# Racing-specific path information only. Standard wrappers apply and restore actual tool env per invocation."
+    "# Unrelated projects in this terminal do not inherit Racing's UE/Cargo/TEMP variables."
+    (EnvLine "RACE_REPO" $SessionPaths.Repo)
+    (EnvLine "RACE_DDC" $SessionPaths.Ddc)
+    (EnvLine "RACE_CARGO_TARGET" $SessionPaths.CargoTarget)
+    (EnvLine "RACE_UBA" $SessionPaths.Uba)
+    (EnvLine "RACE_TEMP" $SessionPaths.Temp)
+    (EnvLine "RACE_PACKAGES" $SessionPaths.PackageRoot)
 ) | Set-Content -LiteralPath (Join-Path $Tree ".session-env.ps1") -Encoding utf8
 
 $Pins = Join-Path $Main "build\.keep-workspaces.json"

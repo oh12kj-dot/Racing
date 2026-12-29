@@ -14,16 +14,28 @@
 param(
     [string]$Branch = "",
     [switch]$NoBuild,
-    [string]$DistRoot = "C:\AI\App_Dev\Racing"
+    [string]$DistRoot = "C:\AI\App_Dev\Racing",
+    [switch]$Fresh,
+    [switch]$AllowStandardUeExternalFiles,
+    [switch]$Plan
 )
 $ErrorActionPreference = "Continue"  # native git writes progress to stderr; exit codes are checked explicitly
 $Here = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-Set-Location $Here
+. (Join-Path $PSScriptRoot "build_environment.ps1")
+$HerePaths = Get-RacingBuildPaths $Here
+$DistRoot = Assert-RacingOutputPath $HerePaths.Main $DistRoot
+if ($Plan) {
+    [pscustomobject]@{Main=$HerePaths.Main;ReleaseTree=(Join-Path $HerePaths.Main "build\release-trunk");DistRoot=$DistRoot;ReuseVerified=(-not $Fresh);NoBuild=[bool]$NoBuild;ExternalUeApprovalRequired=$false} | ConvertTo-Json
+    exit 0
+}
+$PreviousEnvironment = Save-RacingBuildEnvironment
+Push-Location $Here
+try {
 if (-not $Branch) { $Branch = (git rev-parse --abbrev-ref HEAD).Trim() }
 if ($Branch -eq "master") { Write-Output "branch is master: nothing to merge" }
 $Common = (Resolve-Path (git rev-parse --git-common-dir)).Path
 $Trunk = Join-Path (Split-Path $Common -Parent) "build\release-trunk"
-$Lock = Join-Path $Common "reflect.lock"
+$Lock = Assert-RacingOutputPath $HerePaths.Main (Join-Path $Common "reflect.lock")
 $LockPid = Join-Path $Lock "pid"
 if (Test-Path $Lock) {
     $Age = (Get-Date) - (Get-Item $Lock).LastWriteTime
@@ -33,7 +45,7 @@ if (Test-Path $Lock) {
     $Alive = $false
     if ($Owner -match '^\d+$') { $Alive = [bool](Get-Process -Id ([int]$Owner) -ErrorAction SilentlyContinue) }
     if ($Alive -or $Age.TotalHours -lt 3) { Write-Error "another reflect is running (lock $Lock, $([int]$Age.TotalMinutes) min old, pid $Owner)"; exit 2 }
-    Remove-Item $Lock -Recurse -Force
+    Remove-Item -LiteralPath $Lock -Recurse -Force
 }
 # Creating a directory is atomic: of two runs that get here together only one
 # succeeds, and the other stops without touching the winner's lock.
@@ -106,23 +118,57 @@ try {
     # ---- 3. build, verify, deploy ----
     Push-Location $Trunk
     try {
+        $Paths = Get-RacingBuildPaths $Trunk (Get-RacingRunName "reflect")
+        Initialize-RacingBuildEnvironment $Paths
+        Write-RacingExternalFootprint $Paths 'before'
         $Python = "python"
         if (Get-Command py -ErrorAction SilentlyContinue) { $Python = "py" }
         & $Python -I tools/ue_build/check_content.py --list 5 | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Error "the shared assets are not the ones master lists: this build would not look right. Nothing was built."; exit 5 }
         # Not build_dist.ps1: that one makes the assets again.
-        cargo build --release -p sim-ffi 2>&1 | Out-Host
+        cargo build --release --locked --offline -p sim-ffi 2>&1 | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Error "cargo build failed"; exit 5 }
-        powershell -ExecutionPolicy Bypass -File tools/ue_build/build_app.ps1 -ExtraArgs "-CompilerVersion=14.44.35227" | Out-Host
+        powershell -ExecutionPolicy Bypass -File tools/ue_build/build_app.ps1 -ExtraArgs "-CompilerVersion=14.44.35227" -AllowStandardUeExternalFiles | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Error "build_app failed"; exit 5 }
-        powershell -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1 -Config Shipping -NoMirror | Out-Host
-        if ($LASTEXITCODE -ne 0) { Write-Error "package_app failed"; exit 5 }
-        $Pkg = Get-ChildItem target/app1 -Directory -Filter "package_Shipping_*" | Where-Object { $_.Name -notmatch "stage" } |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        $Win = Join-Path $Pkg.FullName "Windows"
-        $Smoke = { param($Exe,$Extra) $p = Start-Process $Exe -ArgumentList (@("-RenderOffscreen","-nosound","-unattended","-SimAppSeconds=8") + $Extra) -PassThru -Wait; $p.ExitCode }
+        # Consume the exact archive the package invocation returned; reusing
+        # an older verified archive must never select a newer unrelated one.
+        $PackageArgs = @("-ExecutionPolicy","Bypass","-File","tools/ue_build/package_app.ps1","-Config","Shipping","-NoMirror","-AllowStandardUeExternalFiles")
+        if ($Fresh) { $PackageArgs += "-Fresh" }
+        $PackageResult = @( & powershell @PackageArgs )
+        $PackageExit = $LASTEXITCODE
+        $PackageResult | Out-Host
+        if ($PackageExit -ne 0) { Write-Error "package_app failed"; exit 5 }
+        $ArchiveLines = @($PackageResult | Where-Object { $_ -like "PACKAGE_ARCHIVE=*" })
+        if ($ArchiveLines.Count -ne 1) { Write-Error "Cannot identify exact verified archive"; exit 5 }
+        $Archive = Assert-RacingOutputPath $Paths.Main ($ArchiveLines[0].Substring("PACKAGE_ARCHIVE=".Length))
+        $ExpectedRoot = [IO.Path]::GetFullPath((Join-Path $Trunk "target\app1"))
+        if ((Split-Path $Archive -Parent) -ne $ExpectedRoot -or (Split-Path $Archive -Leaf) -notmatch '^package_Shipping_[a-f0-9]{32}$') {
+            Write-Error "Returned archive is outside the release worktree's package root"; exit 5
+        }
+        $Win = Join-Path $Archive "Windows"
+        $Smoke = { param($Exe,$Extra)
+            $SmokeLog = Join-Path $Paths.RunRoot ("smoke-" + [guid]::NewGuid().ToString("N") + ".log")
+            $p = Start-Process $Exe -ArgumentList (@("-RenderOffscreen","-nosound","-unattended","-SimAppSeconds=8", ('-UserDir="{0}"' -f $Paths.UserDir), ('-abslog="{0}"' -f $SmokeLog)) + $Extra) -WindowStyle Hidden -PassThru -Wait
+            $p.ExitCode
+        }
         if ((& $Smoke (Join-Path $Win "RaceSpectator.exe") @("-SimAppNoVenueWalls")) -ne 0) { Write-Error "package smoke start failed"; exit 6 }
-        $Dist = Join-Path $DistRoot "dist\RaceSpectator"
+        Assert-RacingExternalBudget $Paths "pre-mirror"
+        $Dist = Assert-RacingOutputPath $Paths.Main (Join-Path $DistRoot "dist\RaceSpectator")
+        # Avoid another full rollback/mirror when the installed immutable file
+        # set already equals this verified package. Logs and Saved stay put.
+        if (Test-Path -LiteralPath $Dist) {
+            & $Python -I -B tools/ue_build/package_reuse.py compare --source $Win --dist $Dist
+            if ($LASTEXITCODE -eq 0) {
+                Write-Output "dist already matches verified archive; no rollback copy or mirror"
+                $Readme = Join-Path $Dist "README.txt"
+                if (-not (Test-Path -LiteralPath $Readme) -or (Get-FileHash -LiteralPath $Readme).Hash -ne (Get-FileHash tools/ue_build/package_readme.txt).Hash) {
+                    Copy-Item tools/ue_build/package_readme.txt $Readme -Force
+                }
+                if ((& $Smoke (Join-Path $Dist "RaceSpectator.exe") @("-SimAppVenueWalls")) -ne 0) { Write-Error "dist smoke start failed"; exit 9 }
+                Write-Output ("reflected: dist = " + (Get-Content (Join-Path $Dist "SOURCE_COMMIT.txt")))
+                exit 0
+            }
+        }
         if (Test-Path (Join-Path $Dist "SOURCE_COMMIT.txt")) {
             $Old = ((Get-Content (Join-Path $Dist "SOURCE_COMMIT.txt") -TotalCount 1) -replace "-dirty$","").Trim()
             $Cur = (git rev-parse HEAD).Trim()
@@ -130,7 +176,9 @@ try {
             if ($LASTEXITCODE -eq 0) { git merge-base --is-ancestor $Old $Cur 2>$null }
             if ($LASTEXITCODE -ne 0) { Write-Error "deployed build $Old is not contained in master; merge that branch into master first (nothing was overwritten)"; exit 7 }
             $Roll = Join-Path $DistRoot ("dist\RaceSpectator-rollback-{0}-{1}" -f $Old.Substring(0,8), (Get-Date -Format yyyyMMdd-HHmmss))
+            $Roll = Assert-RacingOutputPath $Paths.Main $Roll
             robocopy $Dist $Roll /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) { Write-Error "rollback copy failed; dist untouched"; exit 8 }
         }
         # /R:2 /W:5: each file held open by a running game fails after about 10 s instead of the
         # robocopy default of 1,000,000 retries 30 s apart.
@@ -139,7 +187,15 @@ try {
         Copy-Item tools/ue_build/package_readme.txt (Join-Path $Dist "README.txt") -Force
         if ((& $Smoke (Join-Path $Dist "RaceSpectator.exe") @("-SimAppVenueWalls")) -ne 0) { Write-Error "dist smoke start failed (rollback copy kept)"; exit 9 }
         Write-Output ("reflected: dist = " + (Get-Content (Join-Path $Dist "SOURCE_COMMIT.txt")))
-    } finally { Pop-Location }
+    } finally {
+        try { if ($Paths) { Write-RacingExternalFootprint $Paths 'after' } }
+        catch { Write-Warning "Could not record final reflect footprint: $_" }
+        Pop-Location
+    }
 } finally {
-    Remove-Item $Lock -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $Lock -Recurse -Force -ErrorAction SilentlyContinue
+}
+} finally {
+    Restore-RacingBuildEnvironment $PreviousEnvironment
+    Pop-Location
 }
