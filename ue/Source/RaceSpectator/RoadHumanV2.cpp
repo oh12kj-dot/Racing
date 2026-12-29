@@ -571,6 +571,22 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             AnkleCar=Park+(Neutral-Park)*A+(Full-Neutral)*P;
             BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(10.));
         }
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::Gtr))
+        {
+            BootQ=FQuat::Identity;
+            if(!Side) AnkleCar=FVector(46.201,-58.7,28.361445288312);
+            else
+            {
+                // Exact actual RFIT tread faces and real sloped carpet,
+                // 42 operating points and 63 independent causal transfers.
+                const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                const double G=FMath::Lerp(51.121203514452,51.571015663019,Gas),B=FMath::Lerp(49.644155222809,53.077511252134,Brake),Safe=48.894155222809;
+                PedalLateral=Smooth((Transfer-.25)/.5);
+                const double X=Transfer<.25?FMath::Lerp(G,Safe,Smooth(Transfer/.25)):Transfer>.75?FMath::Lerp(Safe,B,Smooth((Transfer-.75)/.25)):Safe;
+                AnkleCar=FVector(X,FMath::Lerp(-28.9,-40.82,PedalLateral),29.652634218281-.02*FMath::Sin(PI*Transfer));
+            }
+        }
         else if(bR8Active||(bEuroPedals&&Side==1))
         {
             // Verified actual R8/MC20 tread faces, 21 travel fractions per pedal
