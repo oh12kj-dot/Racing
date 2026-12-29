@@ -66,6 +66,9 @@ namespace
         {1.8,12.3,14.3,-.2},{5.9,11.4,13.7,-.2},{9.6,9.3,11.5,-.8},
         {12.5,6.1,8.1,-1.8},{14.4,.9,1.3,-3.0}};
     #include "HumanDriverSeatSamples.inl"
+    #include "HumanDriverSeatWeights.inl"
+    #include "HumanDriverFootCurve.inl"
+    static_assert(UE_ARRAY_COUNT(SeatContactSamples)==UE_ARRAY_COUNT(SeatUpperWeights));
     const FVector ReferenceHeadCentre(-24.11242,0.,66.24833);
     bool Finite(const FVector& P) {return !P.ContainsNaN();}
     double AngleDeg(const FVector& A,const FVector& B)
@@ -118,6 +121,7 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
         else if((N==Authored && Parents[*Id]!=INDEX_NONE) || (N==Authored+1 && (Parents[*Id]!=0 || *Id==0)))return false;
     }
     PelvisBone=Bones.FindChecked(FName(TEXT("pelvis")));HeadBone=Bones.FindChecked(FName(TEXT("head")));
+    SpineLowerBone=Bones.FindChecked(FName(TEXT("spine_lower")));NeckBone=Bones.FindChecked(FName(TEXT("neck")));
     // Physical side0 is UE -Y, corresponding to mirrored authored R.
     for(int32 Side=0;Side<2;++Side)
     {
@@ -146,7 +150,8 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
 }
 
 bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector& BodyShift,const FQuat& Lean,
-                           const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull)
+                           const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull,
+                           bool bArticulated,const FQuat& NeckFlex)
 {
     auto* C=Mesh.Get();if(!C) return false;
     auto& Pose=PoseScratch;Pose=RefComponent;
@@ -163,6 +168,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     const double ReachMax=FMath::Sqrt(34.5*34.5+28.*28.-2.*34.5*28.*FMath::Cos(FMath::DegreesToRadians(150.)));
     const int32 Head=HeadBone;
     const FVector Neck=RefComponent[Head].GetLocation(),HeadCentre=ReferenceHeadCentre;
+    const FVector SpinePivot=At(SpineLowerBone),NeckBase=At(NeckBone);
     FRotator RequestedGaze=Look.Rotator();RequestedGaze.Yaw=FMath::Clamp(RequestedGaze.Yaw,-30.,30.);
     RequestedGaze.Pitch=FMath::Clamp(RequestedGaze.Pitch-HeadShift.X*.2,-5.,5.);
     RequestedGaze.Roll=FMath::Clamp(RequestedGaze.Roll,-6.,6.);
@@ -212,35 +218,47 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         }
         return true;
     };
-    FVector Shift=RequestedShift;FQuat BodyLean=Lean;
+    FVector Shift=RequestedShift;FQuat BodyLean=Lean;FQuat SafeNeckFlex=NeckFlex;
+    const auto UpperPoint=[&](const FVector& P){return bArticulated?SpinePivot+BodyLean.RotateVector(P-SpinePivot):Shift+BodyLean.RotateVector(P);};
+    const auto HeadPointAt=[&](){return bArticulated?UpperPoint(NeckBase)+SafeNeckFlex.RotateVector(BodyLean.RotateVector(Neck-NeckBase)):UpperPoint(Neck);};
     FVector Wrists[2];for(int32 I=0;I<2;++I)Wrists[I]=W+Turn.RotateVector(At(HandBone[I])-W);
     int32 FitReason=INDEX_NONE;
     const FRotator RequestedLean=Lean.Rotator();
     const FQuat SeatPitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
     const auto Fits=[&](double ForeScale,double LateralScale,bool bMayReduceGaze)
     {
-        FitReason=INDEX_NONE;SafeGaze=RequestedGaze.Quaternion();
+        FitReason=INDEX_NONE;SafeGaze=RequestedGaze.Quaternion();SafeNeckFlex=NeckFlex;
         Shift=FVector(RequestedShift.X*ForeScale,RequestedShift.Y*LateralScale,RequestedShift.Z*FMath::Min(ForeScale,LateralScale));
         BodyLean=FMath::IsNearlyEqual(ForeScale,LateralScale)?FQuat::Slerp(FQuat::Identity,Lean,ForeScale).GetNormalized():
             FRotator(RequestedLean.Pitch*ForeScale,RequestedLean.Yaw*LateralScale,RequestedLean.Roll*LateralScale).Quaternion();
         for(int32 I=0;I<2;++I)
-            if(FVector::Distance(Shift+BodyLean.RotateVector(At(UpperBone[I])),Wrists[I])>ReachMax){FitReason=0;return false;}
+            if(FVector::Distance(UpperPoint(At(UpperBone[I])),Wrists[I])>ReachMax){FitReason=0;return false;}
         // Sample the actual rear cloth vertices, not the artificial panel grid.
         // 0.1 cm allowed at these measured points reserves 0.2 cm for skinning
         // interpolation; the actual CPU-skinned contact gate remains 0.3 cm.
-        for(const FVector& Rest:SeatContactSamples)
+        for(int32 Sample=0;Sample<UE_ARRAY_COUNT(SeatContactSamples);++Sample)
         {
-            const FVector P=SeatPitch.UnrotateVector(Shift+BodyLean.RotateVector(SeatPitch.RotateVector(Rest)));
+            const FVector Rest=SeatContactSamples[Sample];
+            const FVector Original=SeatPitch.RotateVector(Rest);
+            const FVector P=SeatPitch.UnrotateVector(bArticulated?FMath::Lerp(Original,UpperPoint(Original),SeatUpperWeights[Sample]):UpperPoint(Original));
             if(P.Z>=HumanSeatFit::Rows[0] && P.Z<=HumanSeatFit::Rows[9] && FMath::Abs(P.Y)<=16.
                 && P.X<HumanSeatFit::Surface(P.Y,P.Z)-.10){FitReason=1;return false;}
         }
-        const FVector HeadPoint=Shift+BodyLean.RotateVector(Neck);
+        const FVector HeadPoint=HeadPointAt();
         if(ClearsUpperCage(HeadPoint,SafeGaze))return true;
+        // First preserve chest motion by reducing only the independent neck
+        // response if its physical head travel would touch the measured cage.
+        if(bArticulated)
+            for(double Scale:{.75,.50,.25,0.})
+            {
+                SafeNeckFlex=FQuat::Slerp(FQuat::Identity,NeckFlex,Scale).GetNormalized();
+                if(ClearsUpperCage(HeadPointAt(),SafeGaze))return true;
+            }
         if(bMayReduceGaze)
             for(double Tilt:{.75,.50,.25,0.})
             {
                 SafeGaze=FRotator(RequestedGaze.Pitch*Tilt,RequestedGaze.Yaw,RequestedGaze.Roll*Tilt).Quaternion();
-                if(ClearsUpperCage(HeadPoint,SafeGaze))return true;
+                if(ClearsUpperCage(HeadPointAt(),SafeGaze))return true;
             }
         FitReason=2;return false;
     };
@@ -295,9 +313,17 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     }
     const double ChosenScale=(ChosenFore+ChosenLateral)*.5;
     const int32 Root=PelvisBone;
-    Set(Root,FTransform(BodyLean*RefComponent[Root].GetRotation(),Shift,RefComponent[Root].GetScale3D()));
+    if(bArticulated)
+    {
+        // Hips and foot support stay on the seat. The existing lumbar joint
+        // rotates without changing any arm, spine, or leg bone length.
+        Set(Root,RefComponent[Root]);
+        Set(SpineLowerBone,FTransform(BodyLean*RefComponent[SpineLowerBone].GetRotation(),SpinePivot,RefComponent[SpineLowerBone].GetScale3D()));
+        Set(NeckBone,FTransform(SafeNeckFlex*BodyLean*RefComponent[NeckBone].GetRotation(),UpperPoint(NeckBase),RefComponent[NeckBone].GetScale3D()));
+    }
+    else Set(Root,FTransform(BodyLean*RefComponent[Root].GetRotation(),Shift,RefComponent[Root].GetScale3D()));
     // Rotate about the actual neck joint so helmet and torso cannot separate.
-    const FVector HeadPoint=Shift+BodyLean.RotateVector(Neck);
+    const FVector HeadPoint=HeadPointAt();
     Set(Head,FTransform(SafeGaze*RefComponent[Head].GetRotation(),HeadPoint,RefComponent[Head].GetScale3D()));
     // Exact rendered wheel/pedal transformations are the limb contact targets.
     // Keep the hand and boot transforms rigid; solve the intervening bones.
@@ -305,9 +331,15 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     {
         const double Sign=I?1.:-1.;
         const int32 Upper=UpperBone[I],Lower=ForearmBone[I],Hand=HandBone[I];
-        const FVector Shoulder=Shift+BodyLean.RotateVector(At(Upper));
+        const FVector Shoulder=UpperPoint(At(Upper));
         const FVector Wrist=Wrists[I];
-        const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*.26,-1.),34.5,28.0);
+        // Measured near-neutral arm skin crossed the existing side console and
+        // door trim by its outward elbow bow. A tucked racing posture reduces
+        // that bow ~3 cm at neutral while preserving wrist, reach and lengths.
+        // Open elbows progressively at large wheel angles (the proven range).
+        const double WheelAngle=FMath::RadiansToDegrees(Turn.AngularDistance(FQuat::Identity));
+        const double ElbowOut=bArticulated?FMath::Lerp(.10,.26,FMath::Clamp((WheelAngle-15.)/30.,0.,1.)):.26;
+        const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*ElbowOut,-1.),34.5,28.0);
         if(FVector::Distance(Arm.Root,Shoulder)>2.) return false; // no unbounded scapular travel
         const FVector Grip=W+Turn.RotateVector(FVector(.45,Sign*12.05,1.4));
         LastElbowDeg[I]=AngleDeg(Arm.Root-Arm.Joint,Wrist-Arm.Joint);
@@ -317,16 +349,27 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         Set(Lower,Aim(RefComponent[Lower],At(Hand),Arm.Joint,Wrist));
         Set(Hand,FTransform(Turn*RefComponent[Hand].GetRotation(),Wrist,RefComponent[Hand].GetScale3D()));
         const int32 Thigh=ThighBone[I],Shin=ShinBone[I],Foot=FootBone[I];
-        const FVector Hip=Shift+BodyLean.RotateVector(At(Thigh));
+        const FVector Hip=bArticulated?At(Thigh):Shift+BodyLean.RotateVector(At(Thigh));
         const FVector Pivot=PedalPivot[I]-Pelvis;
-        const FVector Ankle=Pivot+Press[I].RotateVector(At(Foot)-Pivot);
+        FVector Ankle=Pivot+Press[I].RotateVector(At(Foot)-Pivot);
+        FQuat FootRotation=Press[I];
+        if(bArticulated)
+        {
+            // V14 exact boot-surface fit over the same recorded pedal angle:
+            // retain heel support and move the ankle a small continuous amount.
+            const double Input=FMath::Clamp(FMath::RadiansToDegrees(Press[I].AngularDistance(FQuat::Identity))/(I==0?15.:23.),0.,1.);
+            const double Sample=24.*Input;const int32 K=FMath::Min(23,FMath::FloorToInt(Sample));
+            const double T=Sample-K;const auto Curve=[&](int32 C){return FMath::Lerp(FootCurve[I][K][C],FootCurve[I][K+1][C],T);};
+            FootRotation=FQuat(FVector::RightVector,FMath::DegreesToRadians(Curve(0)));
+            Ankle=At(Foot)+FVector(Curve(1),0.,Curve(2));
+        }
         const auto Leg=RaceAnatomy::Arm(Hip,Ankle,FVector(0,Sign*.14,1.),43.5,43.0);
         if(FVector::Distance(Leg.Root,Hip)>1.) return false;
         LastKneeDeg[I]=AngleDeg(Leg.Root-Leg.Joint,Ankle-Leg.Joint);
         if(LastKneeDeg[I]<20. || LastKneeDeg[I]>160.)return false;
         Set(Thigh,Aim(RefComponent[Thigh],At(Shin),Leg.Root,Leg.Joint));
         Set(Shin,Aim(RefComponent[Shin],At(Foot),Leg.Joint,Ankle));
-        Set(Foot,FTransform(Press[I]*RefComponent[Foot].GetRotation(),Ankle,RefComponent[Foot].GetScale3D()));
+        Set(Foot,FTransform(FootRotation*RefComponent[Foot].GetRotation(),Ankle,RefComponent[Foot].GetScale3D()));
     }
     // Children of the positioned limbs (fingers etc.) inherit original local
     // curves. Compose once, validate all, then publish the pose in one pass.
@@ -349,13 +392,16 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     }
     C->BoneSpaceTransforms=Local;C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();
     #if !UE_BUILD_SHIPPING
+    LastHandTargetError=0.;
+    for(int32 I=0;I<2;++I)LastHandTargetError=FMath::Max(LastHandTargetError,FVector::Distance(C->GetBoneTransform(HandBone[I],FTransform::Identity).GetLocation(),Wrists[I]));
+    LastBodyLean=BodyLean.Rotator();LastNeckPoint=HeadPoint;
     ++MotionSamples;BodyScaleSum+=ChosenScale;ForeScaleSum+=ChosenFore;LateralScaleSum+=ChosenLateral;
     const int32 Bucket=ChosenScale>=.999?0:ChosenScale>=.75?1:ChosenScale>=.50?2:ChosenScale>0.?3:4;
     ++BodyScaleCounts[Bucket];
     const double RequestedLeanDeg=FMath::RadiansToDegrees(Lean.AngularDistance(FQuat::Identity));
     const double ActualLean=FMath::RadiansToDegrees(BodyLean.AngularDistance(FQuat::Identity));
     if(RequestedShift.Size()>.01 || RequestedLeanDeg>.10)++NonzeroRequested;
-    MaxRequestedShift=FMath::Max(MaxRequestedShift,RequestedShift.Size());MaxActualShift=FMath::Max(MaxActualShift,Shift.Size());
+    MaxRequestedShift=FMath::Max(MaxRequestedShift,bArticulated?FVector::Distance(SpinePivot+Lean.RotateVector(NeckBase-SpinePivot),NeckBase):RequestedShift.Size());MaxActualShift=FMath::Max(MaxActualShift,bArticulated?FVector::Distance(UpperPoint(NeckBase),NeckBase):Shift.Size());
     MaxRequestedLeanDeg=FMath::Max(MaxRequestedLeanDeg,RequestedLeanDeg);MaxActualLeanDeg=FMath::Max(MaxActualLeanDeg,ActualLean);
     #endif
     return true;
@@ -367,6 +413,12 @@ void FHumanDriverV2::SetPoseVisible(bool bVisible)
 }
 
 #if !UE_BUILD_SHIPPING
+void FHumanDriverV2::ResetMotionQA()
+{
+    SeekSamples.Reset();SeekRepeated=0;SeekMaxCm=SeekMaxDeg=0.;
+    MotionSamples=NonzeroRequested=0;FMemory::Memzero(BodyScaleCounts,sizeof(BodyScaleCounts));FMemory::Memzero(InitialLimitCounts,sizeof(InitialLimitCounts));
+    MaxRequestedShift=MaxActualShift=MaxRequestedLeanDeg=MaxActualLeanDeg=BodyScaleSum=ForeScaleSum=LateralScaleSum=0.;
+}
 void FHumanDriverV2::CheckSeekSample(int64 Frame,double Alpha)
 {
     auto* C=Mesh.Get();if(!C || Frame%60!=0 || FMath::Abs(Alpha)>1.e-6)return;

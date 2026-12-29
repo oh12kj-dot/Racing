@@ -27,6 +27,7 @@ public:
     FVector PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const;
     void WriteReport(const FString& Path) const;
     #if !UE_BUILD_SHIPPING
+    void SetHumanMotionBaseline(bool bBaseline);
     void RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm);
     #endif
 private:
@@ -39,6 +40,7 @@ private:
         double HumanShiftPull=0.;
         #if !UE_BUILD_SHIPPING
         int32 QACameraFrame=INDEX_NONE;double QACameraAlpha=-1.;
+        TArray<FString> QAMotionRows;
         FVector QAEye=FVector::ZeroVector;FQuat QARotation=FQuat::Identity;
         double QATanH=0.,QATanV=0.,QANear=0.;
         #endif
@@ -59,7 +61,10 @@ private:
         int32 HeadFitSamples=0;
     };
     const FTrackGeometry* Track=nullptr;
-    double DriverGaze(const FSimRecording&,int64,int32,double,bool&) const;
+    double DriverGaze(const FSimRecording&,int64,int32,double,bool&,bool bHumanMotion=false) const;
+    #if !UE_BUILD_SHIPPING
+    bool bQAMotionBaseline=false;
+    #endif
     double MaxDriverYaw=0.;
     int32 DriverMirrorSamples=0;
     TArray<FSeat> Seats;

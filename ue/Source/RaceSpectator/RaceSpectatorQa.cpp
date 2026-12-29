@@ -994,6 +994,59 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunHudReportStep(const FString& 
 /** Goes to the first recorded exhaust burst or hard braking. */
 FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, const FString& Arg)
 {
+#if !UE_BUILD_SHIPPING
+    if(Op==TEXT("gt3motionmode"))
+    {
+        Host.Field.GT3Cockpit.SetHumanMotionBaseline(Arg==TEXT("baseline"));
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionseek"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        if(Fields.Num()!=3)return EScriptStep::Done;
+        const auto& R=*Host.Playback.Recording;
+        const int32 Car=FMath::Clamp(FCString::Atoi(*Fields[0])-1,0,SimMaxCars-1);
+        const FString& Kind=Fields[1];const int32 Offset=FMath::Clamp(FCString::Atoi(*Fields[2]),-30,30);
+        int64 Target=INDEX_NONE;double Peak=0.;
+        for(int64 I=1;I<R.NumPublished();++I)
+        {
+            const auto& F=R.Get(I);if(Car>=int32(F.CarCount) || F.SimTick<F.GreenTick || F.Status[Car].speed_mps<8.)continue;
+            if(Kind==TEXT("up") || Kind==TEXT("down"))
+            {
+                const int32 From=R.Get(I-1).Gear[Car],To=F.Gear[Car];
+                if(From>=1 && To>=1 && (((To>From) && Kind==TEXT("up")) || ((To<From) && Kind==TEXT("down")))){Target=I;break;}
+            }
+            double Value=0.;
+            if(Kind==TEXT("brake"))Value=F.Pedals[Car].brake;
+            else if(Kind==TEXT("turn") && F.bSteeringValid)Value=FMath::Abs(F.Steering[Car]);
+            else if(Kind==TEXT("kerb") && F.bWheelAudio)
+                for(int32 W=0;W<4;++W){const uint16 Code=F.WheelAudio[Car][W];if((Code&7u)==2u)Value+=double((Code>>3)&63u);}
+            if(Value>Peak){Peak=Value;Target=I;}
+        }
+        if(Target==INDEX_NONE)
+        {
+            UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP driver motion event absent car=%d kind=%s"),Car+1,*Kind);
+            return EScriptStep::Done;
+        }
+        const int64 Frame=FMath::Clamp<int64>(Target+Offset,0,R.NumPublished()-1);
+        Host.Desk.SelectCar(Car);Host.Controls.SeekSeconds(double(Frame)/SimFrameHz);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP driver motion event car=%d kind=%s event=%lld frame=%lld peak=%.5f"),Car+1,*Kind,Target,Frame,Peak);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionreport"))
+    {
+        FString Path; FSimAppOptions::Get().GT3CockpitReport.Read(Path);
+        bool bSafe=!Arg.IsEmpty() && Arg.Len()<=30;for(TCHAR C:Arg)bSafe &= FChar::IsAlnum(C) || C==TEXT('-') || C==TEXT('_');
+        if(!Path.IsEmpty() && bSafe)
+        {
+            const FString Output=Path+TEXT(".")+Arg;
+            FString Groups;FFileHelper::LoadFileToString(Groups,*(Path+TEXT(".cabin-groups.csv")));
+            FFileHelper::SaveStringToFile(Groups,*(Output+TEXT(".cabin-groups.csv")));
+            Host.Field.GT3Cockpit.WriteReport(Output);
+        }
+        return EScriptStep::Done;
+    }
+#endif
 	if (Op == TEXT("gt3fire"))
 	{
         // Inspection only. Seek relative to the first actual recorded burst, never synthesize a flame.

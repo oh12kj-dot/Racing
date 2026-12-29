@@ -3,6 +3,7 @@
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
 #include "DriverPlayback.h"
+#include "HumanDriverMotion.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
 #include "TrackMesh.h"
@@ -1016,7 +1017,7 @@ FVector FGT3Cockpit::PassengerMotion(const FSimRecording& R,double Seconds,int32
         FMath::Clamp(-.036*G.Z-.042*Kick,-.82,.82));
 }
 
-double FGT3Cockpit::DriverGaze(const FSimRecording& R,int64 Frame,int32 Car,double Degrees,bool& bMirrorCheck) const
+double FGT3Cockpit::DriverGaze(const FSimRecording& R,int64 Frame,int32 Car,double Degrees,bool& bMirrorCheck,bool bHumanMotion) const
 {
     bMirrorCheck=false;
     if(!Track) return Degrees*.19;
@@ -1025,8 +1026,10 @@ double FGT3Cockpit::DriverGaze(const FSimRecording& R,int64 Frame,int32 Car,doub
     if(Own.pit_phase!=SIM_PIT_RACING || Own.speed_mps<5.) return Degrees*.13;
     const FVector Pos=SimCoords::ToUeLocation(F.Body[Car].position);
     const FQuat Basis=SimCoords::ToUeRotation(F.Body[Car].orientation);
-    const FVector Ahead=Basis.UnrotateVector(Track->ToUe(Own.s+FMath::Clamp(Own.speed_mps*.84,12.,37.),Own.t*.48)-Pos);
-    double Yaw=FMath::Clamp(.70*FMath::RadiansToDegrees(FMath::Atan2(Ahead.Y,FMath::Max(100.,Ahead.X))),-16.,16.);
+    const double LookAhead=bHumanMotion?Own.speed_mps*FMath::Lerp(HumanDriverMotion::GT3.LookSecondsSlow,HumanDriverMotion::GT3.LookSecondsFast,FMath::Clamp(Own.speed_mps/75.,0.,1.)):FMath::Clamp(Own.speed_mps*.84,12.,37.);
+    const FVector Ahead=Basis.UnrotateVector(Track->ToUe(Own.s+LookAhead,Own.t*.48)-Pos);
+    const double YawLimit=bHumanMotion?30.:16.;
+    double Yaw=FMath::Clamp(.70*FMath::RadiansToDegrees(FMath::Atan2(Ahead.Y,FMath::Max(100.,Ahead.X))),-YawLimit,YawLimit);
     if(FMath::Abs(Yaw)>10. || F.Pedals[Car].brake>.48 || Own.speed_mps<13.) return Yaw;
     auto Quarter=[](const FSimFrame& S,int32 Self,int32 Other)
     {
@@ -1112,15 +1115,31 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             PeakBrake=FMath::Max(PeakBrake,Values.W*100/24);
         }
     }
+    bool bHumanMotion=A.Human.IsBound();
+#if !UE_BUILD_SHIPPING
+    bHumanMotion &= !bQAMotionBaseline;
+#endif
+    const auto DegreesAt=[&](const FSimFrame& F)
+    {
+        return bHumanMotion?HumanDriverMotion::WheelDegrees(F,Car,F.bSteeringValid?0.:RoadSteer(F,Car)):
+            FMath::Clamp(FMath::RadiansToDegrees(RoadSteer(F,Car))*8.4,-53.,53.);
+    };
     const double Road=FMath::Lerp(RoadSteer(Now,Car),RoadSteer(Then,Car),Alpha);
-    const double Degrees=FMath::Clamp(FMath::RadiansToDegrees(Road)*8.4,-53.,53.);
+    const double Length=Track?Track->Length:0.;
+    const double Surface=bHumanMotion?FMath::Lerp(HumanDriverMotion::SurfaceFeel(Now,Car,Length),HumanDriverMotion::SurfaceFeel(Then,Car,Length),Alpha):0.;
+    const double InputDegrees=bHumanMotion?FMath::Lerp(DegreesAt(Now),DegreesAt(Then),Alpha):FMath::Clamp(FMath::RadiansToDegrees(Road)*8.4,-53.,53.);
+    // A rough loaded surface moves the rim and both hands together, never
+    // disconnected grip jitter. The small physical feedback is bounded.
+    const double Degrees=bHumanMotion?FMath::Clamp(InputDegrees+Surface*.25,-HumanDriverMotion::GT3.WheelLimitDeg,HumanDriverMotion::GT3.WheelLimitDeg):InputDegrees;
     const FQuat Turn(ColumnAxis, -FMath::DegreesToRadians(Degrees));
-    const FVector G=FMath::Lerp(RaceDriver::Acceleration(Recording,Frame,Car),RaceDriver::Acceleration(Recording,Next,Car),Alpha);
+    const auto LoadAt=[&](int64 F){return bHumanMotion?HumanDriverMotion::LoadedAcceleration(Recording,F,Car):RaceDriver::Acceleration(Recording,F,Car);};
+    const FVector G=FMath::Lerp(LoadAt(Frame),LoadAt(Next),Alpha);
     const double Fore=RaceCrewMotion::Restraint(-G.X*.23,HeadForeMin,HeadForeMax);
     const double Side=RaceCrewMotion::Restraint(-G.Y*.21,-HeadSideMax,HeadSideMax);
     const double Heave=RaceCrewMotion::Restraint(-G.Z*.06,-HeadHeave,HeadHeave);
-    const FVector BodyShift(Fore*.30,Side*.32,Heave*.35);
-    const FQuat Lean(FRotator(-Fore*1.5,0.,-Side*1.85));
+
+    const FVector BodyShift=bHumanMotion?FVector::ZeroVector:FVector(Fore*.30,Side*.32,Heave*.35);
+    const FQuat Lean(bHumanMotion?HumanDriverMotion::SpineLean(Fore,Side):FRotator(-Fore*1.5,0.,-Side*1.85));
     const FVector HeadAt(A.Hip.X-3.2+Fore,A.Hip.Y+Side,
                          FMath::Min(A.Hip.Z+HeadStand+Heave,A.HeadLimit));
     // Share the seven overlapping observations between the two interpolants.
@@ -1132,8 +1151,8 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     {
         const int64 Id=FMath::Max<int64>(0,Frame+K-6);
         bool bCheck=false;
-        const double WheelDegrees=FMath::Clamp(FMath::RadiansToDegrees(RoadSteer(Recording.Get(Id),Car))*8.4,-53.,53.);
-        Cue[K]=DriverGaze(Recording,Id,Car,WheelDegrees,bCheck);
+        const double WheelDegrees=DegreesAt(Recording.Get(Id));
+        Cue[K]=DriverGaze(Recording,Id,Car,WheelDegrees,bCheck,bHumanMotion);
         if(K==6 || K==7) bMirror|=bCheck;
     }
     const double GazeA=RaceCrewMotion::Gaze([&](int Age){return Cue[6-Age];});
@@ -1144,7 +1163,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     // Keep the visual horizon steadier than the shoulders. A cornering gaze
     // counteracts outward roll, without rolling into a straight-line mirror check.
     const double CounterLean=FMath::Clamp(-Side*Yaw*.045,0.,1.45);
-    const FQuat Look(FRotator(Fore*-1.22,Yaw,-Side*1.55+FMath::Sign(Side)*CounterLean));
+    const FQuat Look(FRotator(Fore*-1.22+Surface*.65,Yaw,-Side*1.55+FMath::Sign(Side)*CounterLean+Surface*.45));
     Put(A.Rim.Get(),A.Wheel,Turn);
     Put(A.Torso.Get(),A.Hip+BodyShift,Lean);
     Put(A.Head.Get(),HeadAt,Look);
@@ -1195,14 +1214,26 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     }
     if(A.Human.IsBound())
     {
-        const bool bValid=A.Human.Apply(A.Wheel,Turn,BodyShift,Lean,Look,FVector(Fore,Side,Heave),A.PedalPivot,HumanPress,Shift.Side,Shift.Pull);
+        const bool bValid=A.Human.Apply(A.Wheel,Turn,BodyShift,Lean,Look,FVector(Fore,Side,Heave),A.PedalPivot,HumanPress,Shift.Side,Shift.Pull,bHumanMotion,HumanDriverMotion::NeckFlex(Fore,Side,Heave,Surface));
         A.HumanShiftSide=Shift.Side;A.HumanShiftPull=Shift.Pull;
         // A failed pose is not a successful reference-pose or legacy fallback:
         // hide it for this frame rather than show hands detached from moving
         // controls. The next pose is evaluated independently (seek-stable).
         A.Human.SetPoseVisible(bValid);
         #if !UE_BUILD_SHIPPING
-        if(bValid && FSimAppOptions::Get().GT3CockpitReport.IsSet())A.Human.CheckSeekSample(Frame,Alpha);
+        if(bValid && FSimAppOptions::Get().GT3CockpitReport.IsSet())
+        {
+            A.Human.CheckSeekSample(Frame,Alpha);
+            if(A.QAMotionRows.Num()<1600)
+            {
+                const double RenderError=FMath::RadiansToDegrees(A.Rim->GetRelativeRotation().Quaternion().AngularDistance(Turn));
+                A.QAMotionRows.Add(FString::Printf(TEXT("%lld,%.5f,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n"),
+                    Frame,Alpha,Car+1,bHumanMotion?2:1,Now.bSteeringValid?1:0,Now.bSteeringValid?double(Now.Steering[Car]):0.,
+                    FMath::RadiansToDegrees(Road)*8.4,Degrees,RenderError,A.Human.LastHandTargetError,Now.Pedals[Car].brake,Now.Pedals[Car].throttle,
+                    Shift.Side,Shift.Pull,G.X,G.Y,G.Z,Yaw,Lean.Rotator().Pitch,A.Human.LastBodyLean.Pitch,A.Human.LastBodyLean.Roll,
+                    A.Human.LastNeckPoint.X,Surface));
+            }
+        }
         #endif
         if(!bValid)
         {
@@ -1280,6 +1311,11 @@ bool FGT3Cockpit::ShiftView(int32 Car,FVector& Eye,FVector& Target) const
 }
 
 #if !UE_BUILD_SHIPPING
+void FGT3Cockpit::SetHumanMotionBaseline(bool bBaseline)
+{
+    bQAMotionBaseline=bBaseline;
+    for(auto& S:Seats){S.LastFrame=INDEX_NONE;S.Human.ResetMotionQA();S.QAMotionRows.Reset();S.HumanPoseFailures=0;}
+}
 void FGT3Cockpit::RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm)
 {
     if(!Seats.IsValidIndex(Car) || !Seats[Car].Human.IsBound())return;
@@ -1293,11 +1329,18 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     if(Path.IsEmpty()) {return;}
     FString Aux=FString::Printf(TEXT("driver_max_yaw=%.3f\ndriver_mirror_samples=%d\n"),MaxDriverYaw,DriverMirrorSamples);
     #if !UE_BUILD_SHIPPING
+    Aux+=FString::Printf(TEXT("simframe_size_bytes=%llu\n"),static_cast<uint64>(sizeof(FSimFrame)));
+    #endif
+    #if !UE_BUILD_SHIPPING
     bool bFullBodyProbed=false;
+    FString MotionCsv=TEXT("frame,alpha,car,mode,steer_valid,steer_input,wheel_road_deg,wheel_command_deg,wheel_render_error_deg,hand_error_cm,brake,throttle,paddle_side,pull,gx,gy,gz,yaw,requested_pitch,actual_pitch,actual_roll,head_x,surface\n");
     #endif
     for(int32 J=0;J<Seats.Num();++J)
     {
         const auto& S=Seats[J];
+        #if !UE_BUILD_SHIPPING
+        for(const auto& Row:S.QAMotionRows)MotionCsv+=Row;
+        #endif
         // Test-only: use actual transforms after the director applied the
         // physical wheelbase. Measure all rendered helmet vertices vertically
         // in the canopy frame, not the seat's placeholder bounding box.
@@ -1514,6 +1557,19 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                         Aux+=FString::Printf(TEXT("human_v2_cushion car=%d triangles=%d crossings=%d min_gap_cm=%.5f coverage=%d\n"),
                             J+1,PadEnd-PadFirst,PadCrossings,Gap,Gap>=0.?1:0);
                     }
+                    for(int32 Side=0;Side<2;++Side)
+                    {
+                        TArray<HumanRuntimeQA::FTri> Boot;
+                        for(int32 K=0;K<BodyTriangles.Num();++K)
+                            if(Asset->GetMaterials()[BodyMaterial[K]].MaterialSlotName.ToString().Contains(TEXT("Boot")) &&
+                                ((BodyTriangles[K].Box.GetCenter().Y>=S.Human.Pelvis.Y)?1:0)==Side)
+                                Boot.Add(BodyTriangles[K]);
+                        const auto Pedal=HumanRuntimeQA::ReadProc(S.Pedal[Side].Get(),Mount);
+                        const auto Foot=HumanRuntimeQA::Compare(Boot,Pedal);
+                        const double FootGap=HumanRuntimeQA::NearestGap(Boot,Pedal,0,Pedal.Num());
+                        Aux+=FString::Printf(TEXT("human_v2_pedal_surface car=%d side=%d boot_tri=%d pedal_tri=%d crossings=%d min_gap_cm=%.5f coverage=%d\n"),
+                            J+1,Side,Boot.Num(),Pedal.Num(),Foot.Crossings,FootGap,FootGap>=0.?1:0);
+                    }
                     const auto Cage=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Cage.Get(),Mount));
                     const auto GlassProbe=HumanRuntimeQA::Compare(BodyTriangles,HumanRuntimeQA::ReadStatic(S.Canopy.Get(),Mount));
                     Aux+=FString::Printf(TEXT("human_v2_cabin_tri car=%d body_tri=%d generated_cabin_tri=%d cabin_pairs=%d cabin_crossings=%d cage_tri=%d cage_pairs=%d cage_crossings=%d glass_tri=%d glass_pairs=%d glass_crossings=%d coverage=%d\n"),
@@ -1571,6 +1627,9 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 J+1,S.Style,S.TachLimit,S.TachLimit*RaceGT3ShiftLamps::LimitFractions[0],
                 S.TachLimit*RaceGT3ShiftLamps::LimitFractions[RaceGT3ShiftLamps::Count-1],S.PeakRpm,S.PeakLamps,S.LastGear);
     }
+    #if !UE_BUILD_SHIPPING
+    FFileHelper::SaveStringToFile(MotionCsv,*(Path+TEXT(".motion.csv")));
+    #endif
     FFileHelper::SaveStringToFile(FString::Printf(TEXT(
         "cockpits=%d\npose_updates=%d\nsteering_deg=%.3f\nhead_fore_cm=%.3f\nhead_side_cm=%.3f\ngrip_error_cm=%.6f\n"),
         Bound,PoseUpdates,MaxSteering,MaxHeadFore,MaxHeadSide,MaxGripError)

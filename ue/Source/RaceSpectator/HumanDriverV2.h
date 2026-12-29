@@ -89,7 +89,7 @@ struct FHumanDriverV2
     TArray<int32> Parents;
     TMap<FName,int32> Bones;
     FVector Pelvis=FVector::ZeroVector;
-    int32 PelvisBone=INDEX_NONE,HeadBone=INDEX_NONE;
+    int32 PelvisBone=INDEX_NONE,HeadBone=INDEX_NONE,SpineLowerBone=INDEX_NONE,NeckBone=INDEX_NONE;
     int32 UpperBone[2]={},ForearmBone[2]={},HandBone[2]={},ThighBone[2]={},ShinBone[2]={},FootBone[2]={};
     int32 PaddleDistal[2][2]={{INDEX_NONE,INDEX_NONE},{INDEX_NONE,INDEX_NONE}};
     double LastWristDeg[2]={},LastElbowDeg[2]={},LastKneeDeg[2]={};
@@ -99,12 +99,15 @@ struct FHumanDriverV2
     TMap<int64,TArray<FTransform>> SeekSamples;
     int32 SeekRepeated=0;double SeekMaxCm=0.,SeekMaxDeg=0.;
     int32 MotionSamples=0,BodyScaleCounts[5]={},NonzeroRequested=0,InitialLimitCounts[3]={};
+    double LastHandTargetError=0.; FRotator LastBodyLean=FRotator::ZeroRotator; FVector LastNeckPoint=FVector::ZeroVector;
     double MaxRequestedShift=0.,MaxActualShift=0.,MaxRequestedLeanDeg=0.,MaxActualLeanDeg=0.,BodyScaleSum=0.,ForeScaleSum=0.,LateralScaleSum=0.;
+    void ResetMotionQA();
     void CheckSeekSample(int64 Frame,double Alpha);
     #endif
     bool Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,const FVector& InPelvis);
     bool IsBound() const {return Mesh.IsValid();}
     void SetPoseVisible(bool bVisible);
     bool Apply(const FVector& Wheel,const FQuat& Turn,const FVector& BodyShift,const FQuat& Lean,
-               const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull);
+               const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull,
+               bool bArticulated=false,const FQuat& NeckFlex=FQuat::Identity);
 };
