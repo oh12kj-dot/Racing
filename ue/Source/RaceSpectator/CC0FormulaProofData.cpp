@@ -1,0 +1,210 @@
+#include "CC0FormulaProofData.h"
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "Components/PoseableMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/MorphTarget.h"
+#include "GameFramework/Actor.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+
+namespace CC0FormulaProof
+{
+    namespace
+    {
+        uint64 FNV(const uint8* P,int64 N)
+        {
+            uint64 H=14695981039346656037ull;
+            for(int64 I=0;I<N;++I){H^=uint64(P[I]);H*=1099511628211ull;}
+            return H;
+        }
+        const FString Dir=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-cc0-supported-neutral-native-design/");
+        bool ReadPrivate(const FString& Relative,uint64 Expected,int64 Max,TArray<uint8>& Bytes)
+        {
+            FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+            FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+            FString Path=FPaths::ConvertRelativePathToFull(Root/Relative);
+            FPaths::NormalizeFilename(Path);FPaths::CollapseRelativeDirectories(Path);
+            if(Expected==0||!Path.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase))return false;
+            const int64 Size=IFileManager::Get().FileSize(*Path);
+            return Size>0&&Size<=Max&&FFileHelper::LoadFileToArray(Bytes,*Path)&&Bytes.Num()==Size&&FNV(Bytes.GetData(),Size)==Expected;
+        }
+        struct FCursor
+        {
+            const TArray<uint8>& Data;int64 At=0;
+            bool Take(void* Out,int64 N)
+            {
+                if(N<0||At<0||N>Data.Num()-At)return false;
+                FMemory::Memcpy(Out,Data.GetData()+At,N);At+=N;return true;
+            }
+            template<typename T> bool Read(T& Value){return Take(&Value,sizeof(T));}
+        };
+        struct FSpec { const TCHAR* Name;uint32 NV,NI;uint64 FNV;const TCHAR* Material;int32 PivotSide; };
+        constexpr FSpec Specs[]={
+            {TEXT("seat_foam"),1770,10632,0x411e5502fb5d18a9ull,TEXT("foam"),-1},
+            {TEXT("seat_carbon"),1770,10632,0x026e93948e9fb4d0ull,TEXT("carbon"),-1},
+            {TEXT("seat_outserts"),480,2832,0xafc8c9db90ec02f3ull,TEXT("outsert"),-1},
+            {TEXT("anti_sub_R"),6783,38208,0xdb54ca452a17c516ull,TEXT("webbing"),-1},
+            {TEXT("anti_sub_L"),6783,38208,0xec93d7c46a04533aull,TEXT("webbing"),-1},
+            {TEXT("R_pedal_platform"),32,180,0x6166673b1a7468cbull,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("R_pedal_posts"),32,144,0x3c088dd4c09a3f17ull,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("R_pedal_axle"),30,168,0x614706e58522c1f0ull,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("R_pedal_link_local"),26,144,0x2bc467da4be1c2d0ull,TEXT("pedal_metal_or_pad"),0},
+            {TEXT("R_pedal_lever_local"),16,72,0x4903ef16ac0a2e71ull,TEXT("pedal_metal_or_pad"),0},
+            {TEXT("L_pedal_platform"),32,180,0x2d186ffd80ae3c3full,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("L_pedal_posts"),32,144,0xfd0310802dbfd696ull,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("L_pedal_axle"),30,168,0xffc1c55e945ce738ull,TEXT("pedal_metal_or_pad"),-1},
+            {TEXT("L_pedal_link_local"),26,144,0xc542b02fdc87261aull,TEXT("pedal_metal_or_pad"),1},
+            {TEXT("L_pedal_lever_local"),16,72,0x3e2b3d5421a5f3a1ull,TEXT("pedal_metal_or_pad"),1}
+        };
+        const FVector Pivots[]={FVector(119.7516941955609,-9.,21.2),FVector(119.75169678548855,9.,21.2)};
+        bool Vec(const TArray<TSharedPtr<FJsonValue>>& A,FVector& V)
+        {
+            if(A.Num()!=3)return false;
+            for(int32 I=0;I<3;++I)
+            {
+                double X=0.;if(!A[I].IsValid()||!A[I]->TryGetNumber(X)||!FMath::IsFinite(X)||FMath::Abs(X)>1000.)return false;
+                V[I]=X;
+            }
+            return true;
+        }
+        FVector Reflect(const FVector& V,double S){return FVector(V.X,S*V.Y,V.Z);}
+        bool Delta(const FJsonObject& O,double S,FQuat& Out)
+        {
+            const TArray<TSharedPtr<FJsonValue>>* A=nullptr;
+            if(!O.TryGetArrayField(TEXT("rotation_from_reference"),A)||!A||A->Num()!=3)return false;
+            FVector Row[3];
+            for(int32 I=0;I<3;++I)
+            {
+                const TArray<TSharedPtr<FJsonValue>>* V=nullptr;
+                if(!(*A)[I]->TryGetArray(V)||!V||!Vec(*V,Row[I]))return false;
+            }
+            const FVector X(Row[0].X,S*Row[1].X,Row[2].X),Y(S*Row[0].Y,Row[1].Y,S*Row[2].Y),Z(Row[0].Z,S*Row[1].Z,Row[2].Z);
+            if(FMath::Abs(X.SizeSquared()-1.)>1.e-5||FMath::Abs(Y.SizeSquared()-1.)>1.e-5||FMath::Abs(Z.SizeSquared()-1.)>1.e-5||
+               FMath::Abs(X.Dot(Y))>1.e-5||FMath::Abs(Y.Dot(Z))>1.e-5||FMath::Abs(Z.Dot(X))>1.e-5||
+               FVector::CrossProduct(X,Y).Dot(Z)<.99999)return false;
+            Out=FQuat(FMatrix(FPlane(X,0.),FPlane(Y,0.),FPlane(Z,0.),FPlane(0.,0.,0.,1.))).GetNormalized();
+            return !Out.ContainsNaN();
+        }
+    }
+
+    bool LoadNeutralInterior(TArray<FInteriorSection>& Sections)
+    {
+        TArray<uint8> B;if(!ReadPrivate(Dir+TEXT("FormulaCC0NeutralInterior.fc0g"),0xb75ff4b0fddb4f28ull,2*1024*1024,B)||B.Num()!=836825)return false;
+        FCursor C{B};uint32 Magic=0,Version=0,Count=0;
+        if(!C.Read(Magic)||!C.Read(Version)||!C.Read(Count)||Magic!=0x47304346u||Version!=1||Count!=UE_ARRAY_COUNT(Specs))return false;
+        TArray<FInteriorSection> Result;Result.Reserve(Count);
+        for(const auto& S:Specs)
+        {
+            uint32 NameBytes=0,NV=0,NI=0;uint64 Hash=0;
+            if(!C.Read(NameBytes)||!C.Read(NV)||!C.Read(NI)||!C.Read(Hash)||NameBytes==0||NameBytes>40||
+               NV!=S.NV||NI!=S.NI||NI%3||Hash!=S.FNV)return false;
+            ANSICHAR Name[41]{};if(!C.Take(Name,NameBytes)||FString(ANSI_TO_TCHAR(Name))!=S.Name)return false;
+            const int64 NPayload=int64(NV)*3*sizeof(double)+int64(NI)*sizeof(uint32);
+            if(NPayload>B.Num()-C.At||FNV(B.GetData()+C.At,NPayload)!=S.FNV)return false;
+            auto& D=Result.AddDefaulted_GetRef();D.Name=FName(S.Name);D.MaterialRole=FName(S.Material);
+            if(S.PivotSide>=0)D.RelativePivot=Pivots[S.PivotSide];
+            D.Vertices.Reserve(NV);D.Indices.Reserve(NI);
+            for(uint32 I=0;I<NV;++I)
+            {
+                double X,Y,Z;if(!C.Read(X)||!C.Read(Y)||!C.Read(Z)||!FMath::IsFinite(X)||!FMath::IsFinite(Y)||!FMath::IsFinite(Z)||
+                  FMath::Max3(FMath::Abs(X),FMath::Abs(Y),FMath::Abs(Z))>1000.)return false;
+                D.Vertices.Emplace(X,Y,Z);
+            }
+            for(uint32 I=0;I<NI;++I){uint32 J;if(!C.Read(J)||J>=NV)return false;D.Indices.Add(int32(J));}
+        }
+        if(C.At!=B.Num())return false;
+        Sections=MoveTemp(Result);
+        UE_LOG(LogTemp,Display,TEXT("CC0FormulaNeutralInterior exact FC0G verified sections=%d bytes=%d"),Sections.Num(),B.Num());
+        return true;
+    }
+
+    UPoseableMeshComponent* FExactReplay::Get() const{return Mesh.Get();}
+    void FExactReplay::SetVisible(bool bVisible){if(auto* C=Mesh.Get())C->SetVisibility(bVisible);}
+    void FExactReplay::Remove(){if(auto* C=Mesh.Get())C->DestroyComponent();Mesh.Reset();}
+    bool FExactReplay::BindHidden(USceneComponent* Parent,USkeletalMesh* Asset,const FReplayIdentity& ID)
+    {
+        Remove();MaxRefErrorCm=MaxBoneReadbackCm=0.;ImportY=1.;
+        if(!IsValid(Parent)||!Parent->GetOwner()||!Asset||Asset->GetPathName()!=ID.AssetObjectPath||
+           !Parent->GetComponentScale().Equals(FVector::OneVector,.0001))return false;
+        TArray<uint8> B;if(!ReadPrivate(ID.ReplayRelativePath,ID.ReplayFileFNV,512*1024,B))return false;
+        FString Text;FFileHelper::BufferToString(Text,B.GetData(),B.Num());if(Text.IsEmpty())return false;
+        TSharedPtr<FJsonObject> Root;if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Root)||!Root.IsValid())return false;
+        FString AssetSHA,PoseSHA;
+        if(!Root->TryGetStringField(TEXT("asset_sha256"),AssetSHA)||AssetSHA!=ID.ReplayAssetSHA||
+           !Root->TryGetStringField(TEXT("source_pose_sha256"),PoseSHA)||PoseSHA!=ID.ReplayPoseSHA)return false;
+        const TArray<TSharedPtr<FJsonValue>> *Names=nullptr,*Parents=nullptr,*Rest=nullptr;
+        const TSharedPtr<FJsonObject> *Samples=nullptr,*Sample=nullptr,*Pose=nullptr;
+        if(!Root->TryGetArrayField(TEXT("bone_names"),Names)||!Root->TryGetArrayField(TEXT("parents"),Parents)||!Root->TryGetArrayField(TEXT("rest_positions_cm"),Rest)||
+           Names->Num()!=50||Parents->Num()!=50||Rest->Num()!=50||!Root->TryGetObjectField(TEXT("samples"),Samples)||
+           !(*Samples)->TryGetObjectField(ID.Sample.ToString(),Sample)||!(*Sample)->TryGetObjectField(TEXT("pose"),Pose)||(*Pose)->Values.Num()!=50)return false;
+        const auto& R=Asset->GetRefSkeleton();if(R.GetRawBoneNum()!=50)return false;
+        TArray<int32> SourceIndex;SourceIndex.Init(INDEX_NONE,50);
+        TArray<FVector> SourceRest;SourceRest.SetNum(50);
+        TArray<FTransform> Ref,Desired,Local;Ref.SetNum(50);Desired.SetNum(50);Local.SetNum(50);
+        for(int32 I=0;I<50;++I)
+        {
+            FString Name,ParentName;const TArray<TSharedPtr<FJsonValue>>* V=nullptr;
+            if(!(*Names)[I]->TryGetString(Name)||!(*Parents)[I]->TryGetString(ParentName)||!(*Rest)[I]->TryGetArray(V)||!V)return false;
+            const int32 J=R.FindRawBoneIndex(FName(*Name));
+            if(J<0||J>=50||SourceIndex[J]!=INDEX_NONE||!Vec(*V,SourceRest[J]))return false;
+            SourceIndex[J]=I;const int32 P=R.GetRawParentIndex(J);
+            if((P==INDEX_NONE&&!ParentName.IsEmpty())||(P!=INDEX_NONE&&R.GetRawRefBoneInfo()[P].Name!=FName(*ParentName)))return false;
+        }
+        double Plus=0.,Minus=0.;
+        for(int32 I=0;I<50;++I)
+        {
+            const int32 P=R.GetRawParentIndex(I);const FTransform T=R.GetRawRefBonePose()[I];
+            if(P>=I||SourceIndex[I]==INDEX_NONE||T.ContainsNaN()||!T.GetScale3D().Equals(FVector::OneVector,.0001))return false;
+            Ref[I]=P==INDEX_NONE?T:T*Ref[P];
+            Plus=FMath::Max(Plus,FVector::Distance(Ref[I].GetLocation(),SourceRest[I]));
+            Minus=FMath::Max(Minus,FVector::Distance(Ref[I].GetLocation(),Reflect(SourceRest[I],-1.)));
+        }
+        ImportY=Plus<Minus?1.:-1.;MaxRefErrorCm=FMath::Min(Plus,Minus);if(MaxRefErrorCm>.05)return false;
+        for(int32 I=0;I<50;++I)
+        {
+            FString Name;(*Names)[SourceIndex[I]]->TryGetString(Name);const TSharedPtr<FJsonObject>* E=nullptr;
+            const TArray<TSharedPtr<FJsonValue>>* V=nullptr;FVector Pos;FQuat Q;
+            if(!(*Pose)->TryGetObjectField(Name,E)||!E||!(*E)->TryGetArrayField(TEXT("position_cm"),V)||!V||!Vec(*V,Pos)||!Delta(**E,ImportY,Q))return false;
+            Desired[I]=FTransform((Q*Ref[I].GetRotation()).GetNormalized(),Reflect(Pos,ImportY),FVector::OneVector);
+            const int32 P=R.GetRawParentIndex(I);Local[I]=P==INDEX_NONE?Desired[I]:Desired[I].GetRelativeTransform(Desired[P]);
+            if(Local[I].ContainsNaN())return false;
+        }
+        // Complete exact inventory, not a second per-class avatar or unordered
+        // index assumption. All unrequested morphs are explicitly zero.
+        const auto& Morphs=Asset->GetMorphTargets();if(Morphs.Num()!=ID.CompleteMorphNames.Num()||Morphs.IsEmpty())return false;
+        TArray<float> Weights;Weights.Init(0.f,Morphs.Num());TSet<FName> Seen;
+        for(int32 I=0;I<Morphs.Num();++I)
+        {
+            if(!Morphs[I])return false;const FName N=Morphs[I]->GetFName();
+            if(Seen.Contains(N)||!ID.CompleteMorphNames.Contains(N))return false;Seen.Add(N);
+            if(const auto* W=ID.ActiveMorphWeights.Find(N))
+            {
+                if(!FMath::IsFinite(*W)||*W<0.||*W>1.)return false;
+                Weights[I]=float(*W);
+            }
+        }
+        for(const auto& Pair:ID.ActiveMorphWeights)if(!Seen.Contains(Pair.Key))return false;
+        auto* Owner=Parent->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
+        C->SetupAttachment(Parent);C->SetRelativeTransform(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(1.,ImportY,1.)));
+        C->SetSkinnedAssetAndUpdate(Asset);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);
+        C->SetForcedLOD(1);C->SetVisibility(false);C->RegisterComponent();
+        if(C->BoneSpaceTransforms.Num()!=50){C->DestroyComponent();return false;}
+        C->BoneSpaceTransforms=Local;C->MorphTargetWeights=Weights;C->ActiveMorphTargets.Reset();
+        for(int32 I=0;I<Morphs.Num();++I)if(Weights[I]>0.)C->ActiveMorphTargets.Add(Morphs[I].Get(),I);
+        C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();C->MarkRenderDynamicDataDirty();
+        const auto& Read=C->GetComponentSpaceTransforms();if(Read.Num()!=50){C->DestroyComponent();return false;}
+        for(int32 I=0;I<50;++I)
+        {
+            MaxBoneReadbackCm=FMath::Max(MaxBoneReadbackCm,FVector::Distance(Read[I].GetLocation(),Desired[I].GetLocation()));
+            if(Read[I].ContainsNaN()||Read[I].GetRotation().AngularDistance(Desired[I].GetRotation())>.001){C->DestroyComponent();return false;}
+        }
+        if(MaxBoneReadbackCm>.01){C->DestroyComponent();return false;}
+        Mesh=C;UE_LOG(LogTemp,Display,TEXT("CC0Formula replay hidden sample=%s ref_cm=%.9f bone_cm=%.9f active=%d"),*ID.Sample.ToString(),MaxRefErrorCm,MaxBoneReadbackCm,C->ActiveMorphTargets.Num());
+        return true;
+    }
+}
+#endif
