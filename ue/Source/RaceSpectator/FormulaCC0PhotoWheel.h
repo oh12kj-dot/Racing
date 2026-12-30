@@ -61,5 +61,96 @@ namespace FormulaCC0PhotoWheel
         if(At!=B.Num())return false;
         Wheel=MoveTemp(M);Columns=MoveTemp(Parts);return true;
     }
+
+    // Custom Racing instrument layout, not a reproduction of the real team's
+    // display. All values are present in the immutable recorded sim frame.
+    struct FPanelState
+    {
+        int32 Gear=0,Speed=0,RpmTens=0,Brake=0,Throttle=0,Pit=0;
+        bool bValid=false;
+        int32 Shift() const {return bValid?FMath::Clamp(FMath::RoundToInt((RpmTens*10.-7850.)*15./4095.),0,15):0;}
+        int32 Key() const
+        {
+            if(!bValid)return -2;
+            return int32(uint32(Gear+1)|(uint32(Speed)<<4)|(uint32(RpmTens)<<13)|(uint32(Brake)<<24)|(uint32(Throttle)<<26)|(uint32(Pit)<<28));
+        }
+    };
+    inline FPanelState PanelState(int32 Gear,double SpeedMps,double Rpm,double Brake,double Throttle,uint32 Pit)
+    {
+        FPanelState S;
+        if(Gear< -1||Gear>8||!FMath::IsFinite(SpeedMps)||!FMath::IsFinite(Rpm)||!FMath::IsFinite(Brake)||!FMath::IsFinite(Throttle)||
+            FMath::Abs(SpeedMps)>511./3.6||Rpm<0.||Rpm>20470.||Brake<0.||Brake>1.||Throttle<0.||Throttle>1.||Pit>4)return S;
+        S.Gear=Gear;S.Speed=FMath::RoundToInt(FMath::Abs(SpeedMps)*3.6);S.RpmTens=FMath::RoundToInt(Rpm/10.);
+        const auto Level=[](double P){return int32(P>=.05)+int32(P>=.5)+int32(P>=.9);};
+        S.Brake=Level(Brake);S.Throttle=Level(Throttle);S.Pit=int32(Pit);S.bValid=true;return S;
+    }
+    inline uint8 GlyphRow(TCHAR C,int32 Row)
+    {
+        // Fixed 5x7 raster in metres-independent wheel-centimetre coordinates.
+        const uint8* R=nullptr;
+        static constexpr uint8 Glyphs[][7]={
+            {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},
+            {2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},
+            {14,17,17,14,17,17,14},{14,17,17,15,1,1,14},
+            {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{31,16,16,30,16,16,31},
+            {14,17,16,23,17,17,14},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{17,18,20,24,20,18,17},
+            {16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+            {30,17,17,30,16,16,16},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},
+            {17,17,17,17,17,17,14},{17,17,10,4,10,17,17},{0,0,0,31,0,0,0},{1,2,2,4,8,8,16},{0,0,0,0,0,0,0}
+        };
+        static constexpr TCHAR Alphabet[]=TEXT("0123456789ABCEGHIKLMNOPRSTUX-/ ");
+        for(int32 I=0;Alphabet[I];++I)if(Alphabet[I]==C){R=Glyphs[I];break;}
+        return R?R[Row]:0;
+    }
+    inline SpectatorBody::FMesh Instruments(const FPanelState& S)
+    {
+        SpectatorBody::FMesh M;
+        const FColor Off(13,24,29,40),Text(225,245,247,19),Muted(99,175,185,19),Dark(31,38,40,126);
+        const auto Quad=[&](double X,double Y,double Z,double W,double H,FColor C)
+        {
+            const int32 A=M.P.Num();
+            for(double DZ:{-.5,.5})for(double DY:{-.5,.5})M.Vertex(FVector(X,Y+DY*W,Z+DZ*H),-FVector::ForwardVector,C);
+            M.Tri(A,A+1,A+2);M.Tri(A+1,A+3,A+2);
+        };
+        const auto TextAt=[&](const FString& Value,double Y,double Z,double Pitch,FColor Col)
+        {
+            for(int32 I=0;I<Value.Len();++I)
+                for(int32 R=0;R<7;++R)for(int32 K=0;K<5;++K)
+                    Quad(-2.045,Y+Pitch*(6*I+K+.5),Z-Pitch*(R+.5),Pitch*.86,Pitch*.86,(GlyphRow(Value[I],R)&(1<<(4-K)))?Col:Off);
+        };
+        // Active glass source is Y +/-4.85, Z 3.518..8.318, X=-2.02.
+        const FString Speed=S.bValid?FString::Printf(TEXT("%3d"),S.Speed):TEXT("---");
+        const FString RPM=S.bValid?FString::Printf(TEXT("%5d"),S.RpmTens*10):TEXT("-----");
+        const FString Gear=S.bValid?FString::Chr(S.Gear==0?TEXT('N'):S.Gear<0?TEXT('R'):TCHAR('0'+S.Gear)):TEXT("-");
+        const TCHAR* Phase[]={TEXT("RACE"),TEXT("CALL"),TEXT("LANE"),TEXT("BOX "),TEXT("EXIT")};
+        TextAt(TEXT("KM/H"),-4.52,8.03,.106,Muted);TextAt(TEXT("GEAR"),-1.05,8.03,.083,Muted);TextAt(TEXT("RPM"),1.75,8.03,.106,Muted);
+        TextAt(Speed,-4.52,7.18,.18,Text);TextAt(Gear,-.86,7.22,.345,Text);TextAt(RPM,1.40,7.08,.110,Text);
+        TextAt(TEXT("BRAKE"),-4.53,4.98,.102,Muted);TextAt(TEXT("THROTTLE"),1.20,4.98,.075,Muted);
+        TextAt(S.bValid?FString(Phase[S.Pit]):FString(TEXT("----")),-.96,4.61,.088,Muted);
+        for(int32 I=0;I<3;++I)
+        {
+            Quad(-2.045,-4.18+I*.85,3.88,.70,.34,I<S.Brake?FColor(236,66,46,19):Dark);
+            Quad(-2.045,1.65+I*.85,3.88,.70,.34,I<S.Throttle?FColor(40,190,106,19):Dark);
+        }
+        // Overlay only the inner surface of the measured LEDs, never alter
+        // geometry, lenses or real controls. 15 RPM, 3+3 pressure, 4 pit states.
+        const auto LED=[&](double X,double Y,double Z,double Radius,FColor C)
+        {
+            const int32 A=M.P.Num();M.Vertex(FVector(X,Y,Z),-FVector::ForwardVector,C);
+            for(int32 I=0;I<12;++I){const double T=2.*PI*I/12.;M.Vertex(FVector(X,Y+Radius*FMath::Cos(T),Z+Radius*FMath::Sin(T)),-FVector::ForwardVector,C);}
+            for(int32 I=0;I<12;++I)M.Tri(A,A+1+I,A+1+(I+1)%12);
+        };
+        for(int32 I=0;I<15;++I)
+            LED(-2.105,-4.20601+.60515*I,9.70386,.145,I<S.Shift()?(I<5?FColor(27,224,89,19):I<10?FColor(255,63,53,19):FColor(86,145,255,19)):Dark);
+        constexpr double SideZ[]={8.71245,8.14163,7.54077};
+        for(int32 I=0;I<3;++I)
+        {
+            LED(-2.105,-5.58798,SideZ[I],.137,I<S.Brake?FColor(236,66,46,19):Dark);
+            LED(-2.105,5.64807,SideZ[I],.137,I<S.Throttle?FColor(40,190,106,19):Dark);
+        }
+        const double AuxY[]={-7.54077,-6.81974,6.81974,7.54077},AuxZ[]={9.67382,9.37339,9.37339,9.67382};
+        for(int32 I=0;I<4;++I)LED(-1.975,AuxY[I],AuxZ[I],.188,S.bValid&&S.Pit==I+1?FColor(255,188,55,19):Dark);
+        return M;
+    }
 }
 #endif

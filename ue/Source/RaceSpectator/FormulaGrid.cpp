@@ -669,13 +669,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))
+            Car.Panel=FormulaCC0PhotoWheel::Instruments(FormulaCC0PhotoWheel::FPanelState{}).Install(Owner,Material);
+        else
+#endif
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
         Car.Panel->AttachToComponent(Car.Controls.Get(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
-        // Old display geometry/layout would obscure the observed new screen.
-        if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))Car.Panel->SetVisibility(false);
-#endif
         for (int32 W=0;W<4;++W) Car.Wheel[W]=Wheels[W].Install(Owner,Material);
         Owner->SetActorHiddenInGame(true);
     }
@@ -758,6 +759,26 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     const int32 Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
     const int32 Lit=FMath::Clamp(FMath::RoundToInt((FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha)-7850.)/315.),0,13);
     const int32 State=Gear*16+Lit;
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))
+    {
+        const double Speed=FMath::Lerp(A.Status[Index].speed_mps,B.Status[Index].speed_mps,Alpha);
+        const double RPM=FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha);
+        const double Brake=FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha);
+        const double Throttle=FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha);
+        const uint32 Pit=Alpha<.5?A.Status[Index].pit_phase:B.Status[Index].pit_phase;
+        const auto Panel=FormulaCC0PhotoWheel::PanelState(Gear,Speed,RPM,Brake,Throttle,Pit);
+        if(Panel.Key()!=Car.LastPanel&&Car.Panel.IsValid())
+        {
+            const auto M=FormulaCC0PhotoWheel::Instruments(Panel);
+            Car.Panel->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
+            Car.LastPanel=Panel.Key();
+            UE_LOG(LogTemp,Display,TEXT("CC0FormulaPhotoWheel observed frame=%lld alpha=%.9f gear=%d speed_mps=%.9f rpm=%.9f brake=%.9f throttle=%.9f pit=%u valid=%d displayed_speed=%d rpm_tens=%d shift=%d brake_led=%d throttle_led=%d raw_wheel_deg=%.9f"),
+                Frame,Alpha,Gear,Speed,RPM,Brake,Throttle,Pit,Panel.bValid?1:0,Panel.Speed,Panel.RpmTens,Panel.Shift(),Panel.Brake,Panel.Throttle,Steer*415.);
+        }
+    }
+    else
+#endif
     if (State!=Car.LastPanel && Car.Panel.IsValid())
     {
         const auto M=FormulaArt::Instruments(Gear,Lit);
@@ -817,7 +838,10 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         else
         {
-            const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Car.CC0Degrees));
+            // Unoccupied measured-wheel diagnostic follows the very same
+            // physical front-wheel visual angle as the ordinary Formula wheel.
+            const double VisualDegrees=bPhotoWheel?FMath::Clamp(Steer*415.,-66.,66.):Car.CC0Degrees;
+            const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
             if(bPedal)
             {
@@ -855,7 +879,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                         }
                         else
                         {
-                            UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+                            UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,VisualDegrees,Skin?1:0,Geometry?1:0);
                         }
                     }
                 }
