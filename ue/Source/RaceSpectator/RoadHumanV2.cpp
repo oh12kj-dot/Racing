@@ -450,10 +450,12 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 if(ExactPro>5.0001){RescueProIndex=ProCount;ProChoices[ProCount++]=ExactPro;}
             }
         }
+        bool bUseRescue=false;
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
         {
             const bool bRescue=PI0==RescueProIndex;
-            if(bRescue&&BestValid)continue;
+            if(bRescue&&PO==0)bUseRescue=!BestValid;
+            if(bRescue&&!bUseRescue)continue;
             const double Pro=ProChoices[PI0],Pole=PoleChoices[PO];
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
