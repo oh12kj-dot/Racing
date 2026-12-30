@@ -1,6 +1,8 @@
 #include "RoadHumanV2.h"
 #include "RoadDriverFitV2.h"
 #include "RoadZApproxArt.h"
+#include "RoadCamaroApproxArt.h"
+#include "RoadCivicApproxArt.h"
 #include "AthleteKinematics.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/PoseableMeshComponent.h"
@@ -31,7 +33,6 @@ namespace
 #include "RoadZR1CompactMountedControls.inl"
 #include "RoadGR86UprightTravel.inl"
 #include "RoadGR86UprightTransfer.inl"
-#include "RoadZApproxArt.h"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -262,7 +263,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // fixed adult lengths and elbow limits). Road-only visual cue; full
     // coupled cabin/held-wheel geometry is independently verified.
     const int32 LeanFamily=int32(&Fit-RoadFitV2::Fits);
-    const double ManualLean=LeanFamily==RoadSportRoster::Mustang?0.:
+    const double ManualLean=LeanFamily==RoadSportRoster::Camaro?9.:LeanFamily==RoadSportRoster::Mustang?0.:
         (LeanFamily==RoadSportRoster::Civic||LeanFamily==RoadSportRoster::Z)?7.:
         (LeanFamily==RoadSportRoster::M2||LeanFamily==RoadSportRoster::Charger||LeanFamily==RoadSportRoster::Cayman)?5.:3.;
     // Acceleration is measured in car-local forward +X. UE positive pitch
@@ -272,7 +273,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
 #if !UE_BUILD_SHIPPING
     Debug.Load=Load;Debug.LoadPitch=LoadPitch;Debug.Brake=Brake;Debug.Gas=Gas;Debug.FootBlend=FootBlend;
 #endif
-    const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),0.,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
+    const double CamaroYaw=LeanFamily==RoadSportRoster::Camaro?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/26.956512,-1.,1.)*(1.-Shift.Reach):0.;
+    const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),CamaroYaw,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
@@ -283,7 +285,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,MinGazePitch,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
     // GR86 actual hold helmets contact only rear headliner. Exact rigid motion
     // from logged hit vertices reproduces 51/47 and -3deg neck pitch removes both.
-    const double Nod=&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:0.;
+    const double Nod=&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:LeanFamily==RoadSportRoster::Camaro?-10.*Shift.Reach:0.;
     const FQuat Look=(FQuat(FVector::RightVector,FMath::DegreesToRadians(Nod))*BaseLook).GetNormalized();
     const FVector NeckAt=Upper(At(Neck));Set(Neck,FTransform(Look*Reference[Neck].GetRotation(),NeckAt));
     Set(Head,FTransform(Look*Reference[Head].GetRotation(),NeckAt+Look.RotateVector(At(Head)-At(Neck))));
@@ -457,6 +459,17 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const double Neutral=Side?-.45:-.20;
             const double End=A<0.?(Side?.12:-.45):(Side?-.45:.12);
             ProChoices[0]=0.;PoleChoices[0]=FMath::Lerp(Neutral,End,Blend);ProCount=PoleCount=1;
+        }
+        if(Family==RoadSportRoster::Civic)
+        {
+            const double HoldGate=GR86TransferEase((Shift.Reach-.85)/.15);
+            const double Outer=GR86TransferEase(Shift.Gate.X/2.7)*GR86TransferEase(Shift.Gate.Y/4.1);
+            ProChoices[0]=0.;PoleChoices[0]=Side?-.45:FMath::Lerp(-.45,FMath::Lerp(-.20,-.45,Outer),HoldGate);ProCount=PoleCount=1;
+        }
+        if(Family==RoadSportRoster::Camaro)
+        {
+            const double Held=GR86TransferEase((Shift.Reach-.85)/.15);
+            ProChoices[0]=Side?5.:5.*(1.-Held);PoleChoices[0]=Side?FMath::Lerp(-.45,-.20,Held):-.45;ProCount=PoleCount=1;
         }
         // If conventional steering poses cannot reach, try the exact
         // physically bounded 2 cm scapular excursion (never change a legal
@@ -711,6 +724,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(!Side && (!bManual || Shift.Clutch<.001))Target=ClutchPad-FVector(2.5,0.,3.);
         FQuat BootQ;FVector AnkleCar;FVector ApproxKneePole;
         const bool bApproxZ=&Fit==RoadFitV2::Find(RoadSportRoster::Z);
+        const bool bApproxCamaro=&Fit==RoadFitV2::Find(RoadSportRoster::Camaro);
+        const bool bApproxCivic=&Fit==RoadFitV2::Find(RoadSportRoster::Civic);
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
         const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
@@ -718,6 +733,18 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bEuroPedals=bMC20||bDB11;
         double PedalLateral=0.;
         if(bApproxZ)RoadArt::ZApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
+        else if(bApproxCivic)RoadArt::CivicApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
+        else if(bApproxCamaro)
+        {
+            if(!Side){const double Cue=FMath::Clamp(Shift.Clutch,0.,1.);AnkleCar=Cue<=.2?RoadArt::ApproxCamaroClutchReadyToReleased(Cue/.2):RoadArt::ApproxCamaroFootPose(0,GR86TransferEase((Cue-.2)/.8));}
+            else
+            {
+                const double T=FMath::Clamp(FootBlend,0.,1.);AnkleCar=RoadArt::ApproxCamaroReleasedGasToBrake(T);
+                AnkleCar+=(RoadArt::ApproxCamaroFootPose(2,Gas)-RoadArt::ApproxCamaroFootPose(2,0.))*(1.-GR86TransferEase(T*4.));
+                AnkleCar+=(RoadArt::ApproxCamaroFootPose(1,Brake)-RoadArt::ApproxCamaroFootPose(1,0.))*GR86TransferEase((T-.75)*4.);
+            }
+            BootQ=FQuat::Identity;
+        }
         else if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
         else if(bDB11&&Side==0){AnkleCar=FVector(43.,-56.,30.41999802);BootQ=FQuat::Identity;}
         else if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))
@@ -869,22 +896,10 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
-        FVector KneePole=bApproxZ?ApproxKneePole:FVector(0.,Sign*.12,1.);
+        FVector KneePole=(bApproxZ||bApproxCivic)?ApproxKneePole:bApproxCamaro?(Side?FVector(37.622,2.73,21.666):FVector(36.775,-2.899,23.053)):FVector(0.,Sign*.12,1.);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))KneePole=Side?MustangKneePoleL:MustangKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86))KneePole=Side?GR86UprightKneePoleL:GR86UprightKneePoleR;
-        // FL5 v2 footwell: the authored pedal was restored after opening the
-        // lower dash. Exact loaded wheel samples with the parked clutch boot
-        // +8 cm forward establish a 16-degree knee-plane adjustment; it
-        // lowers the knee without moving the pelvis or changing leg lengths.
-        // Rotate about the current hip-to-ankle span (not a fixed knee point),
-        // so clutch travel/boot pose remain the actual input. Other interiors
-        // have independent unresolved constraints and retain their own pole.
-        if(Side==0 && &Fit==RoadFitV2::Find(RoadSportRoster::Civic))
-        {
-            const FVector Span=(Ankle-HipAt).GetSafeNormal();
-            KneePole=FQuat(Span,FMath::DegreesToRadians(16.)).RotateVector(KneePole);
-        }
         // R8 low-seat actual RFIT: left knee plane -15 degrees gives exact wheel clearance at -30/0/+30 roll, fixed foot and adult length.
         if(bR8Active)KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(FMath::Lerp(-15.,-20.,PedalLateral))).RotateVector(KneePole);
         if(bMC20)

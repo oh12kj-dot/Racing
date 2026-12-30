@@ -100,9 +100,9 @@ namespace RoadFitV2
         // mismatch flag requires explicit physical control-art correction.
         // GR86 has the measured OEM-height v2 mounted control set; FL5 retains
         // its former candidate pending the independent physical pedal solution.
-        {{6,37,74},17.30,{-42,37,109},{-24,37,112},{3.05,0,63.06},
-         {-67,13,22},{-1.8,61,44.9},{-36,37,52.2},136.59,14,21,
-         EGearbox::ManualH6,{Pad(55.8,25.7,25.1,.81,2.79,5.76),Pad(55.8,36.8,29.36,.81,2.79,3.38),Pad(55.8,47.7,29.36,.81,2.79,3.38)},true,{}},
+        {{41.5,37,86.6},17.30,{-42,37,109},{-24,37,112},{40,0,75},
+         {-67,13,22},{-1.8,61,44.9},{5,37,48.6},136.59,14,21,
+         EGearbox::ManualH6,{Pad(89.3,25.7,41,3.1,3.2,.6),Pad(89.4,36.8,40.4,3.1,3.2,.6),Pad(94.5,47.7,39,2.5,5.1,.6)},false,{}},
         {{6,37,74},17.30,{-42,37,102},{-24,37,105},{3.05,0,63.06},
          {-67,13,22},{-1.8,61,44.9},{-36,37,52.2},123.86,14,21,
          EGearbox::ManualH6,{Pad(73.,25.7,41.,2.12,3.1,3.07),Pad(74.,36.8,40.,2.12,3.1,3.07),Pad(76.,47.7,39.,3.07,2.5,4.72)},false,{}},
@@ -114,7 +114,7 @@ namespace RoadFitV2
          EGearbox::PaddleCapableAutomatic,{ {},Pad(78.,-39,34.5,.70,2.75,3.4),Pad(78.,-31,34.,.70,2.75,5.1)},false,{}},
         {{2,-37,83},16.1,{-48,-37,110},{-34,-37,111},{-1,1,67},
          {-81,-60,32},{-25,-14,49},{-48,-37,59.35},128.58,25.6,28.5,
-         EGearbox::ManualH6,{Pad(41.6,-45,30.5,1.48,2.75,3.4),Pad(41.6,-37,30.5,1.48,2.75,3.4),Pad(41.6,-29,30.5,1.48,2.75,5.1)},false,{}},
+         EGearbox::ManualH6,{Pad(41.6,-47.8,34,.55,2.75,3.4),Pad(41.6,-37,34,.55,2.75,3.4),Pad(41.6,-26.2,34.5,.55,2.55,5.1)},false,{}},
 
         // 11 DB11 AMR, 12 MC20: EuroDriverRig/RoadDb11Mc20Cabin.h:2,
         // 32-92, 108-130, 228-230, 300-306. RoundedPanel dimensions:
@@ -159,7 +159,7 @@ namespace RoadFitV2
         {true,{-24,-37,49.2853},{12,0,0},{-65.7166,-37,32.2161},30},
         {true,{-14,-36.2,38.0354936},{16,0,-6},{-37.516846,-36.2,39.},5}, // R8 exact low-profile seat candidate
         {true,{-18,-38,44.0355},{12,0,0},{-37.9479,-38,39},0},
-        {true,{-36,37,52.2},{0,0,0},{-51.7425,37,38.6},0}, // Civic actual coupled reach; no seat advance
+        {true,{5,37,48.6},{0,0,0},{-51.7425,37,38.6},0}, // FL5 independently moulded adult seat, approved approximate interior
         {true,{-18,36.15,39.2},{0,0,0},{-51.7425,37,38.6},26},
         {true,{-22,-35,42.85},{16,0,-16.5},{-71,-35,32.},15}, // ZR1 compact mounted controls and independently supported GT1-like seat
         {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
