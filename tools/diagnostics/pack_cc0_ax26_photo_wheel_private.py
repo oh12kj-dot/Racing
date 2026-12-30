@@ -2,7 +2,9 @@
 Private diagnostic target only; no current product mesh or driver changes.
 """
 from pathlib import Path
-import hashlib, json, struct
+import hashlib, json, struct, sys
+MATTE = sys.argv[1:] == ["--matte"]
+assert not sys.argv[1:] or MATTE
 import numpy as np
 P=Path('target/driver-redesign-20261229/official-base-human-cc0/real-f1-wheel-reference')
 W=P/'photo-metrology-wheel-polished-candidate.npz'; S=P/'photo-metrology-wheel-supported-column-alternative.npz'
@@ -13,7 +15,7 @@ assert np.isfinite(T).all() and np.isfinite(N).all() and np.max(abs(np.linalg.no
 assert np.allclose(np.ptp(T,axis=(0,1)),[6.58,28,16.13304721030043],atol=1e-9)
 # Source-specific finish index, same stable Racing cabin material convention.
 def finish(g):
- if g.startswith('rubber_grip'):return 240
+ if g.startswith('rubber_grip'):return 233 if MATTE else 240
  if g in ('carbon_shell','rear_mono_gear_rocker','rear_clutch_narrow','rear_clutch_wide','rear_clutch_linkage'):return 215
  if g in ('display_glass',):return 40
  if 'fastener' in g or 'mating' in g or 'connector_bezel' in g or 'flange' in g:return 119
@@ -36,6 +38,6 @@ for name,part in [('column_shaft','shaft'),('column_bearing','bearing')]:
  sections.append(dict(name=name,vertices=len(v),indices=len(i),triangles=len(t)))
 H=0xcbf29ce484222325
 for x in B:H=((H^x)*0x100000001b3)&0xffffffffffffffff
-out=P/'photo-metrology-wheel-private.fwv';assert not out.exists();out.write_bytes(B)
+out=P/('photo-metrology-wheel-private-matte.fwv' if MATTE else 'photo-metrology-wheel-private.fwv');assert not out.exists();out.write_bytes(B)
 manifest=dict(path=out.name,source_wheel_sha256=hashlib.sha256(W.read_bytes()).hexdigest(),source_column_sha256=hashlib.sha256(S.read_bytes()).hexdigest(),sha256=hashlib.sha256(B).hexdigest(),fnv=f'{H:016x}',bytes=len(B),wheel_triangles=len(T),columns=sections,finish_indices='source colors + explicit Racing stable cabin vertex alpha; new diagnostic only')
-(P/'photo-metrology-wheel-private-package.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8');print(json.dumps(manifest,indent=2))
+(P/('photo-metrology-wheel-private-matte-package.json' if MATTE else 'photo-metrology-wheel-private-package.json')).write_text(json.dumps(manifest,indent=2),encoding='utf-8');print(json.dumps(manifest,indent=2))

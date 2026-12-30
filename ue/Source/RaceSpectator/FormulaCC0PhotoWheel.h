@@ -14,10 +14,10 @@ namespace FormulaCC0PhotoWheel
     inline bool Load(SpectatorBody::FMesh& Wheel,TArray<CC0FormulaProof::FInteriorSection>& Columns)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
-        FString Path=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/real-f1-wheel-reference/photo-metrology-wheel-private.fwv"));
+        FString Path=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/real-f1-wheel-reference/photo-metrology-wheel-private-matte.fwv"));
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Path);FPaths::CollapseRelativeDirectories(Path);
         constexpr int32 Bytes=3097234;
-        constexpr uint64 Identity=0xcec930215cd53424ull;
+        constexpr uint64 Identity=0x18047f386cbd53dcull;
         TArray<uint8> B;
         if(!Path.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||IFileManager::Get().FileSize(*Path)!=Bytes||!FFileHelper::LoadFileToArray(B,*Path)||B.Num()!=Bytes)return false;
         uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=Identity)return false;

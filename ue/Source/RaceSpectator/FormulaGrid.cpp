@@ -579,9 +579,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     auto* Lamp=NewObject<UPointLightComponent>(Owner);
                     Owner->AddInstanceComponent(Lamp);Lamp->SetupAttachment(Car.Tub.Get());
                     Lamp->SetMobility(EComponentMobility::Movable);Lamp->SetRelativeLocation(FVector(22.,0.,75.));
-                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(8.f);Lamp->SetAttenuationRadius(80.f);
+                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(.75f);Lamp->SetAttenuationRadius(80.f);
                     Lamp->SetLightColor(FLinearColor::White);Lamp->SetCastShadows(true);Lamp->RegisterComponent();
-                    UE_LOG(LogTemp,Display,TEXT("CC0Formula unoccupied measured-wheel inspection lamp 8cd, ordinary lighting unchanged"));
+                    UE_LOG(LogTemp,Display,TEXT("CC0Formula unoccupied measured-wheel inspection lamp 0.75cd, ordinary lighting unchanged"));
                 }
                 // Explicit private inspection lamp only. Neither the product
                 // nor the ordinary/other diagnostic lighting and materials change.
