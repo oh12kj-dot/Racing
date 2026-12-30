@@ -14,6 +14,40 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from replace_driver_glove import read
 
+def suit_tile_uv(v,f,u,m):
+    """Uniform scale per original UV island; keep seam identity/orientation.
+
+    0.8 cm per 128 px tile (16 repeating self-authored yarn periods =
+    0.5 mm per repeat) is a garment material design estimate, not OEM
+    textile CAD. Old equipment UVs remain byte-identical.
+    """
+    ids=np.flatnonzero(np.isin(m,[0,1])); u=u.copy()
+    parent={int(i):int(i) for i in ids}; edges={}
+    def root(i):
+        while parent[i]!=i:
+            parent[i]=parent[parent[i]];i=parent[i]
+        return i
+    for i in ids:
+        # Mesh edge + exact corner UV means UV seams are not joined.
+        corner=[(int(a),*map(float,b)) for a,b in zip(f[i],u[i])]
+        for a,b in zip(corner,corner[1:]+corner[:1]):
+            key=tuple(sorted((a,b)));prev=edges.setdefault(key,int(i))
+            parent[root(int(i))]=root(prev)
+    sets={}
+    for i in ids:sets.setdefault(root(int(i)),[]).append(i)
+    report=[]
+    for island in sets.values():
+        i=np.array(island)
+        p=v[f[i]];t=u[i].astype(float)
+        a=.5*np.linalg.norm(np.cross(p[:,1]-p[:,0],p[:,2]-p[:,0]),axis=1)
+        s=t[:,1]-t[:,0];r=t[:,2]-t[:,0];b=.5*abs(s[:,0]*r[:,1]-s[:,1]*r[:,0])
+        assert b.sum()>1e-12 and a.sum()>0.
+        k=float(np.sqrt(a.sum()/b.sum())/.8)
+        centroid=t.reshape(-1,2).mean(0)
+        u[i]=(t-centroid)*k
+        report.append(dict(faces=len(i),area_cm2=float(a.sum()),old_uv_area=float(b.sum()),scale=k,
+                           target_tile_cm=.8,zero_uv_triangles=int((b<=1e-12).sum())))
+    return u,report
 def export(candidate, source, out, proof):
     z=np.load(candidate,allow_pickle=False); d0,b0=read(source)
     v=z['vertices']; f=z['triangles']; j=z['joints']; w=z['weights']; u=z['triangle_uv']; m=z['materials']
@@ -69,6 +103,7 @@ def export(candidate, source, out, proof):
         a['normalTexture']['scale']=.65
         a['pbrMetallicRoughness']['baseColorTexture']['index']=tex(base+'_woven')
         a['doubleSided']=False
+    u,garment_uv_density=suit_tile_uv(v,f,u,m)
     # Component axes are absolute in the proven UE canonical body frame.
     G=np.zeros((50,4,4));G[:,3,3]=1.;G[:,:3,:3]=C@axes@C.T;G[:,:3,3]=pos@C.T*.01
     byname={s:i for i,s in enumerate(names)}
@@ -109,7 +144,7 @@ def export(candidate, source, out, proof):
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     report=dict(candidate_sha256=sha(candidate),materials_source_sha256=sha(source),output_sha256=sha(out),
                 input_vertices=len(v),input_faces=len(f)+len(omitted),export_faces=len(f),omitted_exact_zero_area_helmet_trim_faces=omitted,export_vertices=sum(d['accessors'][p['attributes']['POSITION']]['count'] for p in prim),
-                bones=50,gear_source_image_bytes_preserved=True,source_suit_baked_texture_reused=False,
+                bones=50,garment_uv_density=garment_uv_density,gear_source_image_bytes_preserved=True,source_suit_baked_texture_reused=False,
                 limitation='Exporter only; exact imported component transforms, body/controls, LOD and runtime confirmation remain separate.')
     proof.write_text(json.dumps(report,indent=2),encoding='utf8');print(json.dumps(report))
 
