@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "barriers": [
+    {
+      "id": "main_straight_opposite_pits",
+      "start_s": 4823.0,
+      "end_s": null,
+      "side": "right",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "main_straight_opposite_pits_after_finish",
+      "start_s": 0.0,
+      "end_s": 510.0,
+      "side": "right",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "turn_one_outside",
+      "start_s": 660.0,
+      "end_s": 898.0,
+      "side": "left",
+      "offset_from_white_line_m": 28.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "turn_five_outside",
+      "start_s": 3690.0,
+      "end_s": 3890.0,
+      "side": "left",
+      "offset_from_white_line_m": 26.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "turn_six_outside",
+      "start_s": 4220.0,
+      "end_s": 4440.0,
+      "side": "left",
+      "offset_from_white_line_m": 26.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    }
+  ]
+}

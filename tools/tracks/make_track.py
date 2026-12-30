@@ -185,12 +185,15 @@ def generate(design):
     vertices = design["vertices"]
     width = design["width_m"]
     start = design["start_m"]
+    max_spacing = design.get("max_point_spacing_m", 19.0)
     knots = design.get("elevation", [[0.0, 0.0], [1.0, 0.0]])
     if not isinstance(name, str) or not name.strip() or len(vertices) < 3 or len(knots) < 2:
         raise ValueError("name, at least three vertices and at least two elevation knots are required")
     coordinates = (value for row in [*vertices, *knots] for value in row)
-    if not all(math.isfinite(x) for x in (width, start, *coordinates)):
+    if not all(math.isfinite(x) for x in (width, start, max_spacing, *coordinates)):
         raise ValueError("all design coordinates and dimensions must be finite")
+    if max_spacing <= 0.0:
+        raise ValueError("max_point_spacing_m must be positive")
     min_radius = min(vertex[2] for vertex in vertices)
     if width <= 0.0 or min_radius <= width / 2.0:
         raise ValueError("width must be positive and each radius must exceed half the road width")
@@ -201,7 +204,7 @@ def generate(design):
     fractions, levels = heights(knots)
     # A single conservative density has no spacing jumps at tangent transitions or the lap seam.
     # Leave margin for the change from flat station to 3D chord.
-    spacing = min(19.0, 0.22 * min_radius)
+    spacing = min(19.0, max_spacing, 0.22 * min_radius)
     count = math.ceil(length / spacing)
     if count > 50_000:
         raise ValueError("design requires more than 50,000 spline control points")

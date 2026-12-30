@@ -15,13 +15,16 @@ use sim_track::{
 use std::path::PathBuf;
 
 /// 同梱サーキットの絶対パス。カレントディレクトリに依存しない。
-fn asset_path() -> PathBuf {
+fn tracks_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
         .join("assets")
         .join("tracks")
-        .join("aoyama_ring.track.json")
+}
+
+fn asset_path() -> PathBuf {
+    tracks_dir().join("aoyama_ring.track.json")
 }
 
 fn asset_track() -> Track {
@@ -497,6 +500,10 @@ const CONTROL_POINT_MAX_SPACING_RATIO: f64 = 1.6;
 #[test]
 fn asset_track_has_no_self_intersection() {
     let track = asset_track();
+    assert_no_self_intersection(&track);
+}
+
+fn assert_no_self_intersection(track: &Track) {
     let l = track.length();
     let step = 2.0;
     let n = (l / step) as usize;
@@ -542,6 +549,10 @@ fn asset_track_has_no_self_intersection() {
 #[test]
 fn asset_track_is_drivable() {
     let track = asset_track();
+    assert_drivable(&track);
+}
+
+fn assert_drivable(track: &Track) {
     let l = track.length();
     let n = (l / 0.5) as usize;
     for i in 0..n {
@@ -566,6 +577,67 @@ fn asset_track_is_drivable() {
             SurfaceKind::Asphalt
         );
     }
+}
+
+#[test]
+fn hayakaze_meets_layout_and_pit_requirements() {
+    let dir = tracks_dir();
+    let track = load_track(dir.join("hayakaze_speedway.track.json")).unwrap();
+    let length = track.length();
+    assert_eq!(track.name(), "Hayakaze Speedway");
+    assert!(track.is_closed());
+    assert_eq!(track.start_finish_s(), 0.0);
+    assert_eq!(track.sector_boundaries().len(), 2);
+    assert!((5190.0..=5210.0).contains(&length), "length {length:.3} m");
+
+    let corners = detect_corners(&track, 300.0);
+    assert_eq!(corners.len(), 7, "{corners:?}");
+    let mut straights: Vec<_> = corners
+        .windows(2)
+        .map(|pair| pair[1].s_start - pair[0].s_end)
+        .collect();
+    straights.push(length - corners.last().unwrap().s_end + corners[0].s_start);
+    straights.sort_by(|a, b| b.total_cmp(a));
+    assert!((1050.0..=1250.0).contains(&straights[0]), "{straights:?}");
+    assert!(straights[2] >= 600.0, "{straights:?}");
+
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut max_grade: f64 = 0.0;
+    for s in 0..length.ceil() as u32 {
+        let frame = track.frame_at(f64::from(s));
+        min_y = min_y.min(frame.position.y);
+        max_y = max_y.max(frame.position.y);
+        max_grade = max_grade.max(frame.tangent.y.abs() / frame.tangent.horizontal().length());
+        assert!((14.0..=16.0).contains(&(frame.width_left + frame.width_right)));
+    }
+    assert!((7.9..=10.0).contains(&(max_y - min_y)));
+    assert!(max_grade < 0.012, "grade {max_grade:.4}");
+    for m in 0..=220 {
+        let curvature = track.frame_at(track.wrap_s(-f64::from(m))).curvature;
+        assert!(curvature.abs() < 0.0001, "curvature at {m} m before S/F");
+    }
+
+    let pit_json = std::fs::read_to_string(dir.join("hayakaze_speedway.pit.json")).unwrap();
+    let pit = sim_track::PitLaneDef::from_json_str(&pit_json).unwrap();
+    assert!(pit.is_valid(length));
+    assert_eq!(pit.box_count, 24);
+    assert_eq!(pit.box_spacing_m, 15.0);
+    assert!(pit.entry_start_s > corners.last().unwrap().s_end);
+    assert!(pit.exit_end_s < corners[0].s_start);
+    let forward = |s: f64| track.wrap_s(s - pit.entry_start_s);
+    let first = forward(pit.box_first_s);
+    let last = first + f64::from(pit.box_count - 1) * pit.box_spacing_m;
+    assert!(forward(pit.limit_start_s) < first - pit.bay_lead_m);
+    assert!(last + pit.bay_lead_m < forward(pit.limit_end_s));
+    assert!(pit.lane_t - pit.lane_half_width > track.frame_at(0.0).width_left);
+
+    println!(
+        "Hayakaze: length={length:.3} m, straight lengths={straights:.1?}, rise={:.2} m, max grade={:.2}%",
+        max_y - min_y, max_grade * 100.0
+    );
+    assert_no_self_intersection(&track);
+    assert_drivable(&track);
 }
 
 // ---------------------------------------------------------------------------

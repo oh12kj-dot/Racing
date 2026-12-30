@@ -92,6 +92,16 @@ class MakeTrackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tangent cuts overlap"):
             make_track.generate(self.design)
 
+    def test_can_sample_at_a_tighter_spacing(self):
+        default = make_track.generate(self.design)["track"]["centerline"]
+        self.design["max_point_spacing_m"] = 6
+        dense = make_track.generate(self.design)["track"]["centerline"]
+        self.assertGreater(len(dense), len(default))
+        self.assertEqual(dense[0], default[0])
+        self.design["max_point_spacing_m"] = 0
+        with self.assertRaisesRegex(ValueError, "max_point_spacing_m must be positive"):
+            make_track.generate(self.design)
+
     def test_rejects_crossing_centerline(self):
         self.design["vertices"] = [[0, 0, 20], [500, 500, 20], [0, 500, 20], [500, 0, 20]]
         with self.assertRaisesRegex(ValueError, "centerline segments .* intersect"):

@@ -1,0 +1,22 @@
+{
+  "description": "Hayakaze Speedway pit lane. Station distances wrap across the start/finish line.",
+  "entry_start_s": 4823.0,
+  "limit_start_s": 4882.0,
+  "limit_end_s": 86.0,
+  "exit_end_s": 160.0,
+  "entry_join_t": 6.5,
+  "exit_join_t": 6.5,
+  "lane_t": 18.0,
+  "lane_half_width": 3.5,
+  "box_first_s": 4910.0,
+  "box_spacing_m": 15.0,
+  "box_count": 24,
+  "box_t": 23.0,
+  "bay_half_width": 2.5,
+  "garage_front_t": 31.0,
+  "bay_lead_m": 25.0,
+  "limit_mps": 16.6667,
+  "cap_mps": 16.0,
+  "cap_lead_m": 20.0,
+  "entry_decel_mps2": 8.0
+}
