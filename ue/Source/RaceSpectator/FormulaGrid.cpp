@@ -542,8 +542,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
                 Car.CC0Sample=CC0Sample;Car.CC0Degrees=CC0Degrees;
-                if(bRaised)UE_LOG(LogTemp,Display,TEXT("CC0Formula RAISED VISUAL PREVIEW bind slot=%d pieces=%d; neutral only, physical endpoint/continuous/6point NOT accepted"),J,Car.CC0Pieces.Num());
-                else UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
+                if(bRaised)
+                {
+                    UE_LOG(LogTemp,Display,TEXT("CC0Formula RAISED VISUAL PREVIEW bind slot=%d pieces=%d; neutral only, physical endpoint/continuous/6point NOT accepted"),J,Car.CC0Pieces.Num());
+                }
+                else
+                {
+                    UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
+                }
             }
             else UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);
         }
