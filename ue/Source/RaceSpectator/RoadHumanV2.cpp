@@ -412,7 +412,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double Hold=FixedKnob&&Family==RoadSportRoster::Gr86?FMath::Clamp((Reach-.85)/.15,0.,1.):0.;
         const double ElbowLimit=150.+5.*Hold*Hold*(3.-2.*Hold);
         const FVector NeutralShoulder=Shoulder;
-        double ProChoices[]={0.,5.,8.},PoleChoices[]={-.45,-.20,.12};int32 ProCount=3,PoleCount=3;
+        double ProChoices[]={0.,5.,8.,0.},PoleChoices[]={-.45,-.20,.12};int32 ProCount=3,PoleCount=3,RescueProIndex=INDEX_NONE;
         if(Family==RoadSportRoster::Supra)
         {
             // Exact signed measured source package endpoints. Interpolate the
@@ -437,12 +437,27 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             PoleChoices[0]=FMath::Lerp(FMath::Lerp(PoleNeutral,PoleEnd,Blend),-.20,ToShift);
             ProCount=PoleCount=1;
         }
+        // If conventional steering poses cannot reach, try the exact
+        // physically bounded 2 cm scapular excursion (never change a legal
+        // current winner). Original wheel/hand and joint limits are unchanged.
+        if(Reach<=.01&&ProCount==3)
+        {
+            const FVector ShoulderAxis=Body.RotateVector(FVector::UpVector).GetSafeNormal(),ShoulderSpan=NeutralShoulder-ClRoot;
+            const double ShoulderRadius=(ShoulderSpan-ShoulderAxis*ShoulderSpan.Dot(ShoulderAxis)).Size();
+            if(ShoulderRadius>1.e-4)
+            {
+                const double ExactPro=FMath::Min(8.,FMath::RadiansToDegrees(2.*FMath::Asin(FMath::Clamp(1./ShoulderRadius,0.,1.))))-1.e-6;
+                if(ExactPro>5.0001){RescueProIndex=ProCount;ProChoices[ProCount++]=ExactPro;}
+            }
+        }
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
         {
+            const bool bRescue=PI0==RescueProIndex;
+            if(bRescue&&BestValid)continue;
             const double Pro=ProChoices[PI0],Pole=PoleChoices[PO];
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
-            if(Pro>5.&&(Reach<.8||FVector::Dist(S,NeutralShoulder)>2.))continue;
+            if(Pro>5.&&((Reach<.8&&!bRescue)||FVector::Dist(S,NeutralShoulder)>2.))continue;
             auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(-.42,Sign*Pole,-1.),33.9,27.2);};
             const FVector W0=HandAt(Hand);const auto A0=Solve(W0);
             const double Raw=Flex((W0-A0.Joint).GetSafeNormal(),U0);
