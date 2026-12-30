@@ -139,8 +139,8 @@ namespace FormulaCC0RaisedPedals
             Lo=FMath::Min(Lo,Value);Hi=FMath::Max(Hi,Value);
         }
         End(N-1);
-        if(S.bSingleChannel)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld gas_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);
-        else UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld brake_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);
+        if(S.bSingleChannel){UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld gas_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);}
+        else {UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld brake_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);}
     }
     struct FResult { double Heel[2]{},Knee[2]{},BoneError=0.,LengthError=0.,Stroke[2]{}; };
     inline bool Apply(CC0FormulaProof::FExactReplay& Replay,const FInput& In,FResult& Result)
