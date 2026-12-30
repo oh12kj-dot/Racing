@@ -7,15 +7,16 @@
 
 use crate::race_setup::{resolve_class, Lineup, PitChoice, RaceClass, RaceSetup, Reason, Resolved};
 use crate::{
-    mandatory_window, race_config, race_drivers, race_rules, race_setup, road_specs, team_pit,
-    CheckerResults, Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError, StageCWiring,
-    StrategyArm, StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
+    mandatory_window, race_config, race_drivers, race_setup, road_specs, team_pit, CheckerResults,
+    Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError, StageCWiring, StrategyArm,
+    StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
 };
 use sim_core::{
     BlueFlagSignal, ConsumablesConfig, DriverModel, PitLaneDef, RacingLine, VehicleId, World,
 };
 use sim_math::Rng;
 use sim_race::{GridSpec, PitPlan, RaceControl, RaceState, StrategyAi, StrategyConfig};
+use sim_track::course_rules::{Calibration, CourseRules};
 use sim_track::surface::SurfaceCondition;
 use sim_track::{Track, TrackIoError};
 use sim_vehicle::VehicleParams;
@@ -62,6 +63,35 @@ pub struct ClassPart {
     pub laps: u32,
 }
 
+fn course_field_lap_s(class: RaceClass, rain: bool, course: Option<&Calibration>) -> f64 {
+    let wet = usize::from(rain);
+    course.map_or_else(
+        || field_lap_s(class, rain),
+        |c| match class {
+            RaceClass::Formula => c.formula.field_lap_s[wet],
+            RaceClass::Gt3 | RaceClass::Mixed => c.gt3.field_lap_s[wet],
+            RaceClass::Road => c.road.field_lap_s[wet],
+        },
+    )
+}
+
+fn course_solo_lap_s(
+    class: RaceClass,
+    rain: bool,
+    model: usize,
+    course: Option<&Calibration>,
+) -> f64 {
+    let wet = usize::from(rain);
+    course.map_or_else(
+        || lone_lap_s(class, rain)[model],
+        |c| match class {
+            RaceClass::Formula => c.formula.solo_lap_s[wet][model],
+            RaceClass::Gt3 | RaceClass::Mixed => c.gt3.solo_lap_s[wet][model],
+            RaceClass::Road => c.road.solo_lap_s[wet][model],
+        },
+    )
+}
+
 /// Seconds a lap in a full field on Aoyama, dry and wet: the median of laps 2 to 4 of the runs A2
 /// (`03-stage2-measurements.md`).
 fn field_lap_s(class: RaceClass, rain: bool) -> f64 {
@@ -77,7 +107,19 @@ fn field_lap_s(class: RaceClass, rain: bool) -> f64 {
 
 /// Laps the class `slow` does while the fastest one, `fast`, does `laps`.
 pub fn slower_class_laps(fast: RaceClass, slow: RaceClass, laps: u32, rain: bool) -> u32 {
-    (f64::from(laps) * field_lap_s(fast, rain) / field_lap_s(slow, rain)).ceil() as u32
+    course_slower_class_laps(fast, slow, laps, rain, None)
+}
+
+fn course_slower_class_laps(
+    fast: RaceClass,
+    slow: RaceClass,
+    laps: u32,
+    rain: bool,
+    course: Option<&Calibration>,
+) -> u32 {
+    (f64::from(laps) * course_field_lap_s(fast, rain, course)
+        / course_field_lap_s(slow, rain, course))
+    .ceil() as u32
 }
 
 /// Seconds a lap of every model alone on the road, dry and wet: the median from lap 3 on of the runs
@@ -103,9 +145,16 @@ fn lone_lap_s(class: RaceClass, rain: bool) -> &'static [f64] {
 /// stops once (the first three races took 8 to 17 percent longer than their clean laps), a good
 /// driver is a little quicker than the measured one, and the lap that is running is finished.
 /// The car carries fuel for these; the pit window and the tyres go by [`slower_class_laps`].
-fn most_laps(fast: RaceClass, slow: RaceClass, laps: u32, rain: bool, model: usize) -> u32 {
-    let race_s = f64::from(laps) * field_lap_s(fast, rain) * 1.10 + 45.0;
-    let own = lone_lap_s(slow, rain)[model] * 0.97;
+fn most_laps(
+    fast: RaceClass,
+    slow: RaceClass,
+    laps: u32,
+    rain: bool,
+    model: usize,
+    course: Option<&Calibration>,
+) -> u32 {
+    let race_s = f64::from(laps) * course_field_lap_s(fast, rain, course) * 1.10 + 45.0;
+    let own = course_solo_lap_s(slow, rain, model, course) * 0.97;
     ((race_s / own) as u32 + 1).min(laps)
 }
 
@@ -145,6 +194,7 @@ pub(crate) fn resolve_mixed(
     seed: u64,
     scaled: bool,
     grid: Option<&[u32]>,
+    course: Option<&CourseRules>,
 ) -> Result<Resolved, Reason> {
     let counts = split(setup)?;
     let mut at = 0;
@@ -165,6 +215,7 @@ pub(crate) fn resolve_mixed(
     let classes = setup.mix.classes();
     let fast = classes[0];
     let rain = setup.conditions.rain;
+    let calibration = course.map(|rules| &rules.calibration);
     let part = |class,
                 field_size,
                 laps,
@@ -189,7 +240,9 @@ pub(crate) fn resolve_mixed(
             },
             ..*setup
         };
-        resolve_class(&own, pit, setup.laps, fuel_laps, seed, scaled, places)
+        resolve_class(
+            &own, pit, setup.laps, fuel_laps, seed, scaled, places, course,
+        )
     };
     let first_places = places(ranges[0].clone());
     let mut race = part(
@@ -208,9 +261,9 @@ pub(crate) fn resolve_mixed(
         let next = part(
             class,
             counts[k],
-            slower_class_laps(fast, class, setup.laps, rain),
+            course_slower_class_laps(fast, class, setup.laps, rain, calibration),
             Rng::from_seed(seed).derive(stream).next_u64(),
-            &|model| most_laps(fast, class, setup.laps, rain, model),
+            &|model| most_laps(fast, class, setup.laps, rain, model, calibration),
             own_places.as_deref(),
         )?;
         race.field.extend(next.field);
@@ -319,6 +372,7 @@ impl RaceSession {
         pit_json: &str,
         seed: u64,
         race: &Resolved,
+        course: Option<&CourseRules>,
     ) -> Result<RaceSession, SessionError> {
         assert!(
             race.skill.is_none() && race.stop_lap.is_none(),
@@ -332,11 +386,7 @@ impl RaceSession {
             Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
         let pit_def =
             PitLaneDef::from_json_str(pit_json).map_err(|e| SessionError::Pit(e.to_string()))?;
-        if !pit_def.is_valid(track.length()) {
-            return Err(SessionError::Pit(
-                "definition invalid for this track".into(),
-            ));
-        }
+        crate::validate_pit_course(course, &pit_def, track.length())?;
         let specs: Vec<Vec<VehicleParams>> = race.parts.iter().map(|p| specs_of(p.class)).collect();
 
         let mut world = World::with_surface_condition(track, config.surface_condition);
@@ -367,10 +417,10 @@ impl RaceSession {
                     n: count,
                     car_length: largest(|p| p.dimensions.length),
                     car_width: largest(|p| p.dimensions.width),
-                    d_lat: GRID_D_LAT_M,
+                    d_lat: course.map_or(GRID_D_LAT_M, |r| r.grid.lateral_m),
                     start_finish_s: track.start_finish_s(),
                 },
-                Some(2.0 * REAL_GRID_POSITION_M),
+                Some(2.0 * course.map_or(REAL_GRID_POSITION_M, |r| r.grid.stagger_m)),
                 |s| if straight { 0.0 } else { trajectory.t_at(s) },
                 |s| corridor.white_bounds(s),
             )
@@ -497,8 +547,8 @@ impl RaceSession {
         wiring.authority.set_class_pace(pace, false);
         wiring.between_classes = Some(between);
 
-        let pit = mixed_pits(race, seed, rain, pit_def, &world);
-        let rules = race_rules();
+        let rules = crate::course_pit_rules(course);
+        let pit = mixed_pits(race, seed, rain, pit_def, &world, rules);
         let window = config.pit_call_policy.window();
         let strategy = (!config.strategy_v2 && race.arm != StrategyArm::None && window.is_none())
             .then(|| {
@@ -683,6 +733,7 @@ fn mixed_pits(
     rain: bool,
     pit_def: PitLaneDef,
     world: &World,
+    rules: crate::PitRules,
 ) -> PitWiring {
     let n = race.field.len();
     let mut plan = PitPlan::for_field(&Rng::from_seed(seed).derive("pits"), n, RACE_STOP_LAPS);
@@ -712,7 +763,7 @@ fn mixed_pits(
             }
         }
     }
-    let mut pit = PitWiring::new(world, pit_def, race_rules(), plan);
+    let mut pit = PitWiring::new(world, pit_def, rules, plan);
     if race.config.strategy_v2 {
         pit.strategy_v2 = Some(crate::team_strategy_v2::TeamStrategyV2::new(race, seed));
     }
@@ -929,8 +980,8 @@ mod tests {
     /// The first three races (`06-stage4-measurements.md`, 3): nobody did more laps than planned for.
     #[test]
     fn fuel_covers_the_laps_the_quick_models_do() {
-        assert!(most_laps(RaceClass::Formula, RaceClass::Road, 8, false, 0) >= 6);
-        assert!(most_laps(RaceClass::Gt3, RaceClass::Road, 8, true, 14) >= 7);
+        assert!(most_laps(RaceClass::Formula, RaceClass::Road, 8, false, 0, None) >= 6);
+        assert!(most_laps(RaceClass::Gt3, RaceClass::Road, 8, true, 14, None) >= 7);
         for mix in PAIRS {
             for laps in 10..=30 {
                 let r = resolve(&mixed(mix, laps, 24), 5).unwrap();

@@ -12,6 +12,7 @@ pub use crate::mixed::{ClassPart, MixPair};
 use crate::{Pb2Config, PitCallPolicy, StrategyArm, CARS, ROAD_FAMILY_COUNT, ROAD_GRID};
 use sim_core::variants::{spectator_gt3_grid_style, EXPANDED_SPECTATOR_GT3_COUNT};
 use sim_math::Rng;
+use sim_track::course_rules::{Calibration, ClassCalibration, CourseRules};
 use sim_track::surface::SurfaceCondition;
 
 /// Models of the GT3 field.
@@ -321,16 +322,16 @@ const REFUEL_COST: f64 = 1.1;
 const LIGHT_START_GAIN_S: f64 = 1.5;
 
 /// Measured with one car, or a full field, on Aoyama (`03-stage2-measurements.md`, A1 to A3).
-struct Measured {
+struct Measured<'a> {
     /// Laps until the worst tyre is worn out (wear 1), dry and wet.
-    life: [&'static [f64]; 2],
+    life: [&'a [f64]; 2],
     /// Fuel per lap [kg]: the 90th percentile in the pack or the lone car, whichever is more.
-    burn: [&'static [f64]; 2],
+    burn: [&'a [f64]; 2],
     /// Seconds a lap for one more kilogram.
     s_per_kg: f64,
 }
 
-fn measured(class: RaceClass) -> Measured {
+fn measured(class: RaceClass) -> Measured<'static> {
     match class {
         RaceClass::Formula => Measured {
             life: [&[111.3], &[131.5]],
@@ -374,6 +375,22 @@ fn measured(class: RaceClass) -> Measured {
     }
 }
 
+fn class_measurement<const N: usize>(data: &ClassCalibration<N>) -> Measured<'_> {
+    Measured {
+        life: [&data.life_laps[0], &data.life_laps[1]],
+        burn: [&data.fuel_kg_per_lap[0], &data.fuel_kg_per_lap[1]],
+        s_per_kg: data.seconds_per_kg,
+    }
+}
+
+fn course_measurement(class: RaceClass, calibration: &Calibration) -> Measured<'_> {
+    match class {
+        RaceClass::Gt3 | RaceClass::Mixed => class_measurement(&calibration.gt3),
+        RaceClass::Formula => class_measurement(&calibration.formula),
+        RaceClass::Road => class_measurement(&calibration.road),
+    }
+}
+
 fn median(values: &[f64]) -> f64 {
     let mut v = values.to_vec();
     v.sort_by(f64::total_cmp);
@@ -393,8 +410,13 @@ fn plan_tyres_and_fuel(
     seed: u64,
     scaled: bool,
     places: Option<&[u32]>,
+    calibration: Option<&Calibration>,
 ) -> Result<(), Reason> {
-    let data = measured(race.class);
+    let data = calibration.map_or_else(
+        || measured(race.class),
+        |course| course_measurement(race.class, course),
+    );
+    let nominal_life = calibration.map_or(NOMINAL_LIFE_LAPS, |course| course.nominal_life_laps);
     let (life, burn) = (data.life[usize::from(rain)], data.burn[usize::from(rain)]);
     let n = f64::from(laps);
     // A full race on one load, with a margin.
@@ -437,7 +459,7 @@ fn plan_tyres_and_fuel(
     let brief_extra = (race.field.iter().zip(&tyre_scale))
         .map(|(s, m)| {
             sim_driver::DEG_PER_LAP_NOMINAL
-                * (NOMINAL_LIFE_LAPS / life[s.model])
+                * (nominal_life / life[s.model])
                 * (compound.d_w / 0.2)
                 * (m - 1.0)
         })
@@ -546,7 +568,7 @@ pub fn default_pit(laps: u32) -> PitChoice {
     }
 }
 
-fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
+fn grid_of(setup: &RaceSetup, seed: u64, road_grid: &[usize; CARS]) -> Result<Vec<Slot>, Reason> {
     let n = setup.field_size as usize;
     let class = setup.class;
     let models: Vec<usize> = match (class, setup.lineup) {
@@ -583,7 +605,7 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
             }
             // Slowest model first, as ROAD_GRID.
             let mut order: Vec<usize> = Vec::with_capacity(ROAD_FAMILY_COUNT);
-            for family in ROAD_GRID {
+            for family in road_grid.iter().copied() {
                 if !order.contains(&family) {
                     order.push(family);
                 }
@@ -594,7 +616,7 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
                 .collect()
         }
         // A smaller field keeps the order and the spread of the models.
-        (RaceClass::Road, _) => (0..n).map(|i| ROAD_GRID[i * CARS / n]).collect(),
+        (RaceClass::Road, _) => (0..n).map(|i| road_grid[i * CARS / n]).collect(),
     };
     let mut models = models;
     if setup.grid == GridOrder::Shuffled {
@@ -614,13 +636,28 @@ fn grid_of(setup: &RaceSetup, seed: u64) -> Result<Vec<Slot>, Reason> {
 
 /// The race of `setup` with `seed`, or the first reason why it cannot be run.
 pub fn resolve(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    resolve_with(setup, seed, true, None)
+    resolve_with(setup, seed, true, None, None)
 }
 
 /// [`resolve`] with the grid of a qualifying session: `grid[car]` is the position of the car
 /// (see [`crate::qualifying::grid`]). Without [`RaceSetup::qualifying`] the grid is not read.
 pub fn resolve_qualified(setup: &RaceSetup, seed: u64, grid: &[u32]) -> Result<Resolved, Reason> {
-    resolve_with(setup, seed, true, setup.qualifying.then_some(grid))
+    resolve_with(setup, seed, true, setup.qualifying.then_some(grid), None)
+}
+
+pub(crate) fn resolve_for_course(
+    setup: &RaceSetup,
+    seed: u64,
+    grid: Option<&[u32]>,
+    course: &CourseRules,
+) -> Result<Resolved, Reason> {
+    resolve_with(
+        setup,
+        seed,
+        true,
+        grid.filter(|_| setup.qualifying),
+        Some(course),
+    )
 }
 
 fn resolve_with(
@@ -628,6 +665,7 @@ fn resolve_with(
     seed: u64,
     scaled: bool,
     grid: Option<&[u32]>,
+    course: Option<&CourseRules>,
 ) -> Result<Resolved, Reason> {
     if let Some(grid) = grid {
         let mut seen = vec![false; setup.field_size as usize];
@@ -661,9 +699,18 @@ fn resolve_with(
         chosen => chosen,
     };
     let mut resolved = if setup.class == RaceClass::Mixed {
-        crate::mixed::resolve_mixed(setup, pit, seed, scaled, grid)?
+        crate::mixed::resolve_mixed(setup, pit, seed, scaled, grid, course)?
     } else {
-        resolve_class(setup, pit, setup.laps, &|_| setup.laps, seed, scaled, grid)?
+        resolve_class(
+            setup,
+            pit,
+            setup.laps,
+            &|_| setup.laps,
+            seed,
+            scaled,
+            grid,
+            course,
+        )?
     };
     resolved.grid = grid.map(<[u32]>::to_vec);
     if setup.strategy_v2 {
@@ -675,6 +722,7 @@ fn resolve_with(
 
 /// The race of one class: `setup.laps` laps of its own in a race of `race_laps`, with the pit rule
 /// `pit`, with fuel for `fuel_laps` laps of a model. What the player may choose has been checked.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_class(
     setup: &RaceSetup,
     pit: PitChoice,
@@ -683,8 +731,13 @@ pub(crate) fn resolve_class(
     seed: u64,
     scaled: bool,
     places: Option<&[u32]>,
+    course: Option<&CourseRules>,
 ) -> Result<Resolved, Reason> {
-    let field = grid_of(setup, seed)?;
+    let field = grid_of(
+        setup,
+        seed,
+        course.map_or(&ROAD_GRID, |rule| &rule.grid.road_models),
+    )?;
 
     let mut config = match setup.class {
         RaceClass::Gt3 => Pb2Config::app_gt3(setup.lineup != Lineup::AutoThree, setup.laps),
@@ -745,6 +798,7 @@ pub(crate) fn resolve_class(
         seed,
         scaled,
         places,
+        course.map(|rule| &rule.calibration),
     )?;
     Ok(race)
 }
@@ -812,7 +866,7 @@ pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
 /// Tests only: [`resolve`] without the tyre and fuel scale of the race length.
 #[doc(hidden)]
 pub fn resolve_without_wear(setup: &RaceSetup, seed: u64) -> Result<Resolved, Reason> {
-    resolve_with(setup, seed, false, None)
+    resolve_with(setup, seed, false, None, None)
 }
 
 /// How the rules that were written for 5 and 8 laps read the race length.

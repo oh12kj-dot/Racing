@@ -1,11 +1,8 @@
-//! Bakes the time-optimal reference lines (`docs/overtaking-v3-s3.md`) into
-//! `crates/sim-core/src/baked_lines.rs`, and measures S3's rows.
+//! Bakes candidate time-optimal lines for the chosen circuit and measures S3's rows.
 //!
-//! `cargo test --release -p sim-core --test bake_lines -- --ignored --nocapture bake`
-//!
-//! Writing to `src/baked_lines.rs` requires the explicit opt-in `BAKE_WRITE=1`;
-//! without it the bake tools only print what they would write. This prevents an
-//! accidental `--include-ignored` run (e.g. in CI) from rewriting sources.
+//! Run the ignored bake test with optional BAKE_TRACK_ID, BAKE_SPEC_FILES and BAKE_SPECS.
+//! With BAKE_WRITE=1 it exports a new file below target/circuit-bakes. Otherwise it prints the
+//! candidate. The separate Aoyama polish workflows below are unchanged.
 
 use sim_core::{spec_hash, track_hash, DriverModel, LocalOffsets, RacingLine, VehicleId, World};
 use sim_line::{SpeedProfile, Trajectory};
@@ -18,6 +15,8 @@ const KNOTS: [f64; 1] = [40.0];
 const WEIGHTS: [f64; 3] = [0.003, 0.01, 0.02];
 const PACES: [f64; 3] = [0.4, 0.65, 0.9];
 /// The grid straight keeps the reference line: 180 m before the line to 20 m after it.
+mod circuit_bake;
+
 const GRID_BEFORE_M: f64 = 180.0;
 const GRID_AFTER_M: f64 = 20.0;
 
@@ -130,15 +129,14 @@ fn tie(off: &mut [f64], runs: &[(usize, usize)], ref_t: &[f64]) {
     }
 }
 
-fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
-    let p = params(k);
+fn optimise(track: &Track, p: &sim_vehicle::VehicleParams, knot: f64, lam: f64) -> Vec<f64> {
     let l = track.length();
     let n = (l / knot) as usize;
     let runs = straight_runs(track, n);
     let interior = |j: usize| runs.iter().any(|&(a, b)| (a..=b).contains(&j));
     let ref_t: Vec<f64> = {
         let line =
-            RacingLine::with_offsets(track, &p, RacingLine::DEFAULT_STEP_M, &vec![0.0; n], &[]);
+            RacingLine::with_offsets(track, p, RacingLine::DEFAULT_STEP_M, &vec![0.0; n], &[]);
         (0..n)
             .map(|j| line.trajectory().t_at(j as f64 * l / n as f64))
             .collect()
@@ -149,7 +147,7 @@ fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
     };
     let mut off = vec![0.0f64; n];
     let eval = |o: &[f64]| {
-        let line = RacingLine::with_offsets(track, &p, RacingLine::DEFAULT_STEP_M, o, &[]);
+        let line = RacingLine::with_offsets(track, p, RacingLine::DEFAULT_STEP_M, o, &[]);
         cost(line.trajectory(), line.speed_profile(), track, lam)
     };
     let mut best = eval(&off);
@@ -179,7 +177,16 @@ fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
 /// distance from the line and the ticks outside the limits.
 /// Builds its own World from the bundled track (`Track` is not `Clone`).
 fn driven(k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
-    let mut w = World::new(track());
+    driven_on(track(), sim_core::variants::variant_params(k), line, pace)
+}
+
+fn driven_on(
+    track: Track,
+    spec: sim_vehicle::VehicleParams,
+    line: RacingLine,
+    pace: f64,
+) -> (f64, f64, usize) {
+    let mut w = World::new(track);
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
     w.set_similarity_tyre_enabled(true);
@@ -189,7 +196,7 @@ fn driven(k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
     let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
     let t = w.racing_line().unwrap().trajectory().t_at(s);
     w.spawn_with_driver(
-        sim_core::variants::variant_params(k),
+        spec,
         s,
         t,
         model(pace),
@@ -214,25 +221,23 @@ fn driven(k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
 }
 
 #[test]
-#[ignore = "S3 bake tool: writes crates/sim-core/src/baked_lines.rs"]
+#[ignore = "S3 bake tool: exports under target/circuit-bakes"]
 fn bake() {
-    let track = track();
+    let input = circuit_bake::BakeInput::from_env();
+    let track = input.track();
     let th = track_hash(&track);
-    let all = sim_core::variants::VARIANT_COUNT;
-    let only: Option<Vec<usize>> = std::env::var("BAKE_SPECS")
-        .ok()
-        .map(|v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let mut out = String::new();
-    for k in 0..all {
-        if only.as_ref().is_some_and(|o| !o.contains(&k)) {
-            continue;
-        }
+    for (k, spec) in input.specs.iter().enumerate() {
+        let elapsed = std::time::Instant::now();
+        let mut planning = spec.clone();
+        planning.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
         let base: Vec<(f64, f64, usize)> = PACES
             .iter()
             .map(|&p| {
-                driven(
-                    k,
-                    RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M),
+                driven_on(
+                    input.track(),
+                    spec.clone(),
+                    RacingLine::generate(&track, &planning, RacingLine::DEFAULT_STEP_M),
                     p,
                 )
             })
@@ -245,17 +250,18 @@ fn bake() {
             let h: Vec<_> = configs
                 .iter()
                 .map(|&(knot, lam)| {
-                    let track = &track;
+                    let (track, input, planning) = (&track, &input, &planning);
                     sc.spawn(move || {
-                        let off = optimise(track, k, knot, lam);
+                        let off = optimise(track, planning, knot, lam);
                         let r = PACES
                             .iter()
                             .map(|&p| {
-                                driven(
-                                    k,
+                                driven_on(
+                                    input.track(),
+                                    spec.clone(),
                                     RacingLine::with_offsets(
                                         track,
-                                        &params(k),
+                                        planning,
                                         RacingLine::DEFAULT_STEP_M,
                                         &off,
                                         &[],
@@ -271,11 +277,7 @@ fn bake() {
             h.into_iter().map(|x| x.join().unwrap()).collect()
         });
         let mean = |r: &[(f64, f64, usize)]| r.iter().map(|x| x.0).sum::<f64>() / r.len() as f64;
-        println!(
-            "BAKE spec {k} {}: min-curvature laps {:?}",
-            params(k).name,
-            base
-        );
+        println!("BAKE spec {k} {}: min-curvature laps {:?}", spec.name, base);
         for r in &res {
             println!(
                 "  knot {} weight {}: laps {:?} mean {:.3}",
@@ -307,31 +309,28 @@ fn bake() {
             dev(&best.3)
         );
         out += &format!(
-            "    // {}: knot {} m, weight {}, driven mean {:.3} s (min-curvature {:.3} s)\n    BakedLine {{\n        track: {th:#018x},\n        spec: {:#018x},\n        offsets: &[{}],\n    }},\n",
-            params(k).name,
+            "    // {}: knot {} m, weight {}, driven mean {:.3} s (min-curvature {:.3} s)\n    BakedLine {{\n        track: {th:#018x},\n        spec: {:#018x},\n        offsets: &[{}],\n        local: &[],\n    }},\n",
+            spec.name,
             best.0,
             best.1,
             mean(&best.3),
             mean(&base),
-            spec_hash(&params(k)),
+            spec_hash(spec),
             best.2.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(", ")
         );
+        println!(
+            "BAKE track {} spec {} elapsed {:.2}s",
+            input.id,
+            spec.name,
+            elapsed.elapsed().as_secs_f64()
+        );
     }
-    if only.is_some() || !bake_write_enabled() {
-        println!("{out}");
-        if only.is_none() {
-            println!("BAKE_WRITE=1 not set: printed only, src/baked_lines.rs unchanged");
-        }
-        return;
-    }
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
-    let src = std::fs::read_to_string(&path).unwrap();
-    let head = &src[..src.find("pub(crate) const LINES").unwrap()];
-    std::fs::write(
-        &path,
-        format!("{head}pub(crate) const LINES: &[BakedLine] = &[\n{out}];\n"),
-    )
-    .unwrap();
+    input.export(
+        "baked_lines",
+        &format!(
+        "use crate::baked_lines::BakedLine;\npub(crate) const LINES: &[BakedLine] = &[\n{out}];\n"
+    ),
+    );
 }
 
 /// The polish windows (S3 polish): knots from `.0` to `.1`, driven time from `.2` to `.3` [m].

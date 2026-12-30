@@ -192,6 +192,32 @@ where
 
     let row_spacing = row_spacing_m.unwrap_or(ROW_SPACING_FACTOR * car_length);
     let head_gap = HEAD_GAP_FACTOR * car_length;
+    if row_spacing_m.is_some() {
+        if !row_spacing.is_finite() || row_spacing <= 0.0 {
+            return Err(GridError::InvalidDimensions {
+                field: "row_spacing_m",
+                value: row_spacing,
+            });
+        }
+        let last_slot = n - 1;
+        let last_stagger = if last_slot % 2 == 1 {
+            0.5 * row_spacing
+        } else {
+            0.0
+        };
+        let span = head_gap + (last_slot / 2) as f64 * row_spacing + last_stagger;
+        let limit = if track.is_closed() {
+            track.length() * 0.5
+        } else {
+            start_finish_s
+        };
+        if !start_finish_s.is_finite() || !span.is_finite() || span >= limit {
+            return Err(GridError::InvalidDimensions {
+                field: "grid_span_m",
+                value: span,
+            });
+        }
+    }
 
     let mut coords = Vec::with_capacity(n);
     for slot in 0..n {
@@ -202,6 +228,14 @@ where
         let stagger = if is_right { 0.5 * row_spacing } else { 0.0 };
 
         let s = track.wrap_s(start_finish_s - head_gap - col_index * row_spacing - stagger);
+        if row_spacing_m.is_some()
+            && !(s.is_finite() && track.signed_delta_s(start_finish_s, s) < -ON_LINE_EPS_M)
+        {
+            return Err(GridError::InvalidDimensions {
+                field: "grid_slot_s",
+                value: s,
+            });
+        }
         debug_assert!(
             track.signed_delta_s(start_finish_s, s) < -ON_LINE_EPS_M,
             "N4 violated: grid slot {slot} at s={s} is not strictly behind start_finish_s={start_finish_s}"

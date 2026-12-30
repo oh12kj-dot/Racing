@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tracks": [
+    {
+      "id": "aoyama_ring",
+      "name": "Aoyama Ring",
+      "kind": "road_course",
+      "available": true
+    }
+  ]
+}

@@ -1,5 +1,4 @@
-//! Bakes the dive limit of every heavy braking zone (`docs/overtaking-v3-g2.md`, Amendment 2) into
-//! `crates/sim-core/src/baked_dive_limits.rs`.
+//! Bakes candidate dive limits for every heavy braking zone (`docs/overtaking-v3-g2.md`, Amendment 2) for a selected circuit.
 //!
 //! One car alone, no mistakes, the S1-S4 foundation (similarity tyre, line tracking, the baked optimal
 //! line, flat-out straights), 3 m inside the corner from 180 m before the braking point to 10 m past the
@@ -19,8 +18,8 @@
 //! Reference: `docs/evidence/overtaking-v3/overtaking_proto.rs` `fn limit`.
 //!
 //! `cargo test --release -p sim-core --test bake_dive_limits -- --ignored --nocapture bake`
-//! (`BAKE_SPECS=0,1` selects specs; writing requires the explicit opt-in `BAKE_WRITE=1`,
-//! otherwise the result is printed only and `src/baked_dive_limits.rs` is unchanged).
+//! Optional BAKE_TRACK_ID, BAKE_SPEC_FILES and BAKE_SPECS choose inputs.
+//! With BAKE_WRITE=1 it exports a new candidate below target/circuit-bakes.
 
 use sim_core::{
     dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId,
@@ -42,10 +41,7 @@ const BEYOND_TOL_M: f64 = 0.25;
 const TIME_TOL_S: f64 = 0.05;
 const AFTER_APEX_M: f64 = 300.0;
 
-/// Writing baked sources is opt-in only (`BAKE_WRITE=1`); the default is print-only.
-fn bake_write_enabled() -> bool {
-    std::env::var("BAKE_WRITE").is_ok_and(|v| v == "1")
-}
+mod circuit_bake;
 
 fn track() -> Track {
     load_track(
@@ -69,13 +65,10 @@ fn model() -> DriverModel {
 }
 
 /// A world as the races have it for one spec.
-fn world(k: usize) -> World {
-    let mut w = World::new(track());
+fn world(input: &circuit_bake::BakeInput, spec: &sim_vehicle::VehicleParams) -> World {
+    let mut w = World::new(input.track());
     w.enable_overtaking_foundation();
-    w.attach_field_racing_lines(
-        &[sim_core::variants::variant_params(k)],
-        RacingLine::DEFAULT_STEP_M,
-    );
+    w.attach_field_racing_lines(std::slice::from_ref(spec), RacingLine::DEFAULT_STEP_M);
     w.set_corner_mistakes_enabled(false);
     w
 }
@@ -118,8 +111,14 @@ struct Run {
 }
 
 /// One lap segment alone: 700 m before the braking point to 300 m after the apex.
-fn run(k: usize, z: &HeavyZone, sign: f64, f: f64) -> Run {
-    let mut w = world(k);
+fn run(
+    input: &circuit_bake::BakeInput,
+    spec: &sim_vehicle::VehicleParams,
+    z: &HeavyZone,
+    sign: f64,
+    f: f64,
+) -> Run {
+    let mut w = world(input, spec);
     let len = w.track().length();
     let reach = w.track().signed_delta_s(z.start, z.apex).rem_euclid(len);
     let s0 = w.track().wrap_s(z.start - 700.0);
@@ -129,7 +128,7 @@ fn run(k: usize, z: &HeavyZone, sign: f64, f: f64) -> Run {
     };
     let id = VehicleId(0);
     w.spawn_with_driver_rolling(
-        sim_core::variants::variant_params(k),
+        spec.clone(),
         s0,
         t0,
         model(),
@@ -217,17 +216,14 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
 }
 
 #[test]
-#[ignore = "G2 amendment 2 bake tool: writes crates/sim-core/src/baked_dive_limits.rs"]
+#[ignore = "G2 amendment 2 bake tool: exports under target/circuit-bakes"]
 fn bake() {
-    let specs: Vec<usize> = match std::env::var("BAKE_SPECS") {
-        Ok(v) => v.split(',').map(|x| x.parse().unwrap()).collect(),
-        Err(_) => (0..sim_core::variants::VARIANT_COUNT).collect(),
-    };
-    let track = track();
+    let input = circuit_bake::BakeInput::from_env();
+    let track = input.track();
     let mut out = String::new();
-    for &k in &specs {
-        let p = sim_core::variants::variant_params(k);
-        let w = world(k);
+    for (k, p) in input.specs.iter().enumerate() {
+        let elapsed = std::time::Instant::now();
+        let w = world(&input, p);
         let line = w.racing_line().unwrap();
         let (tr, prof) = (line.trajectory(), line.speed_profile());
         let zones = heavy_braking_zones(&track, prof);
@@ -258,7 +254,7 @@ fn bake() {
             .flat_map(|g| (F_FIRST..=F_LAST).map(move |f| (g, f)))
             .collect();
         let runs = parallel(&tasks, |&(g, f)| {
-            run(k, &groups[g].0, groups[g].1, f64::from(f) / 100.0)
+            run(&input, p, &groups[g].0, groups[g].1, f64::from(f) / 100.0)
         });
         let mut entries: Vec<(i64, f64)> = Vec::new();
         for (g, (z, _, keys)) in groups.iter().enumerate() {
@@ -295,25 +291,21 @@ fn bake() {
                 .collect::<Vec<_>>()
                 .join("; "),
             track_hash(&track),
-            spec_hash(&p),
+            spec_hash(p),
             tyre_hash(CombinedSlip::Similarity),
             line_hash(line, &track),
             entries.iter().map(|e| format!("({}, {:.2})", e.0, e.1)).collect::<Vec<_>>().join(", ")
         );
+        println!(
+            "BAKE track {} spec {} elapsed {:.2}s",
+            input.id,
+            p.name,
+            elapsed.elapsed().as_secs_f64()
+        );
     }
-    if !bake_write_enabled() {
-        println!("{out}");
-        println!("BAKE_WRITE=1 not set: printed only, src/baked_dive_limits.rs unchanged");
-        return;
-    }
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_dive_limits.rs");
-    let src = std::fs::read_to_string(&path).unwrap();
-    let head = &src[..src.find("/// Every baked table").unwrap()];
-    std::fs::write(
-        &path,
-        format!("{head}/// Every baked table (`tests/bake_dive_limits.rs`).\npub(crate) const LIMITS: &[BakedDiveLimits] = &[\n{out}];\n"),
-    )
-    .unwrap();
+    input.export("baked_dive_limits", &format!(
+        "use crate::baked_dive_limits::BakedDiveLimits;\npub(crate) const LIMITS: &[BakedDiveLimits] = &[\n{out}];\n"
+    ));
 }
 
 /// The baked data are read back: every spec's table is found by its hashes (the unit test of the module

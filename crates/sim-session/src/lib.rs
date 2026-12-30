@@ -78,6 +78,21 @@ pub use player::{
     PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
 };
 
+use sim_track::catalog::{TrackEntry, DEFAULT_TRACK_ID};
+use sim_track::course_rules::CourseRules;
+
+/// The input bundle for an explicitly selected circuit.
+pub struct CourseAssets<'a> {
+    /// Selected entry from the circuit catalog.
+    pub entry: &'a TrackEntry,
+    /// Original geometry JSON, to check the rules binding.
+    pub geometry_json: &'a str,
+    /// Rules JSON. The legacy circuit can use its bundled fallback.
+    pub rules_json: Option<&'a str>,
+    /// The selected circuit's pit geometry.
+    pub pit_json: &'a str,
+}
+
 /// Most cars in a session, and the cars of every race that is not built from a [`race_setup::RaceSetup`].
 pub const CARS: usize = 24;
 
@@ -295,6 +310,30 @@ pub fn race_rules() -> PitRules {
         call_s: 3300.0,
         ticks_per_s: 60.0,
     }
+}
+
+fn course_pit_rules(course: Option<&CourseRules>) -> PitRules {
+    let mut rules = race_rules();
+    if let Some(course) = course {
+        rules.call_s = course.pit_call_s;
+    }
+    rules
+}
+
+fn validate_pit_course(
+    course: Option<&CourseRules>,
+    pit: &PitLaneDef,
+    length: f64,
+) -> Result<(), SessionError> {
+    if let Some(course) = course {
+        return course.validate_pit(pit, length).map_err(SessionError::Pit);
+    }
+    if !pit.is_valid(length) {
+        return Err(SessionError::Pit(
+            "definition invalid for this track".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The runner's race length: no finish within any run (`pb2_scratch/runner.rs::race_config`).
@@ -1694,6 +1733,55 @@ impl RaceSession {
         Ok(session)
     }
 
+    /// Construct a race using an explicitly selected circuit and its calibration.
+    /// The bundled default uses the established path for replay and native/WASM parity.
+    pub fn new_on_course(
+        assets: CourseAssets<'_>,
+        spec_json: &str,
+        seed: u64,
+        setup: &race_setup::RaceSetup,
+        qualifying_grid: Option<&[u32]>,
+    ) -> Result<RaceSession, String> {
+        let rules = CourseRules::from_json(assets.entry, assets.geometry_json, assets.rules_json)?;
+        if assets.entry.id() == DEFAULT_TRACK_ID {
+            let race = match qualifying_grid {
+                Some(grid) => race_setup::resolve_qualified(setup, seed, grid),
+                None => race_setup::resolve(setup, seed),
+            }
+            .map_err(|reason| reason.text().to_owned())?;
+            return Self::new_from_resolved(
+                assets.geometry_json,
+                spec_json,
+                assets.pit_json,
+                seed,
+                &race,
+            )
+            .map_err(|error| error.to_string());
+        }
+        if rules.asphalt_grip != 1.0 || rules.start_corridor.is_some() || rules.gravel_crawl {
+            return Err(
+                "circuit requires surface or launch rules unavailable in this session".into(),
+            );
+        }
+        let race = race_setup::resolve_for_course(setup, seed, qualifying_grid, &rules)
+            .map_err(|reason| reason.text().to_owned())?;
+        let mut session = Self::build_on_course(
+            assets.geometry_json,
+            spec_json,
+            assets.pit_json,
+            seed,
+            race.arm,
+            &race.config,
+            Some(&race),
+            Some(&rules),
+        )
+        .map_err(|error| error.to_string())?;
+        if race.config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
+        Ok(session)
+    }
+
     /// Builds the race of a [`race_setup::RaceSetup`]. The settings are taken as resolved: nothing
     /// is rounded or replaced. `spec_json` is the class's own spec as the app passes it today
     /// (`formula_x` for Formula, which must match; GT3 and Road bring their own specs).
@@ -1739,6 +1827,22 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
+        Self::build_on_course(
+            track_json, spec_json, pit_json, seed, arm, config, race, None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_on_course(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: StrategyArm,
+        config: &Pb2Config,
+        race: Option<&Resolved>,
+        course: Option<&CourseRules>,
+    ) -> Result<RaceSession, SessionError> {
         if let Some(race) = race {
             race.check_initial_compounds()
                 .map_err(SessionError::StrategyTyre)?;
@@ -1753,7 +1857,7 @@ impl RaceSession {
             ));
         }
         if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
-            return Self::build_mixed(track_json, pit_json, seed, race);
+            return Self::build_mixed(track_json, pit_json, seed, race, course);
         }
         let n = race.map_or(CARS, |r| r.field.len());
         let length = short_race_rules(config);
@@ -1770,11 +1874,7 @@ impl RaceSession {
         };
         let pit_def =
             PitLaneDef::from_json_str(pit_json).map_err(|e| SessionError::Pit(e.to_string()))?;
-        if !pit_def.is_valid(track.length()) {
-            return Err(SessionError::Pit(
-                "definition invalid for this track".into(),
-            ));
-        }
+        validate_pit_course(course, &pit_def, track.length())?;
 
         let mut world = World::with_surface_condition(track, config.surface_condition);
         let gt3_specs = config.spectator_gt3.then(|| {
@@ -1810,12 +1910,18 @@ impl RaceSession {
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
         let formula_grid = formula
-            && world.track().name() == "Aoyama Ring"
+            && course.map_or_else(
+                || world.track().name() == "Aoyama Ring",
+                |r| r.grid.paired_formula,
+            )
             && config.real_grid
             && config.start_lanes
             && length.paired_grid;
         let road_grid = config.spectator_road
-            && world.track().name() == "Aoyama Ring"
+            && course.map_or_else(
+                || world.track().name() == "Aoyama Ring",
+                |r| r.grid.paired_road,
+            )
             && config.real_grid
             && config.start_lanes
             && length.paired_grid
@@ -1924,14 +2030,14 @@ impl RaceSession {
                             .iter()
                             .fold(0.0_f64, |max, spec| max.max(spec.dimensions.width))
                     }),
-                d_lat: GRID_D_LAT_M,
+                d_lat: course.map_or(GRID_D_LAT_M, |r| r.grid.lateral_m),
                 start_finish_s: track.start_finish_s(),
             };
             if config.real_grid {
                 sim_race::build_grid_with_row_spacing(
                     track,
                     spec,
-                    Some(2.0 * REAL_GRID_POSITION_M),
+                    Some(2.0 * course.map_or(REAL_GRID_POSITION_M, |r| r.grid.stagger_m)),
                     // The two columns remain parallel until the first bend
                     // clears, instead of converging on the solo line at green.
                     |s| {
@@ -2064,7 +2170,7 @@ impl RaceSession {
         // Tyres only: no driver handover or refuelling. Allow the
         // release forecast to add traffic wait after the work is finished.
         const GT3_TYRE_SERVICE_MIN_S: f64 = 9.5;
-        let mut rules = race_rules();
+        let mut rules = course_pit_rules(course);
         if formula_stop {
             rules.min_stationary_s = 3.0;
             world.use_brisk_pit_service_for_field();
@@ -3555,6 +3661,42 @@ mod tests {
             st.position.z.to_bits(),
             st.velocity.x.to_bits(),
         ]
+    }
+
+    #[test]
+    fn selected_aoyama_matches_legacy_setup() {
+        let catalog = sim_track::catalog::TrackCatalog::bundled().unwrap();
+        let entry = catalog.select(DEFAULT_TRACK_ID).unwrap();
+        let setup = race_setup::RaceSetup {
+            field_size: 3,
+            ..race_setup::RaceSetup::default()
+        };
+        let seed = 42;
+        let old_setup = race_setup::resolve(&setup, seed).unwrap();
+        let mut old = RaceSession::new_from_resolved(AOYAMA, SPEC, PIT, seed, &old_setup).unwrap();
+        let mut selected = RaceSession::new_on_course(
+            CourseAssets {
+                entry,
+                geometry_json: AOYAMA,
+                rules_json: None,
+                pit_json: PIT,
+            },
+            SPEC,
+            seed,
+            &setup,
+            None,
+        )
+        .unwrap();
+        for _ in 0..12 {
+            assert_eq!(old.classification(), selected.classification());
+            for (a, b) in old.car_status().iter().zip(selected.car_status()) {
+                assert_eq!(a.s.to_bits(), b.s.to_bits());
+                assert_eq!(a.t.to_bits(), b.t.to_bits());
+                assert_eq!(a.speed_mps.to_bits(), b.speed_mps.to_bits());
+            }
+            old.step(1);
+            selected.step(1);
+        }
     }
 
     #[test]

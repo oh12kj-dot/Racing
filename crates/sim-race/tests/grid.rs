@@ -6,7 +6,7 @@
 
 use sim_math::DetMath;
 use sim_math::Vec3;
-use sim_race::{build_grid, GridError, GridSpec};
+use sim_race::{build_grid, build_grid_with_row_spacing, GridError, GridSpec};
 use sim_track::{CrossSection, Track, TrackCoord, TrackDefinition};
 
 const CAR_LENGTH: f64 = 4.72;
@@ -249,4 +249,42 @@ fn t_race_grid_08_slot_zero_is_pole_closest_to_start_finish() {
         );
         prev = dist;
     }
+}
+
+#[test]
+fn custom_grid_rejects_overflow_and_wraparound() {
+    let track = circle_track(100.0);
+    for spacing in [f64::INFINITY, track.length() / 16.0, 2.0 * track.length()] {
+        let result = build_grid_with_row_spacing(
+            &track,
+            spec(24, D_LAT, 0.0),
+            Some(spacing),
+            |_| panic!("invalid spacing must fail before sampling the line"),
+            |_| panic!("invalid spacing must fail before sampling the corridor"),
+        );
+        assert!(matches!(result, Err(GridError::InvalidDimensions { .. })));
+    }
+}
+
+#[test]
+fn custom_grid_rejects_a_station_rounded_onto_the_line() {
+    let track = circle_track(100.0);
+    let grid_spec = GridSpec {
+        car_length: f64::EPSILON,
+        ..spec(1, D_LAT, 20.0)
+    };
+    let result = build_grid_with_row_spacing(
+        &track,
+        grid_spec,
+        Some(16.0),
+        |_| panic!("invalid slot must fail before sampling the line"),
+        |_| panic!("invalid slot must fail before sampling the corridor"),
+    );
+    assert!(matches!(
+        result,
+        Err(GridError::InvalidDimensions {
+            field: "grid_slot_s",
+            ..
+        })
+    ));
 }
