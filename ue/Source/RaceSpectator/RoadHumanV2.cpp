@@ -27,6 +27,7 @@ namespace
     struct FGripJoint { FVector Position;FQuat Delta; };
     struct FGripPose { int32 Family,Side; FGripJoint Joint[16]; };
 #include "RoadCalibratedGrip.inl"
+#include "RoadRevueltoRegrasp.inl"
 #include "RoadCalibratedKnob.inl"
 #include "RoadSupraPedalCalibration.inl"
 #include "RoadM2PedalCalibration.inl"
@@ -278,8 +279,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // forward lumbar response around their supported pelvis clears physical
     // arm extension without moving wheel/controls or widening joint limits.
     const double PhysicalRoll=-Wheel.GetRotation().Rotator().Roll;
-    const double SteerFlex=LeanFamily==RoadSportRoster::McLaren?GR86TransferEase((PhysicalRoll-25.)/7.727955):
+    const double PositiveSteerFlex=LeanFamily==RoadSportRoster::McLaren?GR86TransferEase((PhysicalRoll-25.)/7.727955):
         LeanFamily==RoadSportRoster::Lamborghini?GR86TransferEase((PhysicalRoll-30.)/6.083312):0.;
+    // Revuelto actual high opposite steer: early one-hand release/regrasp
+    // follows the observed signed steering, with the other hand retained.
+    // The nine exact FK nodes and their eight half-node checks preserve the
+    // hand lengths, contact endpoints, and clearance. Reversing the wheel
+    // traverses the same pose path; no future steering or hidden actuator.
+    const double RevPhase=LeanFamily==RoadSportRoster::Lamborghini?FMath::Clamp((-PhysicalRoll-25.)/13.,0.,1.):0.;
+    const double SteerFlex=PositiveSteerFlex+3.*RevPhase;
 #if !UE_BUILD_SHIPPING
     Debug.Load=Load;Debug.LoadPitch=LoadPitch;Debug.Brake=Brake;Debug.Gas=Gas;Debug.FootBlend=FootBlend;
 #endif
@@ -310,7 +318,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // the earlier fitted GT3 reference. Never mix those rest bones.
         const bool bAnatomicalHand=FVector::Dist(At(Thumb[Side][0]),At(Hand))<5.;
         const int32 Family=int32(&Fit-RoadFitV2::Fits);
-        const auto* FixedGrip=bAnatomicalHand?FindCalibratedGrip(Family,Side):nullptr;
+        const FGripPose* FixedGrip=bAnatomicalHand?FindCalibratedGrip(Family,Side):nullptr;
+        FGripPose RegraspPose{};
+        if(FixedGrip&&Family==RoadSportRoster::Lamborghini&&Side&&RevPhase>0.)
+        {
+            FVector RefGripJoints[16];RefGripJoints[0]=At(Hand);
+            for(int32 Digit=0;Digit<4;++Digit)for(int32 J=0;J<3;++J)RefGripJoints[1+Digit*3+J]=At(Fingers[Side][Digit][J]);
+            for(int32 J=0;J<3;++J)RefGripJoints[13+J]=At(Thumb[Side][J]);
+            RegraspPose=EvaluateRevueltoRegrasp(RevPhase,RefGripJoints);FixedGrip=&RegraspPose;
+        }
         const auto* FixedKnob=bAnatomicalHand&&bManual&&Side==ReachSide?FindCalibratedKnob(Family,Side,Shift.RearColumnGrip):nullptr;
         const FVector RefGrip=RefWheel+FVector(0.,Sign*12.18,0.);
         const FVector RefV=(At(Fingers[Side][3][0])-At(Fingers[Side][0][0])).GetSafeNormal();
@@ -484,11 +500,14 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(RoadArt::IsApproxMidEngineFamily(Family))
         {
             RoadArt::MidEngineApproxArmPreference(Family,Side,PhysicalRoll,ProChoices[0],PoleChoices[0]);
-            if(Family==RoadSportRoster::McLaren&&!Side)PoleChoices[0]=FMath::Lerp(PoleChoices[0],.04,SteerFlex);
+            if(Family==RoadSportRoster::McLaren&&!Side)PoleChoices[0]=FMath::Lerp(PoleChoices[0],.04,PositiveSteerFlex);
             if(Family==RoadSportRoster::Lamborghini)
             {
-                ProChoices[0]=FMath::Lerp(ProChoices[0],Side?5.:0.,SteerFlex);
-                PoleChoices[0]=FMath::Lerp(PoleChoices[0],Side?-.45:0.,SteerFlex);
+                ProChoices[0]=FMath::Lerp(ProChoices[0],Side?5.:0.,PositiveSteerFlex);
+                PoleChoices[0]=FMath::Lerp(PoleChoices[0],Side?-.45:0.,PositiveSteerFlex);
+                const double Early=GR86TransferEase((-PhysicalRoll-20.)/5.);
+                ProChoices[0]=FMath::Lerp(ProChoices[0],Side?0.:5.,Early);
+                PoleChoices[0]=FMath::Lerp(PoleChoices[0],Side?.12:-.45,Early);
             }
             ProCount=PoleCount=1;
         }
@@ -558,7 +577,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const FQuat SQ=ShoulderRotation(Pro);
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
             if(Pro>5.&&((Reach<.8&&!bRescue)||FVector::Dist(S,NeutralShoulder)>2.))continue;
-            auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(-.42,Sign*Pole,-1.),33.9,27.2);};
+            const double PoleX=Family==RoadSportRoster::Lamborghini&&Side?FMath::Lerp(-.42,-.75,RevPhase):-.42;
+            auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(PoleX,Sign*Pole,-1.),33.9,27.2);};
             const FVector W0=HandAt(Hand);const auto A0=Solve(W0);
             const double Raw=Flex((W0-A0.Joint).GetSafeNormal(),U0);
             double Pal=FMath::Clamp(-.80*Raw,-20.,20.);
