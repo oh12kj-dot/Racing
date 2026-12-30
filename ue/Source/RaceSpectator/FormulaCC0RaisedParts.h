@@ -1,0 +1,90 @@
+#pragma once
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "CC0FormulaProofData.h"
+#include "FormulaCC0RaisedOrigin.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+
+namespace FormulaCC0RaisedParts
+{
+    // Measured per-component source nodes with explicit parametric topology,
+    // not a prebuilt complete car. Separate actual neutral preview only.
+    struct FSpec{const TCHAR* Name;uint32 NV,NI;uint64 FNV;const TCHAR* Material;int32 Pivot;};
+    constexpr FSpec Specs[]={
+        {TEXT("rail_outer"),14478,84672,0x4f936f24ae6ba345ull,TEXT("paint"),-1},
+        {TEXT("rail_inner"),14478,84672,0x70a144fdd3c4aba7ull,TEXT("carbon"),-1},
+        {TEXT("cowl_outer"),1808,10608,0x099e0a8e634d2e53ull,TEXT("paint"),-1},
+        {TEXT("cowl_inner"),1824,10656,0x3cd0fcf0a14dc9c6ull,TEXT("carbon"),-1},
+        {TEXT("cowl_rear_rim"),96,288,0x8fe18d9cec756041ull,TEXT("carbon"),-1},
+        {TEXT("halo"),1344,8052,0xaddf013eaf2d570bull,TEXT("carbon"),-1},
+        {TEXT("pillar"),410,2448,0x727acaa91d583a57ull,TEXT("carbon"),-1},
+        {TEXT("seat_foam"),1838,11016,0x5d3d6fd58507b455ull,TEXT("foam"),-1},
+        {TEXT("seat_shell"),1838,11016,0x0de76982220d1cbeull,TEXT("carbon"),-1},
+        {TEXT("seat_support"),380,2232,0x76c03c9d8427fa48ull,TEXT("outsert"),-1},
+        {TEXT("R_pedal_platform"),32,180,0x630b2d5fe12a6d63ull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("R_pedal_posts"),32,144,0x7cf95baff6072e1aull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("R_pedal_axle"),30,168,0x6242ce279d924d28ull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("R_pedal_link_local"),26,144,0x766e438d229680b0ull,TEXT("pedal_metal_or_pad"),0},
+        {TEXT("R_pedal_lever_local"),16,72,0x9189baa8617feaf1ull,TEXT("pedal_metal_or_pad"),0},
+        {TEXT("L_pedal_platform"),32,180,0xbf4a82caaf3f05fbull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("L_pedal_posts"),32,144,0xd53e9774e5145af0ull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("L_pedal_axle"),30,168,0x276fb07b10af39c0ull,TEXT("pedal_metal_or_pad"),-1},
+        {TEXT("L_pedal_link_local"),26,144,0xbf515a5d9f4acf3aull,TEXT("pedal_metal_or_pad"),1},
+        {TEXT("L_pedal_lever_local"),16,72,0x86b108e5d71bb021ull,TEXT("pedal_metal_or_pad"),1},
+    };
+    inline bool Load(TArray<CC0FormulaProof::FInteriorSection>& Out)
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FString P=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-neutral-parametric-parts.fc0r"));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(P);FPaths::CollapseRelativeDirectories(P);
+        TArray<uint8> B;if(!P.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||IFileManager::Get().FileSize(*P)!=1839350||
+            !FFileHelper::LoadFileToArray(B,*P)||B.Num()!=1839350)return false;
+        uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());
+        if(H!=0xa98ce3cb78a36f71ull)return false;
+        int64 At=0;
+        auto Take=[&](void* D,int64 N){if(N<0||N>B.Num()-At)return false;FMemory::Memcpy(D,B.GetData()+At,N);At+=N;return true;};
+        auto Read=[&](auto& V){return Take(&V,sizeof(V));};
+        uint32 Magic=0,Version=0,Count=0;
+        if(!Read(Magic)||!Read(Version)||!Read(Count)||Magic!=0x52304346u||Version!=1||Count!=UE_ARRAY_COUNT(Specs))return false;
+        TArray<CC0FormulaProof::FInteriorSection> Parts;
+        const FVector Pivots[]={FVector(115.7516941955609,-9.,21.2),FVector(115.75169678548855,9.,21.2)};
+        for(const auto& S:Specs)
+        {
+            uint32 NameBytes=0,NV=0,NI=0;uint64 Hash=0;
+            if(!Read(NameBytes)||!Read(NV)||!Read(NI)||!Read(Hash)||NameBytes==0||NameBytes>40||NV!=S.NV||NI!=S.NI||NI%3||Hash!=S.FNV)return false;
+            ANSICHAR Name[41]{};if(!Take(Name,NameBytes)||FString(ANSI_TO_TCHAR(Name))!=S.Name)return false;
+            int64 Payload=int64(NV)*3*sizeof(double)+int64(NI)*sizeof(uint32);
+            if(Payload>B.Num()-At)return false;
+            uint64 Actual=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(Actual,B.GetData()+At,Payload);
+            if(Actual!=S.FNV)return false;
+            auto& D=Parts.AddDefaulted_GetRef();D.Name=FName(S.Name);D.MaterialRole=FName(S.Material);
+            if(S.Pivot>=0)D.RelativePivot=Pivots[S.Pivot];
+            D.Vertices.Reserve(NV);D.Indices.Reserve(NI);
+            for(uint32 I=0;I<NV;++I)
+            {
+                double X,Y,Z;if(!Read(X)||!Read(Y)||!Read(Z)||!FMath::IsFinite(X)||!FMath::IsFinite(Y)||!FMath::IsFinite(Z)||
+                   FMath::Max3(FMath::Abs(X),FMath::Abs(Y),FMath::Abs(Z))>1000.)return false;
+                D.Vertices.Emplace(X,Y,Z);
+            }
+            for(uint32 I=0;I<NI;++I){uint32 J;if(!Read(J)||J>=NV)return false;D.Indices.Add(int32(J));}
+        }
+        if(At!=B.Num())return false;
+        Out=MoveTemp(Parts);return true;
+    }
+    inline bool Replay(const FString& Sample,CC0FormulaProof::FReplayIdentity& ID)
+    {
+        if(Sample!=TEXT("neutral"))return false;
+        ID=CC0FormulaProof::FReplayIdentity{};
+        ID.AssetObjectPath=TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaRaisedDiagnostic/DriverAdultOfficial.DriverAdultOfficial");
+        ID.ReplayRelativePath=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-native-exact-replay.json");
+        ID.ReplayFileFNV=0x1908c5d2080cb718ull;
+        ID.ReplayAssetSHA=TEXT("09775468ee4beeb77686eb7c2f9fbb54db0426cc7dae489a038e96705197f6f7");
+        ID.ReplayPoseSHA=TEXT("14807c337f174febf9ebb1d062e029150951afad02f87a522d57f42e4703b87b");
+        ID.Sample=FName(TEXT("raised-neutral"));
+        ID.CompleteMorphNames={FName(TEXT("CrestHipSeated15")),FName(TEXT("CrestBrakeDelta")),FName(TEXT("CrestGasDelta")),FName(TEXT("FormulaRaisedNeutral"))};
+        ID.ActiveMorphWeights.Add(FName(TEXT("FormulaRaisedNeutral")),1.);
+        return true;
+    }
+}
+#endif

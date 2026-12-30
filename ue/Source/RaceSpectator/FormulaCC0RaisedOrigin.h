@@ -50,9 +50,10 @@ namespace FormulaCC0RaisedOrigin
     struct FContext
     {
         TArray<FRange> Ranges;
-        bool bInvalid=false;
+        bool bInvalid=false,bTurnTypedOnly=false;
         void Record(const SpectatorBody::FMesh& M,ERole Role,EKind Kind,int32 Side,int32 I0,int32 V0,TArray<double> Parameters)
         {
+            if(bTurnTypedOnly&&(Role==ERole::NoseHull||Role==ERole::Rail||Role==ERole::LowerPod||Role==ERole::UpperPod||Role==ERole::IntakeLip))return;
             FRange R{Role,Kind,Side,I0,M.I.Num()-I0,V0,M.P.Num()-V0,0,0,MoveTemp(Parameters)};
             if(R.VertexCount<=0||!Hash(M,R.FirstIndex,R.IndexCount,R.PositionFNV,R.AttributeFNV)){bInvalid=true;return;}
             for(int32 I=R.FirstIndex;I<R.FirstIndex+R.IndexCount;++I)

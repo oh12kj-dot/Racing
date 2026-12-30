@@ -196,7 +196,7 @@ namespace FormulaArt
         )
     {
 #if !UE_BUILD_SHIPPING
-        if(RaisedOrigin&&(Turn||Interior||bAdult)){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
+        if(RaisedOrigin&&(RaisedOrigin->bTurnTypedOnly?!(Turn&&Interior&&bAdult):(Turn||Interior||bAdult))){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
 #endif
         FMesh& Cushion=Interior?Interior[0]:M;
         FMesh& Back=Interior?Interior[1]:M;
@@ -341,7 +341,7 @@ namespace FormulaArt
     {
         FMesh M;
 #if !UE_BUILD_SHIPPING
-        if(RaisedOrigin&&(Turn||Interior||bAdult)){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
+        if(RaisedOrigin&&(RaisedOrigin->bTurnTypedOnly?!(Turn&&Interior&&bAdult):(Turn||Interior||bAdult))){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
 #endif
         // Ground effects floor, diffuser throat, stepped deck and dorsal engine cover.
         M.Loft({{-239,43,21,23},{-221,49,15,21},{-180,50,8,17},{-129,55,6,15},
@@ -503,6 +503,7 @@ namespace FormulaArt
 #endif
             );
 #if !UE_BUILD_SHIPPING
+        if(RaisedOrigin&&!RaisedOrigin->Verify(M))RaisedOrigin->bInvalid=true;
         if(Turn)Turn->Apply(M);
 #endif
         return M;

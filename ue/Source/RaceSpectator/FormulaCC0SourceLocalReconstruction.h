@@ -334,7 +334,7 @@ namespace FormulaCC0SourceLocal
     // Integrator passes exact source-capture original triangles + typed
     // output tags (one per full mesh triangle) and same Near export box.
     // Does not mutate M unless all ordered-stage identifiers match.
-    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near,const FString& FailurePrefix,bool bShadowOnly)
+    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near,const FString& FailurePrefix,bool bShadowOnly,TArray<int32>* OutputParentI0=nullptr)
     {
         if(Tags.Num()!=M.I.Num()/3||M.I.Num()%3||CapturedRail.Num()!=576)return false;
         TSet<uint64> Protected,ProtectedV;for(const auto& T:CapturedOriginal)Protected.Add(OriginalKey(T));
@@ -396,8 +396,10 @@ namespace FormulaCC0SourceLocal
         if(bShadowOnly){UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal SHADOW complete 4 stages; candidate not installed"));return false;}
         // Preserve original untouched index and vertex attributes exactly.
         TArray<int32> Original;Swap(Original,M.I);M.I.Reserve(Work.Num()*3);
+        if(OutputParentI0){OutputParentI0->Reset();OutputParentI0->Reserve(Work.Num());}
         for(const auto& W:Work)
         {
+            if(OutputParentI0)OutputParentI0->Add(W.I0);
             if(!W.bChanged){M.I.Append(Original.GetData()+W.I0,3);continue;}
             const FVector Flat=FVector::CrossProduct(W.T[1].P-W.T[0].P,W.T[2].P-W.T[0].P).GetSafeNormal();
             const int32 B=M.P.Num();for(const auto& V:W.T)

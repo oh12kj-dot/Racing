@@ -32,6 +32,7 @@
 #include "Serialization/BufferArchive.h"
 #if WITH_EDITOR
 #include "FormulaCC0SourceLocalReconstruction.h"
+#include "FormulaCC0RaisedParts.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -118,7 +119,9 @@ namespace
             Slot,RangeCount,Captured.I.Num()/3,Pos,Attr,Wheel.I.Num()/3,WheelPos,Saved?1:0);
         return Saved;
     }
-    bool BuildCC0SignedCabin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Wheel,FormulaArt::FMesh& Out)
+    bool BuildCC0SignedCabin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Wheel,FormulaArt::FMesh& Out,
+                             FormulaCC0RaisedOrigin::FContext* RaisedOrigin=nullptr,TArray<int32>* RaisedParent=nullptr,
+                             TArray<FormulaAdultTurn::EPart>* RaisedTags=nullptr)
     {
         using namespace FormulaCC0SourceLocal;
         const FTransform Neutral(FRotator(9.,0.,0.),FVector(44.,0.,56.8));
@@ -135,7 +138,9 @@ namespace
         }
         FormulaArt::FMesh Interior[4];FormulaAdultTurn::FContext Turn;
         Turn.bCaptureCC0Lineage=true; // identical prior turn RFIT flags, no old seat or harness inside structural part
-        auto Candidate=FormulaArt::Chassis(Livery,Trim,Slot+1,Interior,true,&Turn);
+        if(RaisedOrigin){RaisedOrigin->bTurnTypedOnly=true;Turn.bCaptureTypedSource=true;}
+        auto Candidate=FormulaArt::Chassis(Livery,Trim,Slot+1,Interior,true,&Turn,RaisedOrigin);
+        if(RaisedOrigin&&(RaisedOrigin->bInvalid||Turn.OutputSourceI0.Num()!=Candidate.I.Num()/3||!RaisedParent||!RaisedTags))return false;
         if(Turn.OutputTags.Num()!=Candidate.I.Num()/3||Turn.CapturedRail.Num()!=576)
         {
             UE_LOG(LogTemp,Error,TEXT("CC0Formula lineage guard slot=%d faces=%d tags=%d raw_rail=%d"),Slot,Candidate.I.Num()/3,Turn.OutputTags.Num(),Turn.CapturedRail.Num());return false;
@@ -166,17 +171,99 @@ namespace
         }
         const bool Shadow=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ShadowStages"));
         if(Shadow&&FailurePrefix.IsEmpty())return false;
-        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix,Shadow))
+        TArray<int32> ParentI0;
+        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix,Shadow,RaisedOrigin?&ParentI0:nullptr))
         {UE_LOG(LogTemp,Error,TEXT("CC0Formula source-local stage gate failed slot=%d; legacy retained"),Slot);return false;}
+        if(RaisedOrigin)
+        {
+            if(ParentI0.Num()!=Candidate.I.Num()/3)return false;
+            for(int32 P:ParentI0){if(P<0||P%3||!Turn.OutputSourceI0.IsValidIndex(P/3))return false;RaisedParent->Add(Turn.OutputSourceI0[P/3]);RaisedTags->Add(Turn.OutputTags[P/3]);}
+        }
         Out=MoveTemp(Candidate);
         return true;
     }
-    FormulaArt::FMesh MakeCC0Piece(const CC0FormulaProof::FInteriorSection& Piece)
+    bool BuildCC0RaisedCabin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Ordinary,
+                             const FormulaArt::FMesh& Wheel,FormulaArt::FMesh& Out)
+    {
+        using namespace FormulaCC0RaisedOrigin;
+        using EPart=FormulaAdultTurn::EPart;
+        if(Slot!=22||!Seat(Slot).IsNearlyZero())return false;
+        FContext RawOrigin,Typed;TArray<int32> Parent;TArray<EPart> Tags;
+        const auto Raw=FormulaArt::Chassis(Livery,Trim,Slot+1,nullptr,false,nullptr,&RawOrigin);
+        uint64 PH=0,AH=0,WH=0,WA=0;
+        if(!RawOrigin.Verify(Raw)||RawOrigin.Ranges.Num()!=36||Raw.I!=Ordinary.I||Raw.P!=Ordinary.P||Raw.N!=Ordinary.N||Raw.C!=Ordinary.C||Raw.UV!=Ordinary.UV||
+            !Hash(Raw,0,Raw.I.Num(),PH,AH)||PH!=0x7d532326e714ecaaull||AH!=0xdaedb8a7a129f91bull||
+            !Hash(Wheel,0,Wheel.I.Num(),WH,WA)||WH!=0x01d2f60528f4409bull||WA!=0x0823e1a0b58cf8a1ull)return false;
+        FormulaArt::FMesh M;
+        if(!BuildCC0SignedCabin(Slot,Livery,Trim,Wheel,M,&Typed,&Parent,&Tags)||Parent.Num()!=M.I.Num()/3||Tags.Num()!=Parent.Num())return false;
+        const auto IsRoll=[](ERole R){return R==ERole::EngineCover||R==ERole::DorsalTrim||R==ERole::AirboxLip||R==ERole::AirboxSkin||
+            R==ERole::AirboxMouth||R==ERole::AirboxBrace||R==ERole::RollSupport||R==ERole::RollAccent||R==ERole::RollLight;};
+        const auto Drop=[](ERole R){return R==ERole::Cowl||R==ERole::IntakeInner||R==ERole::HaloRearRod||R==ERole::HaloRing||R==ERole::HaloPillar||R==ERole::HaloAccent;};
+        // Source typed ranges in the old exact candidate are unchanged apart
+        // from its explicit cowl. Only actual authored roles may be edited.
+        for(const auto& R:Typed.Ranges)if(IsRoll(R.Role)||R.Role==ERole::IntakeInner||R.Role==ERole::HaloRearRod||R.Role==ERole::HaloRing||
+            R.Role==ERole::HaloPillar||R.Role==ERole::HaloAccent)
+        {
+            const auto* Base=RawOrigin.Ranges.FindByPredicate([&](const FRange& B){return B.Role==R.Role&&B.Side==R.Side;});
+            if(!Base||Base->PositionFNV!=R.PositionFNV||Base->IndexCount!=R.IndexCount)return false;
+        }
+        const auto Smooth=[](double U){U=FMath::Clamp(U,0.,1.);return U*U*(3.-2.*U);};
+        const auto Derivative=[](double U){return U>0.&&U<1.?6.*U*(1.-U):0.;};
+        // Keep old mesh vertices and attributes intact; append only changed
+        // vertices, sharing each exact source index on its own surface.
+        TMap<int32,int32> RollVertices;
+        TArray<int32> Original=MoveTemp(M.I);M.I.Reserve(Original.Num());
+        int32 Deleted=0,RollFaces=0,IntakeFaces=0;
+        for(int32 T=0;T<Parent.Num();++T)
+        {
+            const int32 I=T*3;const EPart Tag=Tags[T];
+            const auto* Role=Parent[T]==INDEX_NONE?nullptr:Typed.Ranges.FindByPredicate([&](const FRange& R){return Parent[T]>=R.FirstIndex&&Parent[T]<R.FirstIndex+R.IndexCount;});
+            const bool OldNose=Tag==EPart::Nose&&FMath::Min3(M.P[Original[I]].X,M.P[Original[I+1]].X,M.P[Original[I+2]].X)<158.-1.e-6;
+            if(Tag==EPart::Rail||Tag==EPart::Liner||Tag==EPart::RearRim||Tag==EPart::Intake||OldNose||(Role&&Drop(Role->Role))){++Deleted;continue;}
+            if(!Role||!IsRoll(Role->Role)){M.I.Append(Original.GetData()+I,3);continue;}
+            ++RollFaces;
+            for(int32 K=0;K<3;++K)
+            {
+                const int32 Src=Original[I+K];const FVector P=M.P[Src];const double U=(P.X+100.)/47.,V=(P.Z-70.)/24.;
+                const double Raise=11.2*Smooth(U)*Smooth(V);
+                if(Raise==0.){M.I.Add(Src);continue;}
+                if(const int32* Existing=RollVertices.Find(Src)){M.I.Add(*Existing);continue;}
+                const double DX=11.2*Derivative(U)*Smooth(V)/47.,DZ=1.+11.2*Smooth(U)*Derivative(V)/24.;
+                FVector N=M.N[Src];N.Z/=DZ;N.X-=DX*N.Z;
+                const auto C=M.C[Src];const auto UV=M.UV[Src];
+                const int32 D=M.P.Num();M.P.Add(P+FVector(0,0,Raise));M.N.Add(N.GetSafeNormal());M.C.Add(C);M.UV.Add(UV);
+                RollVertices.Add(Src,D);M.I.Add(D);
+            }
+        }
+        // Restore actual typed RAW intake surfaces (not the already relieved
+        // old candidate), retaining the outer mouth and exact UV/color.
+        // Smooth inner-only shift from measured source envelope.
+        for(const auto& R:RawOrigin.Ranges)if(R.Role==ERole::IntakeLip||R.Role==ERole::IntakeInner)
+        {
+            TMap<int32,int32> Map;
+            for(int32 I=R.FirstIndex;I<R.FirstIndex+R.IndexCount;++I)
+            {
+                const int32 Src=Raw.I[I];if(const int32* Old=Map.Find(Src)){M.I.Add(*Old);continue;}
+                FVector P=Raw.P[Src],N=Raw.N[Src];const double U=(28.-FMath::Abs(P.Y))/8.9;
+                constexpr double Shift=1.759766021374853;
+                const double Y=Shift*Smooth(U);
+                if(Y>0.){P.Y+=FMath::Sign(P.Y)*Y;N.Y/=1.-Shift*Derivative(U)/8.9;N=N.GetSafeNormal();}
+                const int32 D=M.P.Num();M.P.Add(P);M.N.Add(N);M.C.Add(Raw.C[Src]);M.UV.Add(Raw.UV[Src]);Map.Add(Src,D);M.I.Add(D);
+            }
+            IntakeFaces+=R.IndexCount/3;
+        }
+        if(Deleted<=0||RollFaces<=0||IntakeFaces!=1224)return false;
+        UE_LOG(LogTemp,Display,TEXT("CC0Formula RAISED source preview removed=%d retained_roll=%d intake=%d native_faces=%d; physical endpoint/continuity/restraints NOT accepted"),
+            Deleted,RollFaces,IntakeFaces,M.I.Num()/3);
+        Out=MoveTemp(M);return true;
+    }
+    FormulaArt::FMesh MakeCC0Piece(const CC0FormulaProof::FInteriorSection& Piece,FColor Paint=FormulaArt::Carbon)
     {
         using namespace FormulaArt;
         FMesh M;
         FColor Color=Carbon;
-        if(Piece.MaterialRole==FName(TEXT("foam")))Color=Cloth;
+        if(Piece.MaterialRole==FName(TEXT("paint")))Color=Paint;
+        else if(Piece.MaterialRole==FName(TEXT("foam")))Color=Cloth;
         else if(Piece.MaterialRole==FName(TEXT("webbing")))Color=FColor(34,37,40,246);
         else if(Piece.MaterialRole==FName(TEXT("outsert")))Color=Graphite;
         else if(Piece.MaterialRole==FName(TEXT("pedal_metal_or_pad")))Color=Alloy;
@@ -192,12 +279,12 @@ namespace
         M.I=Piece.Indices;return M;
     }
     bool DumpCC0Pieces(const FString& Path,int32 Slot,const FTransform& Frame,UProceduralMeshComponent* Hard,UProceduralMeshComponent* Wheel,
-                       const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces)
+                       const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces,bool bRaised=false)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Path);
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
-        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||!Hard||!Wheel||Pieces.Num()!=15)return false;
-        FBufferArchive A;uint32 Magic=0x54494652,Version=1;int32 Count=17;A<<Magic;A<<Version;A<<Slot;A<<Count;
+        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||!Hard||!Wheel||Pieces.Num()!=(bRaised?20:15))return false;
+        FBufferArchive A;uint32 Magic=0x54494652,Version=1;int32 Count=2+Pieces.Num();A<<Magic;A<<Version;A<<Slot;A<<Count;
         const auto Write=[&](int32 Kind,UProceduralMeshComponent* C)->bool
         {
             if(!C)return false;const auto T=HumanRuntimeQA::ReadProc(C,Frame);int32 Num=T.Num();if(Num<=0)return false;A<<Kind;A<<Num;
@@ -389,8 +476,13 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #if WITH_EDITOR
     FString CC0Sample;
     CC0FormulaProof::FReplayIdentity CC0Identity;double CC0Degrees=0.;
-    const bool bCC0Requested=!bHumanDiagnostic&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
-    const bool bCC0Valid=bCC0Requested&&CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees);
+    FString RaisedSample;
+    const bool bSignedRequested=FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
+    const bool bRaisedRequested=FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),RaisedSample);
+    const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
+    const bool bRaised=bCC0Requested&&bRaisedRequested;
+    const bool bCC0Valid=bCC0Requested&&(bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees));
+    if(bRaised)CC0Sample=TEXT("raised-neutral");
     auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
     if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
 #endif
@@ -439,18 +531,19 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         if(CC0Asset&&!Team&&J==22&&Seat(J).IsNearlyZero())
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
-            const bool SourceOK=BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
-            if(SourceOK&&CC0FormulaProof::LoadNeutralInterior(Sections)&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity))
+            const bool SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
+            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity))
             {
                 Car.CC0Cabin=Candidate.Install(Owner,Material);
                 Car.CC0Cabin->SetVisibility(false,false);
                 for(const auto& S:Sections)
                 {
-                    auto* P=MakeCC0Piece(S).Install(Owner,Material);
+                    auto* P=MakeCC0Piece(S,Livery).Install(Owner,Material);
                     P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
                 Car.CC0Sample=CC0Sample;Car.CC0Degrees=CC0Degrees;
-                UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
+                if(bRaised)UE_LOG(LogTemp,Display,TEXT("CC0Formula RAISED VISUAL PREVIEW bind slot=%d pieces=%d; neutral only, physical endpoint/continuous/6point NOT accepted"),J,Car.CC0Pieces.Num());
+                else UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
             }
             else UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);
         }
@@ -601,16 +694,17 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(false,false);
         for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(true,false);
         const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Car.CC0Degrees));
-        if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,FVector(44.,0.,56.8)));
+        const bool bRaised=Car.CC0Sample==TEXT("raised-neutral");
+        if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
         if(!Car.bCC0Reported&&FApp::CanEverRender())
         {
             FString Base;
-            if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(TEXT("formula-cc0-signed-qa")))
+            if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
             {
                 Car.bCC0Reported=true;
                 const FString Prefix=Base+TEXT(".")+Car.CC0Sample;
                 const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
-                const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces);
+                const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised);
                 UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
             }
         }
@@ -710,7 +804,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     const FVector Place=Seat(Index);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     FString Sample;
-    if(Index==22&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample))
+    if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
         Eye=Place+FVector(35.,67.,103.);Target=Place+FVector(31.,0.,42.);return true;
     }
