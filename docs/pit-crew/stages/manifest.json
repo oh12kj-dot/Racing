@@ -1,0 +1,90 @@
+{
+ "label": "pit-crew",
+ "fences": true,
+ "sha1_full": "12bd2ceea560535cbc1d61a2e7c3a5de6bac14fb",
+ "order": [
+  {
+   "kind": "shared",
+   "heading": "",
+   "sha1": "fed42d180959ca53b72405ab15d8212b5ee37603"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 検証の決まり（KJ の指示 2026-12-26、2026-12-28 改訂。CLAUDE.md の 9 節と AGENTS.md の中身。どの段もこれに従い、この文書のほかのどの行よりも優先する）",
+   "sha1": "fbf349a4902077e402aeaa492769e14171e33de3"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 言葉の意味",
+   "sha1": "b301fc1acf0e22acac92b028f5b7d083721e97ab"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 合格の基準（第0段で notes.md に具体的な数として写し、第2段・第3段で測る）",
+   "sha1": "f1d489500cc96d5f16db9a24a3e78691591a2111"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 絶対にしないこと（KJ が言うまで）",
+   "sha1": "cab924810c2abf70fdef9260c8ee3b66d5d83de2"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 止まる条件（止まって KJ に報告し、返事を待つ）",
+   "sha1": "0ead45d278b25458c0847c1065a975fb51a216ff"
+  },
+  {
+   "kind": "start",
+   "heading": "## 準備（本体のフォルダは何も変えない）",
+   "sha1": "12c4026c76bb8931120c393673120cf4b6bd71d2"
+  },
+  {
+   "kind": "start",
+   "heading": "## 最初に読むもの",
+   "sha1": "7c3e7590ce26efaf64d046bbafc813f154d7f374"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 役割の読み替え（CLAUDE.md の Opus・Sonnet）",
+   "sha1": "0b794df7747424274f12e79984f3d00a67b0cfab"
+  },
+  {
+   "kind": "stage-0",
+   "heading": "## 第0段: 今の作業員を調べて撮り、数で測る（何も変えない）",
+   "sha1": "a95f9c277e8f4fa33df218c7d2ae35b3b3a1e26b"
+  },
+  {
+   "kind": "stage-1",
+   "heading": "## 第1段: 設計と、新しい体を着た作業員（動きは今のまま）",
+   "sha1": "4f6c67595686dd7647800ce5b8e55f71e319bdc7"
+  },
+  {
+   "kind": "stage-2",
+   "heading": "## 第2段: GT3 で段取りと動きを作り直す",
+   "sha1": "f47ed15a7df0de8ec63b404b66c7776d36603c50"
+  },
+  {
+   "kind": "stage-3",
+   "heading": "## 第3段: Road と Formula に広げる",
+   "sha1": "31e44085df8806f08d28e1dfcfce641feacfbb3e"
+  },
+  {
+   "kind": "stage-4",
+   "heading": "## 第4段: 仕上げ",
+   "sha1": "1d6bd5282b598bb662397c937715131a02023a88"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 報告の形（どの段も）",
+   "sha1": "b7e310a1fd5e15b61319d1eabe3add66131119b8"
+  }
+ ],
+ "stages": [
+  "stage-00.md",
+  "stage-01.md",
+  "stage-02.md",
+  "stage-03.md",
+  "stage-04.md"
+ ],
+ "source": "docs/pit-crew/PIT-CREW-PROMPT.md (the section after '## プロンプト', inside the ```text fence)"
+}
