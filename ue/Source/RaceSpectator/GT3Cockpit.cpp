@@ -44,6 +44,7 @@ namespace
     #include "GT3FlareAdjustedPaddleCandidate.inl"
     #include "GT3RidgeMesaAdjustedPaddlePlayback.inl"
     #include "GT3FlareInteriorHelpers.inl"
+    #include "GT3CrestCC0VerifiedGeometryHelpers.inl"
     #include "GT3RidgeMesaMountedSupports.inl"
     template<int32 NV,int32 NI> void AppendGT3PairSupport(FShape& S,const FVector (&V)[NV],const int32 (&Indices)[NI],FColor Material)
     {
@@ -145,6 +146,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     TSet<int32> FitStyles;FString FitBase,FitOut;
+    FString CC0Sample;
+    const bool bCC0Requested=bDriverFigureV2&&!FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))
+        && FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),CC0Sample);
+    bool bCC0Consumed=false;
     if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
@@ -1139,6 +1144,36 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(bGroupProbe){Group(TEXT("end"));FFileHelper::SaveStringToFile(CabinGroups,*(GroupReport+TEXT(".cabin-groups.csv")));}
 #endif
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(bCC0Requested&&!bCC0Consumed&&bCoachCrest)
+        {
+            bCC0Consumed=true;FShape Candidate;
+            const bool FrameOK=bHuman&&bCrestFrame&&!bFitStyle&&
+                H.Equals(CrestCC0OldH[0].Decode(),.0005)&&W.Equals(CrestCC0OldW[0].Decode(),.0005)
+                &&AdultH.Equals(FVector(-41.,-28.494998931884766,34.27180480957031),.0005)
+                &&Seat->GetComponentScale().Equals(FVector(1.0456273555755615,1.,1.),.0005);
+            const bool RimOK=FrameOK&&CrestCC0ShapeFingerprint(Rim,W,CrestCC0ExpectedNativeRimFaces,CrestCC0NativeRimFingerprint);
+            const bool CabinOK=RimOK&&CrestCC0Cabin(Cabin,Candidate);
+            if(CabinOK&&A.CC0Replay.Bind(Seat,CC0Sample))
+            {
+                // Old rig remains until every source guard and replay transform
+                // is accepted. Do not feed replay transforms to product solver.
+                if(auto* Old=A.Human.Mesh.Get())Old->DestroyComponent();
+                A.Human=FHumanDriverV2{};
+                Cabin=MoveTemp(Candidate);
+                MountedW=CrestCC0MountedW[0].Decode();AdultH=CrestCC0AdultH[0].Decode();
+                A.Wheel=MountedW;
+                for(int32 I=0;I<2;++I)
+                {
+                    if(auto* Old=A.Pedal[I].Get())Old->DestroyComponent();
+                    A.PedalPivot[I]=(I?CrestCC0Pedal1Pivot[0]:CrestCC0Pedal0Pivot[0]).Decode();
+                    FShape Pedal=CrestCC0Pedal(I);A.Pedal[I]=Pedal.Create(Seat,Mat);
+                    Put(A.Pedal[I].Get(),A.PedalPivot[I],FQuat(FVector::RightVector,FMath::DegreesToRadians((I?23.*A.CC0Replay.Gas:15.*A.CC0Replay.Brake))));
+                    Put(A.Paddles[I].Get(),MountedW+PaddleHinge(I),FQuat::Identity);
+                }
+                UE_LOG(LogTemp,Display,TEXT("CC0Crest native source guard PASS car=%d sample=%s cabin_faces=%d"),Car+1,*CC0Sample,Cabin.I.Num()/3);
+            }
+            else UE_LOG(LogTemp,Error,TEXT("CC0Crest rejected explicit sample=%s car=%d frame=%d rim=%d cabin=%d; previous driver retained"),*CC0Sample,Car+1,FrameOK?1:0,RimOK?1:0,CabinOK?1:0);
+        }
         if(bFlareCandidate)
         {
             FShape Candidate;
@@ -1186,6 +1221,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         A.Static=Cabin.Create(Seat,Mat);
         if(!bHuman) {A.Torso=Driver.Create(Seat,Mat); A.Head=Head.Create(Seat,Mat);}
         A.Rim=Rim.Create(Seat,Mat);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(A.CC0Replay.Get())Put(A.Rim.Get(),A.Wheel,FQuat::Identity);
+#endif
         for(int32 Side=0;Side<2;++Side)
         {
             FShape Upper,Lower,Hand,Fingers;
@@ -1372,6 +1410,22 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             PeakBrake=FMath::Max(PeakBrake,Values.W*100/24);
         }
     }
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    // Explicit frozen exact-sample control display; no ordinary motion solver
+    // may override it with unrelated live steering/load/pressure. Dashboard
+    // is still ordinary race readout and is not evidence of sample pressure.
+    if(A.CC0Replay.Get())
+    {
+        Put(A.Rim.Get(),A.Wheel,FQuat::Identity);
+        for(int32 I=0;I<2;++I)
+        {
+            Put(A.Paddles[I].Get(),A.Wheel+PaddleHinge(I),FQuat::Identity);
+            Put(A.Pedal[I].Get(),A.PedalPivot[I],FQuat(FVector::RightVector,
+                FMath::DegreesToRadians(I?23.*A.CC0Replay.Gas:15.*A.CC0Replay.Brake)));
+        }
+        return;
+    }
+#endif
     bool bHumanMotion=A.Human.IsBound();
 #if !UE_BUILD_SHIPPING
     bHumanMotion &= !bQAMotionBaseline;
@@ -1538,6 +1592,14 @@ bool FGT3Cockpit::FeetView(int32 Car,FVector& Eye,FVector& Target) const
 {
     if(!Seats.IsValidIndex(Car) || !Seats[Car].Rim.IsValid())return false;
     const auto& A=Seats[Car];
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    if(A.CC0Replay.Get())
+    {
+        Eye=CrestCC0AdultH[0].Decode()+FVector(25.,-A.Sign*19.,9.);
+        Target=(A.PedalPivot[0]+A.PedalPivot[1])*.5+FVector(-12.,0,3.);
+        Eye.X*=A.CameraX;Target.X*=A.CameraX;return true;
+    }
+#endif
     if(!A.Human.IsBound())
     {
         FVector PrevEye,PrevTarget;if(!View(Car,PrevEye,PrevTarget))return false;
@@ -1692,6 +1754,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 Mount.GetScale3D().X,Cell.GetScale3D().X,Error,GlassError,Gap,Covered,Vertices);
         }
         #if !UE_BUILD_SHIPPING
+        if(S.CC0Replay.Get())S.CC0Replay.WriteNativeSkin(Path+FString::Printf(TEXT(".cc0-car%d.bin"),J+1));
         // Explicit QA report only: actual CPU-skinned final vertices, no per-
         // frame readback or render synchronization in the product path.
         if(auto* Human=S.Human.Mesh.Get())

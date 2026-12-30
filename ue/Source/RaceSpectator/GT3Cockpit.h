@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "HumanDriverV2.h"
+#include "CC0DriverReplayDiagnostic.h"
 
 class UProceduralMeshComponent;
 class UStaticMeshComponent;
@@ -40,6 +41,7 @@ private:
         double HumanShiftPull=0.;
         #if !UE_BUILD_SHIPPING
         bool bCalibratedPair=false,bCalibratedFlare=false;
+        FCC0DriverReplayDiagnostic CC0Replay;
         int32 QACameraFrame=INDEX_NONE;double QACameraAlpha=-1.;
         TArray<FString> QAMotionRows;
         FVector QAEye=FVector::ZeroVector;FQuat QARotation=FQuat::Identity;
