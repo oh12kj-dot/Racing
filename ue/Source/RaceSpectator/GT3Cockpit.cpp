@@ -1340,9 +1340,9 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(A.bCalibratedPair)
     {
-        const auto Cue=GT3AdjustedPaddleCue(Recording,Frame,Alpha,Car);
-        Shift.Side=Cue.Side;Shift.Pull=Cue.bSupported?Cue.Pull:0.;Shift.Curl=0.;
-        PairApproach=Cue.bSupported?Cue.Approach:-1.;
+        const auto PaddleCue=GT3AdjustedPaddleCue(Recording,Frame,Alpha,Car);
+        Shift.Side=PaddleCue.Side;Shift.Pull=PaddleCue.bSupported?PaddleCue.Pull:0.;Shift.Curl=0.;
+        PairApproach=PaddleCue.bSupported?PaddleCue.Approach:-1.;
     }
 #endif
     for(int32 I=0;I<2;++I)

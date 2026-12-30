@@ -50,7 +50,7 @@
             || FMath::SegmentTriangleIntersection(Y[I],Y[(I+1)%3],X[0],X[1],X[2],P,N))return true;
         return false;
     }
-    template<SIZE_T NG,SIZE_T NT> bool GT3V17CageNarrow(const FGT3FitGroup (&Groups)[NG],const FGT3FitTri (&Tris)[NT],const FVector& Origin,const FQuat& Q,const FVector& AdultH)
+    template<SIZE_T NG,SIZE_T NT> bool GT3V17CageNarrow(const FGT3FitGroup (&Groups)[NG],const FGT3FitStoredTri (&Tris)[NT],const FVector& Origin,const FQuat& Q,const FVector& AdultH)
     {
         // Cage group bounds include the original .3cm padded broad-phase.
         // AABB overlap alone is not a collision (Mesa's measured positive turn).
@@ -70,11 +70,11 @@
                 if(!CG.Box.Intersect(GT3TurnBox(HG.Box,Origin,Q)))continue;
                 for(int32 I=HG.First;I<HG.First+HG.Count;++I)
                 {
-                    const auto& T=GT3V17HelmetTris[I];
+                    const FGT3FitTri T=GT3V17HelmetTris[I].Decode();
                     const FGT3FitTri R={Origin+Q.RotateVector(T.A),Origin+Q.RotateVector(T.B),Origin+Q.RotateVector(T.C)};
                     FBox B(ForceInit);B+=R.A;B+=R.B;B+=R.C;
                     if(!B.Intersect(CG.Box))continue;
-                    for(int32 J=CG.First;J<CG.First+CG.Count;++J)if(GT3TriCross(R,Tris[J]))return false;
+                    for(int32 J=CG.First;J<CG.First+CG.Count;++J)if(GT3TriCross(R,Tris[J].Decode()))return false;
                 }
             }
         }
