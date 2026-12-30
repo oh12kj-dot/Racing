@@ -1,0 +1,112 @@
+{
+ "label": "safety-car",
+ "fences": true,
+ "sha1_full": "80b7fccf30c6605c91c340252b37444de469432b",
+ "order": [
+  {
+   "kind": "shared",
+   "heading": "",
+   "sha1": "5fc85b165bf5b0e7799490c64141ebb2911d2132"
+  },
+  {
+   "kind": "shared",
+   "heading": "## KJ が決めること（既定値。KJ が書き換えていなければこのとおりに進める）",
+   "sha1": "a3929c873f9789d7690202fa74229d6b3eb8b151"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 検証の決まり（KJ の指示。どの段もこれに従う）",
+   "sha1": "7a02a8f5b3f58b3c48694edc876b763bc65805d6"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 言葉の意味",
+   "sha1": "1300423a9ba0375a6027d83c1db29a01af988bb3"
+  },
+  {
+   "kind": "shared",
+   "heading": "## ほかの作業と共有するもの",
+   "sha1": "4d55e9db12ba25128aac87bf3e2c7d731f105134"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 絶対にしないこと（KJ が言うまで）",
+   "sha1": "7fb13367e40008c9d6913453bed37ea57d7e39df"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 止まる条件（止まって KJ に報告し、返事を待つ）",
+   "sha1": "a159077ab560d47e1e633fb09ce9bff7e1160712"
+  },
+  {
+   "kind": "start",
+   "heading": "## 準備（本体のフォルダは何も変えない）",
+   "sha1": "8d425d2bb7316af390482a85783e1f7a1b8a6346"
+  },
+  {
+   "kind": "start",
+   "heading": "## 最初に読むもの",
+   "sha1": "b7389a59d33850ca580d87b6083caaf38baf6d4a"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 役割の読み替え（CLAUDE.md の Opus・Sonnet）",
+   "sha1": "fec3db4e298f5bb9f88392c9e5402b3bfd8a6dca"
+  },
+  {
+   "kind": "stage-0",
+   "heading": "## 第0段: 棚卸しと、今のレースで起きている出来事の数（何も変えない）",
+   "sha1": "2e9e0b71f917f582588c4631f12625f741cf11f6"
+  },
+  {
+   "kind": "stage-1",
+   "heading": "## 第1段: 設計（Design Contract）",
+   "sha1": "1b70c29bb33e1c5592fbd136610dc6a3fb016833"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 合格の基準（第1段で具体的な値にする。既定の考え方）",
+   "sha1": "2ed972f63abef506092e42efcf1bb108949d02cc"
+  },
+  {
+   "kind": "stage-2",
+   "heading": "## 第2段: レース管理（走りはまだ変えない）",
+   "sha1": "a4f8e9ce20f4c40b95c02efa95b7a0009a8d2a89"
+  },
+  {
+   "kind": "stage-3",
+   "heading": "## 第3段: 走り",
+   "sha1": "e924e87084c715aecf5c0c37cb3351981dffe85c"
+  },
+  {
+   "kind": "stage-4",
+   "heading": "## 第4段: 画面",
+   "sha1": "ecf39861d120caa54295aff019c27ca9603ff3f1"
+  },
+  {
+   "kind": "stage-5",
+   "heading": "## 第5段: 実況と場内放送",
+   "sha1": "fa0ed8ca21a5ea3a76ae65d5359c9f5ab216fe50"
+  },
+  {
+   "kind": "stage-6",
+   "heading": "## 第6段: 全体の確認",
+   "sha1": "d9cf601fbb64dc4498032051c2150a088d4af852"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 各段の報告の書き方",
+   "sha1": "281196c64cb941ddb422c6f8471291a70abeb85f"
+  }
+ ],
+ "stages": [
+  "stage-00.md",
+  "stage-01.md",
+  "stage-02.md",
+  "stage-03.md",
+  "stage-04.md",
+  "stage-05.md",
+  "stage-06.md"
+ ],
+ "source": "docs/safety-car/SAFETY-CAR-PROMPT.md (the section after '## プロンプト', inside the ```text fence)"
+}
