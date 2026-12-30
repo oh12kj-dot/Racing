@@ -14,6 +14,7 @@
    - `git show origin/weather-time-prompt-2026-12-26:docs/weather-time/stages/stage-06.md` : 第6段: 画面 その2（雨の変わり目、音）
    - `git show origin/weather-time-prompt-2026-12-26:docs/weather-time/stages/stage-07.md` : 第7段: 順位表・帯の表示と実況
    - `git show origin/weather-time-prompt-2026-12-26:docs/weather-time/stages/stage-08.md` : 第8段: 全体の確認
+   各段のファイルの先頭に、全段の目次（段の見出し）がある。後の段とぶつかる作り方をしないよう、今の段の作業を決める前に目次で後の段を確かめ、要るときはその段のファイルを読む。
 4. 進み具合: 作業フォルダ（準備で作るもの）の target\stage-progress\weather-time.md に、段を 1 つ終えるたびに書き直す（今の段、終わった段と報告の場所、作業フォルダとブランチ、次にすること、測った値の要点。30 行まで）。書いたら次の段のファイルを読む。前の段のファイルは読み直さない（一節が要るときは、その節だけ。例: 第2段の「準備 4 をもう一度」は 01-start.md のその項だけ）。
 5. 会話が要約されたあとや、新しい会話で続けるときは、この README、00-shared.md、進み具合、今の段のファイルの 4 つを読んで続ける。
 6. 「止まらずに最後まで」と言われていたら、元のプロンプトのとおり、止まる条件に当たらない限り最後の段の報告まで続ける。
