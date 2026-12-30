@@ -42,7 +42,7 @@ namespace
     FTransform Aim(const FTransform& T,const FVector& RefEnd,const FVector& A,const FVector& B)
     {return FTransform(FQuat::FindBetweenVectors(RefEnd-T.GetLocation(),B-A)*T.GetRotation(),A,FVector::OneVector);}
 #if !UE_BUILD_SHIPPING
-    struct FDebugPose {FString Failure;double ReachError[2]{},Flex[2]{},Deviation[2]{},Twist[2]{};FVector Load{};double LoadPitch=0.,Brake=0.,Gas=0.,FootBlend=0.;};
+    struct FDebugPose {FString Failure;int32 ValidArmCandidates[2]{};double SelectedPro[2]{},SelectedPole[2]{},ReachError[2]{},Flex[2]{},Deviation[2]{},Twist[2]{};FVector Load{};double LoadPitch=0.,Brake=0.,Gas=0.,FootBlend=0.;};
     TMap<const FRoadHumanV2*,FDebugPose> DebugPose;
     struct FRoadPoseAudit
     {
@@ -401,7 +401,12 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // Select a bounded anatomical elbow plane and shoulder protraction,
         // rather than pinning a single forearm angle across all cabin shapes.
         // The palm rolls about the measured contact pad; that surface stays supported.
-        double Best=1.e9,BestPole=0.,BestPro=0.,BestPalm=0.;FVector BestWrist=HandAt(Hand);
+        double Best=1.e9,BestPole=0.,BestPro=0.,BestPalm=0.;bool BestValid=false;FVector BestWrist=HandAt(Hand);
+        // Unchanged physiological hard limits; rank legal candidates before
+        // cost. Otherwise a lower wrist cost can select an illegal elbow
+        // despite another already evaluated feasible shoulder/elbow plane.
+        const double Hold=FixedKnob&&Family==RoadSportRoster::Gr86?FMath::Clamp((Reach-.85)/.15,0.,1.):0.;
+        const double ElbowLimit=150.+5.*Hold*Hold*(3.-2.*Hold);
         const FVector NeutralShoulder=Shoulder;
         double ProChoices[]={0.,5.,8.},PoleChoices[]={-.45,-.20,.12};int32 ProCount=3,PoleCount=3;
         if(Family==RoadSportRoster::Supra)
@@ -448,7 +453,12 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const auto A=Solve(W);const FVector D=(W-A.Joint).GetSafeNormal();
             const double Err=FVector::Dist(A.Root,S),Elbow=Angle(A.Root-A.Joint,W-A.Joint),WristAngle=Angle(D,PQ.RotateVector(U0));
             const double Score=WristAngle+100.*Err+FMath::Max(0.,Elbow-145.)*3.+FMath::Max(0.,20.-Elbow)*3.+FMath::Abs(Pole+.25)*4.+Pro*.6;
-            if(Score<Best){Best=Score;BestPole=Pole;BestPro=Pro;BestPalm=Pal;BestWrist=W;Shoulder=S;}
+            const bool Legal=FMath::IsFinite(Err)&&FMath::IsFinite(Elbow)&&FMath::IsFinite(WristAngle)&&Err<=2.&&Elbow>=15.&&Elbow<=ElbowLimit&&WristAngle<=60.;
+#if !UE_BUILD_SHIPPING
+            if(Legal)++Debug.ValidArmCandidates[Side];
+#endif
+            if((Legal&&!BestValid)||(Legal==BestValid&&Score<Best))
+            {BestValid=Legal;Best=Score;BestPole=Pole;BestPro=Pro;BestPalm=Pal;BestWrist=W;Shoulder=S;}
         }
         const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(BestPro));
         Set(Cl,FTransform(SQ*Body*Reference[Cl].GetRotation(),ClRoot));
@@ -461,14 +471,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double RootError=FVector::Dist(Solve.Root,Shoulder);
         LastElbow[Side]=Angle(Solve.Root-Solve.Joint,Wrist-Solve.Joint);LastWrist[Side]=Angle(Along,PalmAxis);
 #if !UE_BUILD_SHIPPING
-        Debug.ReachError[Side]=RootError;Debug.Flex[Side]=Flex(Along,PalmAxis);
+        Debug.ReachError[Side]=RootError;Debug.SelectedPro[Side]=BestPro;Debug.SelectedPole[Side]=BestPole;Debug.Flex[Side]=Flex(Along,PalmAxis);
         Debug.Deviation[Side]=FMath::RadiansToDegrees(FMath::Atan2(Along.Dot(Across),Along.Dot(PalmAxis)));
 #endif
         if(RootError>2.)return Reject(Side?TEXT("arm_reach_positive"):TEXT("arm_reach_negative"));
-        // Ordinary steering 150deg; only the observed GR86 manual operator hold
-        // may briefly reach 155deg (25deg remaining flexion, fixed lengths).
-        const double Hold=FixedKnob&&Family==RoadSportRoster::Gr86?FMath::Clamp((Reach-.85)/.15,0.,1.):0.;
-        const double ElbowLimit=150.+5.*Hold*Hold*(3.-2.*Hold);
+        // Same ordinary 150deg / previously verified brief GR86 hold limit.
         if(LastElbow[Side]<15.||LastElbow[Side]>ElbowLimit)return Reject(Side?TEXT("elbow_positive"):TEXT("elbow_negative"));
         if(LastWrist[Side]>60.)return Reject(Side?TEXT("wrist_positive"):TEXT("wrist_negative"));
         FTransform UP=Aim(Reference[U],At(L),Solve.Root,Solve.Joint),LP=Aim(Reference[L],At(Hand),Solve.Joint,Wrist);
@@ -863,7 +870,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
     const auto* D=DebugPose.Find(this);
     Line+=FString::Printf(TEXT(" fallback=%d reason=%s gate=%.3f,%.3f"),C->IsVisible()?0:1,D?*D->Failure:TEXT("no_sample"),Shift.Gate.X,Shift.Gate.Y);
     if(D)Line+=FString::Printf(TEXT(" load_x=%.6f load_y=%.6f load_z=%.6f inertial_pitch_deg=%.6f brake_input=%.6f gas_input=%.6f foot_blend=%.6f"),D->Load.X,D->Load.Y,D->Load.Z,D->LoadPitch,D->Brake,D->Gas,D->FootBlend);
-    if(D)Line+=FString::Printf(TEXT(" reach_err=%.3f,%.3f flex=%.3f,%.3f deviation=%.3f,%.3f pronation=%.3f,%.3f"),D->ReachError[0],D->ReachError[1],D->Flex[0],D->Flex[1],D->Deviation[0],D->Deviation[1],D->Twist[0],D->Twist[1]);
+    if(D)Line+=FString::Printf(TEXT(" reach_err=%.3f,%.3f flex=%.3f,%.3f deviation=%.3f,%.3f pronation=%.3f,%.3f legal_arm_candidates=%d,%d selected_pro=%.3f,%.3f selected_pole=%.3f,%.3f"),D->ReachError[0],D->ReachError[1],D->Flex[0],D->Flex[1],D->Deviation[0],D->Deviation[1],D->Twist[0],D->Twist[1],D->ValidArmCandidates[0],D->ValidArmCandidates[1],D->SelectedPro[0],D->SelectedPro[1],D->SelectedPole[0],D->SelectedPole[1]);
     const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());const auto* Data=Asset?Asset->GetResourceForRendering():nullptr;
     // Actual exported arm transforms to reproduce cuff/forearm collisions
     // independently without a second render or guessed loaded torso pose.
