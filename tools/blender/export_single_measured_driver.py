@@ -127,8 +127,18 @@ def export(candidate, source, out, proof):
         corners=np.column_stack([ff.ravel(),uu.reshape(-1,2).astype('<f4').view('<u4')])
         rows,inv=np.unique(corners,axis=0,return_inverse=True)
         ids=rows[:,0].astype(np.int64); uv=rows[:,1:].astype('<u4').view('<f4')
+        # Smooth only exact geometric duplicate seam vertices with similar
+        # normals within one material; keep the real protective opening edges
+        # and material boundaries hard. This changes shading, not geometry.
+        vv=v[ids];nn=vn[ids].copy();_,wi=np.unique(np.round(vv,5),axis=0,return_inverse=True)
+        for grp in np.unique(wi):
+            ii=np.flatnonzero(wi==grp)
+            if len(ii)<2:continue
+            for i in ii:
+                a=nn[ii][nn[ii]@vn[ids[i]]>.7071].sum(0);ln=np.linalg.norm(a)
+                if ln>1.e-9:nn[i]=a/ln
         aa=dict(POSITION=acc(vg[ids].astype('<f4'),'VEC3',5126,34962,True),
-                NORMAL=acc(vn[ids].astype('<f4'),'VEC3',5126,34962),
+                NORMAL=acc(nn.astype('<f4'),'VEC3',5126,34962),
                 TEXCOORD_0=acc(uv,'VEC2',5126,34962),
                 JOINTS_0=acc(j[ids].astype('u1'),'VEC4',5121,34962),
                 WEIGHTS_0=acc(w[ids].astype('<f4'),'VEC4',5126,34962))
