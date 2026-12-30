@@ -60,6 +60,42 @@ for k in ('0','1'):
  assert abs(float(mlib.get_material_instance_scalar_parameter_value(mic,P['normal_scale']))-.23)<.0001
  assert lib.save_loaded_asset(mic)
  results[k]=dict(asset=str(mic.get_path_name()),original=str(old.get_path_name()),source=spec,normal_scale=.23,original_normal_scale=old_strength)
+# Same physical footwear, two visual choices only. No skeletal asset duplicates.
+shoe=json.loads((src/'shoe-material-candidate-proof.json').read_text())
+assert shoe['source_glb_sha256']==proof['source_glb_sha256']
+for variant,colorfn,colorsha,rub in [('MatteCandidate',shoe['candidate_texture'],shoe['candidate_sha256'],shoe['materials']['5']['new_linear_factor']),('WhiteCandidate',shoe['white_texture'],shoe['white_sha256'],shoe['white_linear_rubber'])]:
+    records={}
+    for k,name in [(4,'Boot_Suede'),(5,'Boot_Rubber')]:
+        path=orig+'/Materials/'+name
+        old=lib.load_asset(path);assert isinstance(old,u.MaterialInstanceConstant)
+        assert slots[k].get_editor_property('material_interface')==old
+        mic=lib.duplicate_asset(path,dest+'/Materials/'+name+'_'+variant);assert isinstance(mic,u.MaterialInstanceConstant)
+        if k==4:
+            p=src/colorfn;assert sha(p)==colorsha
+            baseline=lib.load_asset(orig+'/Textures/'+shoe['materials']['4']['original_texture_path_suffix']);assert isinstance(baseline,u.Texture2D)
+            assert mlib.get_material_instance_texture_parameter_value(old,'BaseColorTexture')==baseline
+            t=u.AssetImportTask();t.filename=str(p);t.destination_path=dest+'/Textures';t.automated=True;t.save=False;t.replace_existing=False
+            u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+            paths=list(t.imported_object_paths);assert len(paths)==1 and str(paths[0]).startswith(dest+'/Textures/')
+            tex=lib.load_asset(paths[0]);assert isinstance(tex,u.Texture2D)
+            for prop in ('compression_settings','srgb','filter','address_x','address_y','mip_gen_settings','lod_group','flip_green_channel'):
+                tex.set_editor_property(prop,baseline.get_editor_property(prop))
+            assert tex.get_editor_property('srgb') and lib.save_loaded_asset(tex)
+            assert mlib.set_material_instance_texture_parameter_value(mic,'BaseColorTexture',tex)
+            mlib.update_material_instance(mic)
+            assert mlib.get_material_instance_texture_parameter_value(mic,'BaseColorTexture')==tex
+            record=dict(texture=str(tex.get_path_name()),sha256=colorsha)
+        else:
+            oldv=mlib.get_material_instance_vector_parameter_value(old,'BaseColorFactor')
+            assert max(abs(a-b)for a,b in zip([oldv.r,oldv.g,oldv.b,oldv.a],shoe['materials']['5']['old_linear_factor']))<1e-5
+            assert mlib.set_material_instance_vector_parameter_value(mic,'BaseColorFactor',u.LinearColor(*rub))
+            mlib.update_material_instance(mic)
+            newv=mlib.get_material_instance_vector_parameter_value(mic,'BaseColorFactor')
+            assert max(abs(a-b)for a,b in zip([newv.r,newv.g,newv.b,newv.a],rub))<1e-5
+            record=dict(linear_factor=rub)
+        assert lib.save_loaded_asset(mic)
+        records[str(k)]=dict(asset=str(mic.get_path_name()),original=str(old.get_path_name()),**record)
+    results[variant]=records
 assert oldhash=={str(p):sha(p)for p in oldfiles},'Original source packages unexpectedly changed'
 assert [m.get_editor_property('material_interface')for m in mesh.get_editor_property('materials')]==[m.get_editor_property('material_interface')for m in slots]
 report=dict(ok=True,source_glb_sha256=proof['source_glb_sha256'],source_mesh=str(mesh.get_path_name()),original_packages_unchanged=len(oldhash),slots=results,limitation='Private source material import only. Same-mesh native capture A/B not executed here.')
