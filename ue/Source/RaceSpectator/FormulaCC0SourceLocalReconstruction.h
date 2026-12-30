@@ -258,10 +258,41 @@ namespace FormulaCC0SourceLocal
         for(int32 I=0;I<Roots;++I){auto& R=Summary[I];int32 Ord=I;A<<Ord;A<<R.In;A<<R.Out;A<<R.InHash;A<<R.OutHash;}
         return FFileHelper::SaveArrayToFile(A,*Path);
     }
+    // Shadow-only verification retains every source root/semantic identity.
+    // A missing root can be valid only for an explicitly permitted cavity
+    // subtraction; all original, unowned and out-of-ROI triangles stay exact.
+    inline bool ShadowLineageValid(const TArray<FWork>& In,const TArray<FWork>& Out,EStage Stage)
+    {
+        struct FRoot { const FWork* Representative=nullptr; int32 Input=0,Output=0;bool bMutable=false;uint64 Before=0xcbf29ce484222325ull,After=0xcbf29ce484222325ull; };
+        TMap<int32,FRoot> Roots;Roots.Reserve(In.Num());
+        bool Error=false;
+        for(const auto& W:In)
+        {
+            auto& R=Roots.FindOrAdd(W.I0);
+            if(!R.Representative){R.Representative=&W;R.bMutable=Permit(W,Stage,Error);}
+            else if(W.Roi!=R.Representative->Roi||W.Tag!=R.Representative->Tag||W.Fingerprint!=R.Representative->Fingerprint)return false;
+            ++R.Input;MixTri(R.Before,W.T);
+        }
+        if(Error)return false;
+        for(const auto& W:Out)
+        {
+            auto* R=Roots.Find(W.I0);
+            if(!R||W.Roi!=R->Representative->Roi||W.Tag!=R->Representative->Tag||
+                W.Fingerprint!=R->Representative->Fingerprint||W.bOriginal!=R->Representative->bOriginal)return false;
+            ++R->Output;MixTri(R->After,W.T);
+        }
+        for(const auto& KV:Roots)
+        {
+            const auto& R=KV.Value;
+            if(!R.bMutable&&(R.Input!=R.Output||R.Before!=R.After))return false;
+            if(R.Output==0&&Stage!=EStage::Cavity)return false;
+        }
+        return true;
+    }
     // Integrator passes exact source-capture original triangles + typed
     // output tags (one per full mesh triangle) and same Near export box.
     // Does not mutate M unless all ordered-stage identifiers match.
-    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near,const FString& FailurePrefix)
+    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near,const FString& FailurePrefix,bool bShadowOnly)
     {
         if(Tags.Num()!=M.I.Num()/3||M.I.Num()%3||CapturedRail.Num()!=576)return false;
         TSet<uint64> Protected,ProtectedV;for(const auto& T:CapturedOriginal)Protected.Add(OriginalKey(T));
@@ -291,6 +322,18 @@ namespace FormulaCC0SourceLocal
             }
             const uint64 Actual=RoiHash(Out,Count);
             UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal stage=%d count=%d expected=%d hash=%016llx expected_hash=%016llx tags_ok=%d"),K,Count,ExpectedCount[K],Actual,Expected[K],Error?0:1);
+            if(bShadowOnly)
+            {
+                // Stage0 actual identity was already captured and verified
+                // against the external root proof; never repeat that dump
+                // unless a new actual discrepancy appears.
+                const bool KnownStage0=K==0&&Count==71453&&Actual==0x76aba358eeae5b66ull;
+                const bool LineageOK=!Error&&ShadowLineageValid(Work,Out,Stages[K]);
+                const bool Dumped=KnownStage0||DumpFailure(FailurePrefix+FString::Printf(TEXT(".stage%d.lineage.bin"),K),K,Work,Out);
+                UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal SHADOW stage=%d lineage_ok=%d dumped=%d known_stage0=%d; never installed"),K,LineageOK?1:0,Dumped?1:0,KnownStage0?1:0);
+                if(!LineageOK||!Dumped||(K==0&&!KnownStage0))return false;
+                Work=MoveTemp(Out);continue;
+            }
             if(Error||Actual!=Expected[K]||Count!=ExpectedCount[K])
             {
                 const bool Dumped=!FailurePrefix.IsEmpty()&&DumpFailure(FailurePrefix+FString::Printf(TEXT(".stage%d.lineage.bin"),K),K,Work,Out);
@@ -299,6 +342,7 @@ namespace FormulaCC0SourceLocal
             }
             Work=MoveTemp(Out);
         }
+        if(bShadowOnly){UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal SHADOW complete 4 stages; candidate not installed"));return false;}
         // Preserve original untouched index and vertex attributes exactly.
         TArray<int32> Original;Swap(Original,M.I);M.I.Reserve(Work.Num()*3);
         for(const auto& W:Work)

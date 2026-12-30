@@ -116,7 +116,9 @@ namespace
             FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
             if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase))FailurePrefix=Full;
         }
-        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix))
+        const bool Shadow=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ShadowStages"));
+        if(Shadow&&FailurePrefix.IsEmpty())return false;
+        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix,Shadow))
         {UE_LOG(LogTemp,Error,TEXT("CC0Formula source-local stage gate failed slot=%d; legacy retained"),Slot);return false;}
         Out=MoveTemp(Candidate);
         return true;
