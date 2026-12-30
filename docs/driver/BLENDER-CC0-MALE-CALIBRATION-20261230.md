@@ -14,7 +14,7 @@ Pinned binary SHA-256 `70d8b693009819383c3da1fc92965e3c6b260a41c4de2b18c900fc9bf
 
 ## Calibration
 
-`tools/diagnostics/official_cc0_male_178_calibration_v3.py` is the single selected diagnostic generator. It uses same prior 913-male ANSUR II cohort (176–180cm, raw SHA e468…e8b8b3 in retained audit), previously derived true internal centers with explicit uncertainty, and no uniform global scaling. External source landmark geometry mapped by anatomical source station and topology-connected branch labels. The exact axes/centers and source marker IDs are in JSON; NPZ includes body/eyes masks, original polygon triangulation, source branch masks, and shape-calibration fields (not final skin weights).
+`tools/diagnostics/official_cc0_male_178_calibration_v3.py` is the single selected diagnostic generator. It uses same prior 913-male ANSUR II cohort (176–180cm, raw SHA e468eb5787b8ba6c716a86378cf476ba9bd8c57e09493f0fc65b1b8f33e48db8 in retained audit), previously derived true internal centers with explicit uncertainty, and no uniform global scaling. External source landmark geometry mapped by anatomical source station and topology-connected branch labels. The exact axes/centers and source marker IDs are in JSON; NPZ includes body/eyes masks, original polygon triangulation, source branch masks, and shape-calibration fields (not final skin weights).
 
 Final body file **official-male-178-calibrated-v3.npz**, SHA-256 `40edad9361315230e605656e78b35d8f9339e8bfb98877edfc195ff1f4e46b96`.
 
@@ -32,3 +32,4 @@ Final body file **official-male-178-calibrated-v3.npz**, SHA-256 `40edad93613152
 - V3 replaces hard proximal-medial seed with a continuous harmonic source topology transition and anchored actual central perineum. Same exterior volume/size, fixed true body lengths, no car-outcome-dependent shrink. New pairs0, signed0. Old evidence and exact diagnostic scripts preserved under official-base-human-cc0/calibration-history. All other source scripts and proof JSON retained. Independent shape bind and physical representative posed gate still separate.
 
 Run only project-local scripts with the sanctioned installed Blender launcher (as needed) and host Python. No UE build/import/package or GLB produced or deployed. Actual racing suit outer surface, equipment seams, vertex weights, posed skin deformation, all car visual physical fit and performance remain separate gates.
+
