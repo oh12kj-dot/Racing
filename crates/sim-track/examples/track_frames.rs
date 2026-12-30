@@ -63,11 +63,8 @@ fn main() {
             let json = std::fs::read_to_string(pit_path).expect("read pit");
             let pit = sim_track::PitLaneDef::from_json_str(&json).expect("parse pit");
             assert!(pit.is_valid(track.length()) && pit.box_count > 0);
-            // This scene spans S/F. Other tracks are not required to opt into Aoyama's pit detail.
-            if input
-                .file_name()
-                .is_some_and(|name| name == "aoyama_ring.track.json")
-            {
+            // The pit mesh splits the lane at the lap seam.
+            if pit.entry_start_s > pit.exit_end_s {
                 surfaces.extend(pit_mesh::pit_mesh(&track, pit, &strips));
             }
         }

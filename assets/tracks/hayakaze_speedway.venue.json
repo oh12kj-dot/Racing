@@ -45,6 +45,24 @@
       "offset_from_white_line_m": 26.0,
       "base_m": -0.03,
       "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_before_finish",
+      "start_s": 4823.0,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_after_finish",
+      "start_s": 0.0,
+      "end_s": 160.0,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
     }
   ]
 }
