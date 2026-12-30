@@ -86,7 +86,9 @@ namespace
     #include "GT3RidgeMesaV17Helpers.inl"
 #if !UE_BUILD_SHIPPING
     #include "GT3RidgeMesaAdjustedPaddleCandidate.inl"
+    #include "GT3FlareAdjustedPaddleCandidate.inl"
     #include "GT3RidgeMesaAdjustedPaddleFK.inl"
+    #include "GT3FlareV17Helpers.inl"
 #endif
     const FVector ReferenceHeadCentre(-24.11242,0.,66.24833);
     bool Finite(const FVector& P) {return !P.ContainsNaN();}
@@ -107,7 +109,7 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
 #if UE_BUILD_SHIPPING
     if(InCalibratedStyle!=INDEX_NONE)return false;
 #else
-    if(InCalibratedStyle!=INDEX_NONE&&InCalibratedStyle!=2&&InCalibratedStyle!=3)return false;
+    if(InCalibratedStyle!=INDEX_NONE&&InCalibratedStyle!=1&&InCalibratedStyle!=2&&InCalibratedStyle!=3)return false;
     const bool bCalibrated=InCalibratedStyle!=INDEX_NONE;
 #endif
     if(!Parent || !Asset || !Finite(InPelvis)) return false;
@@ -230,6 +232,19 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     if(bCalibrated)
     {
         if(!bArticulated)return false;
+        // Flare is still an explicit diagnostic in the measured signed domain;
+        // unsupported steering must not be silently clamped or presented as valid.
+        if(CalibratedStyle==1)
+        {
+            const FVector Axis=FVector(1.,0.,-.32).GetSafeNormal();
+            const FVector VectorPart(Turn.X,Turn.Y,Turn.Z);
+            const double Along=VectorPart.Dot(Axis);
+            if((VectorPart-Axis*Along).SizeSquared()>1.e-12)return false;
+            const double TrueWheel=FMath::UnwindDegrees(FMath::RadiansToDegrees(2.*FMath::Atan2(Along,Turn.W)));
+            if(TrueWheel< -51.220902714302234-.05||TrueWheel>53.+.05)return false;
+            // The negative endpoint preserves the known V17 garment bridge
+            // counterexample for Development QA; this is not a product-fit gate.
+        }
         for(int32 Side=0;Side<2;++Side){CalibratedGrip[Side]=GT3Grip(CalibratedStyle,Side);if(!CalibratedGrip[Side])return false;}
         // Explicit observed-age cue, never legacy Curl and never an anticipated gear change.
         if(ShiftSide>=0&&ShiftSide<2)
@@ -271,7 +286,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     const auto ClearsUpperCage=[&](const FVector& Point,const FQuat& Rotation)
     {
 #if !UE_BUILD_SHIPPING
-        if(bCalibrated)return GT3V17CageClear(CalibratedStyle,Pelvis+Point,Rotation);
+        if(bCalibrated)return CalibratedStyle==1?GT3FlareHeadClear(Pelvis+Point,Rotation):GT3V17CageClear(CalibratedStyle,Pelvis+Point,Rotation);
 #endif
         // Source cage cross-section: longitudinal rail across the occupied
         // helmet X envelope has a measured underside at 115.861 cm. A bound
@@ -349,7 +364,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
             if(bCalibrated)
             {
                 const double Sign=I?1.:-1.;
-                const auto A=RaceAnatomy::Arm(Shoulder,Wrists[I],FVector(-.42,Sign*GT3V17Pole(CalibratedStyle,I,SignedWheel),-1.),33.9,27.2);
+                const auto A=RaceAnatomy::Arm(Shoulder,Wrists[I],FVector(-.42,Sign*(CalibratedStyle==1?.1:GT3V17Pole(CalibratedStyle,I,SignedWheel)),-1.),33.9,27.2);
                 const int32 MCP=CalibratedGripBoneIds[I][7]; // finger_2_1
                 const FVector U=Turn.RotateVector(CalibratedGrip[I]->Joint[0].Delta.RotateVector((At(MCP)-At(HandBone[I])).GetSafeNormal()));
                 const FVector F=Wrists[I]-A.Joint;
@@ -361,6 +376,19 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         // Sample the actual rear cloth vertices, not the artificial panel grid.
         // 0.1 cm allowed at these measured points reserves 0.2 cm for skinning
         // interpolation; the actual CPU-skinned contact gate remains 0.3 cm.
+#if !UE_BUILD_SHIPPING
+        if(CalibratedStyle==1)
+        {
+            // Exact V17 pure pelvis/spine weighted rest vertices close to
+            // this Flare support. No inherited 20deg seat rotation.
+            for(const auto& Sample:GT3FlareBackSamples)
+            {
+                const FVector P0=Sample.Rest.Decode();
+                if(GT3FlareBackCross(Pelvis+FMath::Lerp(P0,UpperPoint(P0),Sample.UpperWeight))){FitReason=1;return false;}
+            }
+        }
+        else
+#endif
         for(int32 Sample=0;Sample<UE_ARRAY_COUNT(SeatContactSamples);++Sample)
         {
             const FVector Rest=SeatContactSamples[Sample];
@@ -488,7 +516,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
             const FVector RefV=(At(CalibratedGripBoneIds[I][10])-At(CalibratedGripBoneIds[I][1])).GetSafeNormal();
             const FVector Across=HandDelta.RotateVector(RefV),PalmAxis=HandDelta.RotateVector(RefU);
             const FVector Wrist=Wrists[I];
-            const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*GT3V17Pole(CalibratedStyle,I,SignedWheel),-1.),33.9,27.2);
+            const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*(CalibratedStyle==1?.1:GT3V17Pole(CalibratedStyle,I,SignedWheel)),-1.),33.9,27.2);
             const FVector F=(Wrist-Arm.Joint).GetSafeNormal();
             LastElbowDeg[I]=AngleDeg(Arm.Root-Arm.Joint,Wrist-Arm.Joint);
             LastWristDeg[I]=AngleDeg(F,PalmAxis);
@@ -640,6 +668,16 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         const FVector Pivot=PedalPivot[I]-Pelvis;
         FVector Ankle=Pivot+Press[I].RotateVector(At(Foot)-Pivot);
         FQuat FootRotation=Press[I];
+        FVector LegPole(0.,Sign*.14,1.);
+#if !UE_BUILD_SHIPPING
+        if(CalibratedStyle==1)
+        {
+            const double Input=FMath::Clamp(FMath::RadiansToDegrees(Press[I].AngularDistance(FQuat::Identity))/(I==0?15.:23.),0.,1.);
+            GT3FlareFoot(I,Input,Pelvis,Ankle,FootRotation);
+            LegPole=FVector(.8,Sign*.12,1.);
+        }
+        else
+#endif
         if(bArticulated)
         {
             // V14 exact boot-surface fit over the same recorded pedal angle:
@@ -650,7 +688,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
             FootRotation=FQuat(FVector::RightVector,FMath::DegreesToRadians(Curve(0)));
             Ankle=At(Foot)+FVector(Curve(1),0.,Curve(2));
         }
-        const auto Leg=RaceAnatomy::Arm(Hip,Ankle,FVector(0,Sign*.14,1.),43.5,43.0);
+        const auto Leg=RaceAnatomy::Arm(Hip,Ankle,LegPole,43.5,43.0);
         if(FVector::Distance(Leg.Root,Hip)>1.) return false;
         LastKneeDeg[I]=AngleDeg(Leg.Root-Leg.Joint,Ankle-Leg.Joint);
         if(LastKneeDeg[I]<20. || LastKneeDeg[I]>160.)return false;

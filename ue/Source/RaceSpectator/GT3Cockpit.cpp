@@ -41,7 +41,9 @@ namespace
     #include "GT3CabinControls.inl"
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     #include "GT3RidgeMesaAdjustedPaddleCandidate.inl"
+    #include "GT3FlareAdjustedPaddleCandidate.inl"
     #include "GT3RidgeMesaAdjustedPaddlePlayback.inl"
+    #include "GT3FlareInteriorHelpers.inl"
     #include "GT3RidgeMesaMountedSupports.inl"
     template<int32 NV,int32 NI> void AppendGT3PairSupport(FShape& S,const FVector (&V)[NV],const int32 (&Indices)[NI],FColor Material)
     {
@@ -143,7 +145,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     TSet<int32> FitStyles;FString FitBase,FitOut;
-    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose")))&&FSimAppOptions::Get().Out.Read(FitOut))
+    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
         FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
@@ -151,9 +153,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
     }
     else FitBase.Reset();
-    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".v17pairpose")); const bool bFlareLong=FitBase.EndsWith(TEXT(".flarelongfit"));
+    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")); const bool bFlareLong=FitBase.EndsWith(TEXT(".flarelongfit"));
     const bool bPairProbe=FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"));
-    auto* PairAsset=bPairProbe?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+    const bool bFlareProbe=FitBase.EndsWith(TEXT(".v17flarepose"));
+    auto* PairAsset=(bPairProbe||bFlareProbe)?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
 #endif
     for(int32 Car=0;Car<Actors.Num();++Car)
     {
@@ -265,7 +268,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // Measured adult Crest reference only. Verify imported rig axis/unit and
         // actual cooked wheel anchor before replacing the old seat-contact parts.
         FVector AdultH=W+FVector(-37.,0.,-54.2281923),MountedW=W;
-        bool bPair=false;
+        bool bPair=false,bFlareCandidate=false;
         const auto MatchesBox=[](const UStaticMeshComponent* C,const FVector& Min,const FVector& Max)
         {
             if(!C || !C->GetStaticMesh())return false;
@@ -343,8 +346,25 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         }
 #endif
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&(!bFlareLong||A.Style==1)&&(!bPairProbe||A.Style==2||A.Style==3)&&!FitStyles.Contains(A.Style);
+        const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&(!bFlareLong||A.Style==1)&&(!bPairProbe||A.Style==2||A.Style==3)&&(!bFlareProbe||A.Style==1)&&!FitStyles.Contains(A.Style);
         const bool bPairStyle=bFitStyle&&bPairProbe;
+        const bool bFlareStyle=bFitStyle&&bFlareProbe;
+        if(bFlareStyle)
+        {
+            // Reproduce the exact legacy-source frame before building the
+            // original adult furniture. Do not relocate source H/W/AdultH:
+            // their real ordered generated-cabin fingerprint is checked below.
+            const bool Anchor=H.Equals(FVector(-29.,-28.49499893,71.1020813),.05)
+                && W.Equals(FVector(-3.00000048,-28.49499893,88.5),.05)
+                && AdultH.Equals(FVector(-40.,-28.49499893,34.27180481),.05)
+                && Seat->GetComponentScale().Equals(FVector(1.0969286,1.,1.),.001)
+                && SameFrame(Cage)&&SameFrame(Canopy)&&ScreenMat;
+            const bool Native=Anchor&&FlareStaticSourceGuard(Actors[Car],Seat,AdultH);
+            bFlareCandidate=Native&&PairAsset&&A.Human.Bind(Seat,PairAsset,FlarePelvisData[0].Decode(),1);
+            UE_LOG(LogTemp,Display,TEXT("GT3FlareV17Bind style=1 car=%d anchor=%d native=%d rig=%d"),
+                Car+1,Anchor?1:0,Native?1:0,bFlareCandidate?1:0);
+            if(!bFlareCandidate){FitStyles.Add(A.Style);A=FSeat{};continue;}
+        }
         // Require the exact exported anchor/scale and common fitted frame before
         // changing a single diagnostic seat/control. A failed bind retains legacy.
         const bool bPairAnchor=bPairStyle&&SameFrame(Cage)&&SameFrame(Canopy)&&
@@ -361,9 +381,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         FGT3FitExport FitExport;if(bFitStyle)
         {
             FitStyles.Add(A.Style);
-            if(!bFitPoseOnly||bPairProbe)
+            if(!bFitPoseOnly||bPairProbe||bFlareCandidate)
             {
-            FitExport.Begin(A.Style,H,MountedW,AdultH,Seat->GetComponentScale(),bFlareLong?160.:115.);
+            FitExport.Begin(A.Style,H,bFlareCandidate?FlareWheelData[0].Decode():MountedW,
+                bFlareCandidate?FlarePelvisData[0].Decode():AdultH,Seat->GetComponentScale(),(bFlareLong||bFlareCandidate)?160.:115.);
             const FTransform Frame=Seat->GetComponentTransform();
             for(const auto& Weak:Actors[Car])
             {
@@ -380,7 +401,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 #endif
         // Non-Crest bind here is solely a NullRHI export of the initial
         // unaccepted candidate (never the ordinary v2/Shipping path).
-        const bool bHuman=bPair || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
+        const bool bHuman=bPair || bFlareCandidate || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(bFitStyle&&bFitPoseOnly)UE_LOG(LogTemp,Display,TEXT("GT3DriverFitPoseBind style=%d car=%d candidate=%d"),A.Style,Car+1,bHuman?1:0);
 #endif
@@ -401,10 +422,13 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 
         const FCabinLook Look{bPorsche,bMesa,bIon,bCrest,bFlare,bRidge,bCoachCrest};
         FShape Cabin;
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        UProceduralMeshComponent* FlareScreenPanel=nullptr;
+#endif
 #if !UE_BUILD_SHIPPING
         FString GroupReport;bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
 #if WITH_EDITOR
-        if(bFitStyle&&(!bFitPoseOnly||bPairProbe)){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style);}
+        if(bFitStyle&&(!bFitPoseOnly||bPairProbe||bFlareCandidate)){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style)+(bFlareCandidate?TEXT(".source"):TEXT(""));}
 #endif
         FString CabinGroups=TEXT("group,first_triangle\n");
         const auto Group=[&](const TCHAR* Label){if(bGroupProbe)CabinGroups+=FString::Printf(TEXT("%s,%d\n"),Label,Cabin.I.Num()/3);};
@@ -758,6 +782,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             FShape DisplayMesh;
             DisplayMesh.Glass(Screen,ScreenQ,ScreenHalfWidth,ScreenHalfHeight);
             auto* Panel=DisplayMesh.Create(Seat,ScreenMat);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+            if(bFlareCandidate)FlareScreenPanel=Panel;
+#endif
             A.Dash=UMaterialInstanceDynamic::Create(ScreenMat,Panel);
             if(A.Dash.IsValid())
             {
@@ -1055,9 +1082,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             MinShoeHeelGap=FMath::Min(MinShoeHeelGap,ShoeFloorGap);
             if(!bHuman) {A.Calf[Side]=Calf.Create(Seat,Mat); A.Boot[Side]=Boot.Create(Seat,Mat);}
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-            if(bFitStyle&&(!bFitPoseOnly||bPairProbe))FitExport.Shape(FString::Printf(TEXT("pedal_%d"),Side),Pedal,A.PedalPivot[Side]);
+            if(bFitStyle&&(!bFitPoseOnly||bPairProbe)&&!bFlareCandidate)FitExport.Shape(FString::Printf(TEXT("pedal_%d"),Side),Pedal,A.PedalPivot[Side]);
 #endif
-            A.Pedal[Side]=Pedal.Create(Seat,Mat);
+            if(!bFlareCandidate)A.Pedal[Side]=Pedal.Create(Seat,Mat);
             Cabin.Tube(A.PedalPivot[Side]-FVector(0,1.2,0),A.PedalPivot[Side]+FVector(0,1.2,0),.75,.75,Metal);
         }
 
@@ -1065,14 +1092,16 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         FColor Shell;
         FShape Head=Helmet(Car,Shell);
         FShape PaddleFit[2];
-        const double PairPaddleForward=bPair?(A.Style==2?2.5:1.5):0.;
-        FShape Rim=SteeringWheel(Look,Seat,Mat,A.Paddles,PairPaddleForward,bPair?PaddleFit:nullptr);
+        const double PairPaddleForward=bFlareCandidate?2.5:(bPair?(A.Style==2?2.5:1.5):0.);
+        TArray<FIntPoint> FlareRimAddedRanges;
+        FShape Rim=SteeringWheel(Look,Seat,Mat,A.Paddles,PairPaddleForward,
+            (bPair||bFlareCandidate)?PaddleFit:nullptr,bFlareCandidate?&FlareRimAddedRanges:nullptr);
         // Turning around X does not change the rim's longitudinal envelope.
         double RimForward=-1000.;
         for(const FVector& Vertex:Rim.P) RimForward=FMath::Max(RimForward,Vertex.X);
         double DashRearward=1000.;
         for(const FVector& Vertex:Fairing) DashRearward=FMath::Min(DashRearward,Vertex.X);
-        MinRimDashGap=FMath::Min(MinRimDashGap,DashRearward-MountedW.X-RimForward);
+        if(!bFlareCandidate)MinRimDashGap=FMath::Min(MinRimDashGap,DashRearward-MountedW.X-RimForward);
         // The forward interior only. Under-floor components and intentional
         // cage/door brackets are outside this dashboard clearance invariant.
         for(FVector& V:Cabin.P)
@@ -1081,10 +1110,41 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(bGroupProbe){Group(TEXT("end"));FFileHelper::SaveStringToFile(CabinGroups,*(GroupReport+TEXT(".cabin-groups.csv")));}
 #endif
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(bFitStyle&&(!bFitPoseOnly||bPairProbe))
+        if(bFlareCandidate)
+        {
+            FShape Candidate;
+            // Rim's original 4964 exact faces exclude only the recorded
+            // newly generated brace ranges. The verified actual adjusted
+            // blade and mounting shapes are exported in this same run.
+            const bool RimGuard=FlareRimAddedRanges.Num()==2&&FlareShapeFingerprint(Rim,W,4964,FlareRimFingerprint,&FlareRimAddedRanges);
+            if(!FlareScreenPanel||!RimGuard||!FlareCabinCandidate(Cabin,Candidate))
+            {
+                UE_LOG(LogTemp,Error,TEXT("GT3FlareV17 candidate rejected car=%d rim=%d; source original static assets stay visible"),Car+1,RimGuard?1:0);
+                if(auto* Human=A.Human.Mesh.Get())Human->DestroyComponent();
+                if(FlareScreenPanel)FlareScreenPanel->DestroyComponent();
+                for(auto& P:A.Paddles)if(auto* C=P.Get())C->DestroyComponent();
+                A=FSeat{};continue;
+            }
+            Cabin=MoveTemp(Candidate);
+            const FVector Delta=FlareWheelData[0].Decode()-W;
+            MountedW=FlareWheelData[0].Decode();AdultH=FlarePelvisData[0].Decode();A.Wheel=MountedW;
+            A.Instrument+=Delta;FlareScreenPanel->SetRelativeLocation(FlareScreenPanel->GetRelativeLocation()+Delta);
+            A.bCalibratedFlare=true;
+            for(int32 I=0;I<2;++I)
+            {
+                A.PedalPivot[I]=(I?FlarePedal1PivotData[0]:FlarePedal0PivotData[0]).Decode();
+                FShape Pedal=FlareMovingPedal(I);
+                A.Pedal[I]=Pedal.Create(Seat,Mat);
+                FitExport.Shape(FString::Printf(TEXT("pedal_%d"),I),Pedal,A.PedalPivot[I]);
+            }
+            MinRimDashGap=FMath::Min(MinRimDashGap,45.-MountedW.X-RimForward);
+            UE_LOG(LogTemp,Display,TEXT("GT3FlareV17 physical candidate source guard PASS car=%d faces=%d H=%s W=%s"),
+                Car+1,Cabin.I.Num()/3,*AdultH.ToString(),*MountedW.ToString());
+        }
+        if(bFitStyle&&(!bFitPoseOnly||bPairProbe||bFlareCandidate))
         {
             FitExport.Shape(TEXT("generated_cabin"),Cabin);FitExport.Shape(TEXT("wheel_neutral"),Rim,MountedW);
-            if(bPair)for(int32 I=0;I<2;++I)
+            if(bPair||bFlareCandidate)for(int32 I=0;I<2;++I)
             {
                 const double Sign=I?1.:-1.;
                 FitExport.Shape(FString::Printf(TEXT("paddle_%d"),I),PaddleFit[I],MountedW+PaddleHinge(I)+FVector(PairPaddleForward,-Sign,0));
@@ -1338,7 +1398,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Car);
     double PairApproach=-1.;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-    if(A.bCalibratedPair)
+    if(A.bCalibratedPair||A.bCalibratedFlare)
     {
         const auto PaddleCue=GT3AdjustedPaddleCue(Recording,Frame,Alpha,Car);
         Shift.Side=PaddleCue.Side;Shift.Pull=PaddleCue.bSupported?PaddleCue.Pull:0.;Shift.Curl=0.;
@@ -1360,7 +1420,8 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         const double Pull=bMoving ? Shift.Pull : 0.;
         FVector Pivot=PaddleHinge(I);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(A.bCalibratedPair)Pivot+=FVector(GT3RidgeMesaAdjustedPaddles[A.Style-2].ForwardCm,-S,0);
+        if(A.bCalibratedFlare)Pivot+=FVector(GT3FlareAdjustedPaddle.ForwardCm,-S,0);
+        else if(A.bCalibratedPair)Pivot+=FVector(GT3RidgeMesaAdjustedPaddles[A.Style-2].ForwardCm,-S,0);
 #endif
         const FQuat PaddleTurn(FVector::UpVector,S*FMath::DegreesToRadians(12.5*Pull));
         Put(A.Paddles[I].Get(),A.Wheel+Turn.RotateVector(Pivot),Turn*PaddleTurn);
@@ -1513,9 +1574,9 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     // readback for this fit probe. Export the actual solver component bone
     // transforms instead, with immutable reference transforms for exact skin FK.
     FString Base,Out;
-    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".flarelongfit"))||Base.EndsWith(TEXT(".v17pairfit"))||Base.EndsWith(TEXT(".v17pairpose"))))
+    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".flarelongfit"))||Base.EndsWith(TEXT(".v17pairfit"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose"))))
     {
-        if(!(Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".v17pairpose")))||!Path.StartsWith(Base)||!FSimAppOptions::Get().Out.Read(Out))return;
+        if(!(Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose")))||!Path.StartsWith(Base)||!FSimAppOptions::Get().Out.Read(Out))return;
         FString Full=FPaths::ConvertRelativePathToFull(Path);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
         Out=FPaths::ConvertRelativePathToFull(Out);FPaths::NormalizeDirectoryName(Out);FPaths::CollapseRelativeDirectories(Out);
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
@@ -1529,7 +1590,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
         TSet<int32> Seen;
         for(int32 J=0;J<Seats.Num();++J)
         {
-            const auto& S=Seats[J];const auto* M=S.Human.Mesh.Get();if(!M||Seen.Contains(S.Style)||(Base.EndsWith(TEXT(".v17pairpose"))&&!S.bCalibratedPair))continue;Seen.Add(S.Style);
+            const auto& S=Seats[J];const auto* M=S.Human.Mesh.Get();if(!M||Seen.Contains(S.Style)||(Base.EndsWith(TEXT(".v17pairpose"))&&!S.bCalibratedPair)||(Base.EndsWith(TEXT(".v17flarepose"))&&!S.bCalibratedFlare))continue;Seen.Add(S.Style);
             const auto* Asset=Cast<USkeletalMesh>(M->GetSkinnedAsset());if(!Asset)continue;
             const int32 Valid=M->IsVisible()&&S.LastFrame>=0?1:0;
             for(int32 I0=0;I0<S.Human.RefComponent.Num();++I0)
@@ -1537,7 +1598,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 Poses+=FString::Printf(TEXT("%d,%d,%d,%d,%s"),S.Style,J+1,S.LastFrame,Valid,*Asset->GetRefSkeleton().GetBoneName(I0).ToString());
                 AppendTransform(Poses,S.Human.RefComponent[I0]);AppendTransform(Poses,S.Human.PoseScratch[I0]);Poses+=TEXT("\n");
             }
-            const int32 ControlsN=S.bCalibratedPair?5:3;
+            const int32 ControlsN=(S.bCalibratedPair||S.bCalibratedFlare)?5:3;
             for(int32 K=0;K<ControlsN;++K)
             {
                 auto* Component=K==0?S.Rim.Get():K<3?S.Pedal[K-1].Get():S.Paddles[K-3].Get();if(!Component)continue;

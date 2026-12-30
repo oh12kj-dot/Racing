@@ -429,7 +429,7 @@ FShape Helmet(int32 Car,FColor& Shell)
 }
 
 /** The rim with its switches. The two shift paddles are moving parts of their own. */
-FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterialInterface* Mat,TWeakObjectPtr<UProceduralMeshComponent>* Paddles,double PairForward=0.,FShape* PaddleFit=nullptr)
+FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterialInterface* Mat,TWeakObjectPtr<UProceduralMeshComponent>* Paddles,double PairForward=0.,FShape* PaddleFit=nullptr,TArray<FIntPoint>* AddedRimRanges=nullptr)
 {
     const bool bPorsche=Look.bPorsche, bMesa=Look.bMesa, bIon=Look.bIon, bCrest=Look.bCrest, bFlare=Look.bFlare, bRidge=Look.bRidge;
     const FColor DarkMetal(73,77,83,131);
@@ -554,9 +554,11 @@ FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterial
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(PairForward>0.)
         {
+            const int32 AddedBegin=Rim.I.Num();
             const FVector Adjusted=Pivot+FVector(PairForward,-S,0);
             Rim.Tube(Adjusted-FVector(0,0,1.30),Adjusted+FVector(0,0,1.30),.62,.62,Metal,12);
             for(double Z:{-1.30,1.30})Rim.Tube(Pivot+FVector(0,0,Z),Adjusted+FVector(0,0,Z),.30,.30,Metal,12);
+            if(AddedRimRanges)AddedRimRanges->Add(FIntPoint(AddedBegin,Rim.I.Num()));
         }
 #endif
         FShape Blade;

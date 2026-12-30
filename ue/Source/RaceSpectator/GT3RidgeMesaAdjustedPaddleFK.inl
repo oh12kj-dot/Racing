@@ -1,12 +1,12 @@
 // Exact fixed-length wheel-local FK from road_final_contact_constraints.digit_pose.
 bool GT3AdjustedPaddleGrip(const FGT3GripPose& Base,FGT3GripPose& Out,double Pull,double Approach)
 {
-    if((Base.Style!=2&&Base.Style!=3)||Base.Side<0||Base.Side>1||
+    if((Base.Style!=1&&Base.Style!=2&&Base.Style!=3)||Base.Side<0||Base.Side>1||
        !FMath::IsFinite(Pull)||!FMath::IsFinite(Approach)||
        Pull<0.||Pull>1.||Approach<0.||Approach>1.||
        (Pull>0.&&Approach<1.-1.e-8))return false;
     Out=Base;
-    const auto& Spec=GT3RidgeMesaAdjustedPaddles[Base.Style-2];
+    const auto& Spec=Base.Style==1?GT3FlareAdjustedPaddle:GT3RidgeMesaAdjustedPaddles[Base.Style-2];
     const int32 Side=Base.Side,J=1+3*Spec.Digit,Ref=16*Side;
     const double Phase=4.*Pull;
     const int32 K=FMath::Min(FMath::FloorToInt(Phase),3);

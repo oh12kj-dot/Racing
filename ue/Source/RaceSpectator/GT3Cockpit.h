@@ -39,7 +39,7 @@ private:
         int32 HumanPoseFailures=0,HumanShiftSide=INDEX_NONE;
         double HumanShiftPull=0.;
         #if !UE_BUILD_SHIPPING
-        bool bCalibratedPair=false;
+        bool bCalibratedPair=false,bCalibratedFlare=false;
         int32 QACameraFrame=INDEX_NONE;double QACameraAlpha=-1.;
         TArray<FString> QAMotionRows;
         FVector QAEye=FVector::ZeroVector;FQuat QARotation=FQuat::Identity;
