@@ -1,6 +1,7 @@
 //! Validated circuit rules. Legacy track files remain at their original schema.
 
 use serde::Deserialize;
+use std::sync::OnceLock;
 
 use crate::catalog::{TrackEntry, DEFAULT_TRACK_ID};
 use crate::{PitLaneDef, Track};
@@ -135,6 +136,20 @@ impl<const N: usize> ClassCalibration<N> {
 }
 
 impl CourseRules {
+    /// Built-in rules used by legacy callers without a selected-course sidecar.
+    pub fn aoyama_legacy() -> &'static Self {
+        static RULES: OnceLock<CourseRules> = OnceLock::new();
+        RULES.get_or_init(|| serde_json::from_str(AOYAMA_RULES).expect("bundled Aoyama rules"))
+    }
+
+    /// The paired launch corridor used by legacy driver modes.
+    pub fn aoyama_launch_corridor() -> &'static StartCorridor {
+        Self::aoyama_legacy()
+            .start_corridor
+            .as_ref()
+            .expect("bundled Aoyama launch corridor")
+    }
+
     /// Parse a sidecar for a selected track. A missing sidecar has a fallback for Aoyama only.
     /// Pass the original geometry JSON to check coordinates against the authored revision.
     pub fn from_json(
@@ -154,12 +169,9 @@ impl CourseRules {
         {
             return Err(format!("rules do not match the revision of {}", entry.id()));
         }
-        if entry.id() == DEFAULT_TRACK_ID && rules_json.is_some() {
-            let baseline: Self =
-                serde_json::from_str(AOYAMA_RULES).map_err(|error| error.to_string())?;
-            if rules != baseline {
-                return Err("Aoyama rules must match the bundled legacy rules".into());
-            }
+        if entry.id() == DEFAULT_TRACK_ID && rules_json.is_some() && rules != *Self::aoyama_legacy()
+        {
+            return Err("Aoyama rules must match the bundled legacy rules".into());
         }
         let definition =
             crate::track_from_json_str(geometry_json).map_err(|error| error.to_string())?;

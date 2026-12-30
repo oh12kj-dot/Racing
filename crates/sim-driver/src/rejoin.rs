@@ -10,7 +10,7 @@ use crate::traffic_gate::projected_half_extents;
 use sim_line::{Corridor, Trajectory};
 use sim_math::DetMath;
 use sim_math::{clamp, wrap_angle};
-use sim_track::{SurfaceKind, Track, TrackCoord};
+use sim_track::{course_rules::CourseRules, SurfaceKind, Track, TrackCoord};
 
 /// Amendment 6 (`docs/rejoin-fix.md` 13.2, 13.5): beyond this body-aware distance from the edge the bearing is taken in the
 /// world, to an aim `2 REJOIN_FAR_M` ahead [m].
@@ -789,7 +789,10 @@ impl Rejoin {
         // normal running, track occupancy, and traffic decisions unchanged.
         let inward = -((p.t - 0.5 * (left + right)).signum()) * psi.dsin() > 0.075;
         let mut crawl_power = GRAVEL_CRAWL_THROTTLE;
-        if i.track.name() == "Aoyama Ring" && drive == Drive::Crawl {
+        if drive == Drive::Crawl
+            && i.track.name() == "Aoyama Ring"
+            && CourseRules::aoyama_legacy().gravel_crawl
+        {
             if d_in > 0.8 && !blocked && !nearby && inward {
                 if self.crawl_aid_ticks == 0 {
                     self.crawl_still_ticks = if p.speed.abs() < 0.15 && i.rear_slip.abs() < 0.24 {

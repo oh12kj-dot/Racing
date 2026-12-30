@@ -45,7 +45,7 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
 use sim_math::DetMath;
 use sim_math::{lerp, wrap_angle, Rng, Vec3};
-use sim_track::{Track, TrackCoord};
+use sim_track::{course_rules::CourseRules, Track, TrackCoord};
 use sim_vehicle::AeroWake;
 use sim_vehicle::{ControlInput, VehicleParams, VehicleState, WheelIndex};
 use std::collections::VecDeque;
@@ -2083,7 +2083,7 @@ impl Driver {
             self.start_yield_over |= self
                 .planner
                 .start_distance(obs.track, perceived.s)
-                .is_some_and(|x| x >= START_YIELD_RANGE_M);
+                .is_some_and(|x| x >= CourseRules::aoyama_launch_corridor().yield_m);
         } else if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
@@ -2329,7 +2329,7 @@ impl Driver {
             if self
                 .planner
                 .start_distance(obs.track, perceived.s)
-                .is_some_and(|x| x >= START_YIELD_RANGE_M)
+                .is_some_and(|x| x >= CourseRules::aoyama_launch_corridor().yield_m)
             {
                 self.start_yield_over = true;
             }
@@ -2395,7 +2395,8 @@ impl Driver {
                         let open_ahead = !view
                             .relative_cars(obs.track)
                             .any(|c| c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length);
-                        let isolated = (280.0..=345.0).contains(&perceived.s) && open_ahead;
+                        let [begin, end] = CourseRules::aoyama_launch_corridor().isolated_s;
+                        let isolated = (begin..=end).contains(&perceived.s) && open_ahead;
                         isolated
                             || (view_fresh
                                 && view.is_complete()
@@ -4973,10 +4974,8 @@ const START_PAD_M: f64 = 0.3;
 const START_YIELD_EXTRA_M: f64 = 10.0;
 /// APP1 fix S8a (Opus 2026-12-09, pre-registered): the yield runs only at or above this speed [m/s].
 const START_V_YIELD_MPS: f64 = 30.0;
-/// APP1 fix S9/S10 (Opus 2026-12-09, pre-registered, not tuned): the beside-window time [s] and the
-/// yield range from the grid slot [m].
+/// APP1 fix S9/S10 (Opus 2026-12-09, pre-registered, not tuned): the beside-window time [s].
 pub(crate) const START_T_LAG_S: f64 = 0.2;
-const START_YIELD_RANGE_M: f64 = 1000.0;
 const START_H_HOLD_S: f64 = 3.0;
 /// APP1 fix Y1 (Opus 2026-12-09, pre-registered, not tuned): the lateral closing speed [m/s] and
 /// the time to reach the ego [s] for the start yield.

@@ -14,7 +14,7 @@ use crate::planner::OffsetPath;
 use crate::r5b::{R5b, R5bOutcome};
 use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
 use sim_math::DetMath;
-use sim_track::Track;
+use sim_track::{course_rules::CourseRules, Track};
 use std::borrow::Cow;
 
 /// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Engagement >
@@ -242,8 +242,6 @@ pub struct LanePath {
 /// the lateral margin [m].
 pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
-const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
-const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
     pub(crate) fn new(
         track: &Track,
@@ -255,6 +253,7 @@ impl LanePath {
         grid: GridLane,
     ) -> LanePath {
         let paired_start = grid != GridLane::Reference;
+        let launch = paired_start.then(CourseRules::aoyama_launch_corridor);
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (
@@ -284,13 +283,12 @@ impl LanePath {
                 r + half_width + LANE_MARGIN_M,
                 l - half_width - LANE_MARGIN_M,
             );
-            let lane = if paired_start {
+            let lane = if let Some(launch) = launch {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
                 let from_start = track.signed_delta_s(0.0, s);
-                let u = ((from_start - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
-                    .clamp(0.0, 1.0);
+                let u = ((from_start - launch.turn_exit_m) / launch.blend_m).clamp(0.0, 1.0);
                 let ease = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
                 t_lane * (1.0 - ease) + (centre(s) + d_i) * ease
             } else {
@@ -322,7 +320,8 @@ impl LanePath {
         self.paired_start
             && self.merge.is_none()
             && self.x(track, s) < 600.0
-            && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
+            && track.signed_delta_s(0.0, track.wrap_s(s))
+                < CourseRules::aoyama_launch_corridor().turn_exit_m
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
