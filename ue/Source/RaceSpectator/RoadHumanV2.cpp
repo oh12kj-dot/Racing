@@ -49,6 +49,7 @@ namespace
         int64 Active=0,Unbound=0,Bound=0,Visible=0,Fallback=0,Transitions=0,NoSample=0,NonFinite=0,ROM=0,GripOver=0,FirstBad=-1;
         double MaxGrip=0.,MinElbow=180.,MaxElbow=0.,MaxWrist=0.,MinKnee=180.,MaxKnee=0.,FirstRoll=0.,FirstReach=0.,MaxRejectedElbow=0.;
         int64 WorstRejectedElbowFrame=-1;int32 Prior=-1;FString Reason;
+        int64 SettledBrakeFrame=-1,SettledBrakeSamples=0;double SettledBrakeMax=0.;
     };
     TMap<const FRoadHumanV2*,FRoadPoseAudit> RoadPoseAudit;
 #endif
@@ -859,6 +860,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             const bool Pass=S->Active>0&&S->Bound==S->Active&&S->Visible==S->Active&&S->NoSample==0&&S->NonFinite==0&&S->ROM==0&&S->GripOver==0;
             UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditPose car=%d family=%d active=%lld bound=%lld unbound=%lld visible=%lld fallback=%lld transitions=%lld no_sample=%lld nonfinite=%lld rom=%lld grip_over=%lld first_bad=%lld reason=%s grip_target_max_cm=%.8f elbow_min=%.3f elbow_max=%.3f wrist_max=%.3f knee_min=%.3f knee_max=%.3f first_bad_roll_deg=%.6f first_bad_reach=%.6f max_rejected_elbow_deg=%.6f worst_rejected_elbow_frame=%lld active_pass=%d"),
                 Slot+1,Family,S->Active,S->Bound,S->Unbound,S->Visible,S->Fallback,S->Transitions,S->NoSample,S->NonFinite,S->ROM,S->GripOver,S->FirstBad,*S->Reason,S->MaxGrip,S->Visible?S->MinElbow:-1.,S->MaxElbow,S->MaxWrist,S->Visible?S->MinKnee:-1.,S->MaxKnee,S->FirstRoll,S->FirstReach,S->MaxRejectedElbow,S->WorstRejectedElbowFrame,Pass?1:0);
+            UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditSettledBrake car=%d family=%d count=%lld max_brake=%.6f frame=%lld"),Slot+1,Family,S->SettledBrakeSamples,S->SettledBrakeMax,S->SettledBrakeFrame);
             RoadPoseAudit.Remove(this);return;
         }
         ++S->Active;
@@ -899,6 +901,10 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         if(!Finite){++S->NonFinite;First(TEXT("nonfinite_success_pose"));}
         if(!Range){++S->ROM;First(TEXT("joint_rom"));}
         if(!Grip){++S->GripOver;First(TEXT("hand_target_error"));}
+        // Select a genuinely settled right-foot brake sample from the existing
+        // recorded input, not a guessed frame after a brief brake event.
+        if(Finite&&Range&&Grip&&D->FootBlend>=.999999&&D->Brake>.05&&D->Gas<=.001)
+        {++S->SettledBrakeSamples;if(D->Brake>S->SettledBrakeMax){S->SettledBrakeMax=D->Brake;S->SettledBrakeFrame=Frame;}}
         return;
     }
     if(!C)return;
