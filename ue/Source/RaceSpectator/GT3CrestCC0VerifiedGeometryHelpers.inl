@@ -1,4 +1,34 @@
 #include "GT3CrestCC0VerifiedGeometryCandidate.inl"
+// Full ordered source geometry identity, independent of Nanite fallback or
+// optional CPU-access bounds. Native allfit and actual failed render full
+// MeshDescription rows matched in all 4848/10080 triangles. Quantize to
+// .001 cm (10 micrometre), not an AABB substitute.
+bool CrestCC0StaticFingerprint(UStaticMeshComponent* Part,const FTransform& Frame,int32 Faces,uint64 Expected)
+{
+    if(!Part||!Part->GetStaticMesh())return false;
+    const auto* Desc=Part->GetStaticMesh()->GetMeshDescription(0);
+    if(!Desc||Desc->Triangles().Num()!=Faces)return false;
+    const FStaticMeshConstAttributes Attr(*Desc);const auto Points=Attr.GetVertexPositions();
+    const FTransform T=Part->GetComponentTransform();uint64 Hash=14695981039346656037ull;
+    for(const FTriangleID Id:Desc->Triangles().GetElementIDs())
+    {
+        const auto V=Desc->GetTriangleVertices(Id);if(V.Num()!=3)return false;
+        for(const auto K:V)
+        {
+            const FVector P=Frame.InverseTransformPosition(T.TransformPosition(FVector(Points[K])));
+            for(double X:{P.X,P.Y,P.Z})
+            {
+                if(!FMath::IsFinite(X)||FMath::Abs(X)>10000.)return false;
+                const uint32 Bits=uint32(int32(FMath::FloorToDouble(1000.*X+.5)));
+                for(int32 B=0;B<4;++B){Hash^=uint64((Bits>>(8*B))&255u);Hash*=1099511628211ull;}
+            }
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("CC0Crest static source %s faces=%d hash=%016llx expected=%016llx pass=%d"),
+        *Part->GetStaticMesh()->GetName(),Faces,static_cast<unsigned long long>(Hash),static_cast<unsigned long long>(Expected),Hash==Expected?1:0);
+    return Hash==Expected;
+}
+
 bool CrestCC0ShapeFingerprint(const FShape& S,const FVector& Offset,int32 Faces,uint64 Expected)
 {
     if(S.I.Num()!=Faces*3||S.P.Num()!=S.N.Num()||S.P.Num()!=S.C.Num()||S.P.Num()!=S.UV.Num())return false;

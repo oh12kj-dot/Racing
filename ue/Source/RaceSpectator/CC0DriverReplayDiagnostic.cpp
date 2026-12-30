@@ -24,7 +24,7 @@ namespace
     // binding. Real render-buffer and per-morph sparse deltas, not settings only.
     bool ReportCC0LOD(USkeletalMesh* Original)
     {
-        auto* Proof=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"));
+        auto* Proof=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"));
         const auto* D=Proof?Proof->GetResourceForRendering():nullptr;
         const auto* O=Original?Original->GetResourceForRendering():nullptr;
         if(!D||!O||D->LODRenderData.Num()!=3||O->LODRenderData.Num()!=1)
@@ -125,6 +125,14 @@ namespace
         return !Out.ContainsNaN();
     }
 }
+#if WITH_EDITOR
+void ReportCC0PrivateLOD()
+{
+    // V9 final proof duplicate. Independent of the replay binding.
+    auto* Original=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
+    ReportCC0LOD(Original);
+}
+#endif
 UPoseableMeshComponent* FCC0DriverReplayDiagnostic::Get() const {return Mesh.Get();}
 bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
 {
@@ -140,11 +148,16 @@ bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
     const auto& LOD=Data->LODRenderData[0];
     TArray<FFinalSkinVertex> Vertices;C->GetCPUSkinnedVertices(Vertices,0);
     TArray<uint32> Indices;LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
-    if(Vertices.Num()!=21442||Indices.IsEmpty()||Indices.Num()%3)return false;
+    if(Vertices.Num()!=21486||Indices.IsEmpty()||Indices.Num()%3)return false;
     FBufferArchive A;
     uint32 Magic=0x304F4343,Version=1;int32 NV=Vertices.Num(),NI=Indices.Num();
     A<<Magic;A<<Version;A<<NV;A<<NI;
     const FTransform Model=C->GetComponentTransform(),Mount=C->GetAttachParent()->GetComponentTransform();
+    // Actual post-ReadModelProfiles frame, not the pre-Bind inverse wheelbase
+    // correction. A product-mode non-unit parent invalidates physical cm.
+    const FVector Scale=Mount.GetScale3D();
+    UE_LOG(LogTemp,Display,TEXT("CC0 native actual parent scale=%s model_scale=%s"),*Scale.ToString(),*Model.GetScale3D().ToString());
+    if(!Scale.Equals(FVector::OneVector,.0001)||!Model.GetScale3D().GetAbs().Equals(FVector::OneVector,.0001))return false;
     for(const auto& V:Vertices)
     {
         const FVector P=Mount.InverseTransformPosition(Model.TransformPosition(FVector(V.Position)));
@@ -175,7 +188,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Root)||!Root.IsValid())return false;
     FString SourceId,PoseId;
     if(!Root->TryGetStringField(TEXT("asset_sha256"),SourceId)||
-       SourceId!=TEXT("cc3e032de3d628317cae3a1fb3d472fd03f5671a043d752ebf5080cd9ea20cca")||
+       SourceId!=TEXT("6c505106016803bd5c8a074efa955703ea82213ef24bf35683671632ca5a1240")||
        !Root->TryGetStringField(TEXT("source_pose_sha256"),PoseId)||
        PoseId!=TEXT("15992d126335f44df5e12dc98138cdd09cf6dfa002622c61c0dcf96ececda64c"))return false;
     const TArray<TSharedPtr<FJsonValue>> *Names=nullptr,*Parents=nullptr,*Rest=nullptr;
@@ -186,11 +199,8 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
        !(*Selected)->TryGetObjectField(TEXT("pose"),Pose)||(*Pose)->Values.Num()!=50||
        !(*Selected)->TryGetNumberField(TEXT("pressure_brake"),Brake)||!(*Selected)->TryGetNumberField(TEXT("pressure_gas"),Gas)||
        !FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||Brake<0.||Gas<0.||Brake>1.||Gas>1.)return false;
-    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0/DriverAdultOfficial.DriverAdultOfficial"));
+    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
     if(!Asset)return false;
-#if WITH_EDITOR
-    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0LODProof")))ReportCC0LOD(Asset);
-#endif
     const auto& R=Asset->GetRefSkeleton();const int32 N=R.GetRawBoneNum();
     if(N!=50)return false;
     TArray<FTransform> Ref,Desired,Local;Ref.SetNum(N);Desired.SetNum(N);Local.SetNum(N);

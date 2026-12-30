@@ -2,6 +2,9 @@
 #include "SimAppOptions.h"
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+void ReportCC0PrivateLOD();
+#endif
 #if !UE_BUILD_SHIPPING
 void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8]);
 #endif
@@ -150,6 +153,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     const bool bCC0Requested=bDriverFigureV2&&!FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))
         && FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),CC0Sample);
     bool bCC0Consumed=false;
+    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0LODProof")))ReportCC0PrivateLOD();
     if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
@@ -300,6 +304,23 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             && MatchesBox(Cage,FVector(-142.8754,-48.0529,73.),FVector(37.0164,50.2801,120.9153))
             && MatchesBox(FloorMesh,FVector(-75.,-63.9,10.2),FVector(45.,63.9,10.2))
             && SameFrame(Cage) && SameFrame(Canopy);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        const bool bCC0FrameRequest=bCC0Requested&&!bCC0Consumed&&bCoachCrest&&FitBase.IsEmpty();
+        const bool bCC0SourceFrame=bCC0FrameRequest&&
+            H.Equals(CrestCC0OldH[0].Decode(),.0005)&&W.Equals(CrestCC0OldW[0].Decode(),.0005)&&
+            AdultH.Equals(FVector(-41.,-28.494998931884766,34.27180480957031),.0005)&&
+            Seat->GetComponentScale().Equals(FVector(1.0456273555755615,1.,1.),.0005)&&
+            MatchesBox(Seat,FVector(-39.3037,-46.995,70.25),FVector(8.2,-9.995,119.5511))&&
+            MatchesBox(Wheel,FVector(-10.3988,-41.3777,77.2588),FVector(18.6612,-15.6123,100.7412))&&
+            MatchesBox(Display,FVector(3.2250,-38.4950,83.3292),FVector(8.7750,-18.4950,90.6708))&&
+            MatchesBox(Canopy,FVector(-203.,-83.1928,72.1727),FVector(47.957,83.1928,125.066))&&
+            MatchesBox(FloorMesh,FVector(-75.,-63.9,10.2),FVector(45.,63.9,10.2))&&
+            SameFrame(Cage)&&SameFrame(Canopy)&&
+            CrestCC0StaticFingerprint(Cage,Seat->GetComponentTransform(),4848,0x3a4d9ddc4dd92989ull)&&
+            CrestCC0StaticFingerprint(Canopy,Seat->GetComponentTransform(),10080,0x7a19d4ec52767330ull);
+#else
+        constexpr bool bCC0SourceFrame=false;
+#endif
 #if !UE_BUILD_SHIPPING
         // Explicit, single-specimen fit probe: exact imported reference skeleton
         // and actual wheel-fit cage/glass CPU triangles, even on safe fallback.
@@ -406,7 +427,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 #endif
         // Non-Crest bind here is solely a NullRHI export of the initial
         // unaccepted candidate (never the ordinary v2/Shipping path).
-        const bool bHuman=bPair || bFlareCandidate || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
+        const bool bHuman=bPair || bFlareCandidate || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle||bCC0SourceFrame) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(bFitStyle&&bFitPoseOnly)UE_LOG(LogTemp,Display,TEXT("GT3DriverFitPoseBind style=%d car=%d candidate=%d"),A.Style,Car+1,bHuman?1:0);
 #endif
@@ -429,6 +450,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         FShape Cabin;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         UProceduralMeshComponent* FlareScreenPanel=nullptr;
+        UProceduralMeshComponent* CC0ScreenPanel=nullptr;
 #endif
 #if !UE_BUILD_SHIPPING
         FString GroupReport;bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
@@ -810,6 +832,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             DisplayMesh.Glass(Screen,ScreenQ,ScreenHalfWidth,ScreenHalfHeight);
             auto* Panel=DisplayMesh.Create(Seat,ScreenMat);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
+            if(bCC0SourceFrame)CC0ScreenPanel=Panel;
+#endif
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
             if(bFlareCandidate)FlareScreenPanel=Panel;
 #endif
             A.Dash=UMaterialInstanceDynamic::Create(ScreenMat,Panel);
@@ -1147,7 +1172,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(bCC0Requested&&!bCC0Consumed&&bCoachCrest)
         {
             bCC0Consumed=true;FShape Candidate;
-            const bool FrameOK=bHuman&&bCrestFrame&&!bFitStyle&&
+            const bool FrameOK=bHuman&&bCC0SourceFrame&&!bFitStyle&&
                 H.Equals(CrestCC0OldH[0].Decode(),.0005)&&W.Equals(CrestCC0OldW[0].Decode(),.0005)
                 &&AdultH.Equals(FVector(-41.,-28.494998931884766,34.27180480957031),.0005)
                 &&Seat->GetComponentScale().Equals(FVector(1.0456273555755615,1.,1.),.0005);
@@ -1172,7 +1197,25 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
                 UE_LOG(LogTemp,Display,TEXT("CC0Crest native source guard PASS car=%d sample=%s cabin_faces=%d"),Car+1,*CC0Sample,Cabin.I.Num()/3);
             }
-            else UE_LOG(LogTemp,Error,TEXT("CC0Crest rejected explicit sample=%s car=%d frame=%d rim=%d cabin=%d; previous driver retained"),*CC0Sample,Car+1,FrameOK?1:0,RimOK?1:0,CabinOK?1:0);
+            else
+            {
+                UE_LOG(LogTemp,Error,TEXT("CC0Crest rejected explicit sample=%s car=%d frame=%d rim=%d cabin=%d; no CC0 driver exposed"),*CC0Sample,Car+1,FrameOK?1:0,RimOK?1:0,CabinOK?1:0);
+                // If only the explicit diagnostic bypassed the old conservative
+                // bound, do not publish old adult generated pieces either.
+                // Original stock actor visibility is still untouched here.
+                if(bHuman&&!bCrestFrame&&bCC0SourceFrame)
+                {
+                    if(auto* Old=A.Human.Mesh.Get())Old->DestroyComponent();
+                    A.Human=FHumanDriverV2{};
+                    if(CC0ScreenPanel)CC0ScreenPanel->DestroyComponent();
+                    for(int32 I=0;I<2;++I)
+                    {
+                        if(auto* C=A.Pedal[I].Get())C->DestroyComponent();
+                        if(auto* C=A.Paddles[I].Get())C->DestroyComponent();
+                    }
+                    continue; // retain Style for profile/order validation
+                }
+            }
         }
         if(bFlareCandidate)
         {
