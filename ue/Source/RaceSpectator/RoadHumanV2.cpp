@@ -252,7 +252,14 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // The FL5 test geometry admits a forward lumbar lean during the long
     // manual reach without extra hard-cabin crossings or moving the chair.
     // Neutral posture is unchanged. Other manual car reach remains unvalidated.
-    const double ManualLean=&Fit==RoadFitV2::Find(RoadSportRoster::Mustang)?0.:&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?7.:3.;
+    // Actual failed held-shift endpoints reproduced with the real knob and
+    // body load: modest extra lumbar flex restores legal arm reach (same
+    // fixed adult lengths and elbow limits). Road-only visual cue; full
+    // coupled cabin/held-wheel geometry is independently verified.
+    const int32 LeanFamily=int32(&Fit-RoadFitV2::Fits);
+    const double ManualLean=LeanFamily==RoadSportRoster::Mustang?0.:
+        (LeanFamily==RoadSportRoster::Civic||LeanFamily==RoadSportRoster::Z)?7.:
+        (LeanFamily==RoadSportRoster::M2||LeanFamily==RoadSportRoster::Charger||LeanFamily==RoadSportRoster::Cayman)?5.:3.;
     // Acceleration is measured in car-local forward +X. UE positive pitch
     // moves the torso rearward; braking must flex forward, acceleration is
     // restrained by the backrest (one fifth of free response).
