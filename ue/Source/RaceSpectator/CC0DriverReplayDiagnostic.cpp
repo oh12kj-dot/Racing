@@ -16,6 +16,7 @@
 #include "DriverLODMetadata.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Materials/MaterialInstanceConstant.h"
 
 namespace
 {
@@ -104,6 +105,60 @@ namespace
         {FVector(28.582420263973543,-39.045866108982736,11.767729076203784),.08959248667298866,.9493344824973905,4.594342126357637,8.98989682795857,.10907497042707553},
         {FVector(28.583797970820875,-17.928445911351034,11.768883345562932),.16778764493053,2.3934864167260477,6.795328931309805,13.345866790908763,.10792070106792756}
     };
+    // Explicit private material-only A/B. No USkeletalMesh asset mutation,
+    // no product/default material substitution, no geometry or helmet change.
+    bool ApplyCC0MaterialProof(UPoseableMeshComponent* C,USkeletalMesh* Asset,const FString& Variant)
+    {
+        if(!C||!Asset||(Variant!=TEXT("black")&&Variant!=TEXT("white")))return false;
+        if(Asset->GetPathName()!=TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"))return false;
+        const TCHAR* OriginalNames[]={TEXT("Graphite_Aramid"),TEXT("Scarlet_Aramid"),TEXT("Helmet_Trim"),TEXT("Glove_Leather"),
+                                      TEXT("Boot_Suede"),TEXT("Boot_Rubber"),TEXT("Helmet_Ceramic"),TEXT("Dark_Visor")};
+        const auto& Materials=Asset->GetMaterials();
+        if(Materials.Num()!=8||C->GetNumMaterials()!=8)return false;
+        const FString OriginalFolder=TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/single-178-clothed-official-revised-v9/Materials/");
+        for(int32 I=0;I<8;++I)
+        {
+            const auto& M=Materials[I];auto* Current=C->GetMaterial(I);
+            const FString Expected=OriginalFolder+OriginalNames[I]+TEXT(".")+OriginalNames[I];
+            if(M.MaterialSlotName!=FName(OriginalNames[I])||!Current||Current!=M.MaterialInterface||Current->GetPathName()!=Expected)
+            {
+                UE_LOG(LogTemp,Error,TEXT("CC0MaterialProof original mismatch slot=%d expected=%s actual=%s"),I,*Expected,Current?*Current->GetPathName():TEXT("null"));
+                return false;
+            }
+        }
+        // Private generated MIC paths pinned after actual asset import.
+        const FString Folder=TEXT("/Game/DriverRedesign20261229/TextileProof/Materials/");
+        const TCHAR* NewNames[]={TEXT("Graphite_Aramid_MatteCandidate"),TEXT("Scarlet_Aramid_MatteCandidate"),Variant==TEXT("white")?TEXT("Boot_Suede_WhiteCandidate"):TEXT("Boot_Suede_MatteCandidate"),
+                                Variant==TEXT("white")?TEXT("Boot_Rubber_WhiteCandidate"):TEXT("Boot_Rubber_MatteCandidate")};
+        const int32 Slots[]={0,1,4,5};
+        UMaterialInterface* Old[4]{};UMaterialInstanceConstant* New[4]{};
+        // Load all 4 before touching any instance override. Exact path
+        // and expected material-instance type, not arbitrary user content.
+        for(int32 I=0;I<4;++I)
+        {
+            Old[I]=C->GetMaterial(Slots[I]);
+            const FString Path=Folder+NewNames[I]+TEXT(".")+NewNames[I];
+            New[I]=LoadObject<UMaterialInstanceConstant>(nullptr,*Path);
+            if(!New[I]||New[I]->GetPathName()!=Path)
+            {
+                UE_LOG(LogTemp,Error,TEXT("CC0MaterialProof replacement missing variant=%s slot=%d asset=%s; originals retained"),*Variant,Slots[I],*Path);
+                return false;
+            }
+        }
+        for(int32 I=0;I<4;++I)C->SetMaterial(Slots[I],New[I]);
+        bool OK=true;
+        for(int32 I=0;I<4;++I)OK&=C->GetMaterial(Slots[I])==New[I];
+        for(int32 I:{2,3,6,7})OK&=C->GetMaterial(I)==Materials[I].MaterialInterface;
+        if(!OK)
+        {
+            for(int32 I=0;I<4;++I)C->SetMaterial(Slots[I],Old[I]);
+            UE_LOG(LogTemp,Error,TEXT("CC0MaterialProof atomic rollback variant=%s"),*Variant);return false;
+        }
+        for(int32 I=0;I<4;++I)
+            UE_LOG(LogTemp,Display,TEXT("CC0MaterialProof variant=%s slot=%d old=%s new=%s"),*Variant,Slots[I],*Old[I]->GetPathName(),*New[I]->GetPathName());
+        UE_LOG(LogTemp,Display,TEXT("CC0MaterialProof final_pass=1 variant=%s slots=0,1,4,5 untouched=2,3,6,7"),*Variant);
+        return true;
+    }
     bool Vec(const TArray<TSharedPtr<FJsonValue>>& A,FVector& V)
     {
         if(A.Num()!=3)return false;
@@ -306,6 +361,10 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
         {C->DestroyComponent();return false;}
     }
     if(MaxBoneReadbackCm>.01){C->DestroyComponent();return false;}
+    FString MaterialVariant;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0MaterialProof="),MaterialVariant)&&
+       !ApplyCC0MaterialProof(C,Asset,MaterialVariant))
+        UE_LOG(LogTemp,Error,TEXT("CC0MaterialProof final_pass=0 variant=%s; original sample materials retained"),*MaterialVariant);
     Mesh=C;C->SetVisibility(true);
     if(Sample==TEXT("neutral"))
     {
