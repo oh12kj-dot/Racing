@@ -50,8 +50,8 @@ namespace FormulaCC0RaisedParts
     inline bool Load(TArray<CC0FormulaProof::FInteriorSection>& Out,bool bClosure=false)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
-        const FString Name=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-neutral-parametric-parts");
-        FString P=FPaths::ConvertRelativePathToFull(Root/(Name+(bClosure?TEXT("-closure-rail-terminal.fc0r"):TEXT(".fc0r"))));
+        const FString BaseName=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-neutral-parametric-parts");
+        FString P=FPaths::ConvertRelativePathToFull(Root/(BaseName+(bClosure?TEXT("-closure-rail-terminal.fc0r"):TEXT(".fc0r"))));
         const int32 ExpectedBytes=bClosure?1892768:1839350;
         const uint64 ExpectedFNV=bClosure?0x6762776374ded2a8ull:0xa98ce3cb78a36f71ull;
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(P);FPaths::CollapseRelativeDirectories(P);
