@@ -3171,6 +3171,9 @@ static constexpr FRootPermit LinerCapPermits[] = {
     {64919,0x4bf886cf3186a8f9ull},
     {64920,0xcbcc9877d12877e0ull},
 };
+// Six original retained source roots (13770..13772,13796..13798)
+// deliberately excluded: offline float32/float64 key mismatch had falsely
+// listed exact protected native originals. Native bOriginal stays mandatory.
 static constexpr FRootPermit NoseCavityPermits[] = {
     {12320,0xd206168069528b97ull},
     {12321,0x8ca91930dd25c6adull},
@@ -4266,12 +4269,6 @@ static constexpr FRootPermit NoseCavityPermits[] = {
     {13767,0x39c6e2080c339350ull},
     {13768,0x2944d5bcb8a45a68ull},
     {13769,0x9907a0182be85fb9ull},
-    {13770,0x7461f77befe35852ull},
-    {13771,0xf88eae96a9a2dd26ull},
-    {13772,0xb1999350b477edcbull},
-    {13796,0x70f44a771118a02dull},
-    {13797,0x3e15cb94f73d5f98ull},
-    {13798,0x6c961ffabaf5586aull},
     {13810,0x0c01a20d9e0bcea2ull},
     {13811,0x57262a97f4532082ull},
     {13812,0x2b4e2643930cc748ull},
