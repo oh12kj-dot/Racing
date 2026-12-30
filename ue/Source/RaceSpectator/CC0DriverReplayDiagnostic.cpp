@@ -84,6 +84,26 @@ namespace
         return OK;
     }
 #endif
+    struct FCC0PedalBaseline
+    {
+        TArray<FTransform> Neutral;
+        double ImportY=1.;
+        int32 Morph[3]={INDEX_NONE,INDEX_NONE,INDEX_NONE};
+    };
+    // Explicit QA only; one bound sample actor, never a product allocation.
+    TMap<TWeakObjectPtr<UPoseableMeshComponent>,FCC0PedalBaseline> PedalBaselines;
+    struct FCrestPedalCalibration
+    {
+        FVector Heel;
+        double First,ThetaFirst,ThetaMid,ThetaFull,Lift;
+    };
+    // Exact prior neutral, observed overlap1532, .5 and 1.0 physical
+    // shoe-to-finite-pedal contacts. Additional 14 independent pressures all
+    // signed gap -0.0451..-0.05946 cm and actual whole-pedal crossings 0.
+    const FCrestPedalCalibration PedalCalibration[]={
+        {FVector(28.582420263973543,-39.045866108982736,11.767729076203784),.08959248667298866,.9493344824973905,4.594342126357637,8.98989682795857,.10907497042707553},
+        {FVector(28.583797970820875,-17.928445911351034,11.768883345562932),.16778764493053,2.3934864167260477,6.795328931309805,13.345866790908763,.10792070106792756}
+    };
     bool Vec(const TArray<TSharedPtr<FJsonValue>>& A,FVector& V)
     {
         if(A.Num()!=3)return false;
@@ -172,7 +192,7 @@ bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
 }
 void FCC0DriverReplayDiagnostic::Remove()
 {
-    if(auto* C=Mesh.Get())C->DestroyComponent();
+    if(auto* C=Mesh.Get()){PedalBaselines.Remove(TWeakObjectPtr<UPoseableMeshComponent>(C));C->DestroyComponent();}
     Mesh.Reset();
 }
 bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const FString& Sample)
@@ -287,8 +307,98 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     }
     if(MaxBoneReadbackCm>.01){C->DestroyComponent();return false;}
     Mesh=C;C->SetVisibility(true);
+    if(Sample==TEXT("neutral"))
+    {
+        // Cache the immutable measured absolute neutral pose, not the last
+        // frame. A seek therefore produces the same limb transforms.
+        for(auto It=PedalBaselines.CreateIterator();It;++It)if(!It.Key().IsValid())It.RemoveCurrent();
+        auto& Base=PedalBaselines.FindOrAdd(TWeakObjectPtr<UPoseableMeshComponent>(C));
+        Base.Neutral=Desired;Base.ImportY=YSign;
+        Base.Morph[0]=Neutral;Base.Morph[1]=BrakeIndex;Base.Morph[2]=GasIndex;
+    }
     UE_LOG(LogTemp,Display,TEXT("CC0DriverReplayDiagnostic sample=%s brake=%.9f gas=%.9f import_y=%g ref_cm=%.9f bone_cm=%.9f morph_active=%d"),
         *Sample,Brake,Gas,YSign,MaxRefErrorCm,MaxBoneReadbackCm,C->ActiveMorphTargets.Num());
+    return true;
+}
+// Explicit continuous pedal-only render proof; immutable recorded input,
+// fixed neutral upper body/rim. Do not claim steering or full driver motion.
+bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,int64 Frame,double Alpha)
+{
+    auto* C=Replay.Get();if(!C)return false;
+    const auto* Base=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));
+    const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());
+    if(!Base||!Asset||Base->Neutral.Num()!=50||!FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||
+       Brake<0.||Brake>1.||Gas<0.||Gas>1.)return false;
+    const auto& R=Asset->GetRefSkeleton();const auto& Morphs=Asset->GetMorphTargets();
+    TArray<FTransform> Desired=Base->Neutral,Local;Local.SetNum(50);
+    const double Input[]={Brake,Gas};
+    double LegError=0.,HeelAngle[2]{},KneeAngle[2]{};
+    for(int32 I=0;I<2;++I)
+    {
+        const TCHAR* Side=I==0?TEXT("R"):TEXT("L");
+        const int32 HId=R.FindRawBoneIndex(FName(*FString::Printf(TEXT("thigh_%s"),Side)));
+        const int32 KId=R.FindRawBoneIndex(FName(*FString::Printf(TEXT("shin_%s"),Side)));
+        const int32 AId=R.FindRawBoneIndex(FName(*FString::Printf(TEXT("foot_%s"),Side)));
+        if(HId<0||KId<0||AId<0)return false;
+        const auto& Cal=PedalCalibration[I];
+        const double U=Input[I];
+        const double Theta=U<=Cal.First?Cal.ThetaFirst*U/Cal.First:
+            U<=.5?FMath::Lerp(Cal.ThetaFirst,Cal.ThetaMid,(U-Cal.First)/(.5-Cal.First)):
+            FMath::Lerp(Cal.ThetaMid,Cal.ThetaFull,(U-.5)/.5);
+        const double DZ=Cal.Lift*FMath::Min(1.,U/Cal.First);
+        // Heel-rock contact rotation and tiny continuous sole support relief.
+        // Conjugation of a Y rotation by reflection of Y leaves it unchanged.
+        const FQuat Rock(FVector::RightVector,FMath::DegreesToRadians(Theta));
+        const FVector Heel=Reflect(Cal.Heel,Base->ImportY);
+        const FVector H=Base->Neutral[HId].GetLocation(),K0=Base->Neutral[KId].GetLocation(),A0=Base->Neutral[AId].GetLocation();
+        const FVector A=Heel+Rock.RotateVector(A0-Heel)+FVector(0.,0.,DZ);
+        const double L1=FVector::Distance(H,K0),L2=FVector::Distance(K0,A0),D=FVector::Distance(H,A);
+        if(FMath::Abs(L1-40.75463876798)>.001||FMath::Abs(L2-43.63945902506)>.001||D<=FMath::Abs(L1-L2)||D>=L1+L2)return false;
+        const FVector Axis=(A-H)/D;
+        const double Along=(L1*L1-L2*L2+D*D)/(2.*D);
+        const FVector Center=H+Along*Axis,Projected=K0-Center-Axis*FVector::DotProduct(K0-Center,Axis);
+        const double RadiusSq=L1*L1-Along*Along;
+        if(RadiusSq<=0.||Projected.IsNearlyZero())return false;
+        const FVector K=Center+FMath::Sqrt(RadiusSq)*Projected.GetSafeNormal();
+        const auto Transport=[&](int32 Id,const FVector& Old,const FVector& New,const FVector& Position)
+        {
+            const FQuat Q=FQuat::FindBetweenNormals(Old.GetSafeNormal(),New.GetSafeNormal());
+            Desired[Id]=FTransform((Q*Base->Neutral[Id].GetRotation()).GetNormalized(),Position,FVector::OneVector);
+        };
+        Transport(HId,K0-H,K-H,H);
+        Transport(KId,A0-K0,A-K,K);
+        Desired[AId]=FTransform((Rock*Base->Neutral[AId].GetRotation()).GetNormalized(),A,FVector::OneVector);
+        LegError=FMath::Max3(LegError,FMath::Abs(FVector::Distance(H,K)-L1),FMath::Abs(FVector::Distance(K,A)-L2));
+        HeelAngle[I]=Theta;
+        KneeAngle[I]=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((H-K).GetSafeNormal(),(A-K).GetSafeNormal()),-1.,1.)));
+        if(KneeAngle[I]<20.||KneeAngle[I]>160.||LegError>.001)return false;
+    }
+    for(int32 I=0;I<50;++I)
+    {
+        const int32 P=R.GetRawParentIndex(I);
+        Local[I]=P==INDEX_NONE?Desired[I]:Desired[I].GetRelativeTransform(Desired[P]);
+        if(Local[I].ContainsNaN())return false;
+    }
+    C->BoneSpaceTransforms=Local;C->MorphTargetWeights.Init(0.f,Morphs.Num());C->ActiveMorphTargets.Reset();
+    const double Values[]={1.,Brake,Gas};
+    for(int32 I=0;I<3;++I)
+    {
+        const int32 M=Base->Morph[I];if(!Morphs.IsValidIndex(M)||!Morphs[M])return false;
+        C->MorphTargetWeights[M]=float(Values[I]);if(Values[I]>0.)C->ActiveMorphTargets.Add(Morphs[M].Get(),M);
+    }
+    C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();C->MarkRenderDynamicDataDirty();
+    const auto& Read=C->GetComponentSpaceTransforms();if(Read.Num()!=50)return false;
+    double MaxError=0.;
+    for(int32 I=0;I<50;++I)
+    {
+        MaxError=FMath::Max(MaxError,FVector::Distance(Read[I].GetLocation(),Desired[I].GetLocation()));
+        if(Read[I].ContainsNaN()||Read[I].GetRotation().AngularDistance(Desired[I].GetRotation())>.001)return false;
+    }
+    if(MaxError>.01)return false;
+    Replay.Brake=Brake;Replay.Gas=Gas;Replay.MaxBoneReadbackCm=MaxError;
+    C->SetVisibility(true);
+    UE_LOG(LogTemp,Display,TEXT("CC0PedalRecorded frame=%lld alpha=%.9f brake=%.9f gas=%.9f heelR=%.9f heelL=%.9f kneeR=%.9f kneeL=%.9f leg_cm=%.9f bone_cm=%.9f morphs=%d"),
+        Frame,Alpha,Brake,Gas,HeelAngle[0],HeelAngle[1],KneeAngle[0],KneeAngle[1],LegError,MaxError,C->ActiveMorphTargets.Num());
     return true;
 }
 #endif

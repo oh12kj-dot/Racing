@@ -4,6 +4,7 @@
 #include "GT3ShiftLamps.h"
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
 void ReportCC0PrivateLOD();
+bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,int64 Frame,double Alpha);
 #endif
 #if !UE_BUILD_SHIPPING
 void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8]);
@@ -1178,7 +1179,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 &&Seat->GetComponentScale().Equals(FVector(1.0456273555755615,1.,1.),.0005);
             const bool RimOK=FrameOK&&CrestCC0ShapeFingerprint(Rim,W,CrestCC0ExpectedNativeRimFaces,CrestCC0NativeRimFingerprint);
             const bool CabinOK=RimOK&&CrestCC0Cabin(Cabin,Candidate);
-            if(CabinOK&&A.CC0Replay.Bind(Seat,CC0Sample))
+            if(CabinOK&&A.CC0Replay.Bind(Seat,CC0Sample==TEXT("pedal-live")?FString(TEXT("neutral")):CC0Sample))
             {
                 // Old rig remains until every source guard and replay transform
                 // is accepted. Do not feed replay transforms to product solver.
@@ -1454,11 +1455,23 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         }
     }
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-    // Explicit frozen exact-sample control display; no ordinary motion solver
-    // may override it with unrelated live steering/load/pressure. Dashboard
-    // is still ordinary race readout and is not evidence of sample pressure.
+    // Explicit diagnostic only. Static samples immutable. pedal-live reads
+    // actual recorded normalized controls and uses measured heel contact +
+    // true two-link leg IK; upper body and rim remain fixed neutral.
     if(A.CC0Replay.Get())
     {
+        static const bool bPedalLive=[](){FString Sample;return FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),Sample)&&Sample==TEXT("pedal-live");}();
+        if(bPedalLive)
+        {
+            const double B=FMath::Lerp(double(Now.Pedals[Car].brake),double(Then.Pedals[Car].brake),Alpha);
+            const double G=FMath::Lerp(double(Now.Pedals[Car].throttle),double(Then.Pedals[Car].throttle),Alpha);
+            if(!ApplyCC0RecordedPedals(A.CC0Replay,B,G,Frame,Alpha))
+            {
+                A.CC0Replay.Get()->SetVisibility(false);
+                UE_LOG(LogTemp,Error,TEXT("CC0PedalRecorded failed frame=%lld alpha=%.9f brake=%.9f gas=%.9f; no asserted valid pose"),Frame,Alpha,B,G);
+                return;
+            }
+        }
         Put(A.Rim.Get(),A.Wheel,FQuat::Identity);
         for(int32 I=0;I<2;++I)
         {
@@ -1661,6 +1674,16 @@ bool FGT3Cockpit::FigureInspectView(int32 Car,FVector& Eye,FVector& Target) cons
 {
     if(!Seats.IsValidIndex(Car) || !Seats[Car].Rim.IsValid())return false;
     const auto& A=Seats[Car];
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    if(A.CC0Replay.Get())
+    {
+        // Wider actual passenger-side inspection of the measured full body
+        // and controls; diagnostic only, no alternate rendered geometry.
+        Eye=A.Wheel+FVector(10.,-A.Sign*75.,12.);
+        Target=A.Wheel+FVector(-31.,0.,-32.);
+        Eye.X*=A.CameraX;Target.X*=A.CameraX;return true;
+    }
+#endif
     // Identical wheel-relative interior QA composition for old/new figures.
     Eye=A.Wheel+FVector(-7.,-A.Sign*63.,10.);
     Target=A.Wheel+FVector(-35.,0.,-19.);
