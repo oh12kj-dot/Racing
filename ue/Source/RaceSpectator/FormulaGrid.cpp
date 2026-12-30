@@ -70,6 +70,54 @@ namespace
     }
 
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
+    bool ExportCC0RaisedOrigin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Ordinary,const FormulaArt::FMesh& Wheel)
+    {
+        FString Report;
+        if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0OriginProof"))||
+            !FSimAppOptions::Get().GT3CockpitReport.Read(Report)||!Report.EndsWith(TEXT("formula-cc0-raised-origin-qa")))return false;
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Report+TEXT(".bin"));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||Slot!=22||!Seat(Slot).IsNearlyZero())return false;
+        FormulaCC0RaisedOrigin::FContext Origin;
+        const auto Captured=FormulaArt::Chassis(Livery,Trim,Slot+1,nullptr,false,nullptr,&Origin);
+        uint64 Pos=0,Attr=0,OrdPos=0,OrdAttr=0,WheelPos=0,WheelAttr=0;
+        if(!Origin.Verify(Captured)||Captured.I!=Ordinary.I||Captured.P!=Ordinary.P||Captured.N!=Ordinary.N||Captured.UV!=Ordinary.UV||Captured.C!=Ordinary.C||
+            !FormulaCC0RaisedOrigin::Hash(Captured,0,Captured.I.Num(),Pos,Attr)||
+            !FormulaCC0RaisedOrigin::Hash(Ordinary,0,Ordinary.I.Num(),OrdPos,OrdAttr)||Pos!=OrdPos||Attr!=OrdAttr||
+            !FormulaCC0RaisedOrigin::Hash(Wheel,0,Wheel.I.Num(),WheelPos,WheelAttr))
+        {
+            UE_LOG(LogTemp,Error,TEXT("CC0Formula raised origin exact ordinary source mismatch; no export"));return false;
+        }
+        // F C R O / v1. Whole exact ordinary mesh plus typed source slices;
+        // no candidate geometry install. Wheel mesh is original local source.
+        FBufferArchive A;uint32 Magic=0x4f524346,Version=1;int32 RangeCount=Origin.Ranges.Num();
+        A<<Magic;A<<Version;A<<Slot;A<<RangeCount;A<<Pos;A<<Attr;A<<WheelPos;A<<WheelAttr;
+        for(const auto& R:Origin.Ranges)
+        {
+            uint32 Role=uint32(R.Role),Kind=uint32(R.Kind);int32 Side=R.Side,I0=R.FirstIndex,IC=R.IndexCount,V0=R.FirstVertex,VC=R.VertexCount,PC=R.Parameters.Num();
+            uint64 PF=R.PositionFNV,AF=R.AttributeFNV;
+            A<<Role;A<<Kind;A<<Side;A<<I0;A<<IC;A<<V0;A<<VC;A<<PF;A<<AF;A<<PC;
+            for(double P:R.Parameters)A<<P;
+        }
+        auto WriteMesh=[&](const FormulaArt::FMesh& M)
+        {
+            int32 NV=M.P.Num(),NI=M.I.Num();
+            if(M.N.Num()!=NV||M.C.Num()!=NV||M.UV.Num()!=NV)return false;
+            A<<NV;A<<NI;
+            for(int32 I=0;I<NV;++I)
+            {
+                double X=M.P[I].X,Y=M.P[I].Y,Z=M.P[I].Z,NX=M.N[I].X,NY=M.N[I].Y,NZ=M.N[I].Z,U=M.UV[I].X,V=M.UV[I].Y;
+                float R=M.C[I].R,G=M.C[I].G,B=M.C[I].B,Alpha=M.C[I].A;
+                A<<X;A<<Y;A<<Z;A<<NX;A<<NY;A<<NZ;A<<U;A<<V;A<<R;A<<G;A<<B;A<<Alpha;
+            }
+            for(int32 I:M.I)A<<I;
+            return true;
+        };
+        const bool Saved=WriteMesh(Captured)&&WriteMesh(Wheel)&&FFileHelper::SaveArrayToFile(A,*Full);
+        UE_LOG(LogTemp,Display,TEXT("CC0Formula raised source origin slot=%d ranges=%d ordinary_faces=%d hash=%016llx attr=%016llx wheel_faces=%d wheel_hash=%016llx saved=%d; legacy retained"),
+            Slot,RangeCount,Captured.I.Num()/3,Pos,Attr,Wheel.I.Num()/3,WheelPos,Saved?1:0);
+        return Saved;
+    }
     bool BuildCC0SignedCabin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Wheel,FormulaArt::FMesh& Out)
     {
         using namespace FormulaCC0SourceLocal;
@@ -360,6 +408,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         Car.OriginalPaint=Livery;
         const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
         const auto WheelMesh=Controls(Trim);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
+#endif
 #if !UE_BUILD_SHIPPING
         FString FitReport;
         if(Team&&J<22&&FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)

@@ -6,6 +6,15 @@
 #if !UE_BUILD_SHIPPING
 #include "FormulaAdultTurnClip.h"
 #include "FormulaHumanTurnHarness.h"
+#include "FormulaCC0RaisedOrigin.h"
+#endif
+
+#if !UE_BUILD_SHIPPING
+#define CC0_ORIGIN_BEGIN(Name,Mesh) const int32 Name##I=(Mesh).I.Num(),Name##V=(Mesh).P.Num()
+#define CC0_ORIGIN_END(Name,Mesh,Role,Kind,Side,...) if(RaisedOrigin)RaisedOrigin->Record(Mesh,FormulaCC0RaisedOrigin::ERole::Role,FormulaCC0RaisedOrigin::EKind::Kind,int32(Side),Name##I,Name##V,TArray<double>{__VA_ARGS__})
+#else
+#define CC0_ORIGIN_BEGIN(Name,Mesh)
+#define CC0_ORIGIN_END(Name,Mesh,Role,Kind,Side,...)
 #endif
 
 // Included by FormulaGrid.cpp only.
@@ -182,10 +191,13 @@ namespace FormulaArt
     // The cockpit is a void between left/right rails, not a dark ellipse on a roof.
     void Cockpit(FMesh& M,FColor Paint,FColor Trim,FMesh* Interior=nullptr,bool bAdult=false
 #if !UE_BUILD_SHIPPING
-        ,FormulaAdultTurn::FContext* Turn=nullptr
+        ,FormulaAdultTurn::FContext* Turn=nullptr,FormulaCC0RaisedOrigin::FContext* RaisedOrigin=nullptr
 #endif
         )
     {
+#if !UE_BUILD_SHIPPING
+        if(RaisedOrigin&&(Turn||Interior||bAdult)){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
+#endif
         FMesh& Cushion=Interior?Interior[0]:M;
         FMesh& Back=Interior?Interior[1]:M;
         FMesh& UpperPad=Interior?Interior[2]:M;
@@ -205,16 +217,24 @@ namespace FormulaArt
         }
         else
         {
+            CC0_ORIGIN_BEGIN(OldCushion,Cushion);
             Cushion.Loft({{-45,24,11,31},{11,26,10,30},{65,24,10,34}},Inlet,.42);
+            CC0_ORIGIN_END(OldCushion,Cushion,LegacyCushion,Loft,0,.42,24,-45,24,11,31,0,11,26,10,30,0,65,24,10,34,0);
+            CC0_ORIGIN_BEGIN(OldBack,Back);
             Back.Oval({-11,0,42},{19,20,19},Carbon);
             Back.Oval({-13,0,49},{12,19,10},Carbon);
+            CC0_ORIGIN_END(OldBack,Back,LegacyBack,Group,0,-11,0,42,19,20,19,-13,0,49,12,19,10);
+            CC0_ORIGIN_BEGIN(ColumnOld,M);
             M.Rod({50,0,49},{35,0,55},2.5,Carbon);
+            CC0_ORIGIN_END(ColumnOld,M,Column,Rod,0,50,0,49,35,0,55,2.5,9,1);
         }
         for(double S:{-1.,1.})
         {
             const int32 RailStart=M.I.Num();
+            CC0_ORIGIN_BEGIN(RailOld,M);
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
+            CC0_ORIGIN_END(RailOld,M,Rail,Loft,S,.49,24,-49,10,18,61,17*S,-30,7,15,62,22*S,8,5,14,56,24*S,40,6,13,54,23*S,59,10,11,55,18*S,68,12,13,54,14*S);
             #if !UE_BUILD_SHIPPING
             if(Turn)Turn->Capture(M,RailStart,FormulaAdultTurn::EPart::Rail);
 #endif
@@ -224,13 +244,21 @@ namespace FormulaArt
 #endif
             if(!bAdult)
             {
+                CC0_ORIGIN_BEGIN(LinerOld,UpperPad);
                 UpperPad.Loft({{-39,7.,52,70,16*S},{-26,6.,53,69,18*S},{-8,4.,52,65,20*S},
                     {6,3.5,53,59,21*S},{20,2.5,53,56,22*S}},Carbon);
+                CC0_ORIGIN_END(LinerOld,UpperPad,Liner,Loft,S,.72,24,-39,7,52,70,16*S,-26,6,53,69,18*S,-8,4,52,65,20*S,6,3.5,53,59,21*S,20,2.5,53,56,22*S);
                 // Shoulder pads meet the moving sleeves below the cockpit rim.
+                CC0_ORIGIN_BEGIN(ShoulderOld,Back);
                 Back.Oval({-10.,13.1*S,49.6},{6.9,5.25,6.13},Cloth,18);
+                CC0_ORIGIN_END(ShoulderOld,Back,LegacyShoulder,Oval,S,-10,13.1*S,49.6,6.9,5.25,6.13,18);
+                CC0_ORIGIN_BEGIN(HarnessOld,Harness);
                 Harness.Rod({-10,7*S,61},{10,5*S,35},2.3,Flash,9,.56);
+                CC0_ORIGIN_END(HarnessOld,Harness,LegacyHarness,Rod,S,-10,7*S,61,10,5*S,35,2.3,9,.56);
             }
+            CC0_ORIGIN_BEGIN(HaloRear,M);
             M.Rod({-28,21*S,56},{-36,22*S,80},2.91,Carbon);
+            CC0_ORIGIN_END(HaloRear,M,HaloRearRod,Rod,S,-28,21*S,56,-36,22*S,80,2.91,9,1);
             // Mirror pod, separate glass and a fork from the tub and deck.
             M.Rod({39,25*S,53.},{39.,43*S,58.8},1.17,Carbon,12,.52);
             M.Rod({40.,52*S,50.},{38.,48*S,59.},1.35,Carbon,12,.65);
@@ -244,14 +272,17 @@ namespace FormulaArt
             M.Rod({43.4,54*S,61.8},{43.5,54*S,61.8},.76,Alloy,12,.57);
         }
         // Halo ring with two continuous rear legs and the flattened centre pillar.
+        CC0_ORIGIN_BEGIN(HaloRing,M);
         M.Skin(35,12,[](int32 Row,double A){
             const double T=(Row-17)*1.93/17.;
             const FVector D(FMath::Cos(T),FMath::Sin(T),0);
             return FVector(-15.+64.*D.X,23.5*D.Y,80.+4.*D.X)+
                 D*(2.95*FMath::Cos(A))+Z*(2.24*FMath::Sin(A));
         },Carbon);
+        CC0_ORIGIN_END(HaloRing,M,HaloRing,Skin,0,35,12,-15,64,23.5,80,4,2.95,2.24,1.93);
         // The narrow central aerofoil blends into a wide T at the crown.
         // Vary the section in Z to avoid the exposed square top of a loft.
+        CC0_ORIGIN_BEGIN(HaloPillar,M);
         M.Skin(13,20,[](int J,double A) {
             const double F=J/12.;
             const double Foot=FMath::Pow(1.-F,6.);
@@ -259,12 +290,17 @@ namespace FormulaArt
             const double T=3.25+1.72*Foot+.43*Head;
             return FVector(53.35-4.7*F+T*FMath::Cos(A),(.91+1.86*Foot+4.48*Head)*FMath::Sin(A),52.+32.*F);
         },Carbon);
+        CC0_ORIGIN_END(HaloPillar,M,HaloPillar,Skin,0,13,20,53.35,4.7,52,32,3.25,1.72,.43,.91,1.86,4.48,6,9);
+        CC0_ORIGIN_BEGIN(HaloAccent,M);
         M.Skin(35,8,[](int J,double A) {
             const double T=(J-17)*1.93/17.;
             const FVector D(FMath::Cos(T),FMath::Sin(T),0);
             return FVector(-15.+64.*D.X,23.5*D.Y,80.+4.*D.X)+D*(2.81+.32*FMath::Cos(A))+Z*(.24+.31*FMath::Sin(A));
         },Paint);
+        CC0_ORIGIN_END(HaloAccent,M,HaloAccent,Skin,0,35,8,-15,64,23.5,80,4,2.81,.32,.24,.31,1.93);
+        CC0_ORIGIN_BEGIN(RollLight,M);
         M.Rod({-37.,-14.,96.},{-37.,14.,96.},1.03,Flash,12,.74);
+        CC0_ORIGIN_END(RollLight,M,RollLight,Rod,0,-37,-14,96,-37,14,96,1.03,12,.74);
     }
 
     void Number(FMesh& M,int32 ID)
@@ -299,34 +335,55 @@ namespace FormulaArt
 
     FMesh Chassis(FColor Paint,FColor Trim,int32 ID,FMesh* Interior=nullptr,bool bAdult=false
 #if !UE_BUILD_SHIPPING
-        ,FormulaAdultTurn::FContext* Turn=nullptr
+        ,FormulaAdultTurn::FContext* Turn=nullptr,FormulaCC0RaisedOrigin::FContext* RaisedOrigin=nullptr
 #endif
         )
     {
         FMesh M;
+#if !UE_BUILD_SHIPPING
+        if(RaisedOrigin&&(Turn||Interior||bAdult)){RaisedOrigin->bInvalid=true;RaisedOrigin=nullptr;}
+#endif
         // Ground effects floor, diffuser throat, stepped deck and dorsal engine cover.
         M.Loft({{-239,43,21,23},{-221,49,15,21},{-180,50,8,17},{-129,55,6,15},
             {-110,75,5,12},{-30,77,4.7,10},{69,74,4.7,10},{92,71,5,10},
             {105,54,5,9},{117,22,5,8}},Carbon,.35);
         for(double K:{-40.,-21.,0.,21.,40.})
             M.Loft({{-239,.55,11,22,K},{-214,.85,6,19,K},{-181,.55,6,13,K}},Satin,.47,12);
+        CC0_ORIGIN_BEGIN(RearTub,M);
         M.Loft({{-223,8,20,31},{-201,13,17,42},{-147,19,12,52},{-105,28,9,64},
             {-62,30,9,72},{-41,27,10,72},{-27,25,12,64},{-25,19,18,49}},Paint);
+        CC0_ORIGIN_END(RearTub,M,RearTub,Loft,0,.72,24,-223,8,20,31,0,-201,13,17,42,0,-147,19,12,52,0,-105,28,9,64,0,-62,30,9,72,0,-41,27,10,72,0,-27,25,12,64,0,-25,19,18,49,0);
+        CC0_ORIGIN_BEGIN(EngineCover,M);
         M.Loft({{-194,1.24,35,46},{-166,2.2,43,59},{-108,5,51,75},
             {-73,10,57,87},{-58,12,61,92},{-49,13,62,94},{-43,12.5,65,94}},Paint,.89);
+        CC0_ORIGIN_END(EngineCover,M,EngineCover,Loft,0,.89,24,-194,1.24,35,46,0,-166,2.2,43,59,0,-108,5,51,75,0,-73,10,57,87,0,-58,12,61,92,0,-49,13,62,94,0,-43,12.5,65,94,0);
+        CC0_ORIGIN_BEGIN(DorsalTrim,M);
         M.Loft({{-174,.8,47,69},{-145,.93,56,81},{-70,1.2,69,91},{-49,1.1,77,92}},Trim,.41,14);
+        CC0_ORIGIN_END(DorsalTrim,M,DorsalTrim,Loft,0,.41,14,-174,.8,47,69,0,-145,.93,56,81,0,-70,1.2,69,91,0,-49,1.1,77,92,0);
         // Rolled intake lip surrounds a split throat. Keep the bulkhead
         // behind the helmet; the previous black disc covered the opening.
+        CC0_ORIGIN_BEGIN(AirboxLip,M);
         M.Loft({{-53,11,73,92},{-45,13.7,74,94.},{-42,13.8,74,94}},Carbon,.72,36);
+        CC0_ORIGIN_END(AirboxLip,M,AirboxLip,Loft,0,.72,36,-53,11,73,92,0,-45,13.7,74,94,0,-42,13.8,74,94,0);
+        CC0_ORIGIN_BEGIN(AirboxSkin,M);
         M.Skin(3,36,[](int J,double T){
             return FVector(-42.+6.*J,(13.8-.5*J)*FMesh::Round(FMath::Cos(T),.72),
                 84.+.45*J+(10.-.55*J)*FMesh::Round(FMath::Sin(T),.72));
         },Paint,false);
+        CC0_ORIGIN_END(AirboxSkin,M,AirboxSkin,Skin,0,3,36,-42,6,13.8,.5,.72,84,.45,10,.55,0);
+        CC0_ORIGIN_BEGIN(AirboxMouth,M);
         M.Mouth({-30,12.8,76,93.8},{-29.3,11.95,76.8,93.},{-41.9,9.2,78.,92.},Trim,.72);
+        CC0_ORIGIN_END(AirboxMouth,M,AirboxMouth,Mouth,0,-30,12.8,76,93.8,0,-29.3,11.95,76.8,93,0,-41.9,9.2,78,92,0,.72);
+        CC0_ORIGIN_BEGIN(AirboxBrace,M);
         for (double S:{-1.,1.}) M.Rod({-30.1,5.3*S,76.3},{-30.,1.45*S,93.2},.38,Graphite,8);
+        CC0_ORIGIN_END(AirboxBrace,M,AirboxBrace,Group,0,-30.1,5.3,76.3,-30,1.45,93.2,.38,8,1);
+        CC0_ORIGIN_BEGIN(RollSupport,M);
         M.Rod({-36,0,92},{-37,0,96},1.72,Carbon);
+        CC0_ORIGIN_END(RollSupport,M,RollSupport,Rod,0,-36,0,92,-37,0,96,1.72,9,1);
+        CC0_ORIGIN_BEGIN(RollAccent,M);
         M.Rod({-37,-14,96},{-37,-8,96},1.05,Film,14,.72);
         M.Rod({-37,8,96},{-37,14,96},1.05,Film,14,.72);
+        CC0_ORIGIN_END(RollAccent,M,RollAccent,Group,0,-37,-14,96,-37,-8,96,-37,8,96,-37,14,96,1.05,14,.72);
         // Heat-discoloured sleeve and a recessed pipe, seen from behind.
         M.Rod({-200,0,39},{-216,0,40.5},5.05,Graphite,32);
         M.Skin(4,36,[](int J,double A) {
@@ -340,15 +397,18 @@ namespace FormulaArt
         for(int32 J=0;J<4;++J) M.Rod({-238.2,-2.8,24.+J*2},{-238.2,2.8,24.+J*2},.7,FColor(157,21,29,90));
         // High tub, spoon-shaped nose, raised shoulders and a narrow tip.
         const int32 NoseStart=M.I.Num();
+        CC0_ORIGIN_BEGIN(NoseHull,M);
         M.Loft({{47,24,8,46},{55,27,7,54},{75,28,7,56},{99,25,8,54},{125,21,14,51},
             {158,17,19,47.8},{190,14,22,44.8},{217,12,22,39},{245,10,19,32},
             {269,9,14,25},{279,7,13,21},{282,4,14,19}},Paint,.55,32);
+        CC0_ORIGIN_END(NoseHull,M,NoseHull,Loft,0,.55,32,47,24,8,46,0,55,27,7,54,0,75,28,7,56,0,99,25,8,54,0,125,21,14,51,0,158,17,19,47.8,0,190,14,22,44.8,0,217,12,22,39,0,245,10,19,32,0,269,9,14,25,0,279,7,13,21,0,282,4,14,19,0);
         #if !UE_BUILD_SHIPPING
         if(Turn)Turn->Capture(M,NoseStart,FormulaAdultTurn::EPart::Nose);
 #endif
         if(bAdult)FormulaAdultGeometry::Relieve(M,NoseStart,true);
 #if !UE_BUILD_SHIPPING
         if(Turn)Turn->Mark(M,NoseStart,FormulaAdultTurn::EPart::Nose);
+        CC0_ORIGIN_BEGIN(CowlOld,M);
         if(Turn)
         {
             constexpr double F=(53.3-48.)/9.;
@@ -359,6 +419,7 @@ namespace FormulaArt
 #endif
         M.Loft({{48,21,48,54},{57,20,51,56},{78,16,54,56.7},{122,7,50,51.9},
             {135,3.,49,50.8}},Trim,.63);
+        CC0_ORIGIN_END(CowlOld,M,Cowl,Loft,0,.63,24,48,21,48,54,0,57,20,51,56,0,78,16,54,56.7,0,122,7,50,51.9,0,135,3,49,50.8,0);
         M.Loft({{180,4,43,46.1},{206,4,38,42.5},{244,3.4,25,33.1},{275,2.9,17,23.5}},Trim,.68);
         // Small antenna with a shrouded base. Keep it behind the race number.
         M.Rod({112.,0.,51.7},{112.,0.,54.},1.18,Graphite);
@@ -368,9 +429,11 @@ namespace FormulaArt
         {
             // Wide inlet lip over an undercut leading corner; dark lower tunnel.
             const int32 LowerPodStart=M.I.Num();
+            CC0_ORIGIN_BEGIN(LowerPod,M);
             M.Loft({{-136,10,12,25,27*S},{-110,15,11,28,32*S},{-86,19,10,33,36*S},
                 {-47,23,11,39,39*S},{-5,23,13,43,41*S},{16,20,18,45,40*S},
                 {27,18,23,46,39*S},{35,15,26,43,38*S}},Carbon,.63);
+            CC0_ORIGIN_END(LowerPod,M,LowerPod,Loft,S,.63,24,-136,10,12,25,27*S,-110,15,11,28,32*S,-86,19,10,33,36*S,-47,23,11,39,39*S,-5,23,13,43,41*S,16,20,18,45,40*S,27,18,23,46,39*S,35,15,26,43,38*S);
             #if !UE_BUILD_SHIPPING
             if(Turn)Turn->Capture(M,LowerPodStart,FormulaAdultTurn::EPart::LowerPod);
 #endif
@@ -379,8 +442,10 @@ namespace FormulaArt
             if(Turn)Turn->Mark(M,LowerPodStart,FormulaAdultTurn::EPart::LowerPod);
 #endif
             const int32 UpperPodStart=M.I.Num();
+            CC0_ORIGIN_BEGIN(UpperPod,M);
             M.Loft({{-133,7,21,27,28*S},{-104,14,21,33,34*S},{-73,22,24,38,39*S},
                 {-32,25,27,45,44*S},{4,25,30,49,45*S},{24,26,32,51,45*S},{37,25.4,33,51.6,44.5*S}},Paint,.61,36);
+            CC0_ORIGIN_END(UpperPod,M,UpperPod,Loft,S,.61,36,-133,7,21,27,28*S,-104,14,21,33,34*S,-73,22,24,38,39*S,-32,25,27,45,44*S,4,25,30,49,45*S,24,26,32,51,45*S,37,25.4,33,51.6,44.5*S);
             #if !UE_BUILD_SHIPPING
             if(Turn)Turn->Capture(M,UpperPodStart,FormulaAdultTurn::EPart::UpperPod);
 #endif
@@ -393,15 +458,18 @@ namespace FormulaArt
             #if !UE_BUILD_SHIPPING
             const int32 IntakeStart=M.I.Num();
 #endif
+            CC0_ORIGIN_BEGIN(IntakeLip,M);
             M.Skin(6,36,[&](int J,double A){
                 const double U=J/5.;
                 const double V=FMesh::Round(FMath::Sin(A),.61);
                 return FVector(37.+U*(20.+3.*V),S*(44.5-U)+(25.4-2.*U)*FMesh::Round(FMath::Cos(A),.61),
                     42.3+1.1*U+V*(9.3-1.6*U)+.95*FMath::Sin(PI*U));
             },Paint,false);
+            CC0_ORIGIN_END(IntakeLip,M,IntakeLip,Skin,S,6,36,37,20,3,44.5,25.4,2,42.3,1.1,9.3,1.6,.95,.61,0);
 #if !UE_BUILD_SHIPPING
             if(Turn){Turn->Capture(M,IntakeStart,FormulaAdultTurn::EPart::Intake);Turn->Mark(M,IntakeStart,FormulaAdultTurn::EPart::Intake);}
 #endif
+            CC0_ORIGIN_BEGIN(IntakeInner,M);
             M.Patch(2,36,[&](int J,int K){
                 const double A=2.*PI*K/36.;
                 const double V=FMesh::Round(FMath::Sin(A),.61);
@@ -410,6 +478,7 @@ namespace FormulaArt
             },Carbon,true);
             M.Mouth({57.8,22.6,36.7,50.1,S*43.5},{57.3,21.6,37.65,49.25,S*43.5},
                 {37.12,17.8,36.9,47.9,S*43.5},Graphite,.61);
+            CC0_ORIGIN_END(IntakeInner,M,IntakeInner,Group,S,2,36,57.8,57,3,43.5,23.4,.8,43.4,7.7,1,.61,57.8,22.6,36.7,50.1,S*43.5,57.3,21.6,37.65,49.25,S*43.5,37.12,17.8,36.9,47.9,S*43.5);
             M.Rod({38.,S*54.,37.},{38.,S*54.,48.},.51,Satin);
             M.Loft({{-100,1.4,24,27,47*S},{-74,2.,28,32,60.4*S},{-36,2.2,33,38,68.5*S},
                 {4,1.7,39,43,69.6*S},{23,1.55,42,46,70.45*S},{38,1.38,44,47,69.3*S},
@@ -430,7 +499,7 @@ namespace FormulaArt
         Wing(M,true,Paint,Trim); Wing(M,false,Paint,Trim);
         Cockpit(M,Paint,Trim,Interior,bAdult
 #if !UE_BUILD_SHIPPING
-            ,Turn
+            ,Turn,RaisedOrigin
 #endif
             );
 #if !UE_BUILD_SHIPPING
@@ -533,3 +602,6 @@ namespace FormulaArt
         return M;
     }
 }
+
+#undef CC0_ORIGIN_BEGIN
+#undef CC0_ORIGIN_END
