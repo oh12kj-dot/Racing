@@ -564,9 +564,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     auto* Lamp=NewObject<UPointLightComponent>(Owner);
                     Owner->AddInstanceComponent(Lamp);Lamp->SetupAttachment(Car.Tub.Get());
                     Lamp->SetMobility(EComponentMobility::Movable);Lamp->SetRelativeLocation(FVector(90.,0.,46.));
-                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(100.f);Lamp->SetAttenuationRadius(65.f);
+                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(3.f);Lamp->SetAttenuationRadius(65.f);
                     Lamp->SetLightColor(FLinearColor::White);Lamp->SetCastShadows(true);Lamp->RegisterComponent();
-                    UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedal diagnostic neutral inspection lamp 100cd radius65cm; ordinary lighting unchanged"));
+                    UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedal diagnostic neutral inspection lamp 3cd radius65cm; ordinary lighting unchanged"));
                 }
                 if(bRaised)
                 {
