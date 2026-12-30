@@ -27,7 +27,7 @@ bool FlareStaticSourceGuard(const TArray<TWeakObjectPtr<AActor>>& Actors,UStatic
         {
             auto* Actor=Cast<AStaticMeshActor>(Weak.Get());
             auto* Part=Actor?Actor->GetStaticMeshComponent():nullptr;
-            const auto* Mesh=Part?Part->GetStaticMesh():nullptr;
+            const UStaticMesh* Mesh=Part?Part->GetStaticMesh().Get():nullptr;
             if(Mesh&&Mesh->GetName()==Expected.Name){if(Found)return false;Found=Part;}
         }
         if(!Found)return false;
