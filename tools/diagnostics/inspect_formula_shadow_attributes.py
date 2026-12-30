@@ -60,18 +60,19 @@ def check(geometry, attributes):
             m = ((t[1:] - t[0]) / limits).T
             betas = ((targets - t[0]) / limits) @ np.linalg.pinv(m).T
             weights = np.c_[1 - betas.sum(axis=1), betas]
-            # Rank-deficient triangle means coincident attributes/geometry.
-            # Use explicit segment projection as a second feasible chart.
+            # Minimise the constrained least-squares distance on the
+            # simplex: either the unconstrained interior or one of its
+            # three closed edges (including vertex endpoints). This also
+            # gives a valid chart for rank-deficient / skinny triangles.
             candidates = [weights]
-            if np.linalg.matrix_rank(m, tol=1e-6) < 2:
-                for i, j in ((0, 1), (1, 2), (2, 0)):
-                    delta = (t[j] - t[i]) / limits
-                    norm = delta @ delta
-                    u = np.clip(((targets - t[i]) / limits) @ delta / max(norm, 1e-30), 0, 1)
-                    w = np.zeros((len(targets), 3))
-                    w[:, i] = 1 - u
-                    w[:, j] = u
-                    candidates.append(w)
+            for i, j in ((0, 1), (1, 2), (2, 0)):
+                delta = (t[j] - t[i]) / limits
+                norm = delta @ delta
+                u = np.clip(((targets - t[i]) / limits) @ delta / max(norm, 1e-30), 0, 1)
+                w = np.zeros((len(targets), 3))
+                w[:, i] = 1 - u
+                w[:, j] = u
+                candidates.append(w)
             for w in candidates:
                 res = np.abs(w @ t - targets)
                 score = np.max(res / limits, axis=1)
