@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 682" role="img" aria-label="Akarimachi Street Circuit concept plan and elevation"><rect width="860" height="682" fill="#0b1421"/><g font-family="Segoe UI, sans-serif">
+<text x="35" y="34" font-size="13" fill="#ff9ab5" letter-spacing="2" font-weight="600">STREET  /  STAGE 0 CONCEPT</text>
+<text x="35" y="72" font-size="33" fill="#edf4ff" font-weight="600">Akarimachi Street Circuit</text>
+<text x="35" y="100" font-size="15" fill="#9cb0c7" >3.30 km   /   14 turns   /   584 m longest straight   /   11 m nominal width</text>
+<rect x="35" y="115" width="790" height="361" rx="12" fill="#101e30" stroke="#2a3c54"/><path d="M 202.31,128.00 L 530.29,128.00 A 17.44 17.44 0 0 1 547.73,145.44 L 547.73,187.69 A 14.08 14.08 0 0 0 561.81,201.78 L 699.98,201.78 A 15.43 15.43 0 0 1 715.40,217.20 L 715.40,339.94 A 19.45 19.45 0 0 1 695.95,359.39 L 596.69,359.39 A 15.43 15.43 0 0 1 581.26,343.97 L 581.26,306.41 A 14.08 14.08 0 0 0 567.18,292.32 L 491.39,292.32 A 17.44 17.44 0 0 0 473.95,309.76 L 473.95,439.88 A 20.12 20.12 0 0 1 453.83,460.00 L 331.76,460.00 A 18.78 18.78 0 0 1 312.98,441.22 L 312.98,420.43 A 14.08 14.08 0 0 0 298.89,406.34 L 154.69,406.34 A 16.10 16.10 0 0 1 138.60,390.25 L 138.60,266.84 A 14.76 14.76 0 0 1 153.35,252.08 L 171.46,252.08 A 14.08 14.08 0 0 0 185.55,238.00 L 185.55,144.77 A 16.77 16.77 0 0 1 202.31,128.00 Z" fill="none" stroke="#2b4055" stroke-width="14" stroke-linejoin="round"/><path d="M 202.31,128.00 L 530.29,128.00 A 17.44 17.44 0 0 1 547.73,145.44 L 547.73,187.69 A 14.08 14.08 0 0 0 561.81,201.78 L 699.98,201.78 A 15.43 15.43 0 0 1 715.40,217.20 L 715.40,339.94 A 19.45 19.45 0 0 1 695.95,359.39 L 596.69,359.39 A 15.43 15.43 0 0 1 581.26,343.97 L 581.26,306.41 A 14.08 14.08 0 0 0 567.18,292.32 L 491.39,292.32 A 17.44 17.44 0 0 0 473.95,309.76 L 473.95,439.88 A 20.12 20.12 0 0 1 453.83,460.00 L 331.76,460.00 A 18.78 18.78 0 0 1 312.98,441.22 L 312.98,420.43 A 14.08 14.08 0 0 0 298.89,406.34 L 154.69,406.34 A 16.10 16.10 0 0 1 138.60,390.25 L 138.60,266.84 A 14.76 14.76 0 0 1 153.35,252.08 L 171.46,252.08 A 14.08 14.08 0 0 0 185.55,238.00 L 185.55,144.77 A 16.77 16.77 0 0 1 202.31,128.00 Z" fill="none" stroke="#ff9ab5" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="206.81,128.00 238.27,143.17 475.90,143.17 497.25,128.00" fill="none" stroke="#f4a34f" stroke-width="2.5" stroke-dasharray="5 3"/>
+<polyline points="293.88,121.82 418.60,121.82" fill="none" stroke="#c1c9ff" stroke-width="2"/>
+<polyline points="418.60,120.14 418.60,135.86" stroke="#ffffff" stroke-width="3"/>
+<text x="418.6" y="112.6" font-size="12" fill="#ffffff" text-anchor="middle">S/F →</text>
+<text x="193.9" y="128.4" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T14</text>
+<text x="539.0" y="128.7" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T1</text>
+<text x="554.8" y="186.7" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T2</text>
+<text x="707.7" y="201.5" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T3</text>
+<text x="705.7" y="341.7" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T4</text>
+<text x="589.0" y="343.7" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T5</text>
+<text x="574.2" y="291.4" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T6</text>
+<text x="482.7" y="293.0" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T7</text>
+<text x="463.9" y="441.9" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T8</text>
+<text x="322.4" y="442.6" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T9</text>
+<text x="305.9" y="405.4" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T10</text>
+<text x="146.6" y="390.3" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T11</text>
+<text x="146.0" y="251.5" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T12</text>
+<text x="178.5" y="237.0" font-size="10" fill="#d0dbe9" text-anchor="middle" paint-order="stroke" stroke="#101e30" stroke-width="2">T13</text>
+<text x="40" y="498" font-size="13" fill="#ff9ab5" >— Track centerline</text>
+<text x="214" y="498" font-size="13" fill="#f4a34f" >– – Pit entry / exit</text>
+<text x="402" y="498" font-size="13" fill="#c1c9ff" >— 222 m grid</text>
+<text x="40" y="535" font-size="13" fill="#ff9ab5" letter-spacing="2">ELEVATION</text>
+<text x="815" y="535" font-size="13" fill="#9cb0c7" text-anchor="end">4 m elevation range   /   0.7% max grade</text>
+<line x1="78" x2="814" y1="622.0" y2="622.0" stroke="#24364d"/>
+<text x="68" y="626.0" font-size="11" fill="#9cb0c7" text-anchor="end">0 m</text>
+<line x1="78" x2="814" y1="601.0" y2="601.0" stroke="#24364d"/>
+<text x="68" y="605.0" font-size="11" fill="#9cb0c7" text-anchor="end">20 m</text>
+<line x1="78" x2="814" y1="580.0" y2="580.0" stroke="#24364d"/>
+<text x="68" y="584.0" font-size="11" fill="#9cb0c7" text-anchor="end">40 m</text>
+<line x1="78" x2="814" y1="559.0" y2="559.0" stroke="#24364d"/>
+<text x="68" y="563.0" font-size="11" fill="#9cb0c7" text-anchor="end">60 m</text>
+<polyline points="78.00,622.00 85.97,621.98 93.95,621.93 101.92,621.84 109.89,621.72 117.87,621.57 125.84,621.38 133.81,621.18 141.79,620.95 149.76,620.70 157.73,620.44 165.71,620.17 173.68,619.90 181.65,619.63 189.63,619.36 197.60,619.10 205.57,618.85 213.55,618.62 221.52,618.42 229.49,618.23 237.47,618.08 245.44,617.96 253.41,617.87 261.39,617.82 269.36,617.80 269.36,617.80 281.01,617.82 292.67,617.87 304.32,617.96 315.97,618.08 327.63,618.23 339.28,618.42 350.93,618.62 362.59,618.85 374.24,619.10 385.89,619.36 397.55,619.63 409.20,619.90 420.85,620.17 432.51,620.44 444.16,620.70 455.81,620.95 467.47,621.18 479.12,621.38 490.77,621.57 502.43,621.72 514.08,621.84 525.73,621.93 537.39,621.98 549.04,622.00 549.04,622.00 560.08,622.00 571.12,622.00 582.16,622.00 593.20,622.00 604.24,622.00 615.28,622.00 626.32,622.00 637.36,622.00 648.40,622.00 659.44,622.00 670.48,622.00 681.52,622.00 692.56,622.00 703.60,622.00 714.64,622.00 725.68,622.00 736.72,622.00 747.76,622.00 758.80,622.00 769.84,622.00 780.88,622.00 791.92,622.00 802.96,622.00 814.00,622.00" fill="none" stroke="#ff9ab5" stroke-width="2.5"/>
+<text x="78" y="647" font-size="11" fill="#9cb0c7" >0 km</text>
+<text x="814" y="647" font-size="11" fill="#9cb0c7" text-anchor="end">3.30 km</text>
+</g></svg>
