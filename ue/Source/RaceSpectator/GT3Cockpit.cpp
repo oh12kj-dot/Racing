@@ -154,6 +154,19 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     const bool bCC0Requested=bDriverFigureV2&&!FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))
         && FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),CC0Sample);
     bool bCC0Consumed=false;
+    FString PaddleSourceOut,PaddleSourceReport;
+    const bool bPaddleSourceRequested=!bCC0Requested&&bDriverFigureV2&&
+        FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0CrestPaddleSource"));
+    if(bPaddleSourceRequested&&FSimAppOptions::Get().GT3CockpitReport.Read(PaddleSourceReport))
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+        FString Full=FPaths::ConvertRelativePathToFull(PaddleSourceReport);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+        if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)&&Full.EndsWith(TEXT("cockpit.crest-paddle-source")))
+            PaddleSourceOut=Full+TEXT(".bin");
+    }
+    bool bPaddleSourceConsumed=false;
     if(FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0LODProof")))ReportCC0PrivateLOD();
     if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
@@ -307,7 +320,8 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             && SameFrame(Cage) && SameFrame(Canopy);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         const bool bCC0FrameRequest=bCC0Requested&&!bCC0Consumed&&bCoachCrest&&FitBase.IsEmpty();
-        const bool bCC0SourceFrame=bCC0FrameRequest&&
+        const bool bPaddleSourceFrame=!PaddleSourceOut.IsEmpty()&&!bPaddleSourceConsumed&&bCoachCrest&&FitBase.IsEmpty();
+        const bool bCC0ExactFrame=(bCC0FrameRequest||bPaddleSourceFrame)&&
             H.Equals(CrestCC0OldH[0].Decode(),.0005)&&W.Equals(CrestCC0OldW[0].Decode(),.0005)&&
             AdultH.Equals(FVector(-41.,-28.494998931884766,34.27180480957031),.0005)&&
             Seat->GetComponentScale().Equals(FVector(1.0456273555755615,1.,1.),.0005)&&
@@ -319,8 +333,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             SameFrame(Cage)&&SameFrame(Canopy)&&
             CrestCC0StaticFingerprint(Cage,Seat->GetComponentTransform(),4848,0x3a4d9ddc4dd92989ull)&&
             CrestCC0StaticFingerprint(Canopy,Seat->GetComponentTransform(),10080,0x7a19d4ec52767330ull);
+        const bool bCC0SourceFrame=bCC0FrameRequest&&bCC0ExactFrame;
+        const bool bCapturePaddleSource=bPaddleSourceFrame&&bCC0ExactFrame;
 #else
-        constexpr bool bCC0SourceFrame=false;
+        constexpr bool bCC0SourceFrame=false,bCapturePaddleSource=false;
 #endif
 #if !UE_BUILD_SHIPPING
         // Explicit, single-specimen fit probe: exact imported reference skeleton
@@ -1155,7 +1171,46 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const double PairPaddleForward=bFlareCandidate?2.5:(bPair?(A.Style==2?2.5:1.5):0.);
         TArray<FIntPoint> FlareRimAddedRanges;
         FShape Rim=SteeringWheel(Look,Seat,Mat,A.Paddles,PairPaddleForward,
-            (bPair||bFlareCandidate)?PaddleFit:nullptr,bFlareCandidate?&FlareRimAddedRanges:nullptr);
+            (bPair||bFlareCandidate||bCapturePaddleSource)?PaddleFit:nullptr,bFlareCandidate?&FlareRimAddedRanges:nullptr);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(bPaddleSourceFrame)
+        {
+            bPaddleSourceConsumed=true;
+            const bool bRimOK=bCapturePaddleSource&&PairPaddleForward==0.&&
+                CrestCC0ShapeFingerprint(Rim,W,CrestCC0ExpectedNativeRimFaces,CrestCC0NativeRimFingerprint);
+            bool bSaved=false;
+            if(bRimOK)
+            {
+                // Ordered actual source vertices and attributes, local to the
+                // wheel or respective moving paddle hinge; record both stock
+                // and verified CC0 mounted frames. No scene geometry replaced.
+                FBufferArchive Data;
+                uint32 Magic=0x50433347u,Version=1,Sections=3;
+                int32 Style=A.Style,CarIndex=Car;
+                Data<<Magic;Data<<Version;Data<<Style;Data<<CarIndex;Data<<Sections;
+                auto Point=[&](FVector V){Data<<V.X;Data<<V.Y;Data<<V.Z;};
+                Point(W);Point(CrestCC0MountedW[0].Decode());Point(H);Point(CrestCC0AdultH[0].Decode());Point(Seat->GetComponentScale());
+                auto Shape=[&](const FShape& M,int32 Role,FVector Offset)
+                {
+                    int32 NV=M.P.Num(),NI=M.I.Num();
+                    if(NV<=0||NI<=0||NI%3||M.N.Num()!=NV||M.UV.Num()!=NV||M.C.Num()!=NV)return false;
+                    Data<<Role;Data<<NV;Data<<NI;Point(Offset);
+                    for(int32 I=0;I<NV;++I)
+                    {
+                        if(M.P[I].ContainsNaN()||M.N[I].ContainsNaN()||M.UV[I].ContainsNaN())return false;
+                        Point(M.P[I]);Point(M.N[I]);auto UV=M.UV[I];Data<<UV.X;Data<<UV.Y;
+                        auto C=M.C[I];Data<<C.R;Data<<C.G;Data<<C.B;Data<<C.A;
+                    }
+                    for(int32 I:M.I){if(I<0||I>=NV)return false;Data<<I;}
+                    return true;
+                };
+                if(Shape(Rim,0,FVector::ZeroVector)&&Shape(PaddleFit[0],1,PaddleHinge(0))&&Shape(PaddleFit[1],2,PaddleHinge(1)))
+                    bSaved=!FPaths::FileExists(PaddleSourceOut)&&FFileHelper::SaveArrayToFile(Data,*PaddleSourceOut);
+                UE_LOG(LogTemp,Display,TEXT("CC0CrestPaddleSource car=%d frame=1 rim=1 rim_faces=%d R_faces=%d L_faces=%d bytes=%lld saved=%d"),Car+1,Rim.I.Num()/3,PaddleFit[0].I.Num()/3,PaddleFit[1].I.Num()/3,int64(Data.Num()),bSaved?1:0);
+            }
+            else UE_LOG(LogTemp,Error,TEXT("CC0CrestPaddleSource rejected car=%d frame=%d rim=%d; nothing written"),Car+1,bCapturePaddleSource?1:0,bRimOK?1:0);
+        }
+#endif
         // Turning around X does not change the rim's longitudinal envelope.
         double RimForward=-1000.;
         for(const FVector& Vertex:Rim.P) RimForward=FMath::Max(RimForward,Vertex.X);
