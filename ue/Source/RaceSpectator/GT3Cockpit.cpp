@@ -47,11 +47,11 @@ namespace
         FBufferArchive Data;
         int32 Sections=0;int64 CountAt=0;FBox Near;
         void Point(const FVector& V){float X0=float(V.X),Y0=float(V.Y),Z0=float(V.Z);Data<<X0;Data<<Y0;Data<<Z0;}
-        void Begin(int32 Style,const FVector& H,const FVector& W,const FVector& Adult,const FVector& Scale)
+        void Begin(int32 Style,const FVector& H,const FVector& W,const FVector& Adult,const FVector& Scale,double ForwardExtent=115.)
         {
             uint32 Magic=0x54463347,Version=1;Data<<Magic;Data<<Version;Data<<Style;Point(H);Point(W);Point(Adult);Point(Scale);
             CountAt=Data.Tell();int32 Zero=0;Data<<Zero;
-            Near=FBox(Adult-FVector(75.,59.,40.),Adult+FVector(115.,59.,120.));
+            Near=FBox(Adult-FVector(75.,59.,40.),Adult+FVector(ForwardExtent,59.,120.));
         }
         void WriteSection(FString Name,const TArray<FVector>& Vertices)
         {
@@ -110,7 +110,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     TSet<int32> FitStyles;FString FitBase,FitOut;
-    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose")))&&FSimAppOptions::Get().Out.Read(FitOut))
+    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
         FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
@@ -118,7 +118,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
     }
     else FitBase.Reset();
-    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"));
+    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose")); const bool bFlareLong=FitBase.EndsWith(TEXT(".flarelongfit"));
 #endif
     for(int32 Car=0;Car<Actors.Num();++Car)
     {
@@ -307,13 +307,13 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         }
 #endif
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&!FitStyles.Contains(A.Style);
+        const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&(!bFlareLong||A.Style==1)&&!FitStyles.Contains(A.Style);
         FGT3FitExport FitExport;if(bFitStyle)
         {
             FitStyles.Add(A.Style);
             if(!bFitPoseOnly)
             {
-            FitExport.Begin(A.Style,H,W,AdultH,Seat->GetComponentScale());
+            FitExport.Begin(A.Style,H,W,AdultH,Seat->GetComponentScale(),bFlareLong?160.:115.);
             const FTransform Frame=Seat->GetComponentTransform();
             for(const auto& Weak:Actors[Car])
             {
@@ -1437,7 +1437,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     // readback for this fit probe. Export the actual solver component bone
     // transforms instead, with immutable reference transforms for exact skin FK.
     FString Base,Out;
-    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))))
+    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".flarelongfit"))))
     {
         if(!Base.EndsWith(TEXT(".allpose"))||!Path.StartsWith(Base)||!FSimAppOptions::Get().Out.Read(Out))return;
         FString Full=FPaths::ConvertRelativePathToFull(Path);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
