@@ -274,11 +274,17 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // moves the torso rearward; braking must flex forward, acceleration is
     // restrained by the backrest (one fifth of free response).
     const double LoadPitch=FMath::Clamp(Load.X*(Load.X>=0.?.024:.12),-1.8,.36);
+    // Exact actual rejected 765LT/Revuelto positive steer poses: a modest
+    // forward lumbar response around their supported pelvis clears physical
+    // arm extension without moving wheel/controls or widening joint limits.
+    const double PhysicalRoll=-Wheel.GetRotation().Rotator().Roll;
+    const double SteerFlex=LeanFamily==RoadSportRoster::McLaren?GR86TransferEase((PhysicalRoll-25.)/7.727955):
+        LeanFamily==RoadSportRoster::Lamborghini?GR86TransferEase((PhysicalRoll-30.)/6.083312):0.;
 #if !UE_BUILD_SHIPPING
     Debug.Load=Load;Debug.LoadPitch=LoadPitch;Debug.Brake=Brake;Debug.Gas=Gas;Debug.FootBlend=FootBlend;
 #endif
     const double CamaroYaw=LeanFamily==RoadSportRoster::Camaro?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/26.956512,-1.,1.)*(1.-Shift.Reach):LeanFamily==RoadSportRoster::Cayman?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/30.,-1.,1.)*(1.-Shift.Reach):0.;
-    const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),CamaroYaw,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
+    const FQuat Lean=FRotator(LoadPitch-SteerFlex-(Fit.IsManual()?ManualLean*Shift.Reach:0.),CamaroYaw,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
@@ -289,7 +295,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,MinGazePitch,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
     // GR86 actual hold helmets contact only rear headliner. Exact rigid motion
     // from logged hit vertices reproduces 51/47 and -3deg neck pitch removes both.
-    const double Nod=RoadArt::IsApproxMidEngineFamily(LeanFamily)?RoadArt::ApproxMidEngineHeadNodDegrees(LeanFamily):&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:LeanFamily==RoadSportRoster::Camaro?-10.*Shift.Reach:0.;
+    const double Nod=RoadArt::IsApproxMidEngineFamily(LeanFamily)?(RoadArt::ApproxMidEngineHeadNodDegrees(LeanFamily)-(LeanFamily==RoadSportRoster::McLaren?1.:0.)):&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:LeanFamily==RoadSportRoster::Camaro?-10.*Shift.Reach:0.;
     const FQuat Look=(FQuat(FVector::RightVector,FMath::DegreesToRadians(Nod))*BaseLook).GetNormalized();
     const FVector NeckAt=Upper(At(Neck));Set(Neck,FTransform(Look*Reference[Neck].GetRotation(),NeckAt));
     Set(Head,FTransform(Look*Reference[Head].GetRotation(),NeckAt+Look.RotateVector(At(Head)-At(Neck))));
@@ -477,7 +483,13 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         }
         if(RoadArt::IsApproxMidEngineFamily(Family))
         {
-            RoadArt::MidEngineApproxArmPreference(Family,Side,-Wheel.GetRotation().Rotator().Roll,ProChoices[0],PoleChoices[0]);
+            RoadArt::MidEngineApproxArmPreference(Family,Side,PhysicalRoll,ProChoices[0],PoleChoices[0]);
+            if(Family==RoadSportRoster::McLaren&&!Side)PoleChoices[0]=FMath::Lerp(PoleChoices[0],.04,SteerFlex);
+            if(Family==RoadSportRoster::Lamborghini)
+            {
+                ProChoices[0]=FMath::Lerp(ProChoices[0],Side?5.:0.,SteerFlex);
+                PoleChoices[0]=FMath::Lerp(PoleChoices[0],Side?-.45:0.,SteerFlex);
+            }
             ProCount=PoleCount=1;
         }
         if(Family==RoadSportRoster::Cayman&&Shift.Reach<=.01)
