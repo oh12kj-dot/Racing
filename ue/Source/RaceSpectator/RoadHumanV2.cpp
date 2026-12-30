@@ -4,6 +4,7 @@
 #include "RoadCamaroApproxArt.h"
 #include "RoadCivicApproxArt.h"
 #include "RoadMidEngineApproxArt.h"
+#include "RoadCaymanApproxArt.h"
 #include "AthleteKinematics.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/PoseableMeshComponent.h"
@@ -264,7 +265,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     // fixed adult lengths and elbow limits). Road-only visual cue; full
     // coupled cabin/held-wheel geometry is independently verified.
     const int32 LeanFamily=int32(&Fit-RoadFitV2::Fits);
-    const double ManualLean=LeanFamily==RoadSportRoster::Camaro?9.:LeanFamily==RoadSportRoster::Mustang?0.:
+    double CaymanLean=0.,UnusedPro=0.,UnusedPole=0.;
+    if(LeanFamily==RoadSportRoster::Cayman)RoadArt::ApproxCaymanShiftArmPreference(1,Shift.Gate.X,Shift.Gate.Y,CaymanLean,UnusedPro,UnusedPole);
+    const double ManualLean=LeanFamily==RoadSportRoster::Cayman?CaymanLean:LeanFamily==RoadSportRoster::Camaro?9.:LeanFamily==RoadSportRoster::Mustang?0.:
         (LeanFamily==RoadSportRoster::Civic||LeanFamily==RoadSportRoster::Z)?7.:
         (LeanFamily==RoadSportRoster::M2||LeanFamily==RoadSportRoster::Charger||LeanFamily==RoadSportRoster::Cayman)?5.:3.;
     // Acceleration is measured in car-local forward +X. UE positive pitch
@@ -274,7 +277,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
 #if !UE_BUILD_SHIPPING
     Debug.Load=Load;Debug.LoadPitch=LoadPitch;Debug.Brake=Brake;Debug.Gas=Gas;Debug.FootBlend=FootBlend;
 #endif
-    const double CamaroYaw=LeanFamily==RoadSportRoster::Camaro?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/26.956512,-1.,1.)*(1.-Shift.Reach):0.;
+    const double CamaroYaw=LeanFamily==RoadSportRoster::Camaro?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/26.956512,-1.,1.)*(1.-Shift.Reach):LeanFamily==RoadSportRoster::Cayman?5.*FMath::Clamp(Wheel.GetRotation().Rotator().Roll/30.,-1.,1.)*(1.-Shift.Reach):0.;
     const FQuat Lean=FRotator(LoadPitch-(Fit.IsManual()?ManualLean*Shift.Reach:0.),CamaroYaw,FMath::Clamp(-Load.Y*.12,-1.8,1.8)).Quaternion();
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
@@ -476,6 +479,16 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             RoadArt::MidEngineApproxArmPreference(Family,Side,-Wheel.GetRotation().Rotator().Roll,ProChoices[0],PoleChoices[0]);
             ProCount=PoleCount=1;
+        }
+        if(Family==RoadSportRoster::Cayman&&Shift.Reach<=.01)
+        {
+            const double Roll=Wheel.GetRotation().Rotator().Roll;
+            const bool Outer=Side?Roll<0.:Roll>0.;
+            ProChoices[0]=Outer?5.*GR86TransferEase(FMath::Abs(Roll)/30.):0.;PoleChoices[0]=-.45;ProCount=PoleCount=1;
+        }
+        if(Family==RoadSportRoster::Cayman&&Shift.Reach>=.999)
+        {
+            double Lean0=0.;RoadArt::ApproxCaymanShiftArmPreference(Side,Shift.Gate.X,Shift.Gate.Y,Lean0,ProChoices[0],PoleChoices[0]);ProCount=PoleCount=1;
         }
         // If conventional steering poses cannot reach, try the exact
         // physically bounded 2 cm scapular excursion (never change a legal
@@ -733,6 +746,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bApproxCamaro=&Fit==RoadFitV2::Find(RoadSportRoster::Camaro);
         const bool bApproxCivic=&Fit==RoadFitV2::Find(RoadSportRoster::Civic);
         const bool bApproxMid=RoadArt::IsApproxMidEngineFamily(LeanFamily);
+        const bool bApproxCayman=LeanFamily==RoadSportRoster::Cayman;double CaymanKneeDeg=0.;
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
         const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
@@ -742,6 +756,23 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(bApproxZ)RoadArt::ZApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
         else if(bApproxMid)RoadArt::MidEngineApproxFootPose(LeanFamily,Side,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
         else if(bApproxCivic)RoadArt::CivicApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
+        else if(bApproxCayman)
+        {
+            double Pitch=2.5;
+            if(!Side)
+            {
+                const double Cue=FMath::Clamp(Shift.Clutch,0.,1.);
+                if(Cue<=.2)AnkleCar=RoadArt::ApproxCaymanTransferAnkle(true,Cue/.2,Pitch,CaymanKneeDeg);
+                else AnkleCar=RoadArt::ApproxCaymanFootPose(0,GR86TransferEase((Cue-.2)/.8));
+            }
+            else
+            {
+                const double T=FMath::Clamp(FootBlend,0.,1.);AnkleCar=RoadArt::ApproxCaymanTransferAnkle(false,T,Pitch,CaymanKneeDeg);
+                AnkleCar+=(RoadArt::ApproxCaymanFootPose(2,Gas)-RoadArt::ApproxCaymanFootPose(2,0.))*(1.-GR86TransferEase(T*4.));
+                AnkleCar+=(RoadArt::ApproxCaymanFootPose(1,Brake)-RoadArt::ApproxCaymanFootPose(1,0.))*GR86TransferEase((T-.75)*4.);
+            }
+            BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(Pitch));
+        }
         else if(bApproxCamaro)
         {
             if(!Side){const double Cue=FMath::Clamp(Shift.Clutch,0.,1.);AnkleCar=Cue<=.2?RoadArt::ApproxCamaroClutchReadyToReleased(Cue/.2):RoadArt::ApproxCamaroFootPose(0,GR86TransferEase((Cue-.2)/.8));}
@@ -926,6 +957,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         }
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Zr1))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?FMath::Lerp(-20.,-25.,PedalLateral):ZR1CompactParkPole)).RotateVector(KneePole);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Charger))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-15.:20.)).RotateVector(KneePole);
+        if(bApproxCayman)KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(CaymanKneeDeg)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
         if(FVector::Dist(Lower.Root,HipAt)>1.)return Reject(Side?TEXT("leg_reach_positive"):TEXT("leg_reach_negative"));
         LastKnee[Side]=Angle(Lower.Root-Lower.Joint,Ankle-Lower.Joint);if(LastKnee[Side]<20.||LastKnee[Side]>160.)return Reject(TEXT("joint_limit_or_nan"));
