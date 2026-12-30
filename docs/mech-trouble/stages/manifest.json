@@ -103,5 +103,6 @@
   "stage-05.md",
   "stage-06.md"
  ],
- "source": "docs/mech-trouble/MECH-TROUBLE-PROMPT.md (the section after '## プロンプト', inside the ```text fence)"
+ "source": "docs/mech-trouble/MECH-TROUBLE-PROMPT.md (the section after '## プロンプト', inside the ```text fence)",
+ "toc": "Each stage file starts with a <!-- toc:begin --> ... <!-- toc:end --> block (added 2026-12-30); remove it before joining the files back."
 }
