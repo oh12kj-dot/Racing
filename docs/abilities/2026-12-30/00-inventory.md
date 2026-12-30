@@ -127,3 +127,26 @@ Brake-only single-event intervention: person 32 seed 1, with pace/error at base 
 Brake-only no-corner counterfactual: disabled corner mistakes immediately after the first session step, before the observed 1803 m event, and kept them disabled; person 32 seed 1 strong/weak 5119/5109 ticks. Both laps valid, sectors sum, filtered test passed in 45.58 s (4.12 s execution); source restored. This matches the single-clear times in this case and shows the brake-only reversal persists without corner mistakes. Ordinary error remained at base and other paths were not isolated. Evidence: brake_only_no_corner.py, qualifying-brake-only-no-corner.rs and brake-only-no-corner.log in formal-quali.
 
 Brake-only no-errors counterfactual: with corner mistakes disabled immediately after the first session step and error_rate set to zero in both arms, person 32 seed 1 strong/weak were 5113/5113 ticks, versus 5119/5109 with base error_rate and corner mistakes disabled. Both laps valid and sector sums matched. This implicates an effect of setting ordinary error_rate to zero in this specific counterfactual, but does not isolate individual events or prove the precise mechanism. Test passed in 45.07 s (4.05 s execution), source restored. Evidence: brake_only_no_errors.py, qualifying-brake-only-no-errors.rs, brake-only-no-errors.log. BRAKE columns showing hypothetical applied pace/error are not actual values; actual pace was base in both arms and error was zero.
+
+## Ordinary mistake isolation in the brake-only reversal
+
+GT3, person 32, seed 1, base pace/error, braking skill varied by +/-0.12, corner mistakes disabled after the first step. The official timer reproduced 5119/5109 ticks (strong/weak). Each pair generated the same nine ordinary mistake biases at the same simulation ticks but at different track positions. The diagnostic cleared both biases at age 1, after the triggering step, using an in-memory driver snapshot while preserving the RNG and other serialized state. All 26 official timed laps were valid and sector sums matched.
+
+| Cleared tick (zero-based) | Completed laps at trigger | Strong/weak lap ticks | Strong minus weak |
+|---:|---:|---:|---:|
+| None | — | 5119/5109 | +10 |
+| 2788 | 0 | 5119/5108 | +11 |
+| 4851 | 0 | 5119/5110 | +9 |
+| 7945 | 1 | 5124/5108 | +16 |
+| 8032 | 1 | 5119/5109 | +10 |
+| 8692 | 1 | 5124/5109 | +15 |
+| 10601 | 1 | 5114/5108 | +6 |
+| 12456 | 2 | 5119/5109 | +10 |
+| 13528 | 2 | 5119/5109 | +10 |
+| 14355 | 2 | 5120/5110 | +10 |
+| 7945, 8692, 10601 | — | 5116/5107 | +9 |
+| All nine | — | 5113/5113 | 0 |
+
+Tick 10601 was the largest individual contributor to the reversal. It occurred before the timed lap at 4054.09/3998.56 m (strong/weak), with steer bias +0.009879077 and brake bias -0.024521146. Clearing it shortened the strong car's official first two sectors by 3 and 2 ticks and shortened the weak car's third sector by 1 tick. Clearing 7945 or 8692 individually increased the reversal. Joint effects are not additive. Clearing all nine reproduced the error-rate-zero lap totals with the base error rate and event draws preserved. This isolates the combined post-trigger biases in the corner-mistakes-disabled case. Steering versus braking contributions, effects on the triggering step, and interactions with corner mistakes enabled are unmeasured. The inherited BRAKE output still prints unused hypothetical pace/error values.
+
+Evidence under target/abilities-20261230/formal-quali: ordinary_event_trace.py (41.97 s), ordinary_event_isolation.py (94.60 s including 39.09 s execution), ordinary_event_combined.py (74.45 s including 17.58 s execution), corresponding diagnostic sources and ordinary-event-trace.log, ordinary-event-isolation-lib.log, ordinary-event-combined-lib.log. An earlier isolation invocation had a tick type mismatch, and another finished with zero matching tests. Neither contributed results. Diagnostic source restored. Stage 0 gate remains in effect.
