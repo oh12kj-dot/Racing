@@ -1606,7 +1606,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))||P->ComponentHasTag(TEXT("RoadHumanFootrest"))||P->ComponentHasTag(TEXT("RoadHumanToeBoard"))||P->ComponentHasTag(TEXT("RoadToeBoardOriginal"))||P->ComponentHasTag(TEXT("RoadHumanTrim"))||P->ComponentHasTag(TEXT("RoadTrimOriginal"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
     for(int32 Pedal=0;Pedal<3;++Pedal)if(C.Pedals[Pedal].IsValid())Parts.Add(C.Pedals[Pedal].Get());
-    if(F==RoadFamily::Civic&&C.Cluster.IsValid()&&C.Cluster->IsVisible()){C.Cluster->ComponentTags.AddUnique(TEXT("RoadHumanReadout"));Parts.Add(C.Cluster.Get());}
+    if(F==RoadSportRoster::Civic&&C.Cluster.IsValid()&&C.Cluster->IsVisible()){C.Cluster->ComponentTags.AddUnique(TEXT("RoadHumanReadout"));Parts.Add(C.Cluster.Get());}
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);
 }
 #endif
