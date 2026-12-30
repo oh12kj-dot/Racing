@@ -20,8 +20,12 @@ if not asset.is_relative_to(root.parent/'target') or not report.is_relative_to(r
 if hashlib.sha256(asset.read_bytes()).hexdigest()!=expected:
     raise RuntimeError('Source SHA mismatch')
 variant=os.environ.get('RACE_DRIVER_IMPORT_VARIANT','')
-if variant not in ('','final'):raise RuntimeError('Invalid private asset variant')
-folder='/Game/DriverRedesign20261229/OfficialCC0'+('Final' if variant=='final' else '')
+if variant not in ('','final','formula-signed-diagnostic'):raise RuntimeError('Invalid private asset variant')
+formula_diag=variant=='formula-signed-diagnostic'
+if formula_diag:
+    # Exact finite source samples only; this is not a continuous or product rig.
+    assert expected=='71df90d23c903bcf97e89a5fec8ea416078301f96b68c575281fafcd4a08858b'
+folder='/Game/DriverRedesign20261229/OfficialCC0'+('FormulaSignedDiagnostic' if formula_diag else 'Final' if variant=='final' else '')
 dest=folder+'/DriverAdultOfficial'
 if u.EditorAssetLibrary.does_directory_exist(folder):
     raise RuntimeError('Candidate destination already exists; preserve previous result')
@@ -40,7 +44,24 @@ try:
     assert isinstance(mesh,u.SkeletalMesh)
     morphs=mesh.get_editor_property('morph_targets')
     names=[str(x.get_name())for x in morphs]
-    assert len(names)==3 and set(names)=={'CrestHipSeated15','CrestBrakeDelta','CrestGasDelta'},names
+    required={'CrestHipSeated15','CrestBrakeDelta','CrestGasDelta'}
+    if formula_diag:
+        required|={'FormulaHipSeatedNeutral','FormulaUpperNeutral'}|{f'FormulaUpper{sign}{round(k*33/16*100):04d}' for sign in ('Left','Right') for k in range(1,17)}
+    assert len(names)==len(required) and set(names)==required,names
+    if formula_diag:
+        # Reuse the exact existing private native suit and KJ-selected shoe
+        # material instances rather than create additional proof textures.
+        # Other imported slots are left identical to their GLB material source.
+        slots=list(mesh.get_editor_property('materials'));assert len(slots)==8
+        names_expected=['Graphite_Aramid','Scarlet_Aramid','Helmet_Trim','Glove_Leather','Boot_Suede','Boot_Rubber','Helmet_Ceramic','Dark_Visor']
+        assert [str(x.get_editor_property('material_slot_name'))for x in slots]==names_expected
+        folder_m='/Game/DriverRedesign20261229/TextileProof/Materials/'
+        replace={0:'Graphite_Aramid_MatteCandidate',1:'Scarlet_Aramid_MatteCandidate',4:'Boot_Suede_WhiteCandidate',5:'Boot_Rubber_WhiteCandidate'}
+        for k,v in replace.items():
+            mat=u.EditorAssetLibrary.load_asset(folder_m+v);assert isinstance(mat,u.MaterialInstanceConstant)
+            slots[k].set_editor_property('material_interface',mat)
+        mesh.set_editor_property('materials',slots)
+        assert [str(mesh.get_editor_property('materials')[k].get_editor_property('material_interface').get_name()) for k in replace]==list(replace.values())
     bones=[str(x)for x in skel.get_reference_pose().get_bone_names()]
     assert len(bones) in (50,51),bones
     subsys=u.get_editor_subsystem(u.SkeletalMeshEditorSubsystem)
@@ -50,7 +71,7 @@ try:
         bone_count=len(bones),bone_names=bones,morph_target_names=names,lod_count=subsys.get_lod_count(mesh),
         lod0_vertices=subsys.get_num_verts(mesh,0),lod0_sections=subsys.get_num_sections(mesh,0),
         material_slots=[str(x.get_editor_property('material_slot_name'))for x in mesh.get_editor_property('materials')],
-        assets=[str(x)for x in paths],limitation='Private import only; native render, morph dynamic geometry, actual car and LOD proof pending.')
+        assets=[str(x)for x in paths],diagnostic_exact_samples_only=formula_diag,material_interfaces=[str(x.get_editor_property('material_interface').get_path_name())for x in mesh.get_editor_property('materials')],limitation='Private import only; native render, morph dynamic geometry, actual car and LOD proof pending.')
     report.write_text(json.dumps(result,indent=2),encoding='utf8')
 except Exception:
     report.write_text(json.dumps(dict(ok=False,error=traceback.format_exc(),source_sha256=expected),indent=2),encoding='utf8')
