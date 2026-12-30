@@ -36,3 +36,9 @@ Measure whole seat front surface, not intersection-count or local symmetric plan
 | m2-held | 44 | .060493 | .059892 | 11.5303 | 29.6866 |
 
 All depths below original DRIVER-PROMPT body/seat 0.3cm tolerance. Positive overlap constrained to low lumbar Y−40.038…−33.896, Z49.575…54.217cm. No overlap reached rear 4cm foam surface, any hard mount or rigid seat component. Existing near-contact support remains. These shallow clothing/pad geometric overlaps are contract-allowed; do not claim simulated material compression or that triangle count is zero. No extra seat alteration: earlier relief reduced support and was rejected. Exact source proof `road-m2-held-actual-lumbar-depth-area-proof.json`, diagnostic `road_m2_held_actual_lumbar_depth_area.py`; all3 pass, observed frames only. No new native runtime or source edit.
+
+## M2 rear-shift actual frames425/399
+
+Reuse exact signed full front-foam depth/projected union method on `runtime-road-m2-rear-skin/cockpit.txt.skin-export-m2-11-425.bin` and `...m2-12-399.bin`, separate evidence from earlier hold3. Native44/45 pairs reproduced exactly, all front cloth; rear/cap/head/UpperBridge/HeadPosts/BaseRails0. Conservative +X depths .0592753/.0673325cm; perpendicular .0586862/.0666633cm; positive pad surface areas11.35488/12.65850cm², actual near support29.68421/29.69972cm². Both <0.3cm contract; no through 4cm pad or hardware. Actual wheel/selector/hard0 per source native logs. No extra geometry edit or UE run.
+
+Distinct result `road-m2-rear-held-actual-lumbar-depth-area-proof.json` (all_pass true). Reused script with `--case-dir runtime-road-m2-rear-skin --case m2-11-425 44 --case m2-12-399 45 --out road-m2-rear-held-actual-lumbar-depth-area-proof.json`. Old proof unchanged.

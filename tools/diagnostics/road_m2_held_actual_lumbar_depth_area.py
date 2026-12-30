@@ -51,11 +51,13 @@ def union_area(polys):
  return area
 
 def main():
- p=Path('target/driver-redesign-20261229');H=np.array([-36.,-37.,49.2853]);rr=p/'runtime-road-bounded-reach-actual';src=Path('ue/Source/RaceSpectator/RoadM2MoldedSeat.inl').read_text();ms=Path('ue/Source/RaceSpectator/RoadM2MoldedSeatMounts.inl').read_text();g=read_grid(src,'M2MoldedBack');v,ix=closed_grid(g,[-1,0,0],4.);t=v[ix];n=g.shape[0]*g.shape[1];front=np.all(ix<n,axis=1);rear=np.all(ix>=n,axis=1);side=~(front|rear);fg=t[front];head=read_grid(src,'M2MoldedHead');hv,hi=closed_grid(head,[-1,0,0],4.);others={'head':hv[hi]}
+ import argparse
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--case-dir',default='runtime-road-bounded-reach-actual');ap.add_argument('--case',action='append',nargs=2,metavar=('NAME','EXPECTED_PAIRS'));ap.add_argument('--out',default='road-m2-held-actual-lumbar-depth-area-proof.json');args=ap.parse_args();cases=[(n,int(c))for n,c in args.case]if args.case else [('first-bad-11',44),('first-bad-12',54),('m2-held',44)]
+ p=Path('target/driver-redesign-20261229');H=np.array([-36.,-37.,49.2853]);rr=p/args.case_dir;src=Path('ue/Source/RaceSpectator/RoadM2MoldedSeat.inl').read_text();ms=Path('ue/Source/RaceSpectator/RoadM2MoldedSeatMounts.inl').read_text();g=read_grid(src,'M2MoldedBack');v,ix=closed_grid(g,[-1,0,0],4.);t=v[ix];n=g.shape[0]*g.shape[1];front=np.all(ix<n,axis=1);rear=np.all(ix>=n,axis=1);side=~(front|rear);fg=t[front];head=read_grid(src,'M2MoldedHead');hv,hi=closed_grid(head,[-1,0,0],4.);others={'head':hv[hi]}
  for name in ('UpperBridge','HeadPosts','BaseRails'):
   ss=re.search('M2Molded'+name+r'Triangles\[\]=\{(.*?)\};',ms,re.S)[1];others[name]=np.asarray(re.findall(r'FVector\(('+NUM+r'),('+NUM+r'),('+NUM+r')\)',ss),dtype=float).reshape(-1,3,3)
  tg=TriangleHash(t,3.);rows=[]
- for name,want in [('first-bad-11',44),('first-bad-12',54),('m2-held',44)]:
+ for name,want in cases:
   raw=load_skin(rr/f'cockpit.txt.skin-export-{name}.bin');pairs=tg.intersection_pairs(raw);assert len(pairs)==want,(name,len(pairs),want)
   counts=dict(front=int(np.sum(front[pairs[:,1]])),rear=int(np.sum(rear[pairs[:,1]])),side=int(np.sum(side[pairs[:,1]])),**{k:len(TriangleHash(v,3.).intersection_pairs(raw))for k,v in others.items()})
   # Entire front-foam surface, not crossing-only vertices. Include all
@@ -93,5 +95,5 @@ def main():
   rec['within_contract']=maxx<=.3 and counts['rear']==counts['side']==counts['UpperBridge']==counts['HeadPosts']==counts['BaseRails']==counts['head']==0 and deep_count==0
   rows.append(rec);print(rec,flush=True)
  proof=dict(results=rows,all_pass=all(x['within_contract']for x in rows),back_thickness_cm=4.,source_sha256=hashlib.sha256(Path('ue/Source/RaceSpectator/RoadM2MoldedSeat.inl').read_bytes()).hexdigest(),note='Signed front plane projection over each triangle overlap and exact union of positive polygons per disjoint seat front facet; +X depth conservative relative to normal, full foam rear/cap/hardware checks. No closed solid material compression or force claims. Source 0.3cm allowed at specified body/seat points.')
- (p/'road-m2-held-actual-lumbar-depth-area-proof.json').write_text(json.dumps(proof,indent=2));print('PASS',proof['all_pass'],flush=True)
+ (p/args.out).write_text(json.dumps(proof,indent=2));print('PASS',proof['all_pass'],flush=True)
 if __name__=='__main__':main()
