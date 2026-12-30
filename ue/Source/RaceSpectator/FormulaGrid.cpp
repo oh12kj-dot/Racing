@@ -812,6 +812,11 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     FString Sample;
     if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
+        // Explicit private, frozen-sample photography only; the prior view stays identical.
+        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ProofWide")))
+        {
+            Eye=Place+FVector(28.,102.,148.);Target=Place+FVector(15.,0.,61.);return true;
+        }
         Eye=Place+FVector(35.,67.,103.);Target=Place+FVector(31.,0.,42.);return true;
     }
 #endif
