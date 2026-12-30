@@ -36,7 +36,7 @@ RULE_CLAUDE = MD_BEGIN + """
 
 RULE_CODEX = MD_BEGIN + """
 ## Saving tokens (agent-slim)
-- A hook on this PC (agent-slim, ~/.agent-slim) runs single build and test commands (cargo, msbuild, dotnet, cmake, npm test, pytest, tools/*test*.py and similar) through `agent_slim.py run`: the full output goes to a log file and you get the first lines, error/result lines and the last lines, with the log path and the exit code. Read or search that log for more; do not re-run the command just to see output. To run such a command unchanged, add the comment `# full-output` to it.
+- A hook on this PC (agent-slim, ~/.agent-slim) runs single build, test and script commands (cargo, msbuild, dotnet, cmake, npm/pnpm, UE Build.bat/RunUAT, pytest, `python <script>.py`) through `agent_slim.py run`: the full output goes to a log file and you get the first lines, error/result lines and the last lines, with the log path and the exit code. Read or search that log for more; do not re-run the command just to see output. To run such a command unchanged, add the comment `# full-output` to it.
 - For other commands that may print a lot, send the output to a file and print only the result lines.
 - Read big files in parts (a range of lines or a search) and do not re-read a file you already read in this session unless it changed.
 - When a long prompt has stages, agent-slim saves it as stage files and tells you where. Work from the shared rules and the current stage file, update the progress file after each stage, and after a summary re-read only those, not the whole prompt.

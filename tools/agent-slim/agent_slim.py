@@ -54,6 +54,9 @@ HEAVY_WORDS = {"cargo", "msbuild", "dotnet", "cmake", "ninja", "make", "nmake", 
                "build.bat", "runuat.bat", "runuat", "build", "unrealbuildtool", "ubt",
                "unrealeditor-cmd", "unrealeditor"}
 HEAVY_PY = re.compile(r"(?i)\b(test|tests|check|checks|build|bench|measure|run_|digest|ci)[\w\-]*\.py\b")
+# Codex: a Python script or pytest run (python x.py ..., py -3 tools/x.py ..., python -m pytest ...)
+PY_SCRIPT = re.compile(r"(?i)^\S*?(?:python3?|py)(?:\.exe)?(?:\s+-[0-9.]+)?(?:\s+-[uBOE]+)*\s+"
+                       r"(?:[^\s'\"]+\.py\b|-m\s+(?:pytest|unittest)\b)")
 CHAIN = re.compile(r"(;|&&|\|\||\||>|<|`|\$\(|\r|\n|\^)")
 ERROR_RE = re.compile(
     r"(?i)(\berror\b|\berrors?\[|\bfail(ed|ure|ures|ing)?\b|\bpanick?ed\b|\bexception\b|"
@@ -291,12 +294,12 @@ def is_wrapped(cmd):
 
 
 def should_wrap(cmd):
-    if not cmd.strip() or is_wrapped(cmd) or opted_out(cmd) or CHAIN.search(cmd):
+    if not cmd.strip() or is_wrapped(cmd) or opted_out(cmd) or CHAIN.search(re.sub(r"\s2>&1\b", " ", cmd)):
         return False
     w, s = first_word(cmd)
     if w in HEAVY_WORDS:
         return True
-    if w in ("python", "python3", "py") and HEAVY_PY.search(s):
+    if w in ("python", "python3", "py") and PY_SCRIPT.match(s.replace("\\", "/")):
         return True
     return False
 
@@ -609,7 +612,10 @@ def selftest():
     ok &= "error[E0308]" in s and "test result" in s and len(s) < len(sample) / 4
     ok &= should_wrap("cargo test --release -p sim-session")
     ok &= should_wrap("python tools/test-fast.py --known-failures")
-    ok &= not should_wrap("cargo test && rm -rf x")
+    ok &= should_wrap("py -3 tools\\compare_runs.py a b") and should_wrap("python noisy_test.py")
+    ok &= not should_wrap("python -c \"print(1)\"") and not should_wrap("python -m pip install x")
+    ok &= not should_wrap("cargo test && rm -rf x") and should_wrap("cargo test 2>&1")
+    ok &= not should_wrap("cargo test 2>&1 | tail -n 40")
     ok &= not should_wrap("git status")
     ok &= not should_wrap("cargo build # full-output")
     ok &= is_read_command("Get-Content foo.txt") and is_read_command("git diff")
