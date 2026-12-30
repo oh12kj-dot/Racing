@@ -28,6 +28,8 @@ namespace
 #include "RoadMustangPedalCalibration.inl"
 #include "RoadMustangClutchReady.inl"
 #include "RoadZR1CompactMountedControls.inl"
+#include "RoadGR86UprightTravel.inl"
+#include "RoadGR86UprightTransfer.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -191,7 +193,7 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
     const auto* Seat=RoadFitV2::FindSeat(Family);
     if(!Root||!Seat||!ReadRig(Asset)||!ReadRim(Family,WheelVertices))return false;
     H=Seat->H;ReclineDeg=Seat->Recline;
-    if(H.ContainsNaN()||FMath::Abs(H.Y-Fit.Wheel.Y)>.1||ReclineDeg<0.||ReclineDeg>35.)return false;
+    if(H.ContainsNaN()||FMath::Abs(H.Y-Fit.Wheel.Y-(Family==RoadSportRoster::Gr86?-.85:0.))>.1||ReclineDeg<0.||ReclineDeg>35.)return false;
     auto* Owner=Root->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
     C->SetupAttachment(Root);C->SetRelativeLocation(H);C->SetSkinnedAssetAndUpdate(Asset);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);C->RegisterComponent();
@@ -458,14 +460,27 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 if(ExactPro>5.0001){RescueProIndex=ProCount;ProChoices[ProCount++]=ExactPro;}
             }
         }
+        const bool bGR86Shift=Family==RoadSportRoster::Gr86&&!Side&&FixedKnob;
+        const double BackGate=bGR86Shift?GR86TransferEase(-Shift.Gate.X/2.7)*GR86TransferEase(Reach):0.;
+        const double CrossGate=bGR86Shift?GR86TransferEase((4.1-Shift.Gate.Y)/8.2):0.;
+        const double GR86GripBlend=bGR86Shift?GR86TransferEase((Reach-.85)/.15):0.;
+        const auto ShoulderRotation=[&](double Pro)
+        {
+            const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
+            if(BackGate<=0.)return SQ;
+            const FVector V=SQ.RotateVector(NeutralShoulder-ClRoot);
+            const FVector Axis=V.Cross(FVector::UpVector).GetSafeNormal();
+            if(Axis.IsNearlyZero())return SQ;
+            return FQuat(Axis,2.*FMath::Asin(FMath::Clamp(2.*BackGate/(2.*V.Size()),0.,1.)))*SQ;
+        };
         bool bUseRescue=false;
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
         {
             const bool bRescue=PI0==RescueProIndex;
             if(bRescue&&PO==0)bUseRescue=!BestValid;
             if(bRescue&&!bUseRescue)continue;
-            const double Pro=ProChoices[PI0],Pole=PoleChoices[PO];
-            const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
+            const double Pro=FMath::Lerp(ProChoices[PI0],0.,GR86GripBlend),Pole=FMath::Lerp(PoleChoices[PO],-.45+.57*BackGate*CrossGate,GR86GripBlend);
+            const FQuat SQ=ShoulderRotation(Pro);
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
             if(Pro>5.&&((Reach<.8&&!bRescue)||FVector::Dist(S,NeutralShoulder)>2.))continue;
             auto Solve=[&](const FVector& J){return RaceAnatomy::Arm(S,J,FVector(-.42,Sign*Pole,-1.),33.9,27.2);};
@@ -489,7 +504,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             if((Legal&&!BestValid)||(Legal==BestValid&&Score<Best))
             {BestValid=Legal;Best=Score;BestPole=Pole;BestPro=Pro;BestPalm=Pal;BestWrist=W;Shoulder=S;}
         }
-        const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(BestPro));
+        const FQuat SQ=ShoulderRotation(BestPro);
         Set(Cl,FTransform(SQ*Body*Reference[Cl].GetRotation(),ClRoot));
         const FQuat Palm(Across,FMath::DegreesToRadians(BestPalm));
         const FQuat HandDelta=(Palm*Delta).GetNormalized();
@@ -729,6 +744,26 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 else if(Transfer>=1.)AnkleCar=PressureAnkle(MustangPedal1Ankle,Brake);
             }
         }
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86))
+        {
+            const auto AtPressure=[](const FVector* P,double T){T=FMath::Clamp(T,0.,1.)*20.;const int32 J=FMath::Min(19,FMath::FloorToInt(T));return FMath::Lerp(P[J],P[J+1],T-J);};
+            if(!Side)
+            {
+                const double Cue=Shift.Clutch;
+                AnkleCar=Cue<=.2?GR86ClutchReadyToReleased(Cue/.2):AtPressure(GR86UprightAnkle0,GR86TransferEase((Cue-.2)/.8));
+            }
+            else
+            {
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                AnkleCar=GR86ReleasedGasToBrake(Transfer);
+                // At actual pressure endpoints the foot remains coupled to the
+                // moving plate. Withdrawal removes this offset before crossing.
+                AnkleCar+=(AtPressure(GR86UprightAnkle2,Gas)-GR86UprightAnkle2[0])*(1.-GR86TransferEase(Transfer*4.));
+                AnkleCar+=(AtPressure(GR86UprightAnkle1,Brake)-GR86UprightAnkle1[0])*GR86TransferEase((Transfer-.75)*4.);
+                PedalLateral=GR86TransferEase((Transfer-.25)*2.);
+            }
+            BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(GR86UprightBootPitch));
+        }
         else if(&Fit==RoadFitV2::Find(RoadSportRoster::Zr1))
         {
             // Actual source carpet, compact cowl-mounted module (not OEM CAD).
@@ -797,6 +832,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         FVector KneePole(0.,Sign*.12,1.);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))KneePole=Side?MustangKneePoleL:MustangKneePoleR;
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86))KneePole=Side?GR86UprightKneePoleL:GR86UprightKneePoleR;
         // FL5 v2 footwell: the authored pedal was restored after opening the
         // lower dash. Exact loaded wheel samples with the parked clutch boot
         // +8 cm forward establish a 16-degree knee-plane adjustment; it
@@ -1163,12 +1199,12 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             TArray<FIntPoint> Hits;
             const auto R=HumanRuntimeQA::Compare(Body,Other,&Hits);double PlaneSpan=0.;FBox BodyHits(ForceInit),CabinHits(ForceInit);
             for(const auto& Hit:Hits){const auto& A=Body[Hit.X];const auto& B=Other[Hit.Y];BodyHits+=A.Box;CabinHits+=B.Box;const FVector N=(B.V[1]-B.V[0]).Cross(B.V[2]-B.V[0]).GetSafeNormal();double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double SignedDistance=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,SignedDistance);Hi=FMath::Max(Hi,SignedDistance);}if(Lo<0.&&Hi>0.)PlaneSpan=FMath::Max(PlaneSpan,FMath::Min(-Lo,Hi));}
-            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanFootrest"))?TEXT("footrest"):TEXT("seat");
+            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):(Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal")))?TEXT("trim_delta"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanFootrest"))?TEXT("footrest"):TEXT("seat");
             Line+=FString::Printf(TEXT(" %s_%d_tri=%d crossings_%d=%d local_plane_span_%d=%.4f"),Name,K,R.OtherTriangles,K,R.Crossings,K,PlaneSpan);
             if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" hit_body_min_%d=%s hit_body_max_%d=%s hit_cabin_min_%d=%s hit_cabin_max_%d=%s"),K,*BodyHits.Min.ToString(),K,*BodyHits.Max.ToString(),K,*CabinHits.Min.ToString(),K,*CabinHits.Max.ToString());
             // Development-only actual hit evidence for hard shell/trim/glass.
             // Six distinct cabin faces max per component, not blanket skin dumps.
-            if(K<=2 && !Hits.IsEmpty())
+            if((K<=2||Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal"))) && !Hits.IsEmpty())
             {
                 TSet<int32> ReportedFaces;int32 Sample=0;
                 for(const auto& Pair:Hits)

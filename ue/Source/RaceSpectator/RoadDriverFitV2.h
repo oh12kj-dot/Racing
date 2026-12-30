@@ -98,12 +98,14 @@ namespace RoadFitV2
         // that remains the driver's left. Do not silently label that art as
         // accelerator. Table positional roles are clutch, brake, throttle;
         // mismatch flag requires explicit physical control-art correction.
+        // GR86 has the measured OEM-height v2 mounted control set; FL5 retains
+        // its former candidate pending the independent physical pedal solution.
         {{6,37,74},17.30,{-42,37,109},{-24,37,112},{3.05,0,63.06},
          {-67,13,22},{-1.8,61,44.9},{-36,37,52.2},136.59,14,21,
          EGearbox::ManualH6,{Pad(55.8,25.7,25.1,.81,2.79,5.76),Pad(55.8,36.8,29.36,.81,2.79,3.38),Pad(55.8,47.7,29.36,.81,2.79,3.38)},true,{}},
         {{6,37,74},17.30,{-42,37,102},{-24,37,105},{3.05,0,63.06},
          {-67,13,22},{-1.8,61,44.9},{-36,37,52.2},123.86,14,21,
-         EGearbox::ManualH6,{Pad(55.8,25.7,25.1,.81,2.79,5.76),Pad(55.8,36.8,29.36,.81,2.79,3.38),Pad(55.8,47.7,29.36,.81,2.79,3.38)},true,{}},
+         EGearbox::ManualH6,{Pad(73.,25.7,41.,2.12,3.1,3.07),Pad(74.,36.8,40.,2.12,3.1,3.07),Pad(76.,47.7,39.,3.07,2.5,4.72)},false,{}},
 
         // 9 Corvette ZR1, 10 Camaro: GmRoadRig, RoadGmArt.h:10, 165-240,
         // 305-310. Two and three pads respectively; static ovals.
@@ -158,7 +160,7 @@ namespace RoadFitV2
         {true,{-14,-36.2,38.0354936},{16,0,-6},{-37.516846,-36.2,39.},5}, // R8 exact low-profile seat candidate
         {true,{-18,-38,44.0355},{12,0,0},{-37.9479,-38,39},0},
         {true,{-36,37,52.2},{0,0,0},{-51.7425,37,38.6},0}, // Civic actual coupled reach; no seat advance
-        {true,{-24,37,53.0885},{12,0,-1},{-51.7425,37,38.6},30},
+        {true,{-18,36.15,39.2},{0,0,0},{-51.7425,37,38.6},26},
         {true,{-22,-35,42.85},{16,0,-16.5},{-71,-35,32.},15}, // ZR1 compact mounted controls and independently supported GT1-like seat
         {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
         {true,{-21,-37,40.35},{0,0,0},{-36.08,-37,34.5},0}, // DB11 source measured adult fit
@@ -182,7 +184,8 @@ namespace RoadFitV2
         if(Family<3)return FVector(54.,Centre.Y,Centre.Z+9.);
         if(Family==M2)return K==2?FVector(71.5,Centre.Y,18.45):FVector(71.5,Centre.Y,45.);
         if(Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
-        if(Family==Civic||Family==Gr86)return K==2?FVector(59.,Centre.Y,Centre.Z-3.):FVector(56.2,Centre.Y,Centre.Z+5.);
+        if(Family==Gr86)return FVector(85.5,Centre.Y,48.);
+        if(Family==Civic)return K==2?FVector(59.,Centre.Y,Centre.Z-3.):FVector(56.2,Centre.Y,Centre.Z+5.);
         if(Family==Zr1)return FVector(91.,Centre.Y,47.);
         if(Family==Camaro)return FVector(53.,Centre.Y,47.);
         if(Family==R8||Family==Gtr)

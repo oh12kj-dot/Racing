@@ -32,6 +32,7 @@ namespace {
 #include "RoadM2ControlArt.h"
 #include "RoadMustangControlArt.h"
 #include "RoadZR1MountedArt.h"
+#include "RoadGR86MeasuredArt.h"
 
 // Original road coupes. All dimensions are centimetres about
 // the axle midpoint. The recorded poses, not this mesh, locate the wheels.
@@ -688,6 +689,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             }
         }
         if(Panels.I.IsEmpty() || Trim.I.IsEmpty()) return false;
+        FMesh GR86LegacyTrim,GR86HumanTrim;
+        const bool bMeasuredGR86=bHumanAsset&&Id==RoadFamily::Gr86&&RoadArt::SplitMeasuredGR86Trim(Trim,GR86LegacyTrim,GR86HumanTrim);
         // The Supra and GT-R have real open shut gaps with a dark seal in
         // them; treat that trim like a lamp so the gaps are not bridged.
         const FMesh NoSeal;
@@ -869,7 +872,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 {
                     const bool bUseAnatomical=FRoadHumanV2::HasCalibratedGrip(Id);
                     auto* Selected=bUseAnatomical?(Id==RoadFamily::Mc20?(bMC20Asset?MC20Asset:nullptr):(bAnatomicalAsset?AnatomicalAsset:nullptr)):Asset;
-                    const bool bBound=Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
+                    const bool bBound=(Id!=RoadFamily::Gr86||bMeasuredGR86)&&Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
@@ -931,6 +934,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             else if(Id==RoadFamily::M2||Id==RoadFamily::Cayman)Candidate=RoadArt::MeasuredMoldedSeat(J!=0,Id==RoadFamily::Cayman);
                             else if(Id==RoadFamily::Db11)Candidate=RoadArt::MeasuredDB11Seat(J!=0);
                             else if(Id==RoadFamily::Civic)Candidate=RoadArt::MeasuredCivicSeat(J!=0);
+                            else if(Id==RoadFamily::Gr86)Candidate=RoadArt::MeasuredGR86MountedSeat(J!=0);
                             else if(Id==RoadFamily::Gtr)Candidate=RoadArt::MeasuredGtrSeat(J!=0);
                             else if(Id==RoadFamily::Supra)Candidate=RoadArt::MeasuredSupraSeat(J!=0);
                             else if(Id==RoadFamily::Mustang)Candidate=RoadArt::MeasuredMustangLowMountedSeat(J!=0);
@@ -979,6 +983,42 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             }
                         }
                     }
+                    if(Id==RoadFamily::Gr86)
+                    {
+                        if(bMeasuredGR86)
+                        {
+                            auto* Original=GR86LegacyTrim.Install(Owner,Surface);Original->ComponentTags.Add(TEXT("RoadTrimOriginal"));
+                            if(bBound&&Car.LegacyBody.IsValid())Original->AttachToComponent(Car.LegacyBody.Get(),FAttachmentTransformRules::KeepRelativeTransform);
+                        }
+                        for(int32 K=0;K<3;++K)if(!DriverPedals[Id][K].P.IsEmpty())
+                        {
+                            FMesh OldPedal=DriverPedals[Id][K];FinishCabin(OldPedal,0);
+                            auto* LegacyPedal=OldPedal.Install(Owner,Surface);
+                            if(Car.LegacyBody.IsValid())LegacyPedal->AttachToComponent(Car.LegacyBody.Get(),FAttachmentTransformRules::KeepRelativeTransform);
+                        }
+                        TArray<UPoseableMeshComponent*> GR86Humans;Owner->GetComponents(GR86Humans);
+                        if(bBound&&GR86Humans.Num()==1)
+                        {
+                            auto* AdultMesh=GR86Humans[0];const FVector AdultH=AdultMesh->GetRelativeLocation();
+                            const auto AttachGR86=[&](FMesh& M,const FVector& P,const TCHAR* Tag)
+                            {
+                                FinishCabin(M,0);auto* Part=M.Install(Owner,Surface);Part->ComponentTags.Add(FName(Tag));
+                                Part->AttachToComponent(AdultMesh,FAttachmentTransformRules::KeepRelativeTransform);
+                                Part->SetRelativeLocation(P-AdultH);Part->SetVisibility(false,true);return Part;
+                            };
+                            FMesh TrimCandidate=GR86HumanTrim;auto* NewTrim=TrimCandidate.Install(Owner,Surface);NewTrim->ComponentTags.Add(TEXT("RoadHumanTrim"));
+                            NewTrim->AttachToComponent(AdultMesh,FAttachmentTransformRules::KeepRelativeTransform);NewTrim->SetRelativeLocation(-AdultH);NewTrim->SetVisibility(false,true);
+                            FMesh Mount=RoadArt::MeasuredGR86FixedFootwell();AttachGR86(Mount,FVector::ZeroVector,TEXT("RoadHumanFootrest"));
+                            for(int32 K=0;K<3;++K)
+                            {
+                                FMesh Part=RoadArt::MeasuredGR86Pedal(K);
+                                const FVector P=RoadFitV2::VisualPedalPivot(Id,K,Fit->Pedals[K].Centre,Fit->Pedals[K].HalfSize);
+                                for(FVector& V:Part.P)V-=P;
+                                const FString Tag=FString::Printf(TEXT("RoadHumanPedal%d"),K);
+                                Car.Pedals[K]=AttachGR86(Part,P,*Tag);Car.PedalCentre[K]=Fit->Pedals[K].Centre;Car.PedalHalf[K]=Fit->Pedals[K].HalfSize;Car.PedalPivot[K]=P;
+                            }
+                        }
+                    }
                     if(Id==RoadFamily::Zr1)
                     {
                         // Original tunnel is proved unchanged; replace controls
@@ -1011,7 +1051,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                         }
                     }
                 }
-                for(int32 K=0;K<3;++K)if(Id!=RoadFamily::M2&&Id!=RoadFamily::Mustang&&Id!=RoadFamily::Zr1&&!DriverPedals[Id][K].P.IsEmpty())
+                for(int32 K=0;K<3;++K)if(Id!=RoadFamily::M2&&Id!=RoadFamily::Mustang&&Id!=RoadFamily::Zr1&&Id!=RoadFamily::Gr86&&!DriverPedals[Id][K].P.IsEmpty())
                 {
                     const FMesh& Source=DriverPedals[Id][K];FMesh Part=Source;
                     // Tuck is already applied. Track the actual ensemble AABB
@@ -1318,7 +1358,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const double Brake=FMath::Clamp(double(FMath::Lerp(A.Pedals[Index].brake,B.Pedals[Index].brake,Alpha)),0.,1.);
         const double Gas=FMath::Clamp(double(FMath::Lerp(A.Pedals[Index].throttle,B.Pedals[Index].throttle,Alpha)),0.,1.);
         double ClutchTravel=ManualPose.Clutch;
-        if(Family==RoadSportRoster::Charger||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang)
+        if(Family==RoadSportRoster::Charger||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang||Family==RoadSportRoster::Gr86)
         {
             const double Press=FMath::Clamp((ClutchTravel-.2)/.8,0.,1.);
             ClutchTravel=Press*Press*(3.-2.*Press);
@@ -1328,7 +1368,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         {
             if(auto* Pedal=Car.Pedals[K].Get())
             {
-                const double TravelDeg=Family==RoadSportRoster::Mustang?(K==0?-15.:K==1?-12.:-7.):(Car.PedalCentre[K].Z>Car.PedalPivot[K].Z?8.:-12.);
+                const double TravelDeg=Family==RoadSportRoster::Gr86?(K==0?-15.:K==1?-12.:-8.):Family==RoadSportRoster::Mustang?(K==0?-15.:K==1?-12.:-7.):(Car.PedalCentre[K].Z>Car.PedalPivot[K].Z?8.:-12.);
                 const FQuat Q(FVector::RightVector,FMath::DegreesToRadians(TravelDeg*Travel[K]));
                 Pedal->SetRelativeRotation(Q);Pads[K]=Car.PedalPivot[K]+Q.RotateVector(Car.PedalCentre[K]-Car.PedalPivot[K]-FVector(Car.PedalHalf[K].X+.10,0.,0.));
             }
@@ -1337,7 +1377,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
         double FootBlend=0.;
-        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11||Family==RoadSportRoster::Gtr||Family==RoadSportRoster::Supra||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang||Family==RoadSportRoster::Zr1)
+        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11||Family==RoadSportRoster::Gtr||Family==RoadSportRoster::Supra||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang||Family==RoadSportRoster::Zr1||Family==RoadSportRoster::Gr86)
         {
             // Causal finite history; deterministic direct seek, no future
             // actuator or invisible clutch. Transfer takes up to .25s and
@@ -1490,7 +1530,9 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
             if(Part->ComponentHasTag(TEXT("RoadHumanSeat")))Add(6,Part);
             if(Part->ComponentHasTag(TEXT("RoadToeBoardOriginal")))Add(12,Part);
             if(Part->ComponentHasTag(TEXT("RoadHumanToeBoard")))Add(13,Part);
-            if(Part->ComponentHasTag(TEXT("RoadHumanFootrest"))&&(F==RoadSportRoster::Supra||F==RoadSportRoster::M2||F==RoadSportRoster::Mustang||F==RoadSportRoster::Zr1))Add(14,Part);
+            if(Part->ComponentHasTag(TEXT("RoadTrimOriginal")))Add(15,Part);
+            if(Part->ComponentHasTag(TEXT("RoadHumanTrim")))Add(16,Part);
+            if(Part->ComponentHasTag(TEXT("RoadHumanFootrest"))&&(F==RoadSportRoster::Supra||F==RoadSportRoster::M2||F==RoadSportRoster::Mustang||F==RoadSportRoster::Zr1||F==RoadSportRoster::Gr86))Add(14,Part);
         }
         Add(7,C.Controls.Get());Add(8,C.Selector.Get());
         for(int32 K=0;K<3;++K)Add(9+K,C.Pedals[K].Get());
@@ -1523,7 +1565,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     TArray<UProceduralMeshComponent*> Parts;
     for(auto* P:{C.Shell.Get(),C.CabinTrim.Get(),C.Glass.Get()})if(P)Parts.Add(P);
     TArray<UProceduralMeshComponent*> Meshes;C.Shell->GetOwner()->GetComponents(Meshes);
-    for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))||P->ComponentHasTag(TEXT("RoadHumanFootrest"))||P->ComponentHasTag(TEXT("RoadHumanToeBoard"))||P->ComponentHasTag(TEXT("RoadToeBoardOriginal"))))Parts.Add(P);
+    for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))||P->ComponentHasTag(TEXT("RoadHumanFootrest"))||P->ComponentHasTag(TEXT("RoadHumanToeBoard"))||P->ComponentHasTag(TEXT("RoadToeBoardOriginal"))||P->ComponentHasTag(TEXT("RoadHumanTrim"))||P->ComponentHasTag(TEXT("RoadTrimOriginal"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
     for(int32 Pedal=0;Pedal<3;++Pedal)if(C.Pedals[Pedal].IsValid())Parts.Add(C.Pedals[Pedal].Get());
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);
