@@ -2,7 +2,8 @@
 //!
 //! Run the ignored bake test with optional BAKE_TRACK_ID, BAKE_SPEC_FILES and BAKE_SPECS.
 //! With BAKE_WRITE=1 it exports a new file below target/circuit-bakes. Otherwise it prints the
-//! candidate. The separate Aoyama polish workflows below are unchanged.
+//! candidate. Use polish_selected with BAKE_POLISH_WINDOWS for a non-Aoyama candidate.
+//! Use the same BAKE_RUN_ID across the base, polish, and braking steps for one car.
 
 use sim_core::{spec_hash, track_hash, DriverModel, LocalOffsets, RacingLine, VehicleId, World};
 use sim_line::{SpeedProfile, Trajectory};
@@ -186,6 +187,15 @@ fn driven_on(
     line: RacingLine,
     pace: f64,
 ) -> (f64, f64, usize) {
+    driven_measure(track, spec, line, pace).0
+}
+
+fn driven_measure(
+    track: Track,
+    spec: sim_vehicle::VehicleParams,
+    line: RacingLine,
+    pace: f64,
+) -> ((f64, f64, usize), f64) {
     let mut w = World::new(track);
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
@@ -204,20 +214,25 @@ fn driven_on(
     )
     .expect("spawn");
     let (mut start, mut dev, mut out) = (None, 0.0f64, 0usize);
+    let mut peak_s = 0.0;
     for tick in 0..60 * 500u64 {
         w.step_sim_tick();
         let e = &w.vehicles()[0];
         if e.laps_completed == 3 {
             start.get_or_insert(tick);
             let tr = w.racing_line().unwrap().trajectory();
-            dev = dev.max((e.coord.t - tr.t_at(e.coord.s)).abs());
+            let error = (e.coord.t - tr.t_at(e.coord.s)).abs();
+            if error > dev {
+                dev = error;
+                peak_s = e.coord.s;
+            }
             out += usize::from(!w.track().is_within_limits(e.coord));
         }
         if e.laps_completed == 4 {
-            return ((tick - start.unwrap()) as f64 / 60.0, dev, out);
+            return (((tick - start.unwrap()) as f64 / 60.0, dev, out), peak_s);
         }
     }
-    (f64::NAN, dev, out)
+    ((f64::NAN, dev, out), peak_s)
 }
 
 #[test]
@@ -344,8 +359,15 @@ const LOCAL_STEP_M: f64 = 10.0;
 
 /// Driven time through a zone, the car placed rolling 400 m before `from`: `(time, largest distance
 /// from the line between `from` and `to`, ticks off the track)`.
-fn zone_time(k: usize, line: RacingLine, pace: f64, from: f64, to: f64) -> (f64, f64, usize) {
-    let mut w = World::new(track());
+fn zone_time(
+    track: Track,
+    spec: sim_vehicle::VehicleParams,
+    line: RacingLine,
+    pace: f64,
+    from: f64,
+    to: f64,
+) -> (f64, f64, usize) {
+    let mut w = World::new(track);
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
     w.set_similarity_tyre_enabled(true);
@@ -358,7 +380,7 @@ fn zone_time(k: usize, line: RacingLine, pace: f64, from: f64, to: f64) -> (f64,
     w.attach_racing_line(line);
     let race = Rng::from_seed(0x0E20_5000);
     w.spawn_with_driver_rolling(
-        sim_core::variants::variant_params(k),
+        spec,
         s0,
         t0,
         model(pace),
@@ -382,6 +404,169 @@ fn zone_time(k: usize, line: RacingLine, pace: f64, from: f64, to: f64) -> (f64,
         }
     }
     (f64::INFINITY, dev, out)
+}
+
+fn polish_zone(
+    zones: &mut [Vec<f64>],
+    zi: usize,
+    keep_zero: &[bool],
+    eval: impl Fn(&[Vec<f64>]) -> Option<f64>,
+) -> (f64, f64) {
+    let first = eval(zones).unwrap_or(f64::INFINITY);
+    let mut best = first;
+    for block in [7usize, 3, 1] {
+        for h in [0.4, 0.2, 0.1] {
+            let n = zones[zi].len();
+            for j in 0..n.saturating_sub(block - 1) {
+                for sgn in [1.0, -1.0] {
+                    let old = zones[zi].clone();
+                    for x in &mut zones[zi][j..j + block] {
+                        *x += sgn * h;
+                    }
+                    for (x, z0) in zones[zi].iter_mut().zip(keep_zero) {
+                        if *z0 {
+                            *x = 0.0;
+                        }
+                    }
+                    match eval(zones) {
+                        Some(e) if e < best - 1e-6 => {
+                            best = e;
+                            break;
+                        }
+                        _ => zones[zi] = old,
+                    }
+                }
+            }
+        }
+    }
+    (first, best)
+}
+
+#[test]
+#[ignore = "Polishes a selected circuit candidate under target/circuit-bakes"]
+fn polish_selected() {
+    let input = circuit_bake::BakeInput::from_env();
+    assert_ne!(input.id, "aoyama_ring", "use the legacy Aoyama polish");
+    let track = input.track();
+    let ranges: Vec<(f64, f64)> = std::env::var("BAKE_POLISH_WINDOWS")
+        .expect("BAKE_POLISH_WINDOWS must list start:end pairs in metres")
+        .split(',')
+        .map(|range| {
+            let (start, end) = range.split_once(':').expect("start:end");
+            (start.trim().parse().unwrap(), end.trim().parse().unwrap())
+        })
+        .collect();
+    assert!(ranges.iter().all(|&(start, end)| {
+        start >= 400.0 && end < track.length() && end - start >= LOCAL_STEP_M
+    }));
+    assert!(ranges.windows(2).all(|pair| pair[0].1 < pair[1].0));
+    let mut rows = String::new();
+    for spec in &input.specs {
+        let elapsed = std::time::Instant::now();
+        let candidate = input.candidate("baked_lines", &track, spec);
+        assert!(candidate.local.is_empty(), "expected a base candidate");
+        let mut planning = spec.clone();
+        planning.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+        let mut zones: Vec<Vec<f64>> = ranges
+            .iter()
+            .map(|&(start, end)| vec![0.0; ((end - start) / LOCAL_STEP_M) as usize + 1])
+            .collect();
+        let build = |zones: &[Vec<f64>]| {
+            let local: Vec<_> = ranges
+                .iter()
+                .zip(zones)
+                .map(|(&(start, _), knots)| LocalOffsets {
+                    start,
+                    step: LOCAL_STEP_M,
+                    knots,
+                })
+                .collect();
+            RacingLine::with_offsets(
+                &track,
+                &planning,
+                RacingLine::DEFAULT_STEP_M,
+                &candidate.offsets,
+                &local,
+            )
+        };
+        let baseline = PACES.map(|pace| {
+            driven_measure(
+                input.track(),
+                spec.clone(),
+                candidate.line(&track, &planning),
+                pace,
+            )
+        });
+        println!(
+            "POLISH {} baseline (lap, peak station) {baseline:?}",
+            spec.name
+        );
+        for (zi, &(from, to)) in ranges.iter().enumerate() {
+            let started = std::time::Instant::now();
+            let keep_zero: Vec<_> = (0..zones[zi].len())
+                .map(|j| deep_straight(&track, from + j as f64 * LOCAL_STEP_M))
+                .collect();
+            println!("POLISH {} window {}: {from}-{to} m", spec.name, zi + 1);
+            let eval = |zones: &[Vec<f64>]| {
+                let input = &input;
+                std::thread::scope(|sc| {
+                    let workers = PACES.map(|pace| {
+                        let line = build(zones);
+                        sc.spawn(move || {
+                            zone_time(input.track(), spec.clone(), line, pace, from, to)
+                        })
+                    });
+                    let results = workers.map(|worker| worker.join().unwrap());
+                    results
+                        .iter()
+                        .all(|&(time, deviation, outside)| {
+                            time.is_finite() && deviation <= 1.2 && outside == 0
+                        })
+                        .then(|| results.iter().map(|r| r.0).sum::<f64>() / PACES.len() as f64)
+                })
+            };
+            let (first, best) = polish_zone(&mut zones, zi, &keep_zero, eval);
+            println!(
+                "POLISH {} window {}: {first:.3} -> {best:.3} s, elapsed {:.2} s",
+                spec.name,
+                zi + 1,
+                started.elapsed().as_secs_f64()
+            );
+        }
+        let laps =
+            PACES.map(|pace| driven_measure(input.track(), spec.clone(), build(&zones), pace));
+        println!(
+            "POLISH {} laps {:?}, total {:.2} s",
+            spec.name,
+            laps,
+            elapsed.elapsed().as_secs_f64()
+        );
+        let local = ranges
+            .iter()
+            .zip(&zones)
+            .map(|(&(start, _), knots)| format!("({start:?}, {LOCAL_STEP_M:?}, &{knots:?})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let row = format!(
+            "    BakedLine {{\n        track: {:#018x},\n        spec: {:#018x},\n        offsets: &{:?},\n        local: &[{local}],\n    }},\n",
+            track_hash(&track),
+            spec_hash(spec),
+            candidate.offsets
+        );
+        assert!(
+            laps.iter().all(|&((time, deviation, outside), _)| {
+                time.is_finite() && deviation <= 1.3 && outside == 0
+            }),
+            "polished line failed the driven-lap tracking criterion\n{row}"
+        );
+        rows += &row;
+    }
+    input.export(
+        "polished_lines",
+        &format!(
+            "use crate::baked_lines::BakedLine;\npub(crate) const LINES: &[BakedLine] = &[\n{rows}];\n"
+        ),
+    );
 }
 
 #[test]
@@ -439,7 +624,16 @@ fn polish() {
                         .iter()
                         .map(|&pace| {
                             let line = build(zs);
-                            sc.spawn(move || zone_time(k, line, pace, z.2, z.3))
+                            sc.spawn(move || {
+                                zone_time(
+                                    crate::track(),
+                                    sim_core::variants::variant_params(k),
+                                    line,
+                                    pace,
+                                    z.2,
+                                    z.3,
+                                )
+                            })
                         })
                         .collect();
                     h.into_iter().map(|x| x.join().unwrap()).collect()
@@ -449,37 +643,10 @@ fn polish() {
                 }
                 Some(r.iter().map(|x| x.0).sum::<f64>() / r.len() as f64)
             };
-            let start = eval(&zones);
-            let mut best = start.unwrap_or(f64::INFINITY);
-            let first = best;
-            for block in [7usize, 3, 1] {
-                for h in [0.4, 0.2, 0.1] {
-                    let n = zones[zi].len();
-                    for j in 0..n.saturating_sub(block - 1) {
-                        for sgn in [1.0, -1.0] {
-                            let old = zones[zi].clone();
-                            for x in &mut zones[zi][j..j + block] {
-                                *x += sgn * h;
-                            }
-                            for (x, z0) in zones[zi].iter_mut().zip(&keep0[zi]) {
-                                if *z0 {
-                                    *x = 0.0;
-                                }
-                            }
-                            match eval(&zones) {
-                                Some(e) if e < best - 1e-6 => {
-                                    best = e;
-                                    break;
-                                }
-                                _ => zones[zi] = old,
-                            }
-                        }
-                    }
-                }
-            }
+            let (first, best) = polish_zone(&mut zones, zi, &keep0[zi], eval);
             println!(
                 "POLISH spec {k} zone {zi}: driven {first:.3} -> {best:.3} s (start ok {})",
-                start.is_some()
+                first.is_finite()
             );
         }
         locals_src.push(

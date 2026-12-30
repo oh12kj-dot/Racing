@@ -19,7 +19,9 @@
 //!
 //! `cargo test --release -p sim-core --test bake_dive_limits -- --ignored --nocapture bake`
 //! Optional BAKE_TRACK_ID, BAKE_SPEC_FILES and BAKE_SPECS choose inputs.
+//! BAKE_POLISHED=1 uses the matching candidate produced by the selected-circuit polish.
 //! With BAKE_WRITE=1 it exports a new candidate below target/circuit-bakes.
+//! BAKE_RUN_ID keeps that run's candidates together and checks their circuit geometry.
 
 use sim_core::{
     dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId,
@@ -65,10 +67,19 @@ fn model() -> DriverModel {
 }
 
 /// A world as the races have it for one spec.
-fn world(input: &circuit_bake::BakeInput, spec: &sim_vehicle::VehicleParams) -> World {
+fn world(
+    input: &circuit_bake::BakeInput,
+    spec: &sim_vehicle::VehicleParams,
+    candidate: Option<&circuit_bake::LineCandidate>,
+) -> World {
     let mut w = World::new(input.track());
     w.enable_overtaking_foundation();
-    w.attach_field_racing_lines(std::slice::from_ref(spec), RacingLine::DEFAULT_STEP_M);
+    if let Some(candidate) = candidate {
+        let line = candidate.line(w.track(), spec);
+        w.attach_racing_line(line);
+    } else {
+        w.attach_field_racing_lines(std::slice::from_ref(spec), RacingLine::DEFAULT_STEP_M);
+    }
     w.set_corner_mistakes_enabled(false);
     w
 }
@@ -114,11 +125,12 @@ struct Run {
 fn run(
     input: &circuit_bake::BakeInput,
     spec: &sim_vehicle::VehicleParams,
+    candidate: Option<&circuit_bake::LineCandidate>,
     z: &HeavyZone,
     sign: f64,
     f: f64,
 ) -> Run {
-    let mut w = world(input, spec);
+    let mut w = world(input, spec, candidate);
     let len = w.track().length();
     let reach = w.track().signed_delta_s(z.start, z.apex).rem_euclid(len);
     let s0 = w.track().wrap_s(z.start - 700.0);
@@ -220,10 +232,12 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
 fn bake() {
     let input = circuit_bake::BakeInput::from_env();
     let track = input.track();
+    let use_polished = std::env::var("BAKE_POLISHED").as_deref() == Ok("1");
     let mut out = String::new();
     for (k, p) in input.specs.iter().enumerate() {
         let elapsed = std::time::Instant::now();
-        let w = world(&input, p);
+        let candidate = use_polished.then(|| input.candidate("polished_lines", &track, p));
+        let w = world(&input, p, candidate.as_ref());
         let line = w.racing_line().unwrap();
         let (tr, prof) = (line.trajectory(), line.speed_profile());
         let zones = heavy_braking_zones(&track, prof);
@@ -250,16 +264,33 @@ fn bake() {
             zones.len(),
             groups.len()
         );
+        if use_polished {
+            assert!(!groups.is_empty(), "candidate has no heavy braking zones");
+        }
         let tasks: Vec<(usize, u32)> = (0..groups.len())
             .flat_map(|g| (F_FIRST..=F_LAST).map(move |f| (g, f)))
             .collect();
         let runs = parallel(&tasks, |&(g, f)| {
-            run(&input, p, &groups[g].0, groups[g].1, f64::from(f) / 100.0)
+            run(
+                &input,
+                p,
+                candidate.as_ref(),
+                &groups[g].0,
+                groups[g].1,
+                f64::from(f) / 100.0,
+            )
         });
         let mut entries: Vec<(i64, f64)> = Vec::new();
         for (g, (z, _, keys)) in groups.iter().enumerate() {
             let rs = &runs
                 [g * (F_LAST - F_FIRST + 1) as usize..(g + 1) * (F_LAST - F_FIRST + 1) as usize];
+            if use_polished {
+                assert!(
+                    rs[0].t_end.is_finite(),
+                    "reference run at zone {} did not reach its endpoint",
+                    z.key
+                );
+            }
             let f_lim = limit(rs);
             println!(
                 "BAKE spec {k} zone key {} (keys {:?}) start {:.0} apex {:.0} v_in {:.1} v_apex {:.1}: limit {f_lim:.2}",
