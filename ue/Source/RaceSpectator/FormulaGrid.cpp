@@ -604,6 +604,19 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        // BuildCC0RaisedCabin above always verifies original source. Only the
+        // separately requested, successfully bound frozen closure receives the
+        // candidate wheel. Ordinary/failed-bind paths retain original geometry.
+        const bool bRecessPreview=bRaised&&RaisedSample==TEXT("closure")&&J==22&&Car.CC0.Get()&&Car.CC0Cabin.IsValid()&&
+            FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0AuthenticGripRecess"));
+        if(bRecessPreview)
+        {
+            Car.Controls=Controls(Trim,false,true).Install(Owner,Material);
+            UE_LOG(LogTemp,Display,TEXT("CC0Formula authentic grip recess FROZEN NEUTRAL preview; deeper turn unaccepted"));
+        }
+        else
+#endif
         Car.Controls=WheelMesh.Install(Owner,Material);
 #if !UE_BUILD_SHIPPING
         if(bPaddleDiagnostic&&Car.Human.IsBound())
