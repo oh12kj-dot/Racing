@@ -48,10 +48,13 @@ def suit_tile_uv(v,f,u,m):
         report.append(dict(faces=len(i),area_cm2=float(a.sum()),old_uv_area=float(b.sum()),scale=k,
                            target_tile_cm=.8,zero_uv_triangles=int((b<=1e-12).sum())))
     return u,report
-def export(candidate, source, out, proof):
+def export(candidate, source, out, proof, material_specs=()):
     z=np.load(candidate,allow_pickle=False); d0,b0=read(source)
     v=z['vertices']; f=z['triangles']; j=z['joints']; w=z['weights']; u=z['triangle_uv']; m=z['materials']
     names=tuple(z['names'].tolist()); parents=tuple(z['parent_names'].tolist()); pos=z['rest_positions']; axes=z['canonical_component_axes']
+    morph=z['morph_positions'] if 'morph_positions' in z.files else np.empty((0,len(v),3))
+    morph_names=tuple(z['morph_names'].tolist()) if len(morph) else ()
+    assert morph.shape==(len(morph_names),len(v),3) and np.isfinite(morph).all()
     assert len(names)==50 and len(set(names))==50 and parents.count('')==1
     assert v.shape==(len(v),3) and f.shape==(len(f),3) and f.size>0 and f.min()>=0 and f.max()<len(v)
     assert j.shape==w.shape==(len(v),4) and j.min()>=0 and j.max()<50
@@ -103,6 +106,28 @@ def export(candidate, source, out, proof):
         a['normalTexture']['scale']=.65
         a['pbrMetallicRoughness']['baseColorTexture']['index']=tex(base+'_woven')
         a['doubleSided']=False
+    material_sources=[]
+    for spec in material_specs:
+        cfg=json.loads(spec.read_text())
+        for key,x in cfg.items():
+            if not isinstance(x,dict):continue
+            mid=x.get('material_id',int(key[8:]) if key.startswith('material') and key[8:].isdigit() else None)
+            if mid is None:continue
+            mid=int(mid);assert mid in (2,4,5,6,7)
+            mat=d['materials'][mid];mat.pop('normalTexture',None);mat.pop('occlusionTexture',None);mat.pop('extensions',None)
+            pbr={k:x[k]for k in ('baseColorFactor','roughnessFactor','metallicFactor')if k in x}
+            if 'baseColorTexture'in x:
+                path=(spec.parent/x['baseColorTexture']).resolve();assert path.is_relative_to(spec.parent.resolve()) and path.suffix.lower()=='.png'
+                raw=path.read_bytes();assert raw[:8]==b'\x89PNG\r\n\x1a\n'
+                ii=len(d['images']);d['images'].append(dict(bufferView=append_view(raw),mimeType='image/png',name=path.stem))
+                jj=len(d['textures']);d['textures'].append(dict(source=ii,sampler=0));pbr['baseColorTexture']=dict(index=jj)
+                material_sources.append(dict(id=mid,image_sha256=hashlib.sha256(raw).hexdigest(),image=path.name))
+            mat['pbrMetallicRoughness']=pbr
+            if 'clearcoatFactor'in x:
+                d.setdefault('extensionsUsed',[])
+                if 'KHR_materials_clearcoat' not in d['extensionsUsed']:d['extensionsUsed'].append('KHR_materials_clearcoat')
+                mat['extensions']={'KHR_materials_clearcoat':{k:x[k]for k in ('clearcoatFactor','clearcoatRoughnessFactor')if k in x}}
+            material_sources.append(dict(id=mid,spec_sha256=hashlib.sha256(spec.read_bytes()).hexdigest(),spec=spec.name))
     u,garment_uv_density=suit_tile_uv(v,f,u,m)
     # Component axes are absolute in the proven UE canonical body frame.
     G=np.zeros((50,4,4));G[:,3,3]=1.;G[:,:3,:3]=C@axes@C.T;G[:,:3,3]=pos@C.T*.01
@@ -142,8 +167,13 @@ def export(candidate, source, out, proof):
                 TEXCOORD_0=acc(uv,'VEC2',5126,34962),
                 JOINTS_0=acc(j[ids].astype('u1'),'VEC4',5121,34962),
                 WEIGHTS_0=acc(w[ids].astype('<f4'),'VEC4',5126,34962))
-        prim.append(dict(attributes=aa,indices=acc(inv.astype('<u4'),'SCALAR',5125,34963),material=int(mat),mode=4))
+        pp=dict(attributes=aa,indices=acc(inv.astype('<u4'),'SCALAR',5125,34963),material=int(mat),mode=4)
+        if morph_names:
+            pp['targets']=[dict(POSITION=acc((q[ids]@C.T*.01).astype('<f4'),'VEC3',5126,34962,True)) for q in morph]
+        prim.append(pp)
     d['meshes']=[dict(name='DriverAdult',primitives=prim)]
+    if morph_names:
+        d['meshes'][0]['weights']=[0.]*len(morph_names);d['meshes'][0]['extras']=dict(targetNames=list(morph_names))
     meshnode=len(d['nodes']);d['nodes'].append(dict(name='DriverAdult',mesh=0,skin=0))
     d['scenes']=[dict(nodes=[root,meshnode])]
     while len(b)%4:b.append(0)
@@ -154,15 +184,15 @@ def export(candidate, source, out, proof):
     sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
     report=dict(candidate_sha256=sha(candidate),materials_source_sha256=sha(source),output_sha256=sha(out),
                 input_vertices=len(v),input_faces=len(f)+len(omitted),export_faces=len(f),omitted_exact_zero_area_helmet_trim_faces=omitted,export_vertices=sum(d['accessors'][p['attributes']['POSITION']]['count'] for p in prim),
-                bones=50,garment_uv_density=garment_uv_density,gear_source_image_bytes_preserved=True,source_suit_baked_texture_reused=False,
+                bones=50,morph_names=list(morph_names),morph_default_weights_zero=True,revised_gear_material_sources=material_sources,garment_uv_density=garment_uv_density,gear_source_image_bytes_preserved=True,source_suit_baked_texture_reused=False,
                 limitation='Exporter only; exact imported component transforms, body/controls, LOD and runtime confirmation remain separate.')
     proof.write_text(json.dumps(report,indent=2),encoding='utf8');print(json.dumps(report))
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('candidate',type=Path);ap.add_argument('material_source',type=Path);ap.add_argument('output',type=Path);ap.add_argument('proof',type=Path);a=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('candidate',type=Path);ap.add_argument('material_source',type=Path);ap.add_argument('output',type=Path);ap.add_argument('proof',type=Path);ap.add_argument('--material-spec',type=Path,action='append',default=[]);a=ap.parse_args()
     project=Path(__file__).resolve().parents[2]
-    assert all(q.resolve().is_relative_to(project) for q in (a.candidate,a.material_source,a.output,a.proof))
+    assert all(q.resolve().is_relative_to(project) for q in (a.candidate,a.material_source,a.output,a.proof,*a.material_spec))
     assert not a.output.exists() and not a.proof.exists()
-    export(a.candidate,a.material_source,a.output,a.proof)
+    export(a.candidate,a.material_source,a.output,a.proof,a.material_spec)
 if __name__=='__main__':
     main()
