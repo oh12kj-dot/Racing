@@ -1073,6 +1073,52 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, co
         UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP driver motion event car=%d kind=%s event=%lld frame=%lld peak=%.5f"),Car+1,*Kind,Target,Frame,Peak);
         return EScriptStep::Done;
     }
+    if(Op==TEXT("roaddriveraudit"))
+    {
+        // Explicit isolated diagnostic. Immutable worker-complete recording
+        // only, no simulation advance, no render or per-frame disk files.
+        if(Arg!=TEXT("all")||!GUsingNullRHI||!Host.Run.bRoadRace||RaceLineup::IsMixed()||!Host.Run.bDriverFigureV2||
+            !Host.Playback.bPaused||!Host.Playback.Recording||!Host.Playback.Worker||!Host.Playback.Worker->IsFinished()||Host.Playback.Worker->HasFailed()||
+            !Host.Field.Wheels||Host.Field.OnlyCar!=INDEX_NONE||!Host.Run.VenueOverview.IsEmpty())
+        {Host.Fail(TEXT("RoadDriverAudit refused: require paused completed pure Road v2 NullRHI recording"),3);return EScriptStep::Done;}
+        const auto& R=*Host.Playback.Recording;
+        const int64 N=R.NumPublished();
+        if(N<1||N>2400){Host.Fail(TEXT("RoadDriverAudit refused: recording outside 1..2400 frames"),3);return EScriptStep::Done;}
+        const int32 Count=int32(R.Get(0).CarCount);
+        if(Count<1||Count>SimMaxCars||Host.Field.RoadGrid.Num()!=Count||Host.Field.CarTransforms.Num()<Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent car count"),3);return EScriptStep::Done;}
+        for(int64 I=0;I<N;++I)if(R.Get(I).CarCount!=Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent recording car count"),3);return EScriptStep::Done;}
+        const double Before=Host.Playback.PlaySeconds*SimFrameHz;
+        const int64 OldA=FMath::Clamp<int64>(FMath::FloorToInt64(Before),0,N-1),OldB=FMath::Min<int64>(OldA+1,N-1);
+        const double OldAlpha=FMath::Clamp(Before-double(OldA),0.,1.);
+        const auto Apply=[&](int64 Frame,int64 Next,double Alpha,bool Sample)
+        {
+            const auto& A=R.Get(Frame);const auto& B=R.Get(Next);
+            Host.Field.PitCrew.Apply(R,Frame,Next,Alpha);
+            for(int32 C=0;C<Count;++C)
+            {
+                Host.Field.PlaceCar(C,A,B,Alpha);
+                Host.Field.RoadGrid.Apply(C,Host.Field.CarTransforms[C],R,Frame,Next,Alpha,Host.Field.PitCrew);
+                if(Sample)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-sample"),C,Frame,(A.bSteeringValid&&B.bSteeringValid)?double(A.Steering[C]):TNumericLimits<double>::Max());
+            }
+        };
+        const double Start=FPlatformTime::Seconds();
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-reset"),C,0,0.);
+        int64 Done=0;
+        for(;Done<N;++Done)
+        {
+            if(FPlatformTime::Seconds()-Start>480.)break;
+            Apply(Done,FMath::Min<int64>(Done+1,N-1),0.,true);
+        }
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-final"),C,N,0.);
+        Apply(OldA,OldB,OldAlpha,false); // restore shown pose; script quits next
+        const bool Complete=Done==N&&R.NumPublished()==N;
+        UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditEnd frames=%lld expected=%lld cars=%d samples=%lld elapsed_s=%.3f coverage_complete=%d geometry_scan=0"),
+            Done,N,Count,Done*Count,FPlatformTime::Seconds()-Start,Complete?1:0);
+        if(!Complete)Host.Fail(TEXT("RoadDriverAudit incomplete: frame or wall limit"),3);
+        return EScriptStep::Done;
+    }
     if(Op==TEXT("roadmotionreport"))
     {
         TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);

@@ -43,6 +43,13 @@ namespace
 #if !UE_BUILD_SHIPPING
     struct FDebugPose {FString Failure;double ReachError[2]{},Flex[2]{},Deviation[2]{},Twist[2]{};FVector Load{};double LoadPitch=0.,Brake=0.,Gas=0.,FootBlend=0.;};
     TMap<const FRoadHumanV2*,FDebugPose> DebugPose;
+    struct FRoadPoseAudit
+    {
+        int64 Active=0,Unbound=0,Bound=0,Visible=0,Fallback=0,Transitions=0,NoSample=0,NonFinite=0,ROM=0,GripOver=0,FirstBad=-1;
+        double MaxGrip=0.,MinElbow=180.,MaxElbow=0.,MaxWrist=0.,MinKnee=180.,MaxKnee=0.;
+        int32 Prior=-1;FString Reason;
+    };
+    TMap<const FRoadHumanV2*,FRoadPoseAudit> RoadPoseAudit;
 #endif
     double GripStation(const RoadFitV2::FCarFit& F)
     {return &F==RoadFitV2::Find(RoadSportRoster::Civic)?28.:&F==RoadFitV2::Find(RoadSportRoster::Supra)?25.:0.;}
@@ -785,7 +792,50 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
 void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Frame,double Alpha,const FTransform& Wheel,const FVector& Knob,
     const RoadShiftV2::FPose& Shift,const TArray<UProceduralMeshComponent*>& Cabin) const
 {
-    auto* C=Figure.Get();if(!C)return;
+    auto* C=Figure.Get();
+    if(Path==TEXT("driver-audit-reset")||Path==TEXT("driver-audit-sample")||Path==TEXT("driver-audit-final"))
+    {
+        if(Path==TEXT("driver-audit-reset")){RoadPoseAudit.Add(this,FRoadPoseAudit{});return;}
+        auto* S=RoadPoseAudit.Find(this);if(!S)return;
+        if(Path==TEXT("driver-audit-final"))
+        {
+            const bool Pass=S->Active>0&&S->Bound==S->Active&&S->Visible==S->Active&&S->NoSample==0&&S->NonFinite==0&&S->ROM==0&&S->GripOver==0;
+            UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditPose car=%d family=%d active=%lld bound=%lld unbound=%lld visible=%lld fallback=%lld transitions=%lld no_sample=%lld nonfinite=%lld rom=%lld grip_over=%lld first_bad=%lld reason=%s grip_target_max_cm=%.8f elbow_min=%.3f elbow_max=%.3f wrist_max=%.3f knee_min=%.3f knee_max=%.3f active_pass=%d"),
+                Slot+1,Family,S->Active,S->Bound,S->Unbound,S->Visible,S->Fallback,S->Transitions,S->NoSample,S->NonFinite,S->ROM,S->GripOver,S->FirstBad,*S->Reason,S->MaxGrip,S->Visible?S->MinElbow:-1.,S->MaxElbow,S->MaxWrist,S->Visible?S->MinKnee:-1.,S->MaxKnee,Pass?1:0);
+            RoadPoseAudit.Remove(this);return;
+        }
+        ++S->Active;
+        const int32 State=!C?0:C->IsVisible()?2:1;
+        if(S->Prior>=0&&S->Prior!=State)++S->Transitions;S->Prior=State;
+        const auto First=[&](const TCHAR* Reason){if(S->FirstBad<0){S->FirstBad=Frame;S->Reason=Reason;}};
+        if(!C){++S->Unbound;First(TEXT("unbound"));return;}
+        ++S->Bound;
+        const auto* D=DebugPose.Find(this);
+        if(!C->IsVisible()){++S->Fallback;First(D&&!D->Failure.IsEmpty()?*D->Failure:TEXT("fallback_no_reason"));return;}
+        ++S->Visible;
+        if(!D||!D->Failure.IsEmpty()){++S->NoSample;First(TEXT("missing_success_sample"));return;}
+        bool Finite=C->BoneSpaceTransforms.Num()==Reference.Num()&&Reference.Num()>0;
+        for(const FTransform& T:C->BoneSpaceTransforms)Finite&=!T.ContainsNaN();
+        Finite&=FMath::IsFinite(Shift.Reach)&&FMath::IsFinite(Shift.Clutch)&&!Wheel.ContainsNaN();
+        bool Range=true,Grip=true;
+        for(int32 Side=0;Side<2;++Side)
+        {
+            Finite&=FMath::IsFinite(LastElbow[Side])&&FMath::IsFinite(LastWrist[Side])&&FMath::IsFinite(LastKnee[Side])&&FMath::IsFinite(LastGripError[Side])&&FMath::IsFinite(D->ReachError[Side])&&FMath::IsFinite(D->Flex[Side])&&FMath::IsFinite(D->Deviation[Side])&&FMath::IsFinite(D->Twist[Side]);
+            if(!Finite)continue;
+            S->MinElbow=FMath::Min(S->MinElbow,LastElbow[Side]);S->MaxElbow=FMath::Max(S->MaxElbow,LastElbow[Side]);S->MaxWrist=FMath::Max(S->MaxWrist,LastWrist[Side]);
+            S->MinKnee=FMath::Min(S->MinKnee,LastKnee[Side]);S->MaxKnee=FMath::Max(S->MaxKnee,LastKnee[Side]);S->MaxGrip=FMath::Max(S->MaxGrip,LastGripError[Side]);
+            // Apply already enforces the exact stricter elbow envelope (155
+            // only during GR86 calibrated operator hold); this is an extra
+            // conservative outer-envelope sanity check, not a relaxed gate.
+            Range&=LastElbow[Side]>=14.999&&LastElbow[Side]<=155.001&&LastWrist[Side]>=0.&&LastWrist[Side]<=60.001&&LastKnee[Side]>=19.999&&LastKnee[Side]<=160.001;
+            Grip&=LastGripError[Side]>=0.&&LastGripError[Side]<=.30;
+        }
+        if(!Finite){++S->NonFinite;First(TEXT("nonfinite_success_pose"));}
+        if(!Range){++S->ROM;First(TEXT("joint_rom"));}
+        if(!Grip){++S->GripOver;First(TEXT("hand_target_error"));}
+        return;
+    }
+    if(!C)return;
     FString Line=FString::Printf(TEXT("family=%d car=%d frame=%lld alpha=%.5f pelvis=%s recline=%.2f wheel=%s knob=%s reach=%.5f clutch_est=%.5f failures=%u elbow=%.3f,%.3f wrist=%.3f,%.3f knee=%.3f,%.3f hand_target_err=%.6f,%.6f"),
         Family,Slot+1,Frame,Alpha,*H.ToString(),ReclineDeg,*Wheel.GetLocation().ToString(),*Knob.ToString(),Shift.Reach,Shift.Clutch,Failures,LastElbow[0],LastElbow[1],LastWrist[0],LastWrist[1],LastKnee[0],LastKnee[1],LastGripError[0],LastGripError[1]);
     const auto* D=DebugPose.Find(this);

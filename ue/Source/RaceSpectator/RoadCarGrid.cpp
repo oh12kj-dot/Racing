@@ -13,6 +13,10 @@
 #include "Engine/SkeletalMesh.h"
 #if !UE_BUILD_SHIPPING
 #include "DriverLODMetadata.h"
+namespace {
+    struct FRoadSteeringAudit {int64 Frames=0,Withdrawn=0,Missing=0,Invalid=0,Compared=0,Wrong=0,MissingControls=0,Hidden=0,FirstBad=-1;double MaxError=0.,MaxInputDeg=0.;};
+    TMap<int32,FRoadSteeringAudit> RoadSteeringAudit;
+}
 #include "DriverLODCameraQA.h"
 #endif
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1362,6 +1366,48 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     if(Path.EndsWith(TEXT("driver-lod-camera-qa"))){if(DriverLODCameraQA::Requested()&&Cars.IsValidIndex(Index))Cars[Index].Human.ReportLOD(Index,Frame);return;}
     if(!Cars.IsValidIndex(Index))return;
     const auto& C=Cars[Index];const int32 F=RoadSportRoster::FamilyBySlot(Index);
+    // Internal NullRHI QA tokens only; Alpha is the raw recorded steering
+    // on sample (Max sentinel = absent export). No file or mesh scan.
+    if(Path==TEXT("driver-audit-reset")||Path==TEXT("driver-audit-sample")||Path==TEXT("driver-audit-final"))
+    {
+        if(Path==TEXT("driver-audit-reset"))RoadSteeringAudit.Add(Index,FRoadSteeringAudit{});
+        auto* S=RoadSteeringAudit.Find(Index);if(!S)return;
+        if(Path==TEXT("driver-audit-sample"))
+        {
+            ++S->Frames;
+            if(C.bWithdrawn){++S->Withdrawn;return;}
+            if(C.Shell.IsValid()&&C.Shell->GetOwner()->IsHidden())++S->Hidden;
+            bool Bad=false;
+            if(Alpha==TNumericLimits<double>::Max()){++S->Missing;Bad=true;}
+            else if(!FMath::IsFinite(Alpha)||FMath::Abs(Alpha)>1.001){++S->Invalid;Bad=true;}
+            else if(!C.Controls.IsValid()){++S->MissingControls;Bad=true;}
+            else
+            {
+                const double Expected=FMath::Clamp(.5*Alpha*510.,-71.,71.);
+                const double Actual=C.Controls->GetRelativeRotation().Roll;
+                if(!FMath::IsFinite(Actual)){++S->Invalid;Bad=true;}
+                else
+                {
+                    ++S->Compared;
+                    const double Error=FMath::Abs(FMath::FindDeltaAngleDegrees(Expected,Actual));
+                    S->MaxError=FMath::Max(S->MaxError,Error);
+                    S->MaxInputDeg=FMath::Max(S->MaxInputDeg,FMath::Abs(Expected));
+                    if(Error>.01){++S->Wrong;Bad=true;}
+                }
+            }
+            if(Bad&&S->FirstBad<0)S->FirstBad=Frame;
+        }
+        else if(Path==TEXT("driver-audit-final"))
+        {
+            const bool Pass=S->Frames==Frame&&S->Frames>S->Withdrawn&&S->Compared==S->Frames-S->Withdrawn&&S->Wrong==0&&S->Hidden==0;
+            UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditSteering car=%d family=%d frames=%lld expected=%lld withdrawn=%lld hidden=%lld compared=%lld missing=%lld invalid=%lld controls_missing=%lld wrong=%lld first_bad=%lld input_abs_max_deg=%.6f error_max_deg=%.8f pass=%d"),
+                Index+1,F,S->Frames,Frame,S->Withdrawn,S->Hidden,S->Compared,S->Missing,S->Invalid,S->MissingControls,S->Wrong,S->FirstBad,S->MaxInputDeg,S->MaxError,Pass?1:0);
+        }
+        const TArray<UProceduralMeshComponent*> None;
+        C.Human.Report(Path,F,Index,Frame,0.,C.HumanWheel,C.HumanKnob,C.HumanShift,None);
+        if(Path==TEXT("driver-audit-final"))RoadSteeringAudit.Remove(Index);
+        return;
+    }
     if(Path.EndsWith(TEXT("fit-export")))
     {
         const auto* Fit=RoadFitV2::Find(F);if(!Fit||!C.Shell.IsValid())return;
