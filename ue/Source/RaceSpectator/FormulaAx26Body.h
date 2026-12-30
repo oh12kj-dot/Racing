@@ -213,7 +213,9 @@ namespace FormulaArt
 #endif
             Support(Harness,AdultHarnessP,AdultHarnessI,Flash);
             Support(UpperPad,AdultFeetP,AdultFeetI,Carbon);
+            CC0_ORIGIN_BEGIN(AdultColumn,M);
             M.Rod({48,0,57},{59,0,49},2.5,Carbon,16);
+            CC0_ORIGIN_END(AdultColumn,M,Column,Rod,0,48,0,57,59,0,49,2.5,16,1);
         }
         else
         {

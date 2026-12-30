@@ -48,7 +48,7 @@ def orient(name, vertices, faces):
     elif name in ("cowl_outer","cowl_inner"):
         # Original angular loop: standard triangle cross radial out/ inward.
         reverse=np.ones(len(faces),bool)
-    elif name=="cowl_rear_rim":
+    elif name=="cowl_rear_rim" or name.startswith("intake_x37_bridge_"):
         reverse=cross[:,0]<0
     else:
         # Source closed shells: orient winding coherently along shared edges,
@@ -85,7 +85,10 @@ def orient(name, vertices, faces):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
-    z=p.parse_args().root
+    p.add_argument("--closure",action="store_true",help="append independently proved intake seam and column")
+    p.add_argument("--rail-terminal",action="store_true",help="include specifically approved minimal terminal rail closure in closure package")
+    args=p.parse_args();z=args.root
+    assert not args.rail_terminal or args.closure
     src=z/"cc0-ax26-photo-higher-open-corridor-uncapped-diagnostic.npz"
     seat=z/"cc0-ax26-photo-higher-seat-tapered-diagnostic.npz"
     pedal=z/"cc0-ax26-raised-pedal-mounted-diagnostic.npz"
@@ -95,10 +98,21 @@ def main():
     q=v["p"][i[r["first_index"]:r["first_index"]+r["index_count"]]]
     rr=np.unique(q[abs(q[:,0]-158)<1e-8],axis=0)
     a,b,c=np.load(src),np.load(seat),np.load(pedal)
+    source_files=[src,seat,pedal,origin]
     cowl,zipper=join_cowl(a["cowl_outer"],rr)
-    pieces=[(k,cowl if k=="cowl_outer" else a[k],"paint" if k in ("rail_outer","cowl_outer") else "carbon") for k in ("rail_outer","rail_inner","cowl_outer","cowl_inner","cowl_rear_rim","halo","pillar")]
+    rail_blend={}
+    if args.rail_terminal:
+        q=z/"cc0-ax26-raised-rail-terminal-local-diagnostic.npz";blend=np.load(q);source_files.append(q)
+        for k in ("rail_outer","rail_inner"):rail_blend[k]=np.concatenate([blend[k+"_R"],blend[k+"_L"]])
+    pieces=[(k,cowl if k=="cowl_outer" else rail_blend.get(k,a[k]),"paint" if k in ("rail_outer","cowl_outer") else "carbon") for k in ("rail_outer","rail_inner","cowl_outer","cowl_inner","cowl_rear_rim","halo","pillar")]
     pieces += [("seat_"+k,b[k],{"foam":"foam","shell":"carbon","support":"outsert"}[k])for k in ("foam","shell","support")]
     pieces += [(k,c[k],"pedal_metal_or_pad")for k in c.files]
+    if args.closure:
+        seam=z/"cc0-ax26-raised-intake-x37-seam-diagnostic.npz";column=z/"cc0-ax26-raised-column-mount-diagnostic.npz"
+        source_files +=[seam,column]
+        x,y=np.load(seam),np.load(column)
+        pieces +=[(k,x[k],"carbon") for k in ("intake_x37_bridge_R","intake_x37_bridge_L")]
+        pieces +=[(k,y[k],"carbon" if k=="column_shaft" else "outsert") for k in ("column_shaft","column_bearing","column_stay_R","column_stay_L")]
     data=bytearray(struct.pack("<III",0x52304346,1,len(pieces)));specs=[]
     for k,tris,mat in pieces:
         vertices,ix=np.unique(tris.reshape(-1,3),axis=0,return_inverse=True)
@@ -108,11 +122,13 @@ def main():
         name=k.encode();f=fnv(payload)
         data+=struct.pack("<IIIQ",len(name),len(vertices),faces.size,f)+name+payload
         specs.append(dict(name=k,vertices=len(vertices),indices=faces.size,fnv=f"{f:016x}",material=mat,faces=len(faces),winding_flips=flips))
-    out=z/"formula-raised-neutral-parametric-parts.fc0r";out.write_bytes(data)
-    # Export exact seam triangles for independent clearance check.
-    np.save(z/"formula-raised-neutral-cowl-zipper.npy",zipper)
-    meta=dict(path=out.name,sha256=hashlib.sha256(data).hexdigest(),fnv=f"{fnv(data):016x}",bytes=len(data),parts=specs,source_files={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in (src,seat,pedal,origin)},zipper_triangles=len(zipper),limitation="Source-owned measured indexed fixed smooth components, raw source only for exact terminal seam. No complete vehicle triangle dump. Preview only.")
-    (z/"formula-raised-neutral-parametric-parts.json").write_text(json.dumps(meta,indent=2))
+    suffix="-closure" if args.closure else ""
+    if args.rail_terminal:suffix+="-rail-terminal"
+    out=z/f"formula-raised-neutral-parametric-parts{suffix}.fc0r";out.write_bytes(data)
+    # New package does not overwrite original evidence or source geometry.
+    np.save(z/f"formula-raised-neutral-cowl-zipper{suffix}.npy",zipper)
+    meta=dict(path=out.name,sha256=hashlib.sha256(data).hexdigest(),fnv=f"{fnv(data):016x}",bytes=len(data),parts=specs,source_files={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in source_files},zipper_triangles=len(zipper),limitation="Source-owned measured indexed fixed smooth components, raw source only for exact terminal seam. No complete vehicle triangle dump. Preview only.")
+    (z/f"formula-raised-neutral-parametric-parts{suffix}.json").write_text(json.dumps(meta,indent=2))
     print(json.dumps(meta,indent=2))
 
 
