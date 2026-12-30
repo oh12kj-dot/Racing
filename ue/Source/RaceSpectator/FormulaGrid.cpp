@@ -34,6 +34,7 @@
 #include "FormulaCC0SourceLocalReconstruction.h"
 #include "FormulaCC0RaisedParts.h"
 #include "FormulaCC0RaisedPedals.h"
+#include "Components/PointLightComponent.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -555,6 +556,18 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
                 Car.CC0Sample=CC0Sample;Car.CC0Degrees=CC0Degrees;
+                // Explicit private inspection lamp only. Neither the product
+                // nor the ordinary/other diagnostic lighting and materials change.
+                if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView"))&&
+                    FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalInspectLight")))
+                {
+                    auto* Lamp=NewObject<UPointLightComponent>(Owner);
+                    Owner->AddInstanceComponent(Lamp);Lamp->SetupAttachment(Car.Tub.Get());
+                    Lamp->SetMobility(EComponentMobility::Movable);Lamp->SetRelativeLocation(FVector(90.,0.,46.));
+                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(100.f);Lamp->SetAttenuationRadius(65.f);
+                    Lamp->SetLightColor(FLinearColor::White);Lamp->SetCastShadows(true);Lamp->RegisterComponent();
+                    UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedal diagnostic neutral inspection lamp 100cd radius65cm; ordinary lighting unchanged"));
+                }
                 if(bRaised)
                 {
                     UE_LOG(LogTemp,Display,TEXT("CC0Formula RAISED VISUAL PREVIEW bind slot=%d pieces=%d; neutral only, physical endpoint/continuous/6point NOT accepted"),J,Car.CC0Pieces.Num());
