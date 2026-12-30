@@ -229,10 +229,39 @@ namespace FormulaCC0SourceLocal
     }
     inline uint64 RoiHash(const TArray<FWork>& Work,int32& Count)
     {uint64 H=0xcbf29ce484222325ull;Count=0;for(const auto& V:Work)if(V.Roi!=INDEX_NONE){MixTri(H,V.T);++Count;}return H;}
+    // Failure-only lineage: exact input and output ordered ROI triangles.
+    // FCLG v1: magic/version/stage/input count/output count/root count,
+    // row = root ordinal, native I0, semantic tag, flags, source FNV, face FNV, 9 f32.
+    // Final root summaries = ordinal, input/output counts, input/output ordered FNVs.
+    inline bool DumpFailure(const FString& Path,int32 Stage,const TArray<FWork>& In,const TArray<FWork>& Out)
+    {
+        if(Path.IsEmpty())return false;
+        int32 InCount=0,OutCount=0,Roots=0;
+        for(const auto& W:In)if(W.Roi!=INDEX_NONE){++InCount;Roots=FMath::Max(Roots,W.Roi+1);}
+        for(const auto& W:Out)if(W.Roi!=INDEX_NONE){if(W.Roi>=Roots)return false;++OutCount;}
+        struct FRoot { int32 In=0,Out=0;uint64 InHash=0xcbf29ce484222325ull,OutHash=0xcbf29ce484222325ull; };
+        TArray<FRoot> Summary;Summary.SetNum(Roots);
+        FBufferArchive A;uint32 Magic=0x474c4346,Version=1;A<<Magic;A<<Version;A<<Stage;A<<InCount;A<<OutCount;A<<Roots;
+        auto Write=[&](const TArray<FWork>& Rows,bool bInput)
+        {
+            for(const auto& W:Rows)if(W.Roi!=INDEX_NONE)
+            {
+                int32 Ord=W.Roi,I0=W.I0;uint32 Tag=uint32(W.Tag),Flags=(W.bOriginal?1u:0u)|(W.bChanged?2u:0u);
+                uint64 Source=W.Fingerprint,Face=FaceHash(W.T);
+                A<<Ord;A<<I0;A<<Tag;A<<Flags;A<<Source;A<<Face;
+                for(const auto& V:W.T){float X=V.P.X,Y=V.P.Y,Z=V.P.Z;A<<X;A<<Y;A<<Z;}
+                auto& R=Summary[Ord];
+                if(bInput){++R.In;MixTri(R.InHash,W.T);}else{++R.Out;MixTri(R.OutHash,W.T);}
+            }
+        };
+        Write(In,true);Write(Out,false);
+        for(int32 I=0;I<Roots;++I){auto& R=Summary[I];int32 Ord=I;A<<Ord;A<<R.In;A<<R.Out;A<<R.InHash;A<<R.OutHash;}
+        return FFileHelper::SaveArrayToFile(A,*Path);
+    }
     // Integrator passes exact source-capture original triangles + typed
     // output tags (one per full mesh triangle) and same Near export box.
     // Does not mutate M unless all ordered-stage identifiers match.
-    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near)
+    inline bool Apply(FMesh& M,const TArray<ETag>& Tags,const TArray<FTri>& CapturedOriginal,const TArray<FTri>& CapturedRail,FBox Near,const FString& FailurePrefix)
     {
         if(Tags.Num()!=M.I.Num()/3||M.I.Num()%3||CapturedRail.Num()!=576)return false;
         TSet<uint64> Protected,ProtectedV;for(const auto& T:CapturedOriginal)Protected.Add(OriginalKey(T));
@@ -262,7 +291,12 @@ namespace FormulaCC0SourceLocal
             }
             const uint64 Actual=RoiHash(Out,Count);
             UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal stage=%d count=%d expected=%d hash=%016llx expected_hash=%016llx tags_ok=%d"),K,Count,ExpectedCount[K],Actual,Expected[K],Error?0:1);
-            if(Error||Actual!=Expected[K]||Count!=ExpectedCount[K])return false;
+            if(Error||Actual!=Expected[K]||Count!=ExpectedCount[K])
+            {
+                const bool Dumped=!FailurePrefix.IsEmpty()&&DumpFailure(FailurePrefix+FString::Printf(TEXT(".stage%d.lineage.bin"),K),K,Work,Out);
+                UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal failed stage=%d lineage_dump=%d"),K,Dumped?1:0);
+                return false;
+            }
             Work=MoveTemp(Out);
         }
         // Preserve original untouched index and vertex attributes exactly.

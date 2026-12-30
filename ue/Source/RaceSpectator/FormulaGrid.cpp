@@ -109,7 +109,14 @@ namespace
         }
         // Use source-local exact clipping on a copy of actual source topology,
         // never install an offline hard mesh dump or waive any stage hash.
-        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100))))
+        FString FailurePrefix,Report;
+        if(FSimAppOptions::Get().GT3CockpitReport.Read(Report)&&Report.EndsWith(TEXT("formula-cc0-signed-qa")))
+        {
+            FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Report);
+            FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+            if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase))FailurePrefix=Full;
+        }
+        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix))
         {UE_LOG(LogTemp,Error,TEXT("CC0Formula source-local stage gate failed slot=%d; legacy retained"),Slot);return false;}
         Out=MoveTemp(Candidate);
         return true;
