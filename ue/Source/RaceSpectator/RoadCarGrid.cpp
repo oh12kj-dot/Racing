@@ -1257,14 +1257,42 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     RoadShiftV2::FPose ManualPose;
     if(bV2 && Manual)
     {
-        RoadShiftV2::FEvent Events[90];int32 Count=0;
-        for(int64 I=FMath::Max<int64>(1,Frame-89);I<=Frame;++I)
+        if(Family==RoadSportRoster::M2)
         {
-            const auto& Observed=Recording.Get(I);const int32 From=Recording.Get(I-1).Gear[Index],To=Observed.Gear[Index];
-            if(Observed.SimTick<Observed.GreenTick || From==To || !RoadShiftV2::Forward(From,Fit->ManualGears()) || !RoadShiftV2::Forward(To,Fit->ManualGears()))continue;
-            Events[Count++]={From,To,double(I)};
+            // One scan of the requested published prefix. Cached starts are
+            // independent of seek direction and keep the original grasp over
+            // arbitrary consecutive shifts. No per-frame geometric search.
+            if(Car.ManualRecording!=&Recording){Car.ManualRecording=&Recording;Car.ManualScannedThrough=0;Car.ManualEvents.Reset();}
+            const int Gears=Fit->ManualGears();
+            for(int64 I=Car.ManualScannedThrough+1;I<=Frame;++I)
+            {
+                const auto& Observed=Recording.Get(I);const int32 From=Recording.Get(I-1).Gear[Index],To=Observed.Gear[Index];
+                if(Observed.SimTick<Observed.GreenTick || From==To || !RoadShiftV2::Forward(From,Gears) || !RoadShiftV2::Forward(To,Gears))continue;
+                RoadShiftV2::FPose Start{RoadShiftV2::Gate(From,Gears)};
+                if(Car.ManualEvents.Num()) {const auto& Prior=Car.ManualEvents.Last();Start=RoadShiftV2::Advance(Prior.Start,Prior.To,Gears,double(I-Prior.Tick),2.7,2.05);}
+                if(Start.Reach==0.)Start.RearColumnGrip=RoadShiftV2::RearGraspEvent(From,To,Gears);
+                Car.ManualEvents.Add({I,To,Start});
+            }
+            Car.ManualScannedThrough=FMath::Max(Car.ManualScannedThrough,Frame);
+            if(RoadShiftV2::Forward(A.Gear[Index],Gears))
+            {
+                int32 Lo=0,Hi=Car.ManualEvents.Num();
+                while(Lo<Hi){const int32 Mid=Lo+(Hi-Lo)/2;if(Car.ManualEvents[Mid].Tick<=Frame)Lo=Mid+1;else Hi=Mid;}
+                if(Lo>0){const auto& Last=Car.ManualEvents[Lo-1];ManualPose=RoadShiftV2::Advance(Last.Start,Last.To,Gears,Frame+Alpha-Last.Tick,2.7,2.05);}
+                else ManualPose={RoadShiftV2::Gate(A.Gear[Index],Gears)};
+            }
         }
-        ManualPose=RoadShiftV2::Pose(A.Gear[Index],Fit->ManualGears(),Frame+Alpha,Events,Count);
+        else
+        {
+            RoadShiftV2::FEvent Events[90];int32 Count=0;
+            for(int64 I=FMath::Max<int64>(1,Frame-89);I<=Frame;++I)
+            {
+                const auto& Observed=Recording.Get(I);const int32 From=Recording.Get(I-1).Gear[Index],To=Observed.Gear[Index];
+                if(Observed.SimTick<Observed.GreenTick || From==To || !RoadShiftV2::Forward(From,Fit->ManualGears()) || !RoadShiftV2::Forward(To,Fit->ManualGears()))continue;
+                Events[Count++]={From,To,double(I)};
+            }
+            ManualPose=RoadShiftV2::Pose(A.Gear[Index],Fit->ManualGears(),Frame+Alpha,Events,Count);
+        }
     }
     FQuat Stroke(FVector::RightVector,.139*Lever.Stroke);
     const FVector Stem(-.44,0.,4.6);

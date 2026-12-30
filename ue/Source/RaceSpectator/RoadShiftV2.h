@@ -41,6 +41,15 @@ namespace RoadShiftV2
         P.Guide={Mix(Start.Guide.X,Mix(-Start.Gate.X,Target.X,Forward)*(1.-Across),GuideIn),Mix(Start.Guide.Y,(Target.Y-Start.Gate.Y)*Across,GuideIn)};
         return P;
     }
+    // M2: choose the proven rear grasp for shifts touching that column,
+    // except the exact rejected distant forward corner. The choice remains
+    // fixed while the shift hand is away from the rim.
+    inline bool RearGraspEvent(int From,int To,int Gears,double Throw=2.7,double Row=2.05)
+    {
+        const auto A=Gate(From,Gears,Throw,Row),B=Gate(To,Gears,Throw,Row);
+        const auto DistantForward=[&](FGate G){return G.X>0.&&G.Y>Row;};
+        return (A.Y< -Row||B.Y< -Row)&&!DistantForward(A)&&!DistantForward(B);
+    }
     // Up to a bounded history window, observed events are given oldest first.
     // On consecutive shifts, use the previous trajectory at the event instant
     // as the next start; a driver doesn't teleport the hand back to the rim.
@@ -57,7 +66,7 @@ namespace RoadShiftV2
             else P={Gate(E.From,Gears,Throw,Row)};
             // Select only before the hand starts moving. Consecutive events
             // retain the grasp until the hand has returned to the wheel.
-            if(P.Reach==0.)P.RearColumnGrip=Gate(E.From,Gears,Throw,Row).Y< -Row&&Gate(E.To,Gears,Throw,Row).Y< -Row;
+            if(P.Reach==0.)P.RearColumnGrip=RearGraspEvent(E.From,E.To,Gears,Throw,Row);
             At=E.Tick;To=E.To;Active=true;
         }
         return Active?Advance(P,To,Gears,Now-At,Throw,Row):P;

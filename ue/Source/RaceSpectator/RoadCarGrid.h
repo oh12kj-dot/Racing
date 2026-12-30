@@ -36,6 +36,12 @@ private:
         FTransform HumanWheel;
         FVector HumanKnob=FVector::ZeroVector;
         RoadShiftV2::FPose HumanShift;
+        // Immutable observed M2 shifts; no future frame reads, and no rolling
+        // history truncation can change a grasp while the hand is in contact.
+        struct FManualEventState {int64 Tick;int32 To;RoadShiftV2::FPose Start;};
+        TArray<FManualEventState> ManualEvents;
+        const FSimRecording* ManualRecording=nullptr;
+        int64 ManualScannedThrough=0;
         bool bHumanVisible=false;
         TWeakObjectPtr<UProceduralMeshComponent> Flaps, FlapLevers, FlapRods; // Charger blower
         FLinearColor OriginalPaint;

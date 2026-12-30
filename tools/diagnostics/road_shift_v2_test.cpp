@@ -23,7 +23,12 @@ int main(){
  assert(Pose(2,6,110.,E,1).RearColumnGrip);++Checks;
  assert(Pose(3,6,120.,E,2).RearColumnGrip);++Checks;
  FEvent Apart[2]={{1,2,100.},{2,3,130.}};
- assert(!Pose(3,6,140.,Apart,2).RearColumnGrip);++Checks;
- assert(!Pose(3,6,140.,Apart+1,1).RearColumnGrip);++Checks;
+ assert(Pose(3,6,140.,Apart,2).RearColumnGrip);++Checks;
+ assert(Pose(3,6,140.,Apart+1,1).RearColumnGrip);++Checks;
+ // The measured alternate cannot occupy the far forward gear corner.
+ assert(!RearGraspEvent(2,5,6));++Checks;
+ assert(RearGraspEvent(2,3,6)&&RearGraspEvent(4,2,6));++Checks;
+ FEvent Far[2]={{1,2,100.},{2,5,130.}};
+ assert(!Pose(5,6,140.,Far,2).RearColumnGrip);++Checks;
  std::printf("Road H4/H6 deterministic shift %d checks PASS\n",Checks);
 }
