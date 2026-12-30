@@ -589,7 +589,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 const double X=PanX[I], Z=FloorZ+Rise[I];
                 // Diagnostic only: recess the driver pressed bay under the supported
                 // tray by its 0.25cm thickness, retaining outer sill/tunnel heights.
-                const double B=BayFloor+Rise[I]-((bPair&&bAdultBay&&X>=AdultH.X+43.)?.25:0.);
+                // The supported adult tray is physically flat at the pedal shaft.
+                // Its backing must not rise into the moving lower pedal rod.
+                const double B=(bPair&&bAdultBay&&X>=AdultH.X+43.)?BayFloor-.25:BayFloor+Rise[I];
                 Pan.Append({FVector(X,S*4.,Z+1.0),FVector(X,S*10.,B+.12),
                     FVector(X,S*21.,B),FVector(X,S*37.,B),FVector(X,S*(Side-4.),B+.05),
                     FVector(X,S*Side,Z+4.5),FVector(X,S*(Side+1.4),Z+13.0)});
@@ -599,8 +601,11 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             for(int32 I=0;I<4;++I)
             {
                 const double U=I/3.;
+                // Preserve the exact original upper firewall edge. The adult
+                // driver-only lower edge meets the flat pressed tray backing.
+                const double WallZ=bPair&&bAdultBay?BayFloor-.25+21.25*U:BayFloor+2.0+19.*U;
                 for(double Y : {3.5,11.,24.,39.,DoorSide-2.})
-                    Firewall.Add(FVector(BayToe+4.*U,S*Y,BayFloor+2.0+19.*U));
+                    Firewall.Add(FVector(BayToe+4.*U,S*Y,WallZ));
             }
             Cabin.Skin(Firewall,4,5,FloorMat,S<0.);
             // Turn the top edge back into the underside of the demister,
@@ -633,7 +638,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             }
             Cabin.Tube(FVector(H.X-26.,S*(DoorSide+.8),FloorZ+11.5),
                 FVector(H.X+58.,S*(DoorSide+.8),FloorZ+10.4),1.25,1.0,SillMat);
-            if(bRidge)
+            // This high passenger panel was also emitted in the lowered adult
+            // driver bay, leaving ribs/bolts floating through the driver's leg.
+            if(bRidge&&!(bPair&&bAdultBay))
             {
                 // Exposed pressed-metal passenger toe panel, fastened to the
                 // existing floor with rounded hems rather than a deep box.
@@ -682,9 +689,24 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         }
         // The rear bulkhead meets the seat pan at its lowered forward station.
         const FVector WheelOffset=MountedW-W;
-        Cabin.Tube(Root+WheelOffset,Base,2.15,2.5,Steel,14);
-        Cabin.Tube(W+WheelOffset+ColumnAxis*3.,W+WheelOffset+ColumnAxis*11.,4.6,3.3,Coating,14);
-        Cabin.Tube(W+WheelOffset+ColumnAxis*2.,W+WheelOffset+ColumnAxis*4.0,3.4,3.4,Metal,14);
+        if(bPair)
+        {
+            // The rotating hub ends at axial +2cm. On Mesa the old stationary
+            // shaft penetrated the wheel rear face and the broad old shroud
+            // intersected the relocated hinge. Keep the fixed original base.
+            const bool bPairMesa=A.Style==3;
+            Cabin.Tube(bPairMesa?MountedW+ColumnAxis*2.:Root+WheelOffset,Base,2.15,2.5,Steel,14,bPairMesa?2:3);
+            Cabin.Tube(MountedW+ColumnAxis*3.,MountedW+ColumnAxis*11.,bPairMesa?4.0:4.6,3.3,Coating,14);
+            // The rotating hub closes the stationary sleeve mating face;
+            // omit its duplicate front cap without changing the wall/support.
+            Cabin.Tube(MountedW+ColumnAxis*2.,MountedW+ColumnAxis*4.0,3.4,3.4,Metal,14,2);
+        }
+        else
+        {
+            Cabin.Tube(Root+WheelOffset,Base,2.15,2.5,Steel,14);
+            Cabin.Tube(W+WheelOffset+ColumnAxis*3.,W+WheelOffset+ColumnAxis*11.,4.6,3.3,Coating,14);
+            Cabin.Tube(W+WheelOffset+ColumnAxis*2.,W+WheelOffset+ColumnAxis*4.0,3.4,3.4,Metal,14);
+        }
         const FQuat FaceQ=ScreenQ*FQuat(FVector::RightVector,-PI*.5);
         const auto DisplayAt=[&](double X,double Y,double Z){ return Screen+ScreenQ.RotateVector(FVector(X,Y,Z)); };
         const double WH=ScreenHalfWidth, HT=ScreenHalfHeight;
@@ -885,7 +907,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 if(!bPair)Cabin.Enclosure(AdultH+FVector(14,S*16.,AdultFloor-AdultH.Z+1.0),FVector(19.,1.8,1.),.8,.4,DarkMetal);
             }
             Group(TEXT("heelrest"));
-            if(!bPair)Cabin.Enclosure(AdultH+FVector(61.,0.,-23.+.25),FVector(12.,15.2,.30),1.3,.3,Coating);
+            // The rounded heel contact surface is physically distinct from
+            // the rigid tray backing: retain it at the proven adult origin.
+            Cabin.Enclosure(AdultH+FVector(61.,0.,-23.+.25),FVector(12.,15.2,.30),1.3,.3,Coating);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
             if(bPair)AppendGT3PairSupports(Cabin,A.Style,Group,Cloth,DarkMetal,Carbon);
 #endif
@@ -946,11 +970,16 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             TArray<FVector> Door;
             constexpr double Long[]={-25.,-19.,-4.,20.,34.,43.};
             constexpr double Drop[]={12.,3.,0.,.5,3.3,10.};
+            // Measured Ridge driver interior panel only: reduce its original
+            // cosmetic inset where the actual sleeve traverses it. All seams,
+            // outside door, mounting rows and other car families remain fixed.
+            constexpr double RidgeAdultBulge[]={4.5,2.5,4.06042147,4.5,4.5,4.5};
             for(int32 R=0;R<6;++R)
             for(int32 C=0;C<5;++C)
             {
                 const double V=C/4.;
-                Door.Add(FVector(H.X+Long[R],S*(DoorSide-4.5*FMath::Sin(V*PI)),
+                const double Bulge=bPair&&A.Style==2&&S==A.Sign?RidgeAdultBulge[R]:4.5;
+                Door.Add(FVector(H.X+Long[R],S*(DoorSide-Bulge*FMath::Sin(V*PI)),
                     H.Z-16.+V*(19.-Drop[R])));
             }
             Cabin.Skin(Door,6,5,Woven,S<0);
