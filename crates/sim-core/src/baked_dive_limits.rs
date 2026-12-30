@@ -18,8 +18,8 @@ use sim_vehicle::{CombinedSlip, VehicleParams};
 pub(crate) const ZONE_CAPS: &[(i64, i64, f64)] = &[(350, 366, 1.15)];
 
 /// The factor of the zone `key` after the caps of [`ZONE_CAPS`].
-pub(crate) fn capped(key: i64, factor: f64) -> f64 {
-    ZONE_CAPS
+fn capped(caps: &[(i64, i64, f64)], key: i64, factor: f64) -> f64 {
+    caps
         .iter()
         .filter(|c| (c.0..=c.1).contains(&key))
         .fold(factor, |f, c| f.min(c.2))
@@ -39,22 +39,42 @@ pub(crate) struct BakedDiveLimits {
     pub zones: &'static [(i64, f64)],
 }
 
-/// The entry of these hashes. An error when there is none (a hash mismatch: the data is keyed by all four).
-pub(crate) fn lookup(
-    entries: &'static [BakedDiveLimits],
+struct DiveTable<'a> {
+    entries: &'a [BakedDiveLimits],
+    caps: &'a [(i64, i64, f64)],
+}
+
+const DIVE_TABLES: &[DiveTable<'static>] = &[DiveTable {
+    entries: LIMITS,
+    caps: ZONE_CAPS,
+}];
+
+/// Exactly one entry must match all four hashes.
+fn lookup<'a>(
+    tables: &[DiveTable<'a>],
     track: u64,
     spec: u64,
     tyre: u64,
     line: u64,
-) -> Result<&'static BakedDiveLimits, String> {
-    entries
-        .iter()
-        .find(|e| e.track == track && e.spec == spec && e.tyre == tyre && e.line == line)
-        .ok_or_else(|| {
-            format!(
-                "no baked dive limits for track {track:#018x} spec {spec:#018x} tyre {tyre:#018x} line {line:#018x}"
-            )
-        })
+) -> Result<(&'a BakedDiveLimits, &'a [(i64, i64, f64)]), String> {
+    let mut matching = tables.iter().flat_map(|table| {
+        table
+            .entries
+            .iter()
+            .filter(move |e| e.track == track && e.spec == spec && e.tyre == tyre && e.line == line)
+            .map(|entry| (entry, table.caps))
+    });
+    let found = matching.next().ok_or_else(|| {
+        format!(
+            "no baked dive limits for track {track:#018x} spec {spec:#018x} tyre {tyre:#018x} line {line:#018x}"
+        )
+    })?;
+    if matching.next().is_some() {
+        return Err(format!(
+            "duplicate baked dive limits for track {track:#018x} spec {spec:#018x} tyre {tyre:#018x} line {line:#018x}"
+        ));
+    }
+    Ok(found)
 }
 
 /// The table a car of `params` on `line` uses on `track` with the tyre mode `mode`. An error on a hash
@@ -65,19 +85,17 @@ pub fn dive_limits(
     mode: CombinedSlip,
     line: &RacingLine,
 ) -> Result<DiveLimits, String> {
-    dive_limits_in(LIMITS, track, params, mode, line)
-}
-
-fn dive_limits_in(
-    entries: &'static [BakedDiveLimits],
-    track: &Track,
-    params: &VehicleParams,
-    mode: CombinedSlip,
-    line: &RacingLine,
-) -> Result<DiveLimits, String> {
-    let e = lookup(entries, track_hash(track), spec_hash(params), tyre_hash(mode), line_hash(line, track))
-        .map_err(|m| format!("{m} ({})", params.name))?;
-    Ok(DiveLimits::new(e.zones.iter().map(|&(k, f)| (k, capped(k, f))).collect()))
+    let (entry, caps) = lookup(
+        DIVE_TABLES,
+        track_hash(track),
+        spec_hash(params),
+        tyre_hash(mode),
+        line_hash(line, track),
+    )
+    .map_err(|m| format!("{m} ({})", params.name))?;
+    Ok(DiveLimits::new(
+        entry.zones.iter().map(|&(k, f)| (k, capped(caps, k, f))).collect(),
+    ))
 }
 
 #[cfg(test)]
@@ -91,9 +109,25 @@ mod tests {
         BakedDiveLimits { track: 1, spec: 5, tyre: 3, line: 4, zones: &[] },
     ];
 
+    const FIXTURE_TABLES: &[DiveTable<'static>] = &[DiveTable { entries: FIXTURE, caps: &[] }];
+
+    #[test]
+    fn duplicate_keys_across_tables_are_rejected() {
+        let tables = [
+            DiveTable { entries: FIXTURE, caps: &[] },
+            DiveTable { entries: &FIXTURE[..1], caps: ZONE_CAPS },
+        ];
+        assert!(matches!(
+            lookup(&tables, 1, 2, 3, 4),
+            Err(message) if message.starts_with("duplicate baked dive limits ")
+        ));
+        let (entry, caps) = lookup(&tables, 1, 5, 3, 4).unwrap();
+        assert!(entry.zones.is_empty() && caps.is_empty());
+    }
+
     #[test]
     fn lookup_finds_the_entry_and_its_zones() {
-        let e = lookup(FIXTURE, 1, 2, 3, 4).expect("an entry");
+        let e = lookup(FIXTURE_TABLES, 1, 2, 3, 4).expect("an entry").0;
         assert_eq!(e.zones, &[(10, 1.15), (20, 1.03)]);
         let l = DiveLimits::new(e.zones.to_vec());
         assert_eq!(l.factor(10), 1.15);
@@ -102,16 +136,16 @@ mod tests {
 
     #[test]
     fn a_zone_without_an_entry_is_one() {
-        let e = lookup(FIXTURE, 1, 2, 3, 4).unwrap();
+        let e = lookup(FIXTURE_TABLES, 1, 2, 3, 4).unwrap().0;
         assert_eq!(DiveLimits::new(e.zones.to_vec()).factor(15), 1.00);
-        let empty = lookup(FIXTURE, 1, 5, 3, 4).unwrap();
+        let empty = lookup(FIXTURE_TABLES, 1, 5, 3, 4).unwrap().0;
         assert_eq!(DiveLimits::new(empty.zones.to_vec()).factor(10), 1.00);
     }
 
     #[test]
     fn any_hash_mismatch_is_an_error() {
         for (t, s, y, l) in [(9, 2, 3, 4), (1, 9, 3, 4), (1, 2, 9, 4), (1, 2, 3, 9)] {
-            assert!(lookup(FIXTURE, t, s, y, l).is_err(), "{t} {s} {y} {l}");
+            assert!(lookup(FIXTURE_TABLES, t, s, y, l).is_err(), "{t} {s} {y} {l}");
         }
     }
 
@@ -140,11 +174,11 @@ mod tests {
     /// keep their baked values, and a cap never raises a value.
     #[test]
     fn the_t3_zone_is_capped_and_the_others_are_not() {
-        assert_eq!(capped(358, 1.30), 1.15);
-        assert_eq!(capped(354, 1.30), 1.15);
-        assert_eq!(capped(358, 1.05), 1.05, "a cap never raises a value");
-        assert_eq!(capped(276, 1.29), 1.29, "T2");
-        assert_eq!(capped(633, 1.00), 1.00, "hairpin");
+        assert_eq!(capped(ZONE_CAPS, 358, 1.30), 1.15);
+        assert_eq!(capped(ZONE_CAPS, 354, 1.30), 1.15);
+        assert_eq!(capped(ZONE_CAPS, 358, 1.05), 1.05, "a cap never raises a value");
+        assert_eq!(capped(ZONE_CAPS, 276, 1.29), 1.29, "T2");
+        assert_eq!(capped(ZONE_CAPS, 633, 1.00), 1.00, "hairpin");
         let track = aoyama();
         for k in 0..crate::variants::VARIANT_COUNT {
             let p = crate::variants::variant_params(k);

@@ -5,6 +5,7 @@
 //! （`HANDOFF.md` §5 sim-line「`reference` の生成は起動時 1 回」）。
 //! `RacingLine::generate` は `World::step_sim_tick` の経路からは呼ばれない。
 
+use crate::baked_lines::BakedLine;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory, TrajectoryKind};
 use sim_track::Track;
 use sim_vehicle::VehicleParams;
@@ -128,15 +129,8 @@ impl RacingLine {
         step_m: f64,
     ) -> Result<RacingLine, String> {
         let (t, p) = (track_hash(track), spec_hash(geometry_spec));
-        let entry = crate::baked_lines::LINES
-            .iter()
-            .find(|l| l.track == t && l.spec == p)
-            .ok_or_else(|| {
-                format!(
-                    "no baked line for track {t:#018x} spec {p:#018x} ({})",
-                    params.name
-                )
-            })?;
+        let entry = find_baked_line(BAKED_LINE_TABLES, t, p)
+            .map_err(|error| format!("{error} ({})", params.name))?;
         let local: Vec<LocalOffsets<'_>> = entry
             .local
             .iter()
@@ -197,6 +191,49 @@ impl RacingLine {
 /// FNV-1a over the bits of `x` (stable across platforms).
 fn fnv(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(0x0000_0100_0000_01B3)
+}
+
+// Add each circuit's generated table here; the accepted Aoyama source stays intact.
+const BAKED_LINE_TABLES: &[&[BakedLine]] = &[crate::baked_lines::LINES];
+
+fn find_baked_line<'a>(
+    tables: &[&'a [BakedLine]],
+    track: u64,
+    spec: u64,
+) -> Result<&'a BakedLine, String> {
+    let mut matching = tables
+        .iter()
+        .flat_map(|table| table.iter())
+        .filter(|entry| entry.track == track && entry.spec == spec);
+    let entry = matching.next().ok_or_else(|| {
+        format!("no baked line for track {track:#018x} spec {spec:#018x}")
+    })?;
+    if matching.next().is_some() {
+        return Err(format!(
+            "duplicate baked line for track {track:#018x} spec {spec:#018x}"
+        ));
+    }
+    Ok(entry)
+}
+
+#[cfg(test)]
+mod baked_line_registry_tests {
+    use super::*;
+
+    #[test]
+    fn finds_an_exact_entry_and_rejects_a_missing_or_duplicate_key() {
+        let first = &BAKED_LINE_TABLES[0][0];
+        let last = &BAKED_LINE_TABLES[0][1];
+        let tables = [&BAKED_LINE_TABLES[0][..1], &BAKED_LINE_TABLES[0][1..]];
+        let found = find_baked_line(&tables, last.track, last.spec).unwrap();
+        assert!(std::ptr::eq(found, last));
+        assert!(find_baked_line(&tables, 0, last.spec).is_err());
+        let duplicate = [tables[0], BAKED_LINE_TABLES[0]];
+        assert!(matches!(
+            find_baked_line(&duplicate, first.track, first.spec),
+            Err(message) if message.starts_with("duplicate baked line ")
+        ));
+    }
 }
 
 /// The hash of a track's geometry and limits, sampled every metre (`docs/overtaking-v3-s3.md`).

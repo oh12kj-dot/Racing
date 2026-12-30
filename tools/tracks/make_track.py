@@ -1,8 +1,9 @@
-"""Build a track definition from a closed polygon, tangent radii and a height profile.
+"""Build a track definition from a closed polygon, corner radii and a height profile.
 
 Input vertices are [x, z, radius] in metres. start_m is the horizontal station
 from the first corner's exit. Elevation knots are [lap_fraction, height_m] and
-are measured from the start line. The output is a sim-track version 1 asset.
+are measured from the start line. Curvature ramps connect the circular arcs to
+the straights. The output is a sim-track version 1 asset.
 """
 import argparse
 import bisect
@@ -27,45 +28,94 @@ def unit(vector):
     return vector[0] / length, vector[1] / length
 
 
-def fillet(previous, vertex, following, radius):
-    incoming = unit(subtract(vertex, previous))
-    outgoing = unit(subtract(following, vertex))
-    angle = math.atan2(
-        incoming[0] * outgoing[1] - incoming[1] * outgoing[0],
-        incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
+# Five-point Gauss-Legendre quadrature on [0, 1]. The heading changes by
+# at most one third of a radian on a ramp, so one panel suffices.
+RAMP_NODES = (
+    0.046910077030668, 0.230765344947158, 0.5, 0.769234655052842, 0.953089922969332,
+)
+RAMP_WEIGHTS = (
+    0.118463442528095, 0.239314335249683, 0.284444444444444,
+    0.239314335249683, 0.118463442528095,
+)
+
+
+def ramp_offset(distance, ramp_length, ramp_heading):
+    if ramp_length == 0.0:
+        return 0.0, 0.0
+    # Normalize before squaring so a nearly straight turn needs no huge slope.
+    heading = ramp_heading * (distance / ramp_length) ** 2
+    headings = [heading * node ** 2 for node in RAMP_NODES]
+    return (
+        distance * sum(w * math.cos(h) for w, h in zip(RAMP_WEIGHTS, headings)),
+        distance * sum(w * math.sin(h) for w, h in zip(RAMP_WEIGHTS, headings)),
     )
-    if not 0.0 < abs(angle) < math.pi:
-        raise ValueError("vertices must turn without reversing direction")
-    setback = radius * math.tan(abs(angle) / 2.0)
-    entry = along(vertex, incoming, -setback)
-    exit_point = along(vertex, outgoing, setback)
-    center = along(entry, (-incoming[1], incoming[0]), math.copysign(radius, angle))
-    start_angle = math.atan2(entry[1] - center[1], entry[0] - center[0])
-    return (entry, exit_point, center, start_angle, angle, radius), setback
+
+
+def arc_offset(distance, radius, heading):
+    half_angle = distance / (2.0 * radius)
+    chord = 2.0 * radius * math.sin(half_angle)
+    return chord * math.cos(heading + half_angle), chord * math.sin(heading + half_angle)
+
+
+class Corner:
+    def __init__(self, previous, vertex, following, radius):
+        self.incoming = unit(subtract(vertex, previous))
+        self.outgoing = unit(subtract(following, vertex))
+        angle = math.atan2(
+            orientation((0.0, 0.0), self.incoming, self.outgoing),
+            sum(a * b for a, b in zip(self.incoming, self.outgoing)),
+        )
+        turn = abs(angle)
+        if not 0.0 < turn < math.pi:
+            raise ValueError("vertices must turn without reversing direction")
+        self.sign = math.copysign(1.0, angle)
+        self.radius = radius
+        self.ramp = radius * min(0.25 * turn, 2.0 / 3.0)
+        self.arc = radius * turn - self.ramp
+        self.length = 2.0 * self.ramp + self.arc
+        self.ramp_heading = self.ramp / (2.0 * radius)
+        self.ramp_end = ramp_offset(self.ramp, self.ramp, self.ramp_heading)
+        dx, dz = arc_offset(self.arc / 2.0, radius, self.ramp_heading)
+        # Symmetry puts the midpoint on the angle bisector through the vertex.
+        self.setback = self.ramp_end[0] + dx + (self.ramp_end[1] + dz) * math.tan(turn / 2.0)
+        self.entry = along(vertex, self.incoming, -self.setback)
+        self.exit = along(vertex, self.outgoing, self.setback)
+
+    def point(self, distance):
+        if distance <= self.ramp:
+            x, z = ramp_offset(distance, self.ramp, self.ramp_heading)
+        elif distance >= self.ramp + self.arc:
+            x, z = ramp_offset(self.length - distance, self.ramp, self.ramp_heading)
+            dx, dz = self.outgoing
+            return along(along(self.exit, self.outgoing, -x), (-dz, dx), self.sign * z)
+        else:
+            x, z = arc_offset(distance - self.ramp, self.radius, self.ramp_heading)
+            x += self.ramp_end[0]
+            z += self.ramp_end[1]
+        dx, dz = self.incoming
+        return along(along(self.entry, self.incoming, x), (-dz, dx), self.sign * z)
 
 
 def course_segments(vertices):
     points = [(x, z) for x, z, _ in vertices]
     corners = [
-        fillet(points[i - 1], point, points[(i + 1) % len(points)], vertices[i][2])
+        Corner(points[i - 1], point, points[(i + 1) % len(points)], vertices[i][2])
         for i, point in enumerate(points)
     ]
     ends = []
     segments = []
     total = 0.0
-    for i, (corner, _) in enumerate(corners):
-        exit_point = corner[1]
-        j = (i + 1) % len(points)
-        (entry, _, center, start_angle, angle, radius), setback = corners[j]
-        edge = subtract(points[j], points[i])
-        straight = math.hypot(*edge) - corners[i][1] - setback
+    for i, corner in enumerate(corners):
+        next_corner = corners[(i + 1) % len(corners)]
+        edge = subtract(points[(i + 1) % len(points)], points[i])
+        straight = math.hypot(*edge) - corner.setback - next_corner.setback
         if straight <= 0.0:
             raise ValueError(f"tangent cuts overlap on edge {i + 1}")
-        segments.append((exit_point, unit(edge), None))
+        segments.append((corner.exit, unit(edge)))
         total += straight
         ends.append(total)
-        segments.append((center, (start_angle, math.copysign(1.0, angle)), radius))
-        total += radius * abs(angle)
+        segments.append(next_corner)
+        total += next_corner.length
         ends.append(total)
     return segments, ends
 
@@ -73,11 +123,11 @@ def course_segments(vertices):
 def point_at(s, segments, ends):
     index = bisect.bisect_right(ends, s)
     u = s - (ends[index - 1] if index else 0.0)
-    origin, heading, radius = segments[index]
-    if radius is None:
-        return along(origin, heading, u)
-    angle = heading[0] + heading[1] * u / radius
-    return along(origin, (math.cos(angle), math.sin(angle)), radius)
+    segment = segments[index]
+    if isinstance(segment, Corner):
+        return segment.point(u)
+    origin, direction = segment
+    return along(origin, direction, u)
 
 
 def heights(knots):
