@@ -1,5 +1,6 @@
 #include "RoadHumanV2.h"
 #include "RoadDriverFitV2.h"
+#include "RoadZApproxArt.h"
 #include "AthleteKinematics.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/PoseableMeshComponent.h"
@@ -30,6 +31,7 @@ namespace
 #include "RoadZR1CompactMountedControls.inl"
 #include "RoadGR86UprightTravel.inl"
 #include "RoadGR86UprightTransfer.inl"
+#include "RoadZApproxArt.h"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -447,6 +449,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             PoleChoices[0]=FMath::Lerp(FMath::Lerp(PoleNeutral,PoleEnd,Blend),-.20,ToShift);
             ProCount=PoleCount=1;
         }
+        if(Family==RoadSportRoster::Z && Reach<=.01 && Shift.Reach<=.01)
+        {
+            const double A=-Wheel.GetRotation().Rotator().Roll;
+            const double T=FMath::Clamp(FMath::Abs(A)/50.696579,0.,1.);
+            const double Blend=T*T*(3.-2.*T);
+            const double Neutral=Side?-.45:-.20;
+            const double End=A<0.?(Side?.12:-.45):(Side?-.45:.12);
+            ProChoices[0]=0.;PoleChoices[0]=FMath::Lerp(Neutral,End,Blend);ProCount=PoleCount=1;
+        }
         // If conventional steering poses cannot reach, try the exact
         // physically bounded 2 cm scapular excursion (never change a legal
         // current winner). Original wheel/hand and joint limits are unchanged.
@@ -464,14 +475,17 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double BackGate=bGR86Shift?GR86TransferEase(-Shift.Gate.X/2.7)*GR86TransferEase(Reach):0.;
         const double CrossGate=bGR86Shift?GR86TransferEase((4.1-Shift.Gate.Y)/8.2):0.;
         const double GR86GripBlend=bGR86Shift?GR86TransferEase((Reach-.85)/.15):0.;
+        const double ZShiftWeight=Family==RoadSportRoster::Z&&Side&&FixedKnob
+            ?GR86TransferEase((2.7-Shift.Gate.X)/2.7)*GR86TransferEase((Reach-.85)/.15):0.;
+        const double BackLift=FMath::Max(BackGate,ZShiftWeight);
         const auto ShoulderRotation=[&](double Pro)
         {
             const FQuat SQ(Body.RotateVector(FVector::UpVector),-Sign*FMath::DegreesToRadians(Pro));
-            if(BackGate<=0.)return SQ;
+            if(BackLift<=0.)return SQ;
             const FVector V=SQ.RotateVector(NeutralShoulder-ClRoot);
             const FVector Axis=V.Cross(FVector::UpVector).GetSafeNormal();
             if(Axis.IsNearlyZero())return SQ;
-            return FQuat(Axis,2.*FMath::Asin(FMath::Clamp(2.*BackGate/(2.*V.Size()),0.,1.)))*SQ;
+            return FQuat(Axis,2.*FMath::Asin(FMath::Clamp(2.*BackLift/(2.*V.Size()),0.,1.)))*SQ;
         };
         bool bUseRescue=false;
         for(int32 PI0=0;PI0<ProCount;++PI0)for(int32 PO=0;PO<PoleCount;++PO)
@@ -479,7 +493,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const bool bRescue=PI0==RescueProIndex;
             if(bRescue&&PO==0)bUseRescue=!BestValid;
             if(bRescue&&!bUseRescue)continue;
-            const double Pro=FMath::Lerp(ProChoices[PI0],0.,GR86GripBlend),Pole=FMath::Lerp(PoleChoices[PO],-.45+.57*BackGate*CrossGate,GR86GripBlend);
+            const double Pro=FMath::Lerp(ProChoices[PI0],0.,FMath::Max(GR86GripBlend,ZShiftWeight));
+            const double Pole=FMath::Lerp(FMath::Lerp(PoleChoices[PO],-.45+.57*BackGate*CrossGate,GR86GripBlend),-.45,ZShiftWeight);
             const FQuat SQ=ShoulderRotation(Pro);
             const FVector S=ClRoot+SQ.RotateVector(NeutralShoulder-ClRoot);
             if(Pro>5.&&((Reach<.8&&!bRescue)||FVector::Dist(S,NeutralShoulder)>2.))continue;
@@ -678,14 +693,16 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double BrakeWeight=FMath::Clamp(Brake/(Brake+Gas+.08),0.,1.);
         FVector Target=Side?FMath::Lerp(ThrottlePad,BrakePad,BrakeWeight):ClutchPad;
         if(!Side && (!bManual || Shift.Clutch<.001))Target=ClutchPad-FVector(2.5,0.,3.);
-        FQuat BootQ;FVector AnkleCar;
+        FQuat BootQ;FVector AnkleCar;FVector ApproxKneePole;
+        const bool bApproxZ=&Fit==RoadFitV2::Find(RoadSportRoster::Z);
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
         const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
         const bool bDB11=&Fit==RoadFitV2::Find(RoadSportRoster::Db11);
         const bool bEuroPedals=bMC20||bDB11;
         double PedalLateral=0.;
-        if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
+        if(bApproxZ)RoadArt::ZApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
+        else if(bMC20 && Side==0){AnkleCar=FVector(40.64094,-56.,30.36056465);BootQ=FQuat::Identity;}
         else if(bDB11&&Side==0){AnkleCar=FVector(43.,-56.,30.41999802);BootQ=FQuat::Identity;}
         else if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))
         {
@@ -836,7 +853,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
-        FVector KneePole(0.,Sign*.12,1.);
+        FVector KneePole=bApproxZ?ApproxKneePole:FVector(0.,Sign*.12,1.);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))KneePole=Side?MustangKneePoleL:MustangKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86))KneePole=Side?GR86UprightKneePoleL:GR86UprightKneePoleR;
