@@ -22,3 +22,17 @@ Diagnostics `road_m2_charger_held_reach_lean.py`, `road_m2_held_reach_lean5_lumb
 - road-m2-held-reach-lean5-partial-skins.npy
 - road-m2-held-reach-lean5-lumbar-proof.json (rejected)
 No UE/native builds, source or physics modifications in this diagnostic.
+
+## Native held 5-degree lumbar contact: exact depth and area
+
+New actual source run `runtime-road-bounded-reach-actual` renders all3 sampled M2 holds, hard/wheel/controls/cushion0. Raw full skin exports first-bad-11, first-bad-12 and m2-held reproduce 44/54/44 back intersection pairs exactly. Every intersecting seat face belongs to front upholstered pad; rear face, perimeter, independent headrest, UpperBridge, HeadPosts, BaseRails crossings all0. Explicit modeled foam thickness4cm.
+
+Measure whole seat front surface, not intersection-count or local symmetric plane span: for each disjoint front seat triangular facet, clip each overlapping body triangle in exact YZ projection, solve linear X depth of front foam minus posterior body surface. Maximum is at convex overlap polygon vertex. Positive signed depth polygons clipped by affine zero plane, exact planar union via all polygon vertices and segment crossing events, midpoint interval-union integration; scale area by facet normal direction. +X depth conservative relative to signed perpendicular facet depth. Include fully interior overlap polygons, not just crossing triangle vertices. Results:
+
+| Actual frame | Front pairs | Maximum +X depth cm | Maximum perpendicular cm | Positive front pad area cm² | Existing near-support area cm² |
+|---|---:|---:|---:|---:|---:|
+| first-bad-11 | 44 | .059970 | .059374 | 11.4449 | 29.6856 |
+| first-bad-12 | 54 | .094830 | .093887 | 17.8995 | 29.7528 |
+| m2-held | 44 | .060493 | .059892 | 11.5303 | 29.6866 |
+
+All depths below original DRIVER-PROMPT body/seat 0.3cm tolerance. Positive overlap constrained to low lumbar Y−40.038…−33.896, Z49.575…54.217cm. No overlap reached rear 4cm foam surface, any hard mount or rigid seat component. Existing near-contact support remains. These shallow clothing/pad geometric overlaps are contract-allowed; do not claim simulated material compression or that triangle count is zero. No extra seat alteration: earlier relief reduced support and was rejected. Exact source proof `road-m2-held-actual-lumbar-depth-area-proof.json`, diagnostic `road_m2_held_actual_lumbar_depth_area.py`; all3 pass, observed frames only. No new native runtime or source edit.
