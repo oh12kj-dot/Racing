@@ -1444,6 +1444,11 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         Car.Arms[K].Pose(VisibleGrip,Contact,Shoulder,{-.27,S*(.67+.54*Reach),-1.},S,Upper,Fore,
             K==Shift.Side?Shift.Pull:0.,K==Shift.Side?Shift.Curl:0.,Reach,VisibleKnob);
     }
+    if(bV2&&Family==RoadSportRoster::Civic&&Car.Cluster.IsValid())
+    {
+        const FVector Offset=bHuman?FVector(35.5,0.,12.6):FVector::ZeroVector;
+        if(!Car.Cluster->GetRelativeLocation().Equals(Offset,.001))Car.Cluster->SetRelativeLocation(Offset);
+    }
     const int Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
     const int RPM=RoadArt::RpmBand(FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha),Family);
     const int Read=Gear*32+RPM;
@@ -1601,6 +1606,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     for(auto* P:Meshes)if(P&&P->IsVisible()&&(P->ComponentHasTag(TEXT("RoadHumanSeat"))||P->ComponentHasTag(TEXT("RoadSeatOriginal0"))||P->ComponentHasTag(TEXT("RoadSeatOriginal1"))||P->ComponentHasTag(TEXT("RoadHumanFootrest"))||P->ComponentHasTag(TEXT("RoadHumanToeBoard"))||P->ComponentHasTag(TEXT("RoadToeBoardOriginal"))||P->ComponentHasTag(TEXT("RoadHumanTrim"))||P->ComponentHasTag(TEXT("RoadTrimOriginal"))))Parts.Add(P);
     if(C.Controls.IsValid())Parts.Add(C.Controls.Get());if(C.Selector.IsValid())Parts.Add(C.Selector.Get());
     for(int32 Pedal=0;Pedal<3;++Pedal)if(C.Pedals[Pedal].IsValid())Parts.Add(C.Pedals[Pedal].Get());
+    if(F==RoadFamily::Civic&&C.Cluster.IsValid()&&C.Cluster->IsVisible()){C.Cluster->ComponentTags.AddUnique(TEXT("RoadHumanReadout"));Parts.Add(C.Cluster.Get());}
     C.Human.Report(Path,F,Index,Frame,Alpha,C.HumanWheel,C.HumanKnob,C.HumanShift,Parts);
 }
 #endif

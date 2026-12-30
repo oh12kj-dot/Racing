@@ -560,6 +560,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             // excessively conservative once both contact wraps are released.
             // The free thumb later rotates its root AND tip together. Relax
             // only the middle free-hand palm estimate; both true grips unchanged.
+            if(Family==RoadSportRoster::Civic&&!Side&&FixedKnob&&FixedGrip)
+                Pal=FMath::Lerp(Pal,RawPal,.35*GR86TransferEase((Reach-.10)/.055)*GR86TransferEase((.85-Reach)/.15));
             if(Family==RoadSportRoster::Gr86&&!Side&&FixedKnob&&FixedGrip)
                 Pal=FMath::Lerp(Pal,RawPal,.35*GR86TransferEase((Reach-.15)/.15)*GR86TransferEase((.85-Reach)/.15));
             const FQuat PQ(Across,FMath::DegreesToRadians(Pal));
@@ -1292,12 +1294,12 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
             TArray<FIntPoint> Hits;
             const auto R=HumanRuntimeQA::Compare(Body,Other,&Hits);double PlaneSpan=0.;FBox BodyHits(ForceInit),CabinHits(ForceInit);
             for(const auto& Hit:Hits){const auto& A=Body[Hit.X];const auto& B=Other[Hit.Y];BodyHits+=A.Box;CabinHits+=B.Box;const FVector N=(B.V[1]-B.V[0]).Cross(B.V[2]-B.V[0]).GetSafeNormal();double Lo=1.e9,Hi=-1.e9;for(const auto& P:A.V){const double SignedDistance=(P-B.V[0]).Dot(N);Lo=FMath::Min(Lo,SignedDistance);Hi=FMath::Max(Hi,SignedDistance);}if(Lo<0.&&Hi>0.)PlaneSpan=FMath::Max(PlaneSpan,FMath::Min(-Lo,Hi));}
-            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):(Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal")))?TEXT("trim_delta"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanFootrest"))?TEXT("footrest"):TEXT("seat");
+            const TCHAR* Name=K==0?TEXT("shell"):K==1?TEXT("trim"):K==2?TEXT("glass"):(Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal")))?TEXT("trim_delta"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanFootrest"))?TEXT("footrest"):Cabin[K]->ComponentHasTag(TEXT("RoadHumanReadout"))?TEXT("readout"):TEXT("seat");
             Line+=FString::Printf(TEXT(" %s_%d_tri=%d crossings_%d=%d local_plane_span_%d=%.4f"),Name,K,R.OtherTriangles,K,R.Crossings,K,PlaneSpan);
             if(!Hits.IsEmpty())Line+=FString::Printf(TEXT(" hit_body_min_%d=%s hit_body_max_%d=%s hit_cabin_min_%d=%s hit_cabin_max_%d=%s"),K,*BodyHits.Min.ToString(),K,*BodyHits.Max.ToString(),K,*CabinHits.Min.ToString(),K,*CabinHits.Max.ToString());
             // Development-only actual hit evidence for hard shell/trim/glass.
             // Six distinct cabin faces max per component, not blanket skin dumps.
-            if((K<=2||Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal"))) && !Hits.IsEmpty())
+            if((K<=2||Cabin[K]->ComponentHasTag(TEXT("RoadHumanTrim"))||Cabin[K]->ComponentHasTag(TEXT("RoadTrimOriginal"))||Cabin[K]->ComponentHasTag(TEXT("RoadHumanReadout"))) && !Hits.IsEmpty())
             {
                 TSet<int32> ReportedFaces;int32 Sample=0;
                 for(const auto& Pair:Hits)
