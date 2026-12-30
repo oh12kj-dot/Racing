@@ -6,26 +6,51 @@ all shared/project master assets and original LOD0 are not modified/saved.
 Python report is provisional: native triangle/LOD0 exact/morph delta proof required.
 """
 from pathlib import Path
-import os,json,hashlib,stat,traceback
+import os,json,hashlib,stat,traceback,struct
 import unreal as u
 
 ROOT=Path(os.environ["RACE_DRIVER_PRIVATE_PROJECT"]).resolve()
 PROOF=Path(os.environ["RACE_DRIVER_LOD_IMPORT_REPORT"]).resolve()
 OUT=Path(os.environ["RACE_DRIVER_LOD_PROOF_REPORT"]).resolve()
-FOLDER="/Game/DriverRedesign20261229/OfficialCC0LODProof"
-SOURCE="/Game/DriverRedesign20261229/OfficialCC0/DriverAdultOfficial"
+VARIANT=os.environ.get("RACE_DRIVER_LOD_VARIANT","v7")
+if VARIANT not in ("v7","final"):raise RuntimeError("unrecognized explicitly authorized private LOD variant")
+FOLDER="/Game/DriverRedesign20261229/"+("OfficialCC0LODProof" if VARIANT=="v7" else "OfficialCC0FinalLODProof")
+SOURCE="/Game/DriverRedesign20261229/"+("OfficialCC0/" if VARIANT=="v7" else "OfficialCC0Final/")+"DriverAdultOfficial"
 DEST=FOLDER+"/DriverAdultOfficialLODProof"
 SETTINGS=FOLDER+"/DriverAdultOfficialLODSettings"
 MORPHS={"CrestHipSeated15","CrestBrakeDelta","CrestGasDelta"}
-EXPECTED_SHA="cc3e032de3d628317cae3a1fb3d472fd03f5671a043d752ebf5080cd9ea20cca"
+FINAL_SHA="6c505106016803bd5c8a074efa955703ea82213ef24bf35683671632ca5a1240"
+EXPECTED_SHA=("cc3e032de3d628317cae3a1fb3d472fd03f5671a043d752ebf5080cd9ea20cca" if VARIANT=="v7" else os.environ["RACE_DRIVER_ASSET_SHA"].lower())
+if VARIANT=="final" and EXPECTED_SHA!=FINAL_SHA:raise RuntimeError("final approved GLB SHA mismatch")
+if len(EXPECTED_SHA)!=64 or any(c not in "0123456789abcdef" for c in EXPECTED_SHA):raise RuntimeError("expected final GLB SHA missing or invalid")
+SOURCE_TRIANGLES=0
+EXPECTED_VERTICES=0
 TARGETS={1:(9800,.19,.02),2:(1900,.055,.01)}
-R={"ok":False,"phase":"initial","native_proof_required":True,"source":SOURCE,"destination":DEST,"settings":SETTINGS}
+R={"ok":False,"variant":VARIANT,"phase":"initial","native_proof_required":True,"source":SOURCE,"destination":DEST,"settings":SETTINGS}
 
 def save_report():
     OUT.write_text(json.dumps(R,indent=2),encoding="utf8")
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+def glb_triangles(asset):
+    # Validate the exact single skinned triangle source; this is metadata only,
+    # native triangle counts are still separately required.
+    data=asset.read_bytes()
+    magic,version,total=struct.unpack_from("<III",data,0)
+    if magic!=0x46546c67 or version!=2 or total!=len(data):raise RuntimeError("invalid GLB header")
+    n,kind=struct.unpack_from("<II",data,12)
+    if kind!=0x4e4f534a:raise RuntimeError("invalid GLB JSON chunk")
+    d=json.loads(data[20:20+n].decode("utf8"))
+    meshes={node["mesh"] for node in d["nodes"] if "mesh" in node and "skin" in node}
+    if len(meshes)!=1 or len(d["skins"])!=1 or len(d["skins"][0]["joints"])!=50:raise RuntimeError("unexpected source rig/mesh count")
+    primitives=d["meshes"][next(iter(meshes))]["primitives"]
+    if any(q.get("mode",4)!=4 or "indices" not in q for q in primitives):raise RuntimeError("unexpected source primitives")
+    counts=[int(d["accessors"][q["indices"]]["count"]) for q in primitives]
+    if any(x%3 for x in counts):raise RuntimeError("bad source index count")
+    return sum(counts)//3
+
 def root_guard():
+    global SOURCE_TRIANGLES,EXPECTED_VERTICES
     if Path(u.Paths.project_dir()).resolve()!=ROOT or ROOT.name!="ue" or ROOT.parent.name!="wt-driver-redesign":
         raise RuntimeError("wrong private project")
     if (ROOT/"Content").stat(follow_symlinks=False).st_file_attributes&stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -37,9 +62,13 @@ def root_guard():
     asset=Path(report["source"]).resolve()
     if not asset.is_relative_to(ROOT.parent/"target") or not report["ok"] or report["source_sha256"]!=EXPECTED_SHA or sha(asset)!=EXPECTED_SHA:
         raise RuntimeError("source import/GLB hash mismatch")
-    if report["mesh"].split(".")[0]!=SOURCE or report["bone_count"]!=50 or set(report["morph_target_names"])!=MORPHS or report["lod_count"]!=1 or report["lod0_vertices"]!=21442:
+    if report["mesh"].split(".")[0]!=SOURCE or report["bone_count"]!=50 or set(report["morph_target_names"])!=MORPHS or report["lod_count"]!=1 or not isinstance(report["lod0_vertices"],int) or report["lod0_vertices"]<=0 or (VARIANT=="v7" and report["lod0_vertices"]!=21442):
         raise RuntimeError("source import metadata mismatch")
-    R["glb_sha256"]=EXPECTED_SHA
+    SOURCE_TRIANGLES=glb_triangles(asset)
+    EXPECTED_VERTICES=report["lod0_vertices"]
+    if VARIANT=="v7" and SOURCE_TRIANGLES!=33444:raise RuntimeError("v7 source triangle count mismatch")
+    if SOURCE_TRIANGLES>40000:raise RuntimeError("source triangle budget exceeded")
+    R.update(glb_sha256=EXPECTED_SHA,source_triangles=SOURCE_TRIANGLES,expected_imported_lod0_vertices=EXPECTED_VERTICES)
     return report
 def bones(mesh):
     return [str(x)for x in mesh.get_editor_property("skeleton").get_reference_pose().get_bone_names()]
@@ -84,7 +113,7 @@ def make_group(mesh,i):
     r=u.SkeletalMeshOptimizationSettings()
     setp(r,"termination_criterion",u.SkeletalMeshTerminationCriterion.SMTC_ABS_NUM_OF_TRIANGLES)
     setp(r,"max_num_of_triangles",goal)
-    setp(r,"num_of_triangles_percentage",goal/33444.)
+    setp(r,"num_of_triangles_percentage",goal/SOURCE_TRIANGLES)
     setp(r,"base_lod",0)
     setp(r,"remap_morph_targets",True)
     setp(r,"max_bones_per_vertex",4)
@@ -124,7 +153,7 @@ def main():
     old_sha=sha(old_file)
     R.update(original_before=before,original_uasset_sha_before=old_sha,phase="preflight")
     save_report()
-    if before["bones"]!=report["bone_names"] or set(before["morphs"])!=MORPHS or len(before["lods"])!=1 or before["lods"][0]["vertices"]!=21442:
+    if before["bones"]!=report["bone_names"] or set(before["morphs"])!=MORPHS or len(before["lods"])!=1 or before["lods"][0]["vertices"]!=EXPECTED_VERTICES:
         raise RuntimeError("current source mesh changed")
     if original.get_editor_property("mesh_clothing_assets"):raise RuntimeError("unexpected cloth binding")
     dup=u.EditorAssetLibrary.duplicate_asset(SOURCE,DEST)
