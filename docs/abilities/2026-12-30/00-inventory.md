@@ -150,3 +150,15 @@ GT3, person 32, seed 1, base pace/error, braking skill varied by +/-0.12, corner
 Tick 10601 was the largest individual contributor to the reversal. It occurred before the timed lap at 4054.09/3998.56 m (strong/weak), with steer bias +0.009879077 and brake bias -0.024521146. Clearing it shortened the strong car's official first two sectors by 3 and 2 ticks and shortened the weak car's third sector by 1 tick. Clearing 7945 or 8692 individually increased the reversal. Joint effects are not additive. Clearing all nine reproduced the error-rate-zero lap totals with the base error rate and event draws preserved. This isolates the combined post-trigger biases in the corner-mistakes-disabled case. Steering versus braking contributions, effects on the triggering step, and interactions with corner mistakes enabled are unmeasured. The inherited BRAKE output still prints unused hypothetical pace/error values.
 
 Evidence under target/abilities-20261230/formal-quali: ordinary_event_trace.py (41.97 s), ordinary_event_isolation.py (94.60 s including 39.09 s execution), ordinary_event_combined.py (74.45 s including 17.58 s execution), corresponding diagnostic sources and ordinary-event-trace.log, ordinary-event-isolation-lib.log, ordinary-event-combined-lib.log. An earlier isolation invocation had a tick type mismatch, and another finished with zero matching tests. Neither contributed results. Diagnostic source restored. Stage 0 gate remains in effect.
+
+## Qualifying advantage across existing paired runs
+
+Six matched GT3 Aoyama comparisons per intervention, covering four people and three seeds. Positive values are ticks gained by the stronger arm (weak lap ticks minus strong lap ticks). Equal times count as ties. Only normal formal qualifying runs are included.
+
+| Intervention | Strong faster / tied / slower | Sorted tick gains | Median gain |
+|---|---:|---|---:|
+| Pace and ordinary error | 3 / 2 / 1 | -12, 0, 0, 4, 11, 12 | 2 |
+| Braking only | 5 / 0 / 1 | -1, 22, 24, 24, 25, 27 | 24 |
+| Pace, ordinary error and braking | 5 / 0 / 1 | -1, 24, 25, 26, 33, 42 | 25.5 |
+
+Reused formal-results.csv, brake-only.log, brake-probe.log and brake-probe-person43.log. Counts describe the measured pairs. Person 43 accounts for half of the sample. A favorable distribution with occasional reversals is the design intent. This summary does not set a new numerical acceptance threshold or supersede the current Stage 0 gate.
