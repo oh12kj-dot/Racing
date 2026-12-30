@@ -1651,8 +1651,11 @@ bool FGT3Cockpit::FeetView(int32 Car,FVector& Eye,FVector& Target) const
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(A.CC0Replay.Get())
     {
-        Eye=CrestCC0AdultH[0].Decode()+FVector(25.,-A.Sign*19.,9.);
-        Target=(A.PedalPivot[0]+A.PedalPivot[1])*.5+FVector(-12.,0,3.);
+        // Forward inside the driver footwell, not behind the knee. Exact
+        // neutral source rays from x20/y-10/z38 to each tread avoid hard
+        // trim; shoe contact itself remains naturally in the near view.
+        Eye=CrestCC0AdultH[0].Decode()+FVector(61.,-A.Sign*18.495,10.);
+        Target=(A.PedalPivot[0]+A.PedalPivot[1])*.5+FVector(0.,0.,13.5);
         Eye.X*=A.CameraX;Target.X*=A.CameraX;return true;
     }
 #endif
