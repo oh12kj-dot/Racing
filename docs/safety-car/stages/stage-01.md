@@ -1,3 +1,14 @@
+<!-- toc:begin -->
+全段の目次（▶ が今の段。後の段とぶつかる作り方をしないため。後の段の中身が要るときは、その段のファイルを読む。止まるかどうかは 00-shared.md の決まりのとおり）
+- 第0段: 棚卸しと、今のレースで起きている出来事の数（何も変えない）
+- ▶ 第1段: 設計（Design Contract）
+- 第2段: レース管理（走りはまだ変えない）
+- 第3段: 走り
+- 第4段: 画面
+- 第5段: 実況と場内放送
+- 第6段: 全体の確認
+<!-- toc:end -->
+
 ## 第1段: 設計（Design Contract）
 docs/safety-car/YYYY-MM-DD/DESIGN-CONTRACT.md に書き、DECISIONS.md に ADR を 1 つ足す。書いたら独立した点検を受け、報告して止まる。決めること:
 1. 状態の持ち方: RaceState::SafetyCar を使うか、RaceState は Green のままで、別に中立化の状態（例 `Neutral { None, FcyPending, Fcy, FcyEnding, ScDeployed, ScInThisLap, Restart }`）を sim-race に持つか。既定のおすすめは後者（今の is_held・race_runs・試験を壊さないため）。どちらでも、中立化の間に全車を保持しないこと、race_runs を true のままにすること（KJ が決めることの 8）を書く。使わない RedFlag の扱いも書く。
