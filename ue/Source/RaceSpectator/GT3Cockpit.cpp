@@ -314,7 +314,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             for(const auto& Weak:Actors[Car])
             {
                 auto* Actor=Cast<AStaticMeshActor>(Weak.Get());auto* C=Actor?Actor->GetStaticMeshComponent():nullptr;
-                const auto* M=C?C->GetStaticMesh():nullptr;if(!M)continue;
+                const UStaticMesh* M=C?C->GetStaticMesh():nullptr;if(!M)continue;
                 const FString Name=M->GetName();
                 if(Name==TEXT("body")||Name==TEXT("glass")||Name==TEXT("roll_cage")||Name==TEXT("cockpit_floor")||Name==TEXT("cockpit_liner")||Name==TEXT("cockpit_dash")||Name==TEXT("cockpit_seat")||Name==TEXT("steering_wheel")||Name==TEXT("seat_harness")||Name==TEXT("dash_display")||Name==TEXT("cabin_sill_join"))
                     FitExport.Static(Name,C,Frame);
