@@ -352,11 +352,13 @@ namespace FormulaCC0SourceLocal
         }
         int32 Count=0;if(RoiHash(Work,Count)!=ExpectedInputRoiFNV||Count!=65229)return false;
         const EStage Stages[]={EStage::Inner,EStage::Cap,EStage::Cavity,EStage::Elbow};
-        // Actual independently checked native identities: stage0 equivalent
-        // redundant partition, stage1 closes an offline microscopic gap.
-        // Remaining stages require independent native physical validation.
-        const uint64 Expected[]={0x76aba358eeae5b66ull,0xcf14e6a47c971f2bull,0x28be2ad238297a8cull,0xd1aa47d390d20fc4ull};
-        const int32 ExpectedCount[]={71453,73081,70735,71337};
+        // Independently verified native identities, all four shadow stages.
+        // Stage0 equivalent redundant partition; stage1 closes an offline
+        // microscopic gap; stage2 preserves exact original protected faces;
+        // stage3 applies measured Rail-only correction. Geometry, attributes
+        // and actual 33 frozen pose local clearance independently verified.
+        const uint64 Expected[]={0x76aba358eeae5b66ull,0xcf14e6a47c971f2bull,0x393a6255875301ceull,0xd7f73cc519bb7a26ull};
+        const int32 ExpectedCount[]={71453,73081,70108,70710};
         for(int32 K=0;K<4;++K)
         {
             TArray<FWork> Out;Out.Reserve(Work.Num()+6500);bool Error=false;

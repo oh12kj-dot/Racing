@@ -61,3 +61,31 @@ No wholebody shape variation or extra avatar. Source loader/replay is independen
   Stage2 native identity remains shadow-only until actual tags/attribute check;
   stage3 still requires actual shadow geometry and attribute verification.
   Original visible product/legacy remain unchanged. No raw hard mesh substitute.
+
+### Final four-stage shadow verification and frozen native identities
+
+- Second actual shadow run `runtime-cc0-formula-shadow-final-neutral`:
+  all four stages semantic/lineage pass and never install. Stage2 native count
+  70,108/FNV393a6255875301ce, stage3 native count70,710/FNVd7f73cc519bb7a26.
+- Stage2 all4,662 permitted roots/5,067 output corners affine attributes pass;
+  maximum XZ residual1.903e-6 cm, linear RGBA1.11e-16, UV6.285e-9.
+  Stage3 all453 roots/3,165 corners pass; XZ9.512e-7 cm, RGBA1.11e-16,
+  UV1.497e-9. Source normal lengths unit1±3e-16. Proofs
+  `runtime-cc0-formula-shadow-final-neutral/stage{2,3}-attribute-proof.json`.
+- Independent Stage3 geometry: exact previous stage2 input bytes; 63,738
+  exact roots, 1,484 remaining equivalent ≤1 micrometre (max0.135/0.116);
+  seven previously separately proved exceptions unchanged (six protected
+  source originals, root64053 microscopic coverage repair). All1,653
+  original protected roots remain exact, no added unauthorized modifications.
+  Stage3 actual 453 Rail-only roots (input453/output1055 faces), exact
+  local correction against all33 frozen body samples + foam/shell/support/
+  web left/right all0; actual raw outer lateral wall 3,545 points, minimum
+  2.6665848574 cm, missing0, actual-source outer match5.18e-7 cm.
+  See `cc0-ax26-stage3-native-python-root-comparison.json` and
+  `cc0-ax26-stage3-actual-lower-rail-local-proof.json`.
+- The normal explicit frozen diagnostic now pins all four actual native
+  exact count/FNVs; generic original protection, exact initial source
+  gate and all semantic checks unchanged. Shadow mode always returns false,
+  never exposes the candidate. Normal mode still needs actual morph-aware
+  UE neutral/left16/right16 skin/render proof; no continuous steering,
+  ±66 range, six-point harness or product activation.
