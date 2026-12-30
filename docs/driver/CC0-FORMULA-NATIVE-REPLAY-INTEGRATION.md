@@ -22,3 +22,42 @@
 ## Limits
 
 No wholebody shape variation or extra avatar. Source loader/replay is independent of currently verified Crest and remains unused until parent integration. Source package assembly, signed steering, full harness, other 11 real teams, performance and final desktop activation are NOT complete.
+
+## Actual signed diagnostic source and native shadow ledger (supersedes earlier preparation)
+
+- Commit 641b4d84 integrates exact 33 frozen sample keys using
+  `-SimAppFormulaCC0Sample=neutral|left01..left16|right01..right16`, private imported
+  V9 same-body geometry (50 bones, 37 morphs, 21,486 UE vertices), with a strict
+  native source-local reconstruction gate. No continuous steering, ±66 range,
+  full six-point harness or production acceptance.
+- Native first failure was stage0 71,453 faces/FNV 76aba358eeae5b66 vs
+  offline 72,064/FNV 30f39330d7b3b9fb. All 65,229 input roots matched exactly.
+  Actual captured lineage: `runtime-cc0-formula-lineage-neutral/formula-cc0-signed-qa.stage0.lineage.bin`.
+  109 roots had fewer partitions (611 total), no extra. Independent geometric
+  comparison found 63,940 exact, remaining 1,289 all geometrically equivalent
+  to 0.135 micrometres, no original/extra unauthorized changes. Corner UV/color
+  all 25,062 pass; max UV 9.264e-9, RGBA 1.11e-16; source normals unit.
+- Explicit Development shadow flag `-SimAppFormulaCC0ShadowStages` NEVER installs
+  a candidate. Actual stage1 count 73,081/FNV cf14e6a47c971f2b independently
+  verified. Root64053 extra triangle7.2045e-6 cm² closes a microscopic offline
+  gap (native XZ area2.0000009473 vs authored2 cm²), maintains wall about1.2 cm,
+  actual 33/seat/shell/support/web pairs0. Root55608 boundary matching corrected
+  by actual Euclidean clustering (9/9 edges, max0.0438 micrometres, nonmanifold0).
+  Stage1 all8,184 corner attributes pass.
+- Stage2 actual count70,108/FNV393a6255875301ce initially failed semantic
+  protection: exact six original native roots 13770,13771,13772,13796,13797,13798
+  (original visible RFIT indices4758,4759,4760,4784,4785,4786) were erroneously
+  listed as cavity permits. Offline stage1 promoted float32→float64; old
+  `rint(v*1e4)` multiplied in different precision, making identical coordinates
+  compare as 515639/515640 and -251203/-251202. Native protection was correct.
+  Independent actual geometry: all 1,653 original roots exact, other 1,483
+  mismatches equivalent ≤0.135 micrometres; restored six actual33/seat/shell/
+  support/web all0. Proof:
+  `runtime-cc0-formula-shadow-neutral/stage2-original-protection-dtype-proof.json`.
+- Commit18406554 removes only these six erroneous entries (4,668→4,662), preserves
+  generic bOriginal gate, pins independently verified native stage0/1 exact
+  count/FNV. New INL SHA256
+  3938a924336ba2c7f5a236d1ac548a4a060058df550c6ec333cf53a26631f2ec.
+  Stage2 native identity remains shadow-only until actual tags/attribute check;
+  stage3 still requires actual shadow geometry and attribute verification.
+  Original visible product/legacy remain unchanged. No raw hard mesh substitute.
