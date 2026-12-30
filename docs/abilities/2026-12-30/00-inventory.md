@@ -66,3 +66,20 @@ KJ authorized formal timing across people and seeds. A temporary test-only overr
 All laps were valid and sector sums equalled lap ticks. The reversal for person 32 is not explained; mistake events were not captured. These six cases are not population averages or stage-2 acceptance. Person 43 seed 1 differs from the earlier crossing probe; its entrant was similar but not identical, and the exact cause of the discrepancy was not isolated. Keep both records distinct.
 
 Evidence: target/abilities-20261230/formal-quali/{run.log,multiple.log,formal-results.csv,qualifying-diagnostic.rs,qualifying-diagnostic-multiple.rs}. Runs took 52.0 and 34.9 seconds including compilation; the filtered diagnostic passed once in each. Product code was restored, so full tests and product digests were not run. Person 43 remains below the guide at the endpoint; the stop condition remains. Start, tyre, design contract and subsequent stages remain incomplete.
+
+## Formal qualifying 2 x 2 diagnostic: person 32, seed 1
+
+After Sol recommended separating pace and error, KJ authorized continuing. The same formal attack, car, roster, seed and endpoints were used; per-tick telemetry was added temporarily and source restored byte-for-byte. All four timed laps were valid and sector sums matched. Results (high pace 1.0, low pace 0.619822320; low error 0.060390955, high error 0.181172864):
+
+| Pace | Error | Lap ticks | Sectors |
+|---|---|---:|---|
+| high | low | 5129 | 1460 / 1817 / 1852 |
+| low | high | 5117 | 1460 / 1815 / 1842 |
+| high | high | 5129 | 1461 / 1817 / 1851 |
+| low | low | 5120 | 1463 / 1816 / 1841 |
+
+Both previous endpoints reproduced. With error held low, high pace was 9 ticks slower; with error held high, it was 12 ticks slower. Therefore error-rate differences alone do not explain the reversal; this is a result for this driver and seed, not a general monotonicity proof. Low versus high error changed the result by 0 ticks at high pace and 3 ticks at low pace, in this one stochastic realization.
+
+In timed lap, the fixed-low-error comparison was 2 ticks ahead at 3000 m and 8 ticks behind at 3500 m (first sampled crossing at each distance, relative to the respective timed-lap start). At 3500 m both were BrakingHorizon limited; speed was 42.519 versus 42.612 m/s and brake 0.282 versus 0.220. This localizes the accumulated shift but does not establish the cause; out-lap state, earlier path, controls and mistakes may interact. The timed lap had the same corner-mistake kind 0 in all conditions around 1803 m, with different normal mistake events for different error rates. Profile dominated roughly 3860 of about 5120 timed ticks; Pace was active about 324-326 high-pace ticks and 421-422 low-pace ticks. These are recorded limiter labels, not proof of which upstream limit caused lost time. Mistake random streams can diverge and distance samples are discrete, so matching seed alone does not imply identical events.
+
+Evidence: `target/abilities-20261230/formal-quali/cross_run.py`, `qualifying-cross-diagnostic.rs`, `cross-run.log`, `cross-*.csv`. Raw CSV has unquoted commas inside corner-kind debug tuples; `cross-*-corrected.csv` replaces that embedded comma with a semicolon for parsing without changing values. First attempt failed after 46.2 s because the test working directory made the relative log path invalid; no result was used. Absolute output path fixed; second attempt passed in 45.84 s (test execution 8.06 s). No product logic was retained. This 2 x 2 identifies pace-dependent reversal but not the precise mechanism; stop before adding conditions under the diagnostic plan. The Stage 0 endpoint stop and all remaining work continue to apply; no new formula is approved.
