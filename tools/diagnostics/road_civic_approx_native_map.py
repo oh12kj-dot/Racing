@@ -80,5 +80,3 @@ outer=np.concatenate([native(b/'07_paint.bin'),native(b/'07_glass.bin')]); selec
 pairs=TriangleHash(outer,5.).intersection_pairs(allnew)
 report=dict(source_faces=len(cur),mapped_faces=len(mapped),replacement_faces=len(allnew),cropped_max_coordinate_difference=differences,extra_counts={k:len(v)for k,v in extra.items()},full_outer_pairs=len(pairs),outer_hit_bounds=[allnew[np.unique(pairs[:,0])].reshape(-1,3).min(0).tolist(),allnew[np.unique(pairs[:,0])].reshape(-1,3).max(0).tolist()]if len(pairs)else[],sha=hashlib.sha256(file.read_bytes()).hexdigest())
 (p/'civic-approx-full-native-trim-map-proof.json').write_text(json.dumps(report,indent=2));print(report,flush=True)
-
-

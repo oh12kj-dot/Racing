@@ -153,4 +153,3 @@ FVector ApproxCivicPedalHalf(int32 K)
 double CivicApproxPadTiltDegrees(){return -30.;}
 #include "RoadCivicApproxMotion.inl"
 }
-
