@@ -83,6 +83,11 @@ namespace
     #include "HumanDriverSeatWeights.inl"
     #include "HumanDriverFootCurve.inl"
     static_assert(UE_ARRAY_COUNT(SeatContactSamples)==UE_ARRAY_COUNT(SeatUpperWeights));
+    #include "GT3RidgeMesaV17Helpers.inl"
+#if !UE_BUILD_SHIPPING
+    #include "GT3RidgeMesaAdjustedPaddleCandidate.inl"
+    #include "GT3RidgeMesaAdjustedPaddleFK.inl"
+#endif
     const FVector ReferenceHeadCentre(-24.11242,0.,66.24833);
     bool Finite(const FVector& P) {return !P.ContainsNaN();}
     double AngleDeg(const FVector& A,const FVector& B)
@@ -97,8 +102,14 @@ namespace
     }
 }
 
-bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,const FVector& InPelvis)
+bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,const FVector& InPelvis,int32 InCalibratedStyle)
 {
+#if UE_BUILD_SHIPPING
+    if(InCalibratedStyle!=INDEX_NONE)return false;
+#else
+    if(InCalibratedStyle!=INDEX_NONE&&InCalibratedStyle!=2&&InCalibratedStyle!=3)return false;
+    const bool bCalibrated=InCalibratedStyle!=INDEX_NONE;
+#endif
     if(!Parent || !Asset || !Finite(InPelvis)) return false;
     const auto& S=Asset->GetRefSkeleton();
     const int32 N=S.GetNum();
@@ -118,10 +129,25 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
     }
     // Every reference joint and real parent chain must agree with the authored
     // measured export; checking just shoulders/feet can accept a broken rig.
+#if !UE_BUILD_SHIPPING
+    auto V17Reference=[&](const FExpectedJoint& E)->const FGT3GripReference*
+    {
+        if(bCalibrated)for(const auto& J:GT3GripRefV17)if(FCString::Strcmp(J.Name,E.Name)==0)return &J;
+        return nullptr;
+    };
+    auto ExpectedPhysical=[&](const FExpectedJoint& E)
+    {if(const auto* J=V17Reference(E))return J->Position;return E.At*FVector(1.,-1.,1.);};
+#endif
     for(const auto& E:ExpectedJoints)
     {
         const int32* Id=Bones.Find(FName(E.Name));
+#if !UE_BUILD_SHIPPING
+        const auto* V17=V17Reference(E);
+        if(V17&&(!E.Parent||FCString::Strcmp(V17->Parent,E.Parent)!=0))return false;
+        if(!Id||FVector::Distance(RefComponent[*Id].GetLocation(),ExpectedPhysical(E))>(V17?.03:.30))return false;
+#else
         if(!Id || FVector::Distance(RefComponent[*Id].GetLocation(),E.At*FVector(1.,-1.,1.))>.30)return false;
+#endif
         if(E.Parent)
         {
             const int32* P=Bones.Find(FName(E.Parent));
@@ -129,6 +155,14 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
             const FExpectedJoint* Prior=nullptr;
             for(const auto& Candidate:ExpectedJoints)
                 if(FCString::Strcmp(Candidate.Name,E.Parent)==0){Prior=&Candidate;break;}
+#if !UE_BUILD_SHIPPING
+            if(bCalibrated)
+            {
+                if(!Prior||FMath::Abs(FVector::Distance(RefComponent[*Id].GetLocation(),RefComponent[*P].GetLocation())
+                    -FVector::Distance(ExpectedPhysical(E),ExpectedPhysical(*Prior)))>(V17?.03:.30))return false;
+            }
+            else
+#endif
             if(!Prior || FMath::Abs(FVector::Distance(RefComponent[*Id].GetLocation(),RefComponent[*P].GetLocation())
                 -FVector::Distance(E.At,Prior->At))>.30)return false;
         }
@@ -145,6 +179,23 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
         for(int32 Finger=0;Finger<2;++Finger)
             PaddleDistal[Side][Finger]=Bones.FindChecked(FName(*FString::Printf(TEXT("finger_%d_3_%s"),Finger+2,Side?TEXT("L"):TEXT("R"))));
     }
+#if !UE_BUILD_SHIPPING
+    if(bCalibrated)
+    {
+        static_assert(UE_ARRAY_COUNT(GT3GripRefV17)==32);
+        for(int32 Side=0;Side<2;++Side)
+        {
+            if(!GT3Grip(InCalibratedStyle,Side))return false;
+            for(int32 J=0;J<16;++J)
+            {
+                const auto* Id=Bones.Find(FName(GT3GripRefV17[16*Side+J].Name));
+                if(!Id)return false;
+                CalibratedGripBoneIds[Side][J]=*Id;
+            }
+            if(CalibratedGripBoneIds[Side][0]!=HandBone[Side])return false;
+        }
+    }
+#endif
     PoseScratch.SetNum(N);LocalScratch.SetNum(N);OverrideScratch.SetNum(N);
     CrownOffsets.Reset(UE_ARRAY_COUNT(CrownRings)*48);
     const FVector Neck=RefComponent[HeadBone].GetLocation();
@@ -160,14 +211,41 @@ bool FHumanDriverV2::Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,cons
     C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetGenerateOverlapEvents(false);
     C->SetCastShadow(false);C->RegisterComponent();
     if(C->BoneSpaceTransforms.Num()!=N){C->DestroyComponent();return false;}
-    Mesh=C;Pelvis=InPelvis;return true;
+    Mesh=C;Pelvis=InPelvis;CalibratedStyle=InCalibratedStyle;return true;
 }
 
 bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector& BodyShift,const FQuat& Lean,
                            const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull,
-                           bool bArticulated,const FQuat& NeckFlex)
+                           bool bArticulated,const FQuat& NeckFlex,double AdjustedPaddleApproach)
 {
     auto* C=Mesh.Get();if(!C) return false;
+#if !UE_BUILD_SHIPPING
+    const bool bCalibrated=CalibratedStyle!=INDEX_NONE;
+    const FGT3GripPose* CalibratedGrip[2]={nullptr,nullptr};
+    FGT3GripPose AdjustedGrip[2];
+    const FVector TurnRight=Turn.RotateVector(FVector::RightVector);
+    const double SignedWheel=FMath::RadiansToDegrees(FMath::Atan2(TurnRight.Z,TurnRight.Y));
+    FQuat HeadBias=FQuat::Identity;
+    bCalibratedPaddleUnsupported=false;
+    if(bCalibrated)
+    {
+        if(!bArticulated)return false;
+        for(int32 Side=0;Side<2;++Side){CalibratedGrip[Side]=GT3Grip(CalibratedStyle,Side);if(!CalibratedGrip[Side])return false;}
+        // Explicit observed-age cue, never legacy Curl and never an anticipated gear change.
+        if(ShiftSide>=0&&ShiftSide<2)
+        {
+            if(!GT3AdjustedPaddleGrip(*CalibratedGrip[ShiftSide],AdjustedGrip[ShiftSide],
+                                     ShiftPull,AdjustedPaddleApproach))
+            {bCalibratedPaddleUnsupported=true;return false;}
+            CalibratedGrip[ShiftSide]=&AdjustedGrip[ShiftSide];
+        }
+        if(CalibratedStyle==3&&SignedWheel<0.)
+        {
+            const double T=FMath::Clamp(-SignedWheel/50.802454742778,0.,1.);
+            HeadBias=FQuat(FVector::ForwardVector,-FMath::DegreesToRadians(T*T*(3.-2.*T)));
+        }
+    }
+#endif
     auto& Pose=PoseScratch;Pose=RefComponent;
     auto& Override=OverrideScratch;FMemory::Memzero(Override.GetData(),Override.Num());
     const auto At=[&](int32 I){return RefComponent[I].GetLocation();};
@@ -187,8 +265,14 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     RequestedGaze.Pitch=FMath::Clamp(RequestedGaze.Pitch-HeadShift.X*.2,-5.,5.);
     RequestedGaze.Roll=FMath::Clamp(RequestedGaze.Roll,-6.,6.);
     FQuat SafeGaze=RequestedGaze.Quaternion();
+#if !UE_BUILD_SHIPPING
+    if(bCalibrated)SafeGaze=(HeadBias*SafeGaze).GetNormalized();
+#endif
     const auto ClearsUpperCage=[&](const FVector& Point,const FQuat& Rotation)
     {
+#if !UE_BUILD_SHIPPING
+        if(bCalibrated)return GT3V17CageClear(CalibratedStyle,Pelvis+Point,Rotation);
+#endif
         // Source cage cross-section: longitudinal rail across the occupied
         // helmet X envelope has a measured underside at 115.861 cm. A bound
         // from the exact authored helmet rings keeps every crown point below
@@ -233,20 +317,47 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         return true;
     };
     FVector Shift=RequestedShift;FQuat BodyLean=Lean;FQuat SafeNeckFlex=NeckFlex;
+#if !UE_BUILD_SHIPPING
+    if(bCalibrated)SafeNeckFlex=(HeadBias*SafeNeckFlex).GetNormalized();
+#endif
     const auto UpperPoint=[&](const FVector& P){return bArticulated?SpinePivot+BodyLean.RotateVector(P-SpinePivot):Shift+BodyLean.RotateVector(P);};
     const auto HeadPointAt=[&](){return bArticulated?UpperPoint(NeckBase)+SafeNeckFlex.RotateVector(BodyLean.RotateVector(Neck-NeckBase)):UpperPoint(Neck);};
-    FVector Wrists[2];for(int32 I=0;I<2;++I)Wrists[I]=W+Turn.RotateVector(At(HandBone[I])-W);
+    FVector Wrists[2];for(int32 I=0;I<2;++I)
+    {
+#if !UE_BUILD_SHIPPING
+        if(bCalibrated){Wrists[I]=W+Turn.RotateVector(CalibratedGrip[I]->Joint[0].Position);continue;}
+#endif
+        Wrists[I]=W+Turn.RotateVector(At(HandBone[I])-W);
+    }
     int32 FitReason=INDEX_NONE;
     const FRotator RequestedLean=Lean.Rotator();
     const FQuat SeatPitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
     const auto Fits=[&](double ForeScale,double LateralScale,bool bMayReduceGaze)
     {
         FitReason=INDEX_NONE;SafeGaze=RequestedGaze.Quaternion();SafeNeckFlex=NeckFlex;
+#if !UE_BUILD_SHIPPING
+        if(bCalibrated){SafeGaze=(HeadBias*SafeGaze).GetNormalized();SafeNeckFlex=(HeadBias*SafeNeckFlex).GetNormalized();}
+#endif
         Shift=FVector(RequestedShift.X*ForeScale,RequestedShift.Y*LateralScale,RequestedShift.Z*FMath::Min(ForeScale,LateralScale));
         BodyLean=FMath::IsNearlyEqual(ForeScale,LateralScale)?FQuat::Slerp(FQuat::Identity,Lean,ForeScale).GetNormalized():
             FRotator(RequestedLean.Pitch*ForeScale,RequestedLean.Yaw*LateralScale,RequestedLean.Roll*LateralScale).Quaternion();
         for(int32 I=0;I<2;++I)
-            if(FVector::Distance(UpperPoint(At(UpperBone[I])),Wrists[I])>ReachMax){FitReason=0;return false;}
+        {
+            const FVector Shoulder=UpperPoint(At(UpperBone[I]));
+            if(FVector::Distance(Shoulder,Wrists[I])>ReachMax){FitReason=0;return false;}
+#if !UE_BUILD_SHIPPING
+            if(bCalibrated)
+            {
+                const double Sign=I?1.:-1.;
+                const auto A=RaceAnatomy::Arm(Shoulder,Wrists[I],FVector(-.42,Sign*GT3V17Pole(CalibratedStyle,I,SignedWheel),-1.),33.9,27.2);
+                const int32 MCP=CalibratedGripBoneIds[I][7]; // finger_2_1
+                const FVector U=Turn.RotateVector(CalibratedGrip[I]->Joint[0].Delta.RotateVector((At(MCP)-At(HandBone[I])).GetSafeNormal()));
+                const FVector F=Wrists[I]-A.Joint;
+                const double Elbow=AngleDeg(A.Root-A.Joint,F),Wrist=AngleDeg(F,U);
+                if(FVector::Distance(A.Root,Shoulder)>.30||Elbow<15.||Elbow>150.||Wrist>60.){FitReason=0;return false;}
+            }
+#endif
+        }
         // Sample the actual rear cloth vertices, not the artificial panel grid.
         // 0.1 cm allowed at these measured points reserves 0.2 cm for skinning
         // interpolation; the actual CPU-skinned contact gate remains 0.3 cm.
@@ -254,6 +365,14 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         {
             const FVector Rest=SeatContactSamples[Sample];
             const FVector Original=SeatPitch.RotateVector(Rest);
+#if !UE_BUILD_SHIPPING
+            if(bCalibrated)
+            {
+                const FVector SamplePoint=Pelvis+FMath::Lerp(Original,UpperPoint(Original),SeatUpperWeights[Sample]);
+                if(GT3V17BackCross(CalibratedStyle,SamplePoint)){FitReason=1;return false;}
+                continue;
+            }
+#endif
             const FVector P=SeatPitch.UnrotateVector(bArticulated?FMath::Lerp(Original,UpperPoint(Original),SeatUpperWeights[Sample]):UpperPoint(Original));
             if(P.Z>=HumanSeatFit::Rows[0] && P.Z<=HumanSeatFit::Rows[9] && FMath::Abs(P.Y)<=16.
                 && P.X<HumanSeatFit::Surface(P.Y,P.Z)-.10){FitReason=1;return false;}
@@ -266,12 +385,18 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
             for(double Scale:{.75,.50,.25,0.})
             {
                 SafeNeckFlex=FQuat::Slerp(FQuat::Identity,NeckFlex,Scale).GetNormalized();
+#if !UE_BUILD_SHIPPING
+                if(bCalibrated)SafeNeckFlex=(HeadBias*SafeNeckFlex).GetNormalized();
+#endif
                 if(ClearsUpperCage(HeadPointAt(),SafeGaze))return true;
             }
         if(bMayReduceGaze)
             for(double Tilt:{.75,.50,.25,0.})
             {
                 SafeGaze=FRotator(RequestedGaze.Pitch*Tilt,RequestedGaze.Yaw,RequestedGaze.Roll*Tilt).Quaternion();
+#if !UE_BUILD_SHIPPING
+                if(bCalibrated)SafeGaze=(HeadBias*SafeGaze).GetNormalized();
+#endif
                 if(ClearsUpperCage(HeadPointAt(),SafeGaze))return true;
             }
         FitReason=2;return false;
@@ -354,6 +479,50 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         const double Sign=I?1.:-1.;
         const int32 Upper=UpperBone[I],Lower=ForearmBone[I],Hand=HandBone[I];
         FVector Shoulder=UpperPoint(At(Upper));
+#if !UE_BUILD_SHIPPING
+        if(bCalibrated)
+        {
+            const auto& Grip=*CalibratedGrip[I];
+            const FQuat HandDelta=(Turn*Grip.Joint[0].Delta).GetNormalized();
+            const FVector RefU=(At(CalibratedGripBoneIds[I][7])-At(Hand)).GetSafeNormal();
+            const FVector RefV=(At(CalibratedGripBoneIds[I][10])-At(CalibratedGripBoneIds[I][1])).GetSafeNormal();
+            const FVector Across=HandDelta.RotateVector(RefV),PalmAxis=HandDelta.RotateVector(RefU);
+            const FVector Wrist=Wrists[I];
+            const auto Arm=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*GT3V17Pole(CalibratedStyle,I,SignedWheel),-1.),33.9,27.2);
+            const FVector F=(Wrist-Arm.Joint).GetSafeNormal();
+            LastElbowDeg[I]=AngleDeg(Arm.Root-Arm.Joint,Wrist-Arm.Joint);
+            LastWristDeg[I]=AngleDeg(F,PalmAxis);
+            if(FVector::Distance(Arm.Root,Shoulder)>.30||LastElbowDeg[I]<15.||LastElbowDeg[I]>150.||LastWristDeg[I]>60.)return false;
+            const int32 Clavicle=Bones.FindChecked(ClavicleNames[I]);
+            Set(Clavicle,FTransform(BodyLean*RefComponent[Clavicle].GetRotation(),UpperPoint(At(Clavicle)),RefComponent[Clavicle].GetScale3D()));
+            FTransform UpperPose=Aim(RefComponent[Upper],At(Lower),Arm.Root,Arm.Joint);
+            FTransform LowerPose=Aim(RefComponent[Lower],At(Hand),Arm.Joint,Wrist);
+            const FQuat Delta=(LowerPose.GetRotation()*RefComponent[Lower].GetRotation().Inverse()).GetNormalized();
+            const auto Project=[&](const FVector& V){return (V-F*V.Dot(F)).GetSafeNormal();};
+            const FVector V0=Project(Delta.RotateVector(RefV)),V1=Project(Across);
+            const double Twist=FMath::Clamp(FMath::Atan2(F.Dot(V0.Cross(V1)),V0.Dot(V1)),-FMath::DegreesToRadians(70.),FMath::DegreesToRadians(70.));
+            const FVector HumerusAxis=(Arm.Joint-Arm.Root).GetSafeNormal();
+            const FQuat UpperDelta=(UpperPose.GetRotation()*RefComponent[Upper].GetRotation().Inverse()).GetNormalized();
+            const FVector RefElbowNormal=FVector::CrossProduct(At(Lower)-At(Upper),At(Hand)-At(Lower)).GetSafeNormal();
+            const FVector ElbowNormal=FVector::CrossProduct(Arm.Joint-Arm.Root,Wrist-Arm.Joint).GetSafeNormal();
+            const FVector RefAligned=UpperDelta.RotateVector(RefElbowNormal);
+            const double PlaneRoll=FMath::Atan2(HumerusAxis.Dot(RefAligned.Cross(ElbowNormal)),RefAligned.Dot(ElbowNormal));
+            const double ShoulderRoll=FMath::Clamp(PlaneRoll-.45*Twist,-FMath::DegreesToRadians(45.),FMath::DegreesToRadians(45.));
+            UpperPose.SetRotation((FQuat(HumerusAxis,ShoulderRoll)*UpperPose.GetRotation()).GetNormalized());Set(Upper,UpperPose);
+            LowerPose.SetRotation((FQuat(F,Twist)*LowerPose.GetRotation()).GetNormalized());Set(Lower,LowerPose);
+            for(int32 J=0;J<16;++J)
+            {
+                const int32 Id=CalibratedGripBoneIds[I][J];const auto& Cal=Grip.Joint[J];
+                Set(Id,FTransform((Turn*Cal.Delta*RefComponent[Id].GetRotation()).GetNormalized(),W+Turn.RotateVector(Cal.Position),RefComponent[Id].GetScale3D()));
+            }
+            WristSample.Values[I]=FMath::RadiansToDegrees(FMath::Atan2(F.Dot(PalmAxis.Cross(Across)),F.Dot(PalmAxis)));
+            WristSample.Values[2+I]=FMath::RadiansToDegrees(FMath::Atan2(F.Dot(Across),F.Dot(PalmAxis)));
+            WristSample.Values[4+I]=0.;
+            WristSample.Values[6+I]=FMath::RadiansToDegrees(Twist);
+        }
+        else
+#endif
+        {
         // On large steering angles the lower hand draws the outside shoulder
         // forward naturally off its seat wing. Rotate the real clavicle about
         // its chest attachment, never slide or scale the arm. 5 degrees moves
@@ -465,6 +634,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
         Set(T0,Aim(RefComponent[T0],At(T1),Thumb.Root,Thumb.Joint));
         Set(T1,Aim(RefComponent[T1],At(T2),Thumb.Joint,ThumbEnd));
         Set(T2,FTransform(ThumbRoll*Turn*RefComponent[T2].GetRotation(),ThumbEnd,RefComponent[T2].GetScale3D()));
+        }
         const int32 Thigh=ThighBone[I],Shin=ShinBone[I],Foot=FootBone[I];
         const FVector Hip=bArticulated?At(Thigh):Shift+BodyLean.RotateVector(At(Thigh));
         const FVector Pivot=PedalPivot[I]-Pelvis;
@@ -495,7 +665,7 @@ bool FHumanDriverV2::Apply(const FVector& Wheel,const FQuat& Turn,const FVector&
     {
         const int32 P=Parents[I];
         if(!Override[I]) Pose[I]=P==INDEX_NONE?RefLocal[I]:RefLocal[I]*Pose[P];
-        if(ShiftSide>=0 && ShiftSide<2 && ShiftPull>0. && (I==PaddleDistal[ShiftSide][0] || I==PaddleDistal[ShiftSide][1]))
+        if(CalibratedStyle==INDEX_NONE && ShiftSide>=0 && ShiftSide<2 && ShiftPull>0. && (I==PaddleDistal[ShiftSide][0] || I==PaddleDistal[ShiftSide][1]))
         {
             // Measured stock blade pull: distal finger joints only. Thumb and
             // other fingers remain on the grip. The existing recorded Paddle

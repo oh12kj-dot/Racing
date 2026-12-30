@@ -429,7 +429,7 @@ FShape Helmet(int32 Car,FColor& Shell)
 }
 
 /** The rim with its switches. The two shift paddles are moving parts of their own. */
-FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterialInterface* Mat,TWeakObjectPtr<UProceduralMeshComponent>* Paddles)
+FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterialInterface* Mat,TWeakObjectPtr<UProceduralMeshComponent>* Paddles,double PairForward=0.,FShape* PaddleFit=nullptr)
 {
     const bool bPorsche=Look.bPorsche, bMesa=Look.bMesa, bIon=Look.bIon, bCrest=Look.bCrest, bFlare=Look.bFlare, bRidge=Look.bRidge;
     const FColor DarkMetal(73,77,83,131);
@@ -551,12 +551,21 @@ FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterial
         const int32 Side=S>0 ? 1 : 0;
         const FVector Pivot=PaddleHinge(Side);
         Rim.Tube(Pivot-FVector(0,0,1.30),Pivot+FVector(0,0,1.30),.62,.62,Metal,12);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(PairForward>0.)
+        {
+            const FVector Adjusted=Pivot+FVector(PairForward,-S,0);
+            Rim.Tube(Adjusted-FVector(0,0,1.30),Adjusted+FVector(0,0,1.30),.62,.62,Metal,12);
+            for(double Z:{-1.30,1.30})Rim.Tube(Pivot+FVector(0,0,Z),Adjusted+FVector(0,0,Z),.30,.30,Metal,12);
+        }
+#endif
         FShape Blade;
         Blade.Enclosure(FVector(3.24,S*8.80,2.21)-Pivot,FVector(.49,2.45,3.25),.56,.23,DarkMetal,
             FQuat(FVector::ForwardVector,-S*.23));
         Blade.Tube(FVector(0,0,0),FVector(0,S*2.4,-.35),.55,.62,Metal,12);
         Blade.Box(FVector(2.68,S*8.77,3.92)-Pivot,FVector(.085,.90,.22),Steel);
         if(S>0) Blade.Box(FVector(2.68,S*8.77,3.92)-Pivot,FVector(.088,.22,.85),Steel);
+        if(PaddleFit)PaddleFit[Side]=Blade;
         Paddles[Side]=Blade.Create(Seat,Mat);
         const FColor Colors[]={Strap,FColor(62,142,192,176),FColor(222,182,65,174),FColor(98,182,118,175)};
         if(bRidge || bIon)

@@ -104,10 +104,16 @@ struct FHumanDriverV2
     void ResetMotionQA();
     void CheckSeekSample(int64 Frame,double Alpha);
     #endif
-    bool Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,const FVector& InPelvis);
+    // Development-only diagnostic V17 calibrated style. INDEX_NONE preserves the V15 path.
+    int32 CalibratedStyle=INDEX_NONE;
+#if !UE_BUILD_SHIPPING
+    int32 CalibratedGripBoneIds[2][16]={};
+    bool bCalibratedPaddleUnsupported=false;
+#endif
+    bool Bind(UStaticMeshComponent* Parent,USkeletalMesh* Asset,const FVector& InPelvis,int32 InCalibratedStyle=INDEX_NONE);
     bool IsBound() const {return Mesh.IsValid();}
     void SetPoseVisible(bool bVisible);
     bool Apply(const FVector& Wheel,const FQuat& Turn,const FVector& BodyShift,const FQuat& Lean,
                const FQuat& Look,const FVector& HeadShift,const FVector* PedalPivot,const FQuat* Press,int32 ShiftSide,double ShiftPull,
-               bool bArticulated=false,const FQuat& NeckFlex=FQuat::Identity);
+               bool bArticulated=false,const FQuat& NeckFlex=FQuat::Identity,double AdjustedPaddleApproach=-1.);
 };
