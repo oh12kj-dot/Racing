@@ -13,9 +13,77 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Serialization/BufferArchive.h"
+#include "DriverLODMetadata.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
+#if WITH_EDITOR
+    // Explicit private duplicated asset, no regeneration, mutation or product
+    // binding. Real render-buffer and per-morph sparse deltas, not settings only.
+    bool ReportCC0LOD(USkeletalMesh* Original)
+    {
+        auto* Proof=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"));
+        const auto* D=Proof?Proof->GetResourceForRendering():nullptr;
+        const auto* O=Original?Original->GetResourceForRendering():nullptr;
+        if(!D||!O||D->LODRenderData.Num()!=3||O->LODRenderData.Num()!=1)
+        {UE_LOG(LogTemp,Error,TEXT("CC0LODNative missing or invalid LOD counts"));return false;}
+        const bool Base=DriverLODMetadata::BaseEqual(Original,Proof);
+        bool Materials=Original->GetMaterials().Num()==Proof->GetMaterials().Num();
+        if(Materials)for(int32 I=0;I<Original->GetMaterials().Num();++I)
+        {
+            const auto& A=Original->GetMaterials()[I];const auto& B=Proof->GetMaterials()[I];
+            Materials&=A.MaterialSlotName==B.MaterialSlotName&&A.MaterialInterface==B.MaterialInterface;
+        }
+        bool OK=Base&&Materials&&Proof->GetRefSkeleton().GetNum()==50;
+        const int32 Limits[]={33444,9800,1900};
+        const double Screen[]={-1.,.19,.055},Hysteresis[]={-1.,.02,.01};
+        int32 Last=MAX_int32;
+        UE_LOG(LogTemp,Display,TEXT("CC0LODNative base_equal=%d materials_equal=%d bones=%d"),Base?1:0,Materials?1:0,Proof->GetRefSkeleton().GetNum());
+        for(int32 L=0;L<3;++L)
+        {
+            const auto& R=D->LODRenderData[L];const auto* Info=Proof->GetLODInfo(L);
+            int32 Tri=0;FString Sections;
+            for(const auto& S:R.RenderSections){Tri+=S.NumTriangles;Sections+=FString::Printf(TEXT("%d:%d,"),int32(S.MaterialIndex),int32(S.NumTriangles));}
+            const bool SizeOK=Tri>0&&Tri<=Limits[L]&&Tri<Last&&(L!=0||Tri==Limits[0])&&
+                (L==0||(Info&&FMath::Abs(Info->ScreenSize.Default-Screen[L])<1.e-6&&FMath::Abs(Info->LODHysteresis-Hysteresis[L])<1.e-6));
+            Last=Tri;OK&=SizeOK;
+            UE_LOG(LogTemp,Display,TEXT("CC0LODNative lod=%d triangles=%d vertices=%u screen=%.8f hysteresis=%.8f sections=%s size_ok=%d"),
+                L,Tri,R.GetNumVertices(),Info?Info->ScreenSize.Default:-1.,Info?Info->LODHysteresis:-1.,*Sections,SizeOK?1:0);
+        }
+        const TCHAR* Names[]={TEXT("CrestHipSeated15"),TEXT("CrestBrakeDelta"),TEXT("CrestGasDelta")};
+        const auto Find=[](USkeletalMesh* M,const FName& Name)->UMorphTarget*
+        {
+            for(const auto& T:M->GetMorphTargets())if(T&&T->GetFName()==Name)return T.Get();
+            return nullptr;
+        };
+        OK&=Original->GetMorphTargets().Num()==3&&Proof->GetMorphTargets().Num()==3;
+        for(const TCHAR* Name:Names)
+        {
+            auto* A=Find(Original,FName(Name));auto* B=Find(Proof,FName(Name));
+            if(!A||!B){OK=false;UE_LOG(LogTemp,Error,TEXT("CC0LODNative morph missing %s"),Name);continue;}
+            const auto X=A->GetMorphTargetDeltas(0),Y=B->GetMorphTargetDeltas(0);
+            bool Equal=X.Num()==Y.Num()&&X.Num()>0;
+            if(Equal)for(int32 I=0;I<X.Num();++I)
+                if(X[I].SourceIdx!=Y[I].SourceIdx||X[I].PositionDelta!=Y[I].PositionDelta||X[I].TangentZDelta!=Y[I].TangentZDelta){Equal=false;break;}
+            OK&=Equal;
+            for(int32 L=0;L<3;++L)
+            {
+                const int32 Count=B->GetNumDeltasForLOD(L);
+                const auto Deltas=B->GetMorphTargetDeltas(L);
+                bool Valid=Count>0&&B->HasDataForLOD(L)&&Deltas.Num()==Count;
+                for(const auto& Delta:Deltas)
+                    if(Delta.SourceIdx>=D->LODRenderData[L].GetNumVertices()||Delta.PositionDelta.ContainsNaN()||Delta.TangentZDelta.ContainsNaN()){Valid=false;break;}
+                OK&=Valid;
+                UE_LOG(LogTemp,Display,TEXT("CC0LODNative morph=%s lod=%d deltas=%d has=%d valid=%d lod0_exact=%d"),
+                    Name,L,Count,B->HasDataForLOD(L)?1:0,Valid?1:0,Equal?1:0);
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("CC0LODNative final_pass=%d"),OK?1:0);
+        return OK;
+    }
+#endif
     bool Vec(const TArray<TSharedPtr<FJsonValue>>& A,FVector& V)
     {
         if(A.Num()!=3)return false;
@@ -120,6 +188,9 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
        !FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||Brake<0.||Gas<0.||Brake>1.||Gas>1.)return false;
     USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0/DriverAdultOfficial.DriverAdultOfficial"));
     if(!Asset)return false;
+#if WITH_EDITOR
+    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0LODProof")))ReportCC0LOD(Asset);
+#endif
     const auto& R=Asset->GetRefSkeleton();const int32 N=R.GetRawBoneNum();
     if(N!=50)return false;
     TArray<FTransform> Ref,Desired,Local;Ref.SetNum(N);Desired.SetNum(N);Local.SetNum(N);
