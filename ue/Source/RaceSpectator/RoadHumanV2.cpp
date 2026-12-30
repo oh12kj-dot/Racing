@@ -490,7 +490,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             const double HoldGate=GR86TransferEase((Shift.Reach-.85)/.15);
             const double Outer=GR86TransferEase(Shift.Gate.X/2.7)*GR86TransferEase(Shift.Gate.Y/4.1);
-            ProChoices[0]=0.;PoleChoices[0]=Side?-.45:FMath::Lerp(-.45,FMath::Lerp(-.20,-.45,Outer),HoldGate);ProCount=PoleCount=1;
+            // Actual opposite-hand held shift (Civic frames 432/449): tuck the elbow
+            // up to 1.65 cm while retaining its fixed wheel contact and wrist limit.
+            ProChoices[0]=0.;PoleChoices[0]=Side?-.45-.10*GR86TransferEase((Shift.Reach-.75)/.25):FMath::Lerp(-.45,FMath::Lerp(-.20,-.45,Outer),HoldGate);ProCount=PoleCount=1;
         }
         if(Family==RoadSportRoster::Camaro)
         {
@@ -516,6 +518,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const double Roll=Wheel.GetRotation().Rotator().Roll;
             const bool Outer=Side?Roll<0.:Roll>0.;
             ProChoices[0]=Outer?5.*GR86TransferEase(FMath::Abs(Roll)/30.):0.;PoleChoices[0]=-.45;ProCount=PoleCount=1;
+            // Actual outer-arm endpoint frame600 needs .2 degrees more protraction.
+            // Retain every legal ordinary winner; rescue is independently bounded at 2 cm.
+            if(Outer&&Reach<=.01){ProChoices[1]=5.2;ProCount=2;RescueProIndex=1;}
         }
         if(Family==RoadSportRoster::Cayman&&Shift.Reach>=.999)
         {
