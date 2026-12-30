@@ -1,6 +1,6 @@
 use super::{
     checkpoint_schema::{RaceSessionCheckpointCodec, RaceSessionProofCodec},
-    RaceSession,
+    IncidentLayout, RaceSession,
 };
 use sim_snapshot::OwnerCodec;
 
@@ -274,7 +274,9 @@ impl RaceSession {
 
     /// Encode the current continuation into a caller-owned comparison buffer.
     pub fn write_continuation(&self, bytes: &mut Vec<u8>) -> Result<(), sim_snapshot::Error> {
-        if !self.incident_snapshot_ready() {
+        if matches!(self.incident_layout, IncidentLayout::Selected(_))
+            || !self.incident_snapshot_ready()
+        {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -295,7 +297,9 @@ impl RaceSession {
         &self,
         bytes: &mut Vec<u8>,
     ) -> Result<Vec<sim_snapshot::FrozenBinding>, sim_snapshot::Error> {
-        if !self.incident_snapshot_ready() {
+        if matches!(self.incident_layout, IncidentLayout::Selected(_))
+            || !self.incident_snapshot_ready()
+        {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -341,6 +345,7 @@ impl RaceSession {
             spectator_stall_review,
             player: _,
             incident_capture,
+            incident_layout,
             snapshot_carry_over,
             snapshot_inputs,
         } = self;
@@ -376,6 +381,7 @@ impl RaceSession {
             spectator_stall_review: *spectator_stall_review,
             player: None,
             incident_capture: incident_capture.clone(),
+            incident_layout: *incident_layout,
             snapshot_carry_over: *snapshot_carry_over,
             snapshot_inputs: snapshot_inputs.clone(),
         }

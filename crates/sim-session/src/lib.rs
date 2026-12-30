@@ -1400,6 +1400,7 @@ pub struct PassEvent {
 /// A 24-car race with race control, consumables, pits, strategy and blue flags, the accepted
 /// `pb2_scratch` race (`docs/phase-6d-viewer-wiring.md`).
 pub struct RaceSession {
+    incident_layout: IncidentLayout,
     world: World,
     incident_capture: Option<IncidentCapture>,
     rc: RaceControl,
@@ -1483,9 +1484,27 @@ struct IncidentCapture {
     vehicles: Vec<incidents::VehicleObservation>,
     ranks: Vec<VehicleId>,
     first_corner: Vec<incidents::FirstCorner>,
+    first_corner_exit_s: f64,
     failure: Option<IncidentCaptureError>,
     book: Option<stewards::StewardBook>,
 }
+
+#[derive(Clone, Copy)]
+enum IncidentLayout {
+    Legacy,
+    Selected(Option<f64>),
+}
+
+impl IncidentLayout {
+    fn from_course(course: Option<&CourseRules>) -> Self {
+        match course {
+            Some(rules) => Self::Selected(rules.first_corner_exit_s),
+            None => Self::Legacy,
+        }
+    }
+}
+
+const LEGACY_FIRST_CORNER_EXIT_S: f64 = 273.0;
 
 impl IncidentCapture {
     fn supported_layout(track: &Track) -> bool {
@@ -1522,13 +1541,17 @@ impl IncidentCapture {
                 && a.camber == b.camber
         })
     }
-    fn new(world: &World, enabled: bool) -> Result<Self, IncidentCaptureError> {
+    fn new(
+        world: &World,
+        enabled: bool,
+        layout: IncidentLayout,
+    ) -> Result<Self, IncidentCaptureError> {
         let track = world.track();
-        // Aoyama Ring is the contract's explicitly defined track region.
-        // A different layout must supply its own contract before capture starts.
-        if !Self::supported_layout(track) {
-            return Err(IncidentCaptureError::UnsupportedTrack);
-        }
+        let first_corner_exit_s = match layout {
+            IncidentLayout::Legacy if Self::supported_layout(track) => LEGACY_FIRST_CORNER_EXIT_S,
+            IncidentLayout::Selected(Some(exit)) => exit,
+            _ => return Err(IncidentCaptureError::UnsupportedTrack),
+        };
         let n = world.vehicles().len();
         let mut log = incidents::IncidentLog::new(n).map_err(|_| IncidentCaptureError::Capacity)?;
         log.set_track_length(track.length());
@@ -1543,6 +1566,7 @@ impl IncidentCapture {
             vehicles: Vec::new(),
             ranks: Vec::new(),
             first_corner,
+            first_corner_exit_s,
             failure: None,
             book: if enabled {
                 Some(stewards::StewardBook::new(
@@ -2294,9 +2318,10 @@ impl RaceSession {
                 )
             });
 
+        let incident_layout = IncidentLayout::from_course(course);
         let incident_capture = if config.incident_log {
             Some(
-                IncidentCapture::new(&world, config.stewards)
+                IncidentCapture::new(&world, config.stewards, incident_layout)
                     .map_err(SessionError::IncidentCapture)?,
             )
         } else {
@@ -2304,6 +2329,7 @@ impl RaceSession {
         };
         Ok(RaceSession {
             world,
+            incident_layout,
             incident_capture,
             rc,
             wiring,
@@ -2423,7 +2449,11 @@ impl RaceSession {
                 return Err(IncidentCaptureError::AlreadyConfigured);
             }
         } else {
-            self.incident_capture = Some(IncidentCapture::new(&self.world, stewards)?);
+            self.incident_capture = Some(IncidentCapture::new(
+                &self.world,
+                stewards,
+                self.incident_layout,
+            )?);
         }
         #[cfg(feature = "snapshot-tools")]
         if let Some(inputs) = &mut self.snapshot_inputs {
@@ -2947,8 +2977,12 @@ impl RaceSession {
                         .iter()
                         .position(|id| id.0 == car)
                         .map(|rank| rank as u32 + 1),
-                    first_corner: capture.first_corner[car]
-                        .update(center_valid.then_some(center.s), track.length()),
+                    first_corner: capture.first_corner[car].update(
+                        center_valid.then_some(center.s),
+                        track.length(),
+                        track.start_finish_s(),
+                        capture.first_corner_exit_s,
+                    ),
                     contact_this_tick: None,
                     retired: Some(self.rc.is_retired(car)),
                 });
@@ -3710,6 +3744,33 @@ mod tests {
         let different = Track::build(&def).unwrap();
         assert_eq!(different.name(), original.name());
         assert!(!IncidentCapture::supported_layout(&different));
+    }
+
+    #[test]
+    fn incident_layout_is_retained_for_pre_tick_enable() {
+        let mut race = session(StrategyArm::None);
+        race.incident_layout = IncidentLayout::Selected(None);
+        assert_eq!(
+            race.enable_incident_logging(false),
+            Err(IncidentCaptureError::UnsupportedTrack)
+        );
+        race.incident_layout = IncidentLayout::Selected(Some(392.0));
+        race.enable_incident_logging(false).unwrap();
+        assert_eq!(race.incident_capture.unwrap().first_corner_exit_s, 392.0);
+    }
+
+    #[cfg(feature = "snapshot-tools")]
+    #[test]
+    fn selected_incident_layout_cannot_use_legacy_continuation_codec() {
+        let mut race = session(StrategyArm::None);
+        let mut bytes = Vec::new();
+        race.write_continuation(&mut bytes).unwrap();
+        race.write_proof_continuation(&mut bytes).unwrap();
+
+        race.incident_layout = IncidentLayout::Selected(Some(392.0));
+        race.enable_incident_logging(false).unwrap();
+        assert!(race.write_continuation(&mut bytes).is_err());
+        assert!(race.write_proof_continuation(&mut bytes).is_err());
     }
 
     #[test]

@@ -337,7 +337,7 @@ pub(super) fn features(
     }
 }
 
-/// Explicit known Aoyama first-corner region (s=273 m). Keep the protection
+/// Keep protection for the circuit's first-corner region
 /// latched after the FIRST forward start crossing until the first forward
 /// exit crossing; reverse movement cannot clear or re-arm it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -348,7 +348,13 @@ pub(crate) struct FirstCorner {
     gap: bool,
 }
 impl FirstCorner {
-    pub(crate) fn update(&mut self, s: Option<f64>, length: f64) -> Option<bool> {
+    pub(crate) fn update(
+        &mut self,
+        s: Option<f64>,
+        length: f64,
+        start_s: f64,
+        exit_s: f64,
+    ) -> Option<bool> {
         if self.done {
             return Some(false);
         }
@@ -361,17 +367,16 @@ impl FirstCorner {
             let step = signed_delta_periodic(previous, s, length);
             // Use the same circular signed distance as Track. A valid forward
             // exit can follow the start crossing in one step (e.g. fixture).
-            let ahead = |line| {
+            let crossing = |line| {
                 let d = signed_delta_periodic(previous, line, length);
-                step > 0.0 && d > 0.0 && d <= step
+                (step > 0.0 && d > 0.0 && d <= step).then_some(d)
             };
-            if ahead(0.0) {
-                self.started = true;
+            let start = crossing(start_s);
+            if let Some(exit) = crossing(exit_s) {
+                self.done = self.started || start.is_some_and(|start| start < exit);
             }
-            if self.started && ahead(273.0) {
-                self.done = true;
-            }
-        } else if s == 0.0 {
+            self.started |= start.is_some();
+        } else if s == start_s {
             self.started = true;
         }
         self.previous_s = Some(s);
@@ -418,18 +423,37 @@ mod tests {
     fn first_corner_forward_only_and_latched() {
         let mut c = FirstCorner::default();
         for s in [3900.0, 3890.0, 3999.0, 0.0, 275.0] {
-            let got = c.update(Some(s), 4000.0);
+            let got = c.update(Some(s), 4000.0, 0.0, 273.0);
             assert_eq!(got, Some(s != 275.0));
         }
-        assert_eq!(c.update(Some(260.0), 4000.0), Some(false));
+        assert_eq!(c.update(Some(260.0), 4000.0, 0.0, 273.0), Some(false));
         let mut c = FirstCorner::default();
-        assert_eq!(c.update(Some(0.0), 4000.0), Some(true));
-        assert_eq!(c.update(Some(273.0), 4000.0), Some(false));
+        assert_eq!(c.update(Some(0.0), 4000.0, 0.0, 273.0), Some(true));
+        assert_eq!(c.update(Some(273.0), 4000.0, 0.0, 273.0), Some(false));
         let mut c = FirstCorner::default();
-        assert_eq!(c.update(Some(274.0), 4000.0), Some(true));
-        assert_eq!(c.update(Some(272.0), 4000.0), Some(true));
-        assert_eq!(c.update(Some(274.0), 4000.0), Some(true)); // no start yet
+        assert_eq!(c.update(Some(274.0), 4000.0, 0.0, 273.0), Some(true));
+        assert_eq!(c.update(Some(272.0), 4000.0, 0.0, 273.0), Some(true));
+        assert_eq!(c.update(Some(274.0), 4000.0, 0.0, 273.0), Some(true)); // no start yet
     }
+    #[test]
+    fn first_corner_uses_authored_lines_in_crossing_order() {
+        let mut corner = FirstCorner::default();
+        for s in [60.0, 150.0, 5_190.0] {
+            assert_eq!(corner.update(Some(s), 5_200.0, 130.0, 90.0), Some(true));
+        }
+        assert_eq!(corner.update(Some(95.0), 5_200.0, 130.0, 90.0), Some(false));
+
+        let mut corner = FirstCorner::default();
+        assert_eq!(
+            corner.update(Some(5_180.0), 5_200.0, 5_190.0, 40.0),
+            Some(true)
+        );
+        assert_eq!(
+            corner.update(Some(42.0), 5_200.0, 5_190.0, 40.0),
+            Some(false)
+        );
+    }
+
     #[test]
     fn loss_requires_120_contact_free_and_30_recovery() {
         let mut rows = (0..=360).map(|t| row(t, 0)).collect::<Vec<_>>();

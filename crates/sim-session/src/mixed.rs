@@ -572,9 +572,10 @@ impl RaceSession {
         }
         let road = (race.parts.iter()).find(|p| p.class == RaceClass::Road && !rain);
 
+        let incident_layout = super::IncidentLayout::from_course(course);
         let incident_capture = if config.incident_log {
             Some(
-                super::IncidentCapture::new(&world, config.stewards)
+                super::IncidentCapture::new(&world, config.stewards, incident_layout)
                     .map_err(SessionError::IncidentCapture)?,
             )
         } else {
@@ -582,6 +583,7 @@ impl RaceSession {
         };
         Ok(RaceSession {
             world,
+            incident_layout,
             incident_capture,
             rc,
             wiring,
