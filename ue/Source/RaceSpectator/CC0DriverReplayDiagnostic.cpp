@@ -109,7 +109,7 @@ namespace
     // no product/default material substitution, no geometry or helmet change.
     bool ApplyCC0MaterialProof(UPoseableMeshComponent* C,USkeletalMesh* Asset,const FString& Variant)
     {
-        if(!C||!Asset||(Variant!=TEXT("black")&&Variant!=TEXT("white")))return false;
+        if(!C||!Asset||(Variant!=TEXT("white")))return false;
         if(Asset->GetPathName()!=TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"))return false;
         const TCHAR* OriginalNames[]={TEXT("Graphite_Aramid"),TEXT("Scarlet_Aramid"),TEXT("Helmet_Trim"),TEXT("Glove_Leather"),
                                       TEXT("Boot_Suede"),TEXT("Boot_Rubber"),TEXT("Helmet_Ceramic"),TEXT("Dark_Visor")};
@@ -128,8 +128,8 @@ namespace
         }
         // Private generated MIC paths pinned after actual asset import.
         const FString Folder=TEXT("/Game/DriverRedesign20261229/TextileProof/Materials/");
-        const TCHAR* NewNames[]={TEXT("Graphite_Aramid_MatteCandidate"),TEXT("Scarlet_Aramid_MatteCandidate"),Variant==TEXT("white")?TEXT("Boot_Suede_WhiteCandidate"):TEXT("Boot_Suede_MatteCandidate"),
-                                Variant==TEXT("white")?TEXT("Boot_Rubber_WhiteCandidate"):TEXT("Boot_Rubber_MatteCandidate")};
+        const TCHAR* NewNames[]={TEXT("Graphite_Aramid_MatteCandidate"),TEXT("Scarlet_Aramid_MatteCandidate"),TEXT("Boot_Suede_WhiteCandidate"),
+                                TEXT("Boot_Rubber_WhiteCandidate")};
         const int32 Slots[]={0,1,4,5};
         UMaterialInterface* Old[4]{};UMaterialInstanceConstant* New[4]{};
         // Load all 4 before touching any instance override. Exact path
