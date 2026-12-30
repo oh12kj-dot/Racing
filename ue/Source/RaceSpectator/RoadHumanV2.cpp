@@ -47,8 +47,8 @@ namespace
     struct FRoadPoseAudit
     {
         int64 Active=0,Unbound=0,Bound=0,Visible=0,Fallback=0,Transitions=0,NoSample=0,NonFinite=0,ROM=0,GripOver=0,FirstBad=-1;
-        double MaxGrip=0.,MinElbow=180.,MaxElbow=0.,MaxWrist=0.,MinKnee=180.,MaxKnee=0.;
-        int32 Prior=-1;FString Reason;
+        double MaxGrip=0.,MinElbow=180.,MaxElbow=0.,MaxWrist=0.,MinKnee=180.,MaxKnee=0.,FirstRoll=0.,FirstReach=0.,MaxRejectedElbow=0.;
+        int64 WorstRejectedElbowFrame=-1;int32 Prior=-1;FString Reason;
     };
     TMap<const FRoadHumanV2*,FRoadPoseAudit> RoadPoseAudit;
 #endif
@@ -833,18 +833,27 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         if(Path==TEXT("driver-audit-final"))
         {
             const bool Pass=S->Active>0&&S->Bound==S->Active&&S->Visible==S->Active&&S->NoSample==0&&S->NonFinite==0&&S->ROM==0&&S->GripOver==0;
-            UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditPose car=%d family=%d active=%lld bound=%lld unbound=%lld visible=%lld fallback=%lld transitions=%lld no_sample=%lld nonfinite=%lld rom=%lld grip_over=%lld first_bad=%lld reason=%s grip_target_max_cm=%.8f elbow_min=%.3f elbow_max=%.3f wrist_max=%.3f knee_min=%.3f knee_max=%.3f active_pass=%d"),
-                Slot+1,Family,S->Active,S->Bound,S->Unbound,S->Visible,S->Fallback,S->Transitions,S->NoSample,S->NonFinite,S->ROM,S->GripOver,S->FirstBad,*S->Reason,S->MaxGrip,S->Visible?S->MinElbow:-1.,S->MaxElbow,S->MaxWrist,S->Visible?S->MinKnee:-1.,S->MaxKnee,Pass?1:0);
+            UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditPose car=%d family=%d active=%lld bound=%lld unbound=%lld visible=%lld fallback=%lld transitions=%lld no_sample=%lld nonfinite=%lld rom=%lld grip_over=%lld first_bad=%lld reason=%s grip_target_max_cm=%.8f elbow_min=%.3f elbow_max=%.3f wrist_max=%.3f knee_min=%.3f knee_max=%.3f first_bad_roll_deg=%.6f first_bad_reach=%.6f max_rejected_elbow_deg=%.6f worst_rejected_elbow_frame=%lld active_pass=%d"),
+                Slot+1,Family,S->Active,S->Bound,S->Unbound,S->Visible,S->Fallback,S->Transitions,S->NoSample,S->NonFinite,S->ROM,S->GripOver,S->FirstBad,*S->Reason,S->MaxGrip,S->Visible?S->MinElbow:-1.,S->MaxElbow,S->MaxWrist,S->Visible?S->MinKnee:-1.,S->MaxKnee,S->FirstRoll,S->FirstReach,S->MaxRejectedElbow,S->WorstRejectedElbowFrame,Pass?1:0);
             RoadPoseAudit.Remove(this);return;
         }
         ++S->Active;
         const int32 State=!C?0:C->IsVisible()?2:1;
         if(S->Prior>=0&&S->Prior!=State)++S->Transitions;S->Prior=State;
-        const auto First=[&](const TCHAR* Reason){if(S->FirstBad<0){S->FirstBad=Frame;S->Reason=Reason;}};
+        const auto First=[&](const TCHAR* Reason){if(S->FirstBad<0){S->FirstBad=Frame;S->Reason=Reason;S->FirstRoll=Wheel.GetRotation().Rotator().Roll;S->FirstReach=Shift.Reach;}};
         if(!C){++S->Unbound;First(TEXT("unbound"));return;}
         ++S->Bound;
         const auto* D=DebugPose.Find(this);
-        if(!C->IsVisible()){++S->Fallback;First(D&&!D->Failure.IsEmpty()?*D->Failure:TEXT("fallback_no_reason"));return;}
+        if(!C->IsVisible())
+        {
+            ++S->Fallback;First(D&&!D->Failure.IsEmpty()?*D->Failure:TEXT("fallback_no_reason"));
+            if(D&&(D->Failure==TEXT("elbow_positive")||D->Failure==TEXT("elbow_negative")))
+            {
+                const double Rejected=LastElbow[D->Failure==TEXT("elbow_positive")?1:0];
+                if(FMath::IsFinite(Rejected)&&Rejected>S->MaxRejectedElbow){S->MaxRejectedElbow=Rejected;S->WorstRejectedElbowFrame=Frame;}
+            }
+            return;
+        }
         ++S->Visible;
         if(!D||!D->Failure.IsEmpty()){++S->NoSample;First(TEXT("missing_success_sample"));return;}
         bool Finite=C->BoneSpaceTransforms.Num()==Reference.Num()&&Reference.Num()>0;
@@ -872,7 +881,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
     FString Line=FString::Printf(TEXT("family=%d car=%d frame=%lld alpha=%.5f pelvis=%s recline=%.2f wheel=%s knob=%s reach=%.5f clutch_est=%.5f failures=%u elbow=%.3f,%.3f wrist=%.3f,%.3f knee=%.3f,%.3f hand_target_err=%.6f,%.6f"),
         Family,Slot+1,Frame,Alpha,*H.ToString(),ReclineDeg,*Wheel.GetLocation().ToString(),*Knob.ToString(),Shift.Reach,Shift.Clutch,Failures,LastElbow[0],LastElbow[1],LastWrist[0],LastWrist[1],LastKnee[0],LastKnee[1],LastGripError[0],LastGripError[1]);
     const auto* D=DebugPose.Find(this);
-    Line+=FString::Printf(TEXT(" fallback=%d reason=%s gate=%.3f,%.3f"),C->IsVisible()?0:1,D?*D->Failure:TEXT("no_sample"),Shift.Gate.X,Shift.Gate.Y);
+    Line+=FString::Printf(TEXT(" fallback=%d reason=%s gate=%.3f,%.3f wheel_roll_deg=%.6f"),C->IsVisible()?0:1,D?*D->Failure:TEXT("no_sample"),Shift.Gate.X,Shift.Gate.Y,Wheel.GetRotation().Rotator().Roll);
     if(D)Line+=FString::Printf(TEXT(" load_x=%.6f load_y=%.6f load_z=%.6f inertial_pitch_deg=%.6f brake_input=%.6f gas_input=%.6f foot_blend=%.6f"),D->Load.X,D->Load.Y,D->Load.Z,D->LoadPitch,D->Brake,D->Gas,D->FootBlend);
     if(D)Line+=FString::Printf(TEXT(" reach_err=%.3f,%.3f flex=%.3f,%.3f deviation=%.3f,%.3f pronation=%.3f,%.3f legal_arm_candidates=%d,%d selected_pro=%.3f,%.3f selected_pole=%.3f,%.3f"),D->ReachError[0],D->ReachError[1],D->Flex[0],D->Flex[1],D->Deviation[0],D->Deviation[1],D->Twist[0],D->Twist[1],D->ValidArmCandidates[0],D->ValidArmCandidates[1],D->SelectedPro[0],D->SelectedPro[1],D->SelectedPole[0],D->SelectedPole[1]);
     const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());const auto* Data=Asset?Asset->GetResourceForRendering():nullptr;
