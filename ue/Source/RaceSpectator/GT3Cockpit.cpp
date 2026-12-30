@@ -21,6 +21,9 @@ void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8]);
 #if WITH_EDITOR
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+#include "Serialization/BufferArchive.h"
+#include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
 #endif
 #endif
 #include "StaticMeshResources.h"
@@ -36,6 +39,50 @@ namespace
 {
     #include "GT3CabinShapes.inl"
     #include "GT3CabinControls.inl"
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    // Explicit Development-only structural fit export. Exact source triangles
+    // use the same actor frame and candidate procedural geometry as the rig.
+    struct FGT3FitExport
+    {
+        FBufferArchive Data;
+        int32 Sections=0;int64 CountAt=0;FBox Near;
+        void Point(const FVector& V){float X0=float(V.X),Y0=float(V.Y),Z0=float(V.Z);Data<<X0;Data<<Y0;Data<<Z0;}
+        void Begin(int32 Style,const FVector& H,const FVector& W,const FVector& Adult,const FVector& Scale)
+        {
+            uint32 Magic=0x54463347,Version=1;Data<<Magic;Data<<Version;Data<<Style;Point(H);Point(W);Point(Adult);Point(Scale);
+            CountAt=Data.Tell();int32 Zero=0;Data<<Zero;
+            Near=FBox(Adult-FVector(75.,59.,40.),Adult+FVector(115.,59.,120.));
+        }
+        void WriteSection(FString Name,const TArray<FVector>& Vertices)
+        {
+            Data<<Name;int32 Count=Vertices.Num()/3;Data<<Count;for(const FVector& V:Vertices)Point(V);++Sections;
+        }
+        void Static(FString Name,UStaticMeshComponent* Part,const FTransform& Frame)
+        {
+            if(!Part||!Part->GetStaticMesh())return;
+            const auto* Desc=Part->GetStaticMesh()->GetMeshDescription(0);if(!Desc)return;
+            const FStaticMeshConstAttributes Attr(*Desc);const auto Positions=Attr.GetVertexPositions();const FTransform T=Part->GetComponentTransform();
+            TArray<FVector> Vertices;
+            for(const FTriangleID Id:Desc->Triangles().GetElementIDs())
+            {
+                const auto Indices=Desc->GetTriangleVertices(Id);if(Indices.Num()!=3)continue;
+                FVector Points[3];FBox Box(ForceInit);
+                for(int32 I0=0;I0<3;++I0){Points[I0]=Frame.InverseTransformPosition(T.TransformPosition(FVector(Positions[Indices[I0]])));Box+=Points[I0];}
+                if(Box.Intersect(Near))Vertices.Append(Points,3);
+            }
+            WriteSection(MoveTemp(Name),Vertices);
+        }
+        void Shape(FString Name,const FShape& Mesh,const FVector& Offset=FVector::ZeroVector)
+        {
+            TArray<FVector> Vertices;Vertices.Reserve(Mesh.I.Num());for(int32 I0:Mesh.I)Vertices.Add(Mesh.P[I0]+Offset);
+            WriteSection(MoveTemp(Name),Vertices);
+        }
+        bool Finish(const FString& Path)
+        {
+            const int64 End=Data.Tell();Data.Seek(CountAt);Data<<Sections;Data.Seek(End);return FFileHelper::SaveArrayToFile(Data,*Path);
+        }
+    };
+#endif
 }
 
 void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry,bool bDriverFigureV2)
@@ -61,6 +108,17 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     Seats.SetNum(Actors.Num());
     TMap<const UStaticMesh*,FCabinEnvelope> Envelopes;
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    TSet<int32> FitStyles;FString FitBase,FitOut;
+    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&FitBase.EndsWith(TEXT(".allfit"))&&FSimAppOptions::Get().Out.Read(FitOut))
+    {
+        FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
+        FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
+        FitOut=FPaths::ConvertRelativePathToFull(FitOut);FPaths::NormalizeDirectoryName(FitOut);FPaths::CollapseRelativeDirectories(FitOut);
+        if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
+    }
+    else FitBase.Reset();
+#endif
     for(int32 Car=0;Car<Actors.Num();++Car)
     {
         UStaticMeshComponent *Seat=nullptr,*Wheel=nullptr,*Display=nullptr,*Harness=nullptr,*Cage=nullptr,*TubDash=nullptr,*Liner=nullptr,*Canopy=nullptr,*FloorMesh=nullptr;
@@ -247,7 +305,27 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             }
         }
 #endif
-        const bool bHuman=bDriverFigureV2 && bCrestFrame && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&!FitStyles.Contains(A.Style);
+        FGT3FitExport FitExport;if(bFitStyle)
+        {
+            FitStyles.Add(A.Style);FitExport.Begin(A.Style,H,W,AdultH,Seat->GetComponentScale());
+            const FTransform Frame=Seat->GetComponentTransform();
+            for(const auto& Weak:Actors[Car])
+            {
+                auto* Actor=Cast<AStaticMeshActor>(Weak.Get());auto* C=Actor?Actor->GetStaticMeshComponent():nullptr;
+                const auto* M=C?C->GetStaticMesh():nullptr;if(!M)continue;
+                const FString Name=M->GetName();
+                if(Name==TEXT("body")||Name==TEXT("glass")||Name==TEXT("roll_cage")||Name==TEXT("cockpit_floor")||Name==TEXT("cockpit_liner")||Name==TEXT("cockpit_dash")||Name==TEXT("cockpit_seat")||Name==TEXT("steering_wheel")||Name==TEXT("seat_harness")||Name==TEXT("dash_display")||Name==TEXT("cabin_sill_join"))
+                    FitExport.Static(Name,C,Frame);
+            }
+        }
+#else
+        constexpr bool bFitStyle=false;
+#endif
+        // Non-Crest bind here is solely a NullRHI export of the initial
+        // unaccepted candidate (never the ordinary v2/Shipping path).
+        const bool bHuman=bDriverFigureV2 && (bCrestFrame||bFitStyle) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH);
         if(bDriverFigureV2 && bCoachCrest)
         {
             UE_LOG(LogTemp,Display,TEXT("SIMAPP driver_figure car=%d mode=%s asset=%d crest_frame=%d wheel=%s legacy_hip=%s adult_hip=%s"),
@@ -266,7 +344,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const FCabinLook Look{bPorsche,bMesa,bIon,bCrest,bFlare,bRidge,bCoachCrest};
         FShape Cabin;
 #if !UE_BUILD_SHIPPING
-        FString GroupReport;const bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
+        FString GroupReport;bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
+#if WITH_EDITOR
+        if(bFitStyle){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style);}
+#endif
         FString CabinGroups=TEXT("group,first_triangle\n");
         const auto Group=[&](const TCHAR* Label){if(bGroupProbe)CabinGroups+=FString::Printf(TEXT("%s,%d\n"),Label,Cabin.I.Num()/3);};
 #else
@@ -908,6 +989,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             }
             MinShoeHeelGap=FMath::Min(MinShoeHeelGap,ShoeFloorGap);
             if(!bHuman) {A.Calf[Side]=Calf.Create(Seat,Mat); A.Boot[Side]=Boot.Create(Seat,Mat);}
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+            if(bFitStyle)FitExport.Shape(FString::Printf(TEXT("pedal_%d"),Side),Pedal,A.PedalPivot[Side]);
+#endif
             A.Pedal[Side]=Pedal.Create(Seat,Mat);
             Cabin.Tube(A.PedalPivot[Side]-FVector(0,1.2,0),A.PedalPivot[Side]+FVector(0,1.2,0),.75,.75,Metal);
         }
@@ -928,6 +1012,15 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             if(V.X>=W.X+8. && V.Z>W.Z-13.) Envelope.Fit(V,2.4);
 #if !UE_BUILD_SHIPPING
         if(bGroupProbe){Group(TEXT("end"));FFileHelper::SaveStringToFile(CabinGroups,*(GroupReport+TEXT(".cabin-groups.csv")));}
+#endif
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(bFitStyle)
+        {
+            FitExport.Shape(TEXT("generated_cabin"),Cabin);FitExport.Shape(TEXT("wheel_neutral"),Rim,W);
+            const FString File=FitBase+FString::Printf(TEXT(".%d.bin"),A.Style);
+            if(!FPaths::FileExists(File))
+                UE_LOG(LogTemp,Display,TEXT("GT3DriverFitExport style=%d candidate=%d sections=%d bytes=%lld ok=%d H=%s W=%s Adult=%s"),A.Style,bHuman?1:0,FitExport.Sections,int64(FitExport.Data.Num()),FitExport.Finish(File)?1:0,*H.ToString(),*W.ToString(),*AdultH.ToString());
+        }
 #endif
         A.Static=Cabin.Create(Seat,Mat);
         if(!bHuman) {A.Torso=Driver.Create(Seat,Mat); A.Head=Head.Create(Seat,Mat);}
