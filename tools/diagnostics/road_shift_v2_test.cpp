@@ -1,6 +1,7 @@
 #include "../../ue/Source/RaceSpectator/RoadShiftV2.h"
 #include <cassert>
 #include <cstdio>
+#include <vector>
 using namespace RoadShiftV2;
 int main(){
  int Checks=0;
@@ -30,5 +31,15 @@ int main(){
  assert(RearGraspEvent(2,3,6)&&RearGraspEvent(4,2,6));++Checks;
  FEvent Far[2]={{1,2,100.},{2,5,130.}};
  assert(!Pose(5,6,140.,Far,2).RearColumnGrip);++Checks;
+ // Reproduce the display event cache recurrence and compare with full causal history.
+ std::vector<FEvent> Rapid{{1,2,100.}};
+ for(int I=1;I<=12;++I) Rapid.push_back({I%2?2:3,I%2?3:2,100.+10.*I});
+ std::vector<FPose> Starts;
+ for(std::size_t I=0;I<Rapid.size();++I){const auto& E=Rapid[I];auto S=I?Advance(Starts[I-1],Rapid[I-1].To,6,E.Tick-Rapid[I-1].Tick,2.7,2.05):FPose{Gate(E.From,6)};Starts.push_back(BeginEvent(S,E.From,E.To,6));}
+ for(double Now:{189.,190.,110.,190.,228.}){std::size_t I=0;while(I+1<Rapid.size()&&Rapid[I+1].Tick<=Now)++I;auto X=Advance(Starts[I],Rapid[I].To,6,Now-Rapid[I].Tick,2.7,2.05);auto Y=Pose(Rapid[I].To,6,Now,Rapid.data(),Rapid.size());assert(X.Reach==Y.Reach&&X.Clutch==Y.Clutch&&X.Gate.X==Y.Gate.X&&X.Gate.Y==Y.Gate.Y&&X.RearColumnGrip==Y.RearColumnGrip);++Checks;}
+ // A rapid far-corner shift while still gripping is an explicit unsupported
+ // envelope; do not silently switch the profile while the hand is closed.
+ FEvent FarOverlap[2]={{1,2,100.},{2,5,110.}};
+ auto U=Pose(5,6,131.,FarOverlap,2);assert(U.RearColumnGrip&&U.Reach==1.&&U.Gate.X==2.7&&U.Gate.Y==4.1);++Checks;
  std::printf("Road H4/H6 deterministic shift %d checks PASS\n",Checks);
 }

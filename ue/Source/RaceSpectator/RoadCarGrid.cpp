@@ -770,6 +770,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             PaintFinish->SetScalarParameterValue(TEXT("ClearCoatRoughness"),StockFinish?.109f:.087f);
             PaintFinish->SetScalarParameterValue(TEXT("CoatSkyReturn"),StockFinish?1.f:.83f);
             auto& Car=Cars[Index];
+            Car.ManualRecording=nullptr;Car.ManualScannedThrough=0;Car.ManualEvents.Reset();
             Car.OriginalPaint=Tint;
             Car.Shell=Panels.Install(Owner,PaintFinish);
             FVector PlateAt=Body.PlatePos;
@@ -1270,7 +1271,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                 if(Observed.SimTick<Observed.GreenTick || From==To || !RoadShiftV2::Forward(From,Gears) || !RoadShiftV2::Forward(To,Gears))continue;
                 RoadShiftV2::FPose Start{RoadShiftV2::Gate(From,Gears)};
                 if(Car.ManualEvents.Num()) {const auto& Prior=Car.ManualEvents.Last();Start=RoadShiftV2::Advance(Prior.Start,Prior.To,Gears,double(I-Prior.Tick),2.7,2.05);}
-                if(Start.Reach==0.)Start.RearColumnGrip=RoadShiftV2::RearGraspEvent(From,To,Gears);
+                Start=RoadShiftV2::BeginEvent(Start,From,To,Gears);
                 Car.ManualEvents.Add({I,To,Start});
             }
             Car.ManualScannedThrough=FMath::Max(Car.ManualScannedThrough,Frame);
