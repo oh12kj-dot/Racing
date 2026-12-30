@@ -27,6 +27,7 @@ namespace
 #include "RoadM2PedalCalibration.inl"
 #include "RoadMustangPedalCalibration.inl"
 #include "RoadMustangClutchReady.inl"
+#include "RoadZR1CompactMountedControls.inl"
     const FGripPose* FindCalibratedGrip(int32 Family,int32 Side)
     {
         for(const auto& G:CalibratedGripPoses)if(G.Family==Family&&G.Side==Side)return &G;
@@ -692,6 +693,26 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 else if(Transfer>=1.)AnkleCar=PressureAnkle(MustangPedal1Ankle,Brake);
             }
         }
+        else if(&Fit==RoadFitV2::Find(RoadSportRoster::Zr1))
+        {
+            // Actual source carpet, compact cowl-mounted module (not OEM CAD).
+            const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+            const auto AtPressure=[](const FVector* P,double T){T=FMath::Clamp(T,0.,1.)*20.;const int32 J=FMath::Min(19,FMath::FloorToInt(T));return FMath::Lerp(P[J],P[J+1],T-J);};
+            if(!Side){AnkleCar=ZR1CompactParkAnkle;BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(ZR1CompactParkPitch));}
+            else
+            {
+                const double Transfer=FMath::Clamp(FootBlend,0.,1.);
+                const FVector GasAnkle=AtPressure(ZR1CompactPedal2Ankles,Gas),BrakeAnkle=AtPressure(ZR1CompactPedal1Ankles,Brake);
+                PedalLateral=Smooth((Transfer-.25)/.5);
+                const double X=Transfer<.25?FMath::Lerp(GasAnkle.X,ZR1CompactTransferSafeX,Smooth(Transfer/.25)):Transfer>.75?FMath::Lerp(ZR1CompactTransferSafeX,BrakeAnkle.X,Smooth((Transfer-.75)/.25)):ZR1CompactTransferSafeX;
+                const double Cursor=Transfer*8.;const int32 Phase=FMath::Min(7,FMath::FloorToInt(Cursor));const double ZR1PhaseBlend=Cursor-Phase;
+                const auto ZAt=[&](int32 Pb,int32 Pg){return FMath::Lerp(ZR1CompactTransferAnkles[Pb][Pg][Phase].Z,ZR1CompactTransferAnkles[Pb][Pg][Phase+1].Z,ZR1PhaseBlend);};
+                const double CarpetZ=FMath::Lerp(FMath::Lerp(ZAt(0,0),ZAt(0,1),Gas),FMath::Lerp(ZAt(1,0),ZAt(1,1),Gas),Brake);
+                AnkleCar=FVector(X,FMath::Lerp(GasAnkle.Y,BrakeAnkle.Y,PedalLateral),CarpetZ);
+                if(Transfer<=0.)AnkleCar=GasAnkle;else if(Transfer>=1.)AnkleCar=BrakeAnkle;
+                BootQ=FQuat::Identity;
+            }
+        }
         else if(!Side && &Fit==RoadFitV2::Find(RoadSportRoster::Charger))
         {
             // Actual carpet and clutch face proof: approach before pedal moves,
@@ -768,6 +789,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const double AngleDeg=Side?(Transfer<=.75?-5.-15.*PedalLateral-5.*FMath::Sin(UE_DOUBLE_PI*PedalLateral):-20.+(5.+5.*Brake)*SmoothArrive):5.;
             KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(AngleDeg)).RotateVector(KneePole);
         }
+        if(&Fit==RoadFitV2::Find(RoadSportRoster::Zr1))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?FMath::Lerp(-20.,-25.,PedalLateral):ZR1CompactParkPole)).RotateVector(KneePole);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Charger))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-15.:20.)).RotateVector(KneePole);
         // 296 exact fixed-length knee source mesh: both legs clear hard/wheel at -30/0/+30 degrees.
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Ferrari))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-20.:15.)).RotateVector(KneePole);

@@ -109,7 +109,7 @@ namespace RoadFitV2
         // 305-310. Two and three pads respectively; static ovals.
         {{16,-35,77},15.2,{-31,-35,101},{-18,-35,103},{0,0,0},
          {-71,-58,32},{-15,-12,49},{-38,-35,59.35},119.76,25.6,28.5,
-         EGearbox::PaddleCapableAutomatic,{ {},Pad(50.6,-39,30.5,1.48,2.75,3.4),Pad(50.6,-31,30.5,1.48,2.75,5.1)},false,{}},
+         EGearbox::PaddleCapableAutomatic,{ {},Pad(78.,-39,34.5,.70,2.75,3.4),Pad(78.,-31,34.,.70,2.75,5.1)},false,{}},
         {{2,-37,83},16.1,{-48,-37,110},{-34,-37,111},{-1,1,67},
          {-81,-60,32},{-25,-14,49},{-48,-37,59.35},128.58,25.6,28.5,
          EGearbox::ManualH6,{Pad(41.6,-45,30.5,1.48,2.75,3.4),Pad(41.6,-37,30.5,1.48,2.75,3.4),Pad(41.6,-29,30.5,1.48,2.75,5.1)},false,{}},
@@ -159,7 +159,7 @@ namespace RoadFitV2
         {true,{-18,-38,44.0355},{12,0,0},{-37.9479,-38,39},0},
         {true,{-36,37,52.2},{0,0,0},{-51.7425,37,38.6},0}, // Civic actual coupled reach; no seat advance
         {true,{-24,37,53.0885},{12,0,-1},{-51.7425,37,38.6},30},
-        {}, // ZR1 unresolved
+        {true,{-22,-35,42.85},{16,0,-16.5},{-71,-35,32.},15}, // ZR1 compact mounted controls and independently supported GT1-like seat
         {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
         {true,{-21,-37,40.35},{0,0,0},{-36.08,-37,34.5},0}, // DB11 source measured adult fit
         {true,{-9,-37,40.35},{16,0,-6.75},{-42.0112,-37,12.3354},25}, // MC20 exact brake/gas neutral seat and true footrest candidate
@@ -183,7 +183,8 @@ namespace RoadFitV2
         if(Family==M2)return K==2?FVector(71.5,Centre.Y,18.45):FVector(71.5,Centre.Y,45.);
         if(Family==Cayman)return K==2?FVector(55.,Centre.Y,Centre.Z-9.):FVector(52.4,Centre.Y,Centre.Z+2.1);
         if(Family==Civic||Family==Gr86)return K==2?FVector(59.,Centre.Y,Centre.Z-3.):FVector(56.2,Centre.Y,Centre.Z+5.);
-        if(Family==Zr1||Family==Camaro)return FVector(Family==Zr1?62.:53.,Centre.Y,47.);
+        if(Family==Zr1)return FVector(91.,Centre.Y,47.);
+        if(Family==Camaro)return FVector(53.,Centre.Y,47.);
         if(Family==R8||Family==Gtr)
         {
             if(K==2)return Centre-FVector(0.,0.,8.26);
