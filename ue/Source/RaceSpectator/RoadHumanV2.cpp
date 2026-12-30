@@ -3,6 +3,7 @@
 #include "RoadZApproxArt.h"
 #include "RoadCamaroApproxArt.h"
 #include "RoadCivicApproxArt.h"
+#include "RoadMidEngineApproxArt.h"
 #include "AthleteKinematics.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/PoseableMeshComponent.h"
@@ -285,7 +286,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,MinGazePitch,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
     // GR86 actual hold helmets contact only rear headliner. Exact rigid motion
     // from logged hit vertices reproduces 51/47 and -3deg neck pitch removes both.
-    const double Nod=&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:LeanFamily==RoadSportRoster::Camaro?-10.*Shift.Reach:0.;
+    const double Nod=RoadArt::IsApproxMidEngineFamily(LeanFamily)?RoadArt::ApproxMidEngineHeadNodDegrees(LeanFamily):&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:LeanFamily==RoadSportRoster::Camaro?-10.*Shift.Reach:0.;
     const FQuat Look=(FQuat(FVector::RightVector,FMath::DegreesToRadians(Nod))*BaseLook).GetNormalized();
     const FVector NeckAt=Upper(At(Neck));Set(Neck,FTransform(Look*Reference[Neck].GetRotation(),NeckAt));
     Set(Head,FTransform(Look*Reference[Head].GetRotation(),NeckAt+Look.RotateVector(At(Head)-At(Neck))));
@@ -470,6 +471,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             const double Held=GR86TransferEase((Shift.Reach-.85)/.15);
             ProChoices[0]=Side?5.:5.*(1.-Held);PoleChoices[0]=Side?FMath::Lerp(-.45,-.20,Held):-.45;ProCount=PoleCount=1;
+        }
+        if(RoadArt::IsApproxMidEngineFamily(Family))
+        {
+            RoadArt::MidEngineApproxArmPreference(Family,Side,-Wheel.GetRotation().Rotator().Roll,ProChoices[0],PoleChoices[0]);
+            ProCount=PoleCount=1;
         }
         // If conventional steering poses cannot reach, try the exact
         // physically bounded 2 cm scapular excursion (never change a legal
@@ -726,6 +732,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bApproxZ=&Fit==RoadFitV2::Find(RoadSportRoster::Z);
         const bool bApproxCamaro=&Fit==RoadFitV2::Find(RoadSportRoster::Camaro);
         const bool bApproxCivic=&Fit==RoadFitV2::Find(RoadSportRoster::Civic);
+        const bool bApproxMid=RoadArt::IsApproxMidEngineFamily(LeanFamily);
         const double Half=Side?FMath::Max(Fit.Pedals[1].HalfSize.Z,Fit.Pedals[2].HalfSize.Z):Fit.Pedals[0].HalfSize.Z;
         const bool bR8Active=Side==1 && &Fit==RoadFitV2::Find(RoadSportRoster::R8);
         const bool bMC20=&Fit==RoadFitV2::Find(RoadSportRoster::Mc20);
@@ -733,6 +740,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bEuroPedals=bMC20||bDB11;
         double PedalLateral=0.;
         if(bApproxZ)RoadArt::ZApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
+        else if(bApproxMid)RoadArt::MidEngineApproxFootPose(LeanFamily,Side,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
         else if(bApproxCivic)RoadArt::CivicApproxFootPose(Side,Shift.Clutch,Brake,Gas,FootBlend,AnkleCar,BootQ,ApproxKneePole);
         else if(bApproxCamaro)
         {
@@ -896,7 +904,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         else if(!FootPose(Target,&Fit==RoadFitV2::Find(RoadSportRoster::Civic)?20.4:Fit.FloorTopCm,FMath::Max(Half,5.4),AnkleCar,BootQ))return Reject(Side?TEXT("foot_support_positive"):TEXT("foot_support_negative"));
         const FVector Ankle=AnkleCar-H;
         const FVector HipAt=At(Hip);
-        FVector KneePole=(bApproxZ||bApproxCivic)?ApproxKneePole:bApproxCamaro?(Side?FVector(37.622,2.73,21.666):FVector(36.775,-2.899,23.053)):FVector(0.,Sign*.12,1.);
+        FVector KneePole=(bApproxZ||bApproxCivic||bApproxMid)?ApproxKneePole:bApproxCamaro?(Side?FVector(37.622,2.73,21.666):FVector(36.775,-2.899,23.053)):FVector(0.,Sign*.12,1.);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Supra))KneePole=Side?SupraKneePoleL:SupraKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Mustang))KneePole=Side?MustangKneePoleL:MustangKneePoleR;
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Gr86))KneePole=Side?GR86UprightKneePoleL:GR86UprightKneePoleR;
@@ -918,8 +926,6 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         }
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Zr1))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?FMath::Lerp(-20.,-25.,PedalLateral):ZR1CompactParkPole)).RotateVector(KneePole);
         if(&Fit==RoadFitV2::Find(RoadSportRoster::Charger))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-15.:20.)).RotateVector(KneePole);
-        // 296 exact fixed-length knee source mesh: both legs clear hard/wheel at -30/0/+30 degrees.
-        if(&Fit==RoadFitV2::Find(RoadSportRoster::Ferrari))KneePole=FQuat((Ankle-HipAt).GetSafeNormal(),FMath::DegreesToRadians(Side?-20.:15.)).RotateVector(KneePole);
         const auto Lower=RaceAnatomy::Arm(HipAt,Ankle,KneePole,43.5,43.0);
         if(FVector::Dist(Lower.Root,HipAt)>1.)return Reject(Side?TEXT("leg_reach_positive"):TEXT("leg_reach_negative"));
         LastKnee[Side]=Angle(Lower.Root-Lower.Joint,Ankle-Lower.Joint);if(LastKnee[Side]<20.||LastKnee[Side]>160.)return Reject(TEXT("joint_limit_or_nan"));

@@ -129,15 +129,15 @@ namespace RoadFitV2
         // 13 296 GTB, 14 765LT, 15 Revuelto: RoadAdd4.h:14-27, 32-42,
         // 65-68, 539-551. Column(M) creates the same two RoundedPanel pads
         // as Euro. Seat cushion parameters are unchanged across these three.
-        {{22,-37,72.5},15.65,{-36,-37,99},{-30.8,-37,99.36},{0,0,0},
+        {{19,-37,75.5},15.65,{-36,-37,99},{-30.8,-37,99.36},{0,0,0},
          {-36.08,-58.5,28.5},{-5.08,-15.5,43.5},{-25,-37,46.1},113.60,21,26,
-         EGearbox::PaddleCapableAutomatic,{ {},Pad(70,-44.3,29.1,2.23,3.2,5.3),Pad(70,-31,27,2.23,3.2,5.3)},false,{}},
-        {{22,-37,72},16.,{-33,-37,97},{-27.8,-37,97.36},{0,0,0},
+         EGearbox::PaddleCapableAutomatic,{ {},Pad(84,-44.3,31.1,2.23,3.2,5.3),Pad(84,-31,31.5,2.23,3.2,5.3)},false,{}},
+        {{15,-37,75},16.,{-33,-37,97},{-27.8,-37,97.36},{0,0,0},
          {-36.08,-58.5,28.5},{-5.08,-15.5,43.5},{-25,-37,46.1},105.93,21,26,
-         EGearbox::PaddleCapableAutomatic,{ {},Pad(70,-44.3,29.1,2.23,3.2,5.3),Pad(70,-31,27,2.23,3.2,5.3)},false,{}},
-        {{22,-37,72},15.9,{-35,-37,98},{-29.8,-37,98.36},{0,0,0},
+         EGearbox::PaddleCapableAutomatic,{ {},Pad(84,-44.3,31.1,2.23,3.2,5.3),Pad(84,-31,31.5,2.23,3.2,5.3)},false,{}},
+        {{18,-37,75},15.9,{-35,-37,98},{-29.8,-37,98.36},{0,0,0},
          {-36.08,-58.5,28.5},{-5.08,-15.5,43.5},{-25,-37,46.1},110.94,21,26,
-         EGearbox::PaddleCapableAutomatic,{ {},Pad(70,-44.3,29.1,2.23,3.2,5.3),Pad(70,-31,27,2.23,3.2,5.3)},false,{}},
+         EGearbox::PaddleCapableAutomatic,{ {},Pad(84,-44.3,31.1,2.23,3.2,5.3),Pad(84,-31,31.5,2.23,3.2,5.3)},false,{}},
 
         // 16 Charger: RoadAdd4.h:377-395, 483-488, 539-551.
         // Current project trim's 426 Hemi 4MT (not an assertion about original
@@ -165,8 +165,9 @@ namespace RoadFitV2
         {true,{-48,-37,45.2999789},{0,0,-14},{-74.000054,-37,39.400002},0}, // Camaro measured low-profile visual seat
         {true,{-21,-37,40.35},{0,0,0},{-36.08,-37,34.5},0}, // DB11 source measured adult fit
         {true,{-9,-37,40.35},{16,0,-6.75},{-42.0112,-37,12.3354},25}, // MC20 exact brake/gas neutral seat and true footrest candidate
-        {true,{-9,-37,40.35},{16,0,-5.57},{-42.,-37,12.3354},25}, // 296 measured actual low-seat candidate
-        {},{}, // 765LT/Revuelto unresolved
+        {true,{-9,-37,40.35},{0,0,0},{-42.,-37,12.3354},25}, // 296 measured mounted carbon seat
+        {true,{-9,-37,38.35},{0,0,0},{-42.,-37,12.3354},30}, // 765LT measured low carbon shell
+        {true,{-9,-37,38.35},{0,0,0},{-42.,-37,12.3354},25}, // Revuelto measured sport seat
         {true,{-28,-37,57.69},{0,0,0},{-41.00005,-37,41.25},15}
     };
     static_assert(UE_ARRAY_COUNT(SeatFits)==RoadSportRoster::FamilyCount);

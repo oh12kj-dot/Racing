@@ -36,6 +36,7 @@ namespace {
 #include "RoadZApproxArt.h"
 #include "RoadCamaroApproxArt.h"
 #include "RoadCivicApproxArt.h"
+#include "RoadMidEngineApproxArt.h"
 
 // Original road coupes. All dimensions are centimetres about
 // the axle midpoint. The recorded poses, not this mesh, locate the wheels.
@@ -697,7 +698,8 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
         const bool bApproxZ=bHumanAsset&&Id==RoadFamily::Z&&RoadArt::SplitApproxZTrim(Trim,MeasuredLegacyTrim,MeasuredHumanTrim);
         const bool bApproxCamaro=bHumanAsset&&Id==RoadFamily::Camaro&&RoadArt::SplitApproxCamaroTrim(Trim,MeasuredLegacyTrim,MeasuredHumanTrim);
         const bool bApproxCivic=bHumanAsset&&Id==RoadFamily::Civic&&RoadArt::SplitApproxCivicTrim(Trim,MeasuredLegacyTrim,MeasuredHumanTrim);
-        const bool bMeasuredInterior=bMeasuredGR86||bApproxZ||bApproxCamaro||bApproxCivic;
+        const bool bApproxMid=bHumanAsset&&RoadArt::IsApproxMidEngineFamily(Id)&&RoadArt::SplitApproxMidEngineTrim(Id,Trim,MeasuredLegacyTrim,MeasuredHumanTrim);
+        const bool bMeasuredInterior=bMeasuredGR86||bApproxZ||bApproxCamaro||bApproxCivic||bApproxMid;
         // The Supra and GT-R have real open shut gaps with a dark seal in
         // them; treat that trim like a lamp so the gaps are not bridged.
         const FMesh NoSeal;
@@ -879,7 +881,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 {
                     const bool bUseAnatomical=FRoadHumanV2::HasCalibratedGrip(Id);
                     auto* Selected=bUseAnatomical?(Id==RoadFamily::Mc20?(bMC20Asset?MC20Asset:nullptr):(bAnatomicalAsset?AnatomicalAsset:nullptr)):Asset;
-                    const bool bBound=((Id!=RoadFamily::Gr86&&Id!=RoadFamily::Z&&Id!=RoadFamily::Camaro&&Id!=RoadFamily::Civic)||bMeasuredInterior)&&Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
+                    const bool bBound=((Id!=RoadFamily::Gr86&&Id!=RoadFamily::Z&&Id!=RoadFamily::Camaro&&Id!=RoadFamily::Civic&&!RoadArt::IsApproxMidEngineFamily(Id))||bMeasuredInterior)&&Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
                     UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
@@ -949,6 +951,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             else if(Id==RoadFamily::Mustang)Candidate=RoadArt::MeasuredMustangLowMountedSeat(J!=0);
                             else if(Id==RoadFamily::Zr1)Candidate=RoadArt::MeasuredZR1MountedSeat(J!=0);
                             else if(Id==RoadFamily::Charger&&J==1&&!RoadArt::AdjustChargerLumbarCandidate(Candidate))UE_LOG(LogTemp,Warning,TEXT("RoadChargerLumbar calibration mismatch"));
+                            if(bApproxMid)Candidate=RoadArt::ApproxMidEngineMountedSeat(Id,J!=0);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
                             NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
@@ -992,7 +995,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             }
                         }
                     }
-                    if(Id==RoadFamily::Gr86||Id==RoadFamily::Z||Id==RoadFamily::Camaro||Id==RoadFamily::Civic)
+                    if(Id==RoadFamily::Gr86||Id==RoadFamily::Z||Id==RoadFamily::Camaro||Id==RoadFamily::Civic||RoadArt::IsApproxMidEngineFamily(Id))
                     {
                         if(bMeasuredInterior&&!MeasuredLegacyTrim.I.IsEmpty())
                         {
@@ -1020,11 +1023,12 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                                  FMesh TrimCandidate=MeasuredHumanTrim;auto* NewTrim=TrimCandidate.Install(Owner,Surface);NewTrim->ComponentTags.Add(TEXT("RoadHumanTrim"));
                                 NewTrim->AttachToComponent(AdultMesh,FAttachmentTransformRules::KeepRelativeTransform);NewTrim->SetRelativeLocation(-AdultH);NewTrim->SetVisibility(false,true);
                              }
-                            FMesh Mount=bApproxCivic?RoadArt::ApproxCivicFixedFootwell():bApproxCamaro?RoadArt::ApproxCamaroFixedFootwell():bApproxZ?RoadArt::ApproxZFixedFootwell():RoadArt::MeasuredGR86FixedFootwell();AttachGR86(Mount,FVector::ZeroVector,TEXT("RoadHumanFootrest"));
+                            FMesh Mount=bApproxMid?RoadArt::ApproxMidEngineFixedFootwell():bApproxCivic?RoadArt::ApproxCivicFixedFootwell():bApproxCamaro?RoadArt::ApproxCamaroFixedFootwell():bApproxZ?RoadArt::ApproxZFixedFootwell():RoadArt::MeasuredGR86FixedFootwell();AttachGR86(Mount,FVector::ZeroVector,TEXT("RoadHumanFootrest"));
                             for(int32 K=0;K<3;++K)
                             {
-                                FMesh Part=bApproxCivic?RoadArt::ApproxCivicPedal(K):bApproxCamaro?RoadArt::ApproxCamaroPedal(K):bApproxZ?RoadArt::ApproxZPedal(K):RoadArt::MeasuredGR86Pedal(K);
-                                const FVector P=bApproxCivic?RoadArt::ApproxCivicPedalPivot(K):bApproxCamaro?RoadArt::ApproxCamaroPedalPivot(K):bApproxZ?RoadArt::ApproxZPedalPivot(K):RoadFitV2::VisualPedalPivot(Id,K,Fit->Pedals[K].Centre,Fit->Pedals[K].HalfSize);
+                                if(bApproxMid&&K==0)continue;
+                                FMesh Part=bApproxMid?RoadArt::ApproxMidEnginePedal(K):bApproxCivic?RoadArt::ApproxCivicPedal(K):bApproxCamaro?RoadArt::ApproxCamaroPedal(K):bApproxZ?RoadArt::ApproxZPedal(K):RoadArt::MeasuredGR86Pedal(K);
+                                const FVector P=bApproxMid?RoadArt::ApproxMidEnginePedalPivot(K):bApproxCivic?RoadArt::ApproxCivicPedalPivot(K):bApproxCamaro?RoadArt::ApproxCamaroPedalPivot(K):bApproxZ?RoadArt::ApproxZPedalPivot(K):RoadFitV2::VisualPedalPivot(Id,K,Fit->Pedals[K].Centre,Fit->Pedals[K].HalfSize);
                                 for(FVector& V:Part.P)V-=P;
                                 const FString Tag=FString::Printf(TEXT("RoadHumanPedal%d"),K);
                                 Car.Pedals[K]=AttachGR86(Part,P,*Tag);Car.PedalCentre[K]=Fit->Pedals[K].Centre;Car.PedalHalf[K]=Fit->Pedals[K].HalfSize;Car.PedalPivot[K]=P;
@@ -1063,7 +1067,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                         }
                     }
                 }
-                for(int32 K=0;K<3;++K)if(Id!=RoadFamily::M2&&Id!=RoadFamily::Mustang&&Id!=RoadFamily::Zr1&&Id!=RoadFamily::Gr86&&Id!=RoadFamily::Z&&Id!=RoadFamily::Camaro&&Id!=RoadFamily::Civic&&!DriverPedals[Id][K].P.IsEmpty())
+                for(int32 K=0;K<3;++K)if(Id!=RoadFamily::M2&&Id!=RoadFamily::Mustang&&Id!=RoadFamily::Zr1&&Id!=RoadFamily::Gr86&&Id!=RoadFamily::Z&&Id!=RoadFamily::Camaro&&Id!=RoadFamily::Civic&&!RoadArt::IsApproxMidEngineFamily(Id)&&!DriverPedals[Id][K].P.IsEmpty())
                 {
                     const FMesh& Source=DriverPedals[Id][K];FMesh Part=Source;
                     // Tuck is already applied. Track the actual ensemble AABB
@@ -1302,7 +1306,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     if(bV2 && Family==RoadSportRoster::Gtr)GripAt+=FVector(-2.,0.,0.);
     if(bV2 && Family==RoadSportRoster::Supra)GripAt+=FVector(-2.,0.,2.);
     const FVector LegacyGripAt=GripAt;
-    const bool bApproxControls=bV2&&Car.Human.IsBound()&&(Family==RoadSportRoster::Z||Family==RoadSportRoster::Civic);
+    const bool bApproxControls=bV2&&Car.Human.IsBound()&&(Family==RoadSportRoster::Z||Family==RoadSportRoster::Civic||RoadArt::IsApproxMidEngineFamily(Family));
     if(bApproxControls)GripAt=Fit->Wheel;
     const double WheelPitch=bApproxControls&&Family==RoadSportRoster::Civic?-21.:-14.;
     const double RoadInput=A.bSteeringValid&&B.bSteeringValid?.5*FMath::Lerp(A.Steering[Index],B.Steering[Index],Alpha):Steer;
@@ -1387,7 +1391,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         {
             if(auto* Pedal=Car.Pedals[K].Get())
             {
-                const double TravelDeg=Family==RoadSportRoster::Civic?RoadArt::ApproxCivicPedalTravel(K):Family==RoadSportRoster::Camaro?RoadArt::ApproxCamaroPedalTravel(K):Family==RoadSportRoster::Z?RoadArt::ApproxZPedalTravel(K):Family==RoadSportRoster::Gr86?(K==0?-15.:K==1?-12.:-8.):Family==RoadSportRoster::Mustang?(K==0?-15.:K==1?-12.:-7.):(Car.PedalCentre[K].Z>Car.PedalPivot[K].Z?8.:-12.);
+                const double TravelDeg=RoadArt::IsApproxMidEngineFamily(Family)?RoadArt::ApproxMidEnginePedalTravel(K):Family==RoadSportRoster::Civic?RoadArt::ApproxCivicPedalTravel(K):Family==RoadSportRoster::Camaro?RoadArt::ApproxCamaroPedalTravel(K):Family==RoadSportRoster::Z?RoadArt::ApproxZPedalTravel(K):Family==RoadSportRoster::Gr86?(K==0?-15.:K==1?-12.:-8.):Family==RoadSportRoster::Mustang?(K==0?-15.:K==1?-12.:-7.):(Car.PedalCentre[K].Z>Car.PedalPivot[K].Z?8.:-12.);
                 const FQuat Q(FVector::RightVector,FMath::DegreesToRadians(TravelDeg*Travel[K]));
                 Pedal->SetRelativeRotation(Q);Pads[K]=Car.PedalPivot[K]+Q.RotateVector(Car.PedalCentre[K]-Car.PedalPivot[K]-FVector(Car.PedalHalf[K].X+.10,0.,0.));
             }
@@ -1396,7 +1400,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         }
         const FVector Load=HumanDriverMotion::LoadedAcceleration(Recording,Frame,Index);
         double FootBlend=0.;
-        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11||Family==RoadSportRoster::Gtr||Family==RoadSportRoster::Supra||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang||Family==RoadSportRoster::Zr1||Family==RoadSportRoster::Gr86||Family==RoadSportRoster::Z||Family==RoadSportRoster::Camaro||Family==RoadSportRoster::Civic)
+        if(Family==RoadSportRoster::R8||Family==RoadSportRoster::Mc20||Family==RoadSportRoster::Db11||Family==RoadSportRoster::Gtr||Family==RoadSportRoster::Supra||Family==RoadSportRoster::M2||Family==RoadSportRoster::Mustang||Family==RoadSportRoster::Zr1||Family==RoadSportRoster::Gr86||Family==RoadSportRoster::Z||Family==RoadSportRoster::Camaro||Family==RoadSportRoster::Civic||RoadArt::IsApproxMidEngineFamily(Family))
         {
             // Causal finite history; deterministic direct seek, no future
             // actuator or invisible clutch. Transfer takes up to .25s and
@@ -1415,7 +1419,7 @@ void FRoadCarGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     }
     Car.HumanWheel=Grip;Car.HumanKnob=Knob;Car.HumanShift=ManualPose;
     FTransform VisibleGrip=Grip;FVector VisibleKnob=Knob;
-    if(!bHuman&&bV2&&(Family==RoadSportRoster::Z||Family==RoadSportRoster::Civic))
+    if(!bHuman&&bV2&&(Family==RoadSportRoster::Z||Family==RoadSportRoster::Civic||RoadArt::IsApproxMidEngineFamily(Family)))
     {
         VisibleGrip=FTransform(FRotator(-14.,0.,Grip.GetRotation().Rotator().Roll),LegacyGripAt);
         if(auto* Rim=Car.Controls.Get())Rim->SetRelativeTransform(VisibleGrip);
