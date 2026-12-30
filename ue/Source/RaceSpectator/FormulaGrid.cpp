@@ -33,6 +33,7 @@
 #if WITH_EDITOR
 #include "FormulaCC0SourceLocalReconstruction.h"
 #include "FormulaCC0RaisedParts.h"
+#include "FormulaCC0RaisedPedals.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -267,7 +268,9 @@ namespace
         else if(Piece.MaterialRole==FName(TEXT("foam")))Color=Cloth;
         else if(Piece.MaterialRole==FName(TEXT("webbing")))Color=FColor(34,37,40,246);
         else if(Piece.MaterialRole==FName(TEXT("outsert")))Color=Graphite;
-        else if(Piece.MaterialRole==FName(TEXT("pedal_metal_or_pad")))Color=Alloy;
+        else if(Piece.MaterialRole==FName(TEXT("pedal_metal_or_pad"))||Piece.MaterialRole==FName(TEXT("alloy")))Color=Alloy;
+        else if(Piece.MaterialRole==FName(TEXT("carbon_padding")))Color=FColor(22,25,28,245);
+        else if(Piece.MaterialRole==FName(TEXT("metal_dark")))Color=FColor(46,48,52,150);
         TArray<FVector> N;N.Init(FVector::ZeroVector,Piece.Vertices.Num());
         for(int32 I=0;I<Piece.Indices.Num();I+=3)
         {
@@ -280,11 +283,11 @@ namespace
         M.I=Piece.Indices;return M;
     }
     bool DumpCC0Pieces(const FString& Path,int32 Slot,const FTransform& Frame,UProceduralMeshComponent* Hard,UProceduralMeshComponent* Wheel,
-                       const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces,bool bRaised=false,bool bClosure=false)
+                       const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces,bool bRaised=false,bool bClosure=false,bool bPedal=false)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Path);
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
-        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||!Hard||!Wheel||Pieces.Num()!=(bRaised?(bClosure?26:20):15))return false;
+        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||!Hard||!Wheel||(Pieces.Num()!=(bRaised?(bClosure?26:20):15)&&!(bPedal&&Pieces.Num()==54)))return false;
         FBufferArchive A;uint32 Magic=0x54494652,Version=1;int32 Count=2+Pieces.Num();A<<Magic;A<<Version;A<<Slot;A<<Count;
         const auto Write=[&](int32 Kind,UProceduralMeshComponent* C)->bool
         {
@@ -483,8 +486,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
     const bool bRaised=bCC0Requested&&bRaisedRequested;
     const bool bCC0Valid=bCC0Requested&&(bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees));
-    const bool bClosure=bRaised&&RaisedSample==TEXT("closure");
-    if(bRaised)CC0Sample=bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral");
+    const bool bPedal=bRaised&&RaisedSample==TEXT("pedal");
+    const bool bClosure=bPedal||(bRaised&&RaisedSample==TEXT("closure"));
+    if(bRaised)CC0Sample=bPedal?TEXT("raised-neutral-pedal"):(bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral"));
     auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
     if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
 #endif
@@ -534,8 +538,15 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
             const bool SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
-            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity))
+            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity)
+                &&(!bPedal||FormulaCC0RaisedPedals::BindNeutral(Car.CC0)))
             {
+                if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
+                {
+                    TArray<CC0FormulaProof::FInteriorSection> VisibleFHR;
+                    if(FormulaCC0RaisedParts::LoadVisibleFHR(VisibleFHR)){Sections.Append(MoveTemp(VisibleFHR));UE_LOG(LogTemp,Display,TEXT("CC0Formula visible fixed FHR upper/lap only; hidden lower6point NOT accepted"));}
+                    else {UE_LOG(LogTemp,Error,TEXT("CC0Formula visible FHR package rejected; retained brake-only preview without restraints"));}
+                }
                 Car.CC0Cabin=Candidate.Install(Owner,Material);
                 Car.CC0Cabin->SetVisibility(false,false);
                 for(const auto& S:Sections)
@@ -553,7 +564,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
                 }
             }
-            else UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);
+            else {if(bPedal)Car.CC0.Remove();UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);}
         }
 #endif
 #if !UE_BUILD_SHIPPING
@@ -695,29 +706,81 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(Car.CC0.Get()&&Car.CC0Cabin.IsValid())
     {
-        // All exact measured sample data fixed, not live wheel or pressure.
-        // Preserve ordinary shell/root transform and hide only legacy visuals.
-        Root->SetVisibility(false,false);Car.CC0Cabin->SetVisibility(true,false);Car.CC0.SetVisible(true);
-        if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(false,false);
-        for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(false,false);
-        for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(true,false);
-        const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Car.CC0Degrees));
-        const bool bClosure=Car.CC0Sample==TEXT("raised-neutral-closure");
+        const bool bPedal=Car.CC0Sample==TEXT("raised-neutral-pedal");
+        const bool bClosure=bPedal||Car.CC0Sample==TEXT("raised-neutral-closure");
         const bool bRaised=bClosure||Car.CC0Sample==TEXT("raised-neutral");
-        if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
-        if(!Car.bCC0Reported&&FApp::CanEverRender())
+        FormulaCC0RaisedPedals::FInput Input;
+        FormulaCC0RaisedPedals::FResult Motion;
+        auto* PedalState=bPedal?FormulaCC0RaisedPedals::State(Car.CC0):nullptr;
+        bool bValid=!bPedal;
+        if(bPedal&&PedalState)
         {
-            FString Base;
-            if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
+            FormulaCC0RaisedPedals::ScanOnce(*PedalState,Recording,Index);
+            bValid=FormulaCC0RaisedPedals::ReadInterval(Recording,Frame,Next,Alpha,Index,Input)&&
+                Car.CC0Pieces.IsValidIndex(19)&&Car.CC0Pieces[13].IsValid()&&Car.CC0Pieces[14].IsValid()&&
+                Car.CC0Pieces[18].IsValid()&&Car.CC0Pieces[19].IsValid()&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion);
+        }
+        // Unsupported recorded samples restore all ordinary visuals and
+        // continue the ordinary driver update below, never freeze the new
+        // body at a fake input or imply full motion acceptance.
+        Root->SetVisibility(!bValid,false);Car.CC0Cabin->SetVisibility(bValid,false);Car.CC0.SetVisible(bValid);
+        if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(!bValid,false);
+        for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(!bValid,false);
+        for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(bValid,false);
+        if(!bValid)
+        {
+            if(PedalState&&PedalState->LastLogged!=Frame)
             {
-                Car.bCC0Reported=true;
-                const FString Prefix=Base+TEXT(".")+Car.CC0Sample;
-                const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
-                const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure);
-                UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+                PedalState->LastLogged=Frame;
+                UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalRecorded invalid frame=%lld alpha=%.9f brake=%.9f gas=%.9f; legacy restored"),
+                    Frame,Alpha,FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha),
+                    FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha));
             }
         }
-        return;
+        else
+        {
+            const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Car.CC0Degrees));
+            if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
+            if(bPedal)
+            {
+                for(int32 I=0;I<2;++I)
+                {
+                    const FQuat R(FVector::RightVector,FMath::DegreesToRadians(Motion.Stroke[I]));
+                    Car.CC0Pieces[13+5*I]->SetRelativeRotation(R);Car.CC0Pieces[14+5*I]->SetRelativeRotation(R);
+                }
+                if(PedalState&&PedalState->LastLogged!=Frame)
+                {
+                    PedalState->LastLogged=Frame;
+                    UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f command_deg=%.9f wheel_deg=%.9f stroke=%.9f heel=%.9f knee=%.9f leg_cm=%.9f bone_cm=%.9f; visual preview, sampled support only"),
+                        Frame,Alpha,Input.Brake,Input.Gas,Input.CommandDegrees,Input.WheelDegrees,Motion.Stroke[0],Motion.Heel[0],Motion.Knee[0],Motion.LengthError,Motion.BoneError);
+                }
+            }
+            if(FApp::CanEverRender())
+            {
+                FString Base;
+                if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
+                {
+                    const bool Capture=bPedal?(PedalState&&FormulaCC0RaisedPedals::CaptureFrame(*PedalState,Frame)):!Car.bCC0Reported;
+                    if(Capture)
+                    {
+                        if(!bPedal)Car.bCC0Reported=true;
+                        const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
+                        const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
+                        const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure,bPedal);
+                        if(bPedal)
+                        {
+                            UE_LOG(LogTemp,Display,TEXT("CC0Formula actual slot=%d sample=%s frame=%lld alpha=%.9f brake=%.9f gas=%.9f degrees=%.6f skin=%d geometry=%d"),
+                                Index,*Car.CC0Sample,Frame,Alpha,Input.Brake,Input.Gas,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+                        }
+                        else
+                        {
+                            UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+                        }
+                    }
+                }
+            }
+            return;
+        }
     }
 #endif
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
@@ -815,6 +878,9 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     FString Sample;
     if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
+        // Explicit brake-only camera inside the measured clear footwell.
+        if(Sample==TEXT("pedal")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
+        {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
         // Explicit private, frozen-sample photography only; the prior view stays identical.
         if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ProofWide")))
         {
