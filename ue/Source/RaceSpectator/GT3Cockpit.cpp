@@ -110,7 +110,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     TSet<int32> FitStyles;FString FitBase,FitOut;
-    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&FitBase.EndsWith(TEXT(".allfit"))&&FSimAppOptions::Get().Out.Read(FitOut))
+    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose")))&&FSimAppOptions::Get().Out.Read(FitOut))
     {
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
         FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
@@ -118,6 +118,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
     }
     else FitBase.Reset();
+    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"));
 #endif
     for(int32 Car=0;Car<Actors.Num();++Car)
     {
@@ -309,7 +310,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         const bool bFitStyle=!FitBase.IsEmpty()&&A.Style>=0&&!FitStyles.Contains(A.Style);
         FGT3FitExport FitExport;if(bFitStyle)
         {
-            FitStyles.Add(A.Style);FitExport.Begin(A.Style,H,W,AdultH,Seat->GetComponentScale());
+            FitStyles.Add(A.Style);
+            if(!bFitPoseOnly)
+            {
+            FitExport.Begin(A.Style,H,W,AdultH,Seat->GetComponentScale());
             const FTransform Frame=Seat->GetComponentTransform();
             for(const auto& Weak:Actors[Car])
             {
@@ -319,6 +323,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 if(Name==TEXT("body")||Name==TEXT("glass")||Name==TEXT("roll_cage")||Name==TEXT("cockpit_floor")||Name==TEXT("cockpit_liner")||Name==TEXT("cockpit_dash")||Name==TEXT("cockpit_seat")||Name==TEXT("steering_wheel")||Name==TEXT("seat_harness")||Name==TEXT("dash_display")||Name==TEXT("cabin_sill_join"))
                     FitExport.Static(Name,C,Frame);
             }
+            }
         }
 #else
         constexpr bool bFitStyle=false;
@@ -326,6 +331,9 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // Non-Crest bind here is solely a NullRHI export of the initial
         // unaccepted candidate (never the ordinary v2/Shipping path).
         const bool bHuman=bDriverFigureV2 && (bCrestFrame||bFitStyle) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(bFitStyle&&bFitPoseOnly)UE_LOG(LogTemp,Display,TEXT("GT3DriverFitPoseBind style=%d car=%d candidate=%d"),A.Style,Car+1,bHuman?1:0);
+#endif
         if(bDriverFigureV2 && bCoachCrest)
         {
             UE_LOG(LogTemp,Display,TEXT("SIMAPP driver_figure car=%d mode=%s asset=%d crest_frame=%d wheel=%s legacy_hip=%s adult_hip=%s"),
@@ -346,7 +354,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 #if !UE_BUILD_SHIPPING
         FString GroupReport;bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
 #if WITH_EDITOR
-        if(bFitStyle){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style);}
+        if(bFitStyle&&!bFitPoseOnly){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style);}
 #endif
         FString CabinGroups=TEXT("group,first_triangle\n");
         const auto Group=[&](const TCHAR* Label){if(bGroupProbe)CabinGroups+=FString::Printf(TEXT("%s,%d\n"),Label,Cabin.I.Num()/3);};
@@ -990,7 +998,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
             MinShoeHeelGap=FMath::Min(MinShoeHeelGap,ShoeFloorGap);
             if(!bHuman) {A.Calf[Side]=Calf.Create(Seat,Mat); A.Boot[Side]=Boot.Create(Seat,Mat);}
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-            if(bFitStyle)FitExport.Shape(FString::Printf(TEXT("pedal_%d"),Side),Pedal,A.PedalPivot[Side]);
+            if(bFitStyle&&!bFitPoseOnly)FitExport.Shape(FString::Printf(TEXT("pedal_%d"),Side),Pedal,A.PedalPivot[Side]);
 #endif
             A.Pedal[Side]=Pedal.Create(Seat,Mat);
             Cabin.Tube(A.PedalPivot[Side]-FVector(0,1.2,0),A.PedalPivot[Side]+FVector(0,1.2,0),.75,.75,Metal);
@@ -1014,7 +1022,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         if(bGroupProbe){Group(TEXT("end"));FFileHelper::SaveStringToFile(CabinGroups,*(GroupReport+TEXT(".cabin-groups.csv")));}
 #endif
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(bFitStyle)
+        if(bFitStyle&&!bFitPoseOnly)
         {
             FitExport.Shape(TEXT("generated_cabin"),Cabin);FitExport.Shape(TEXT("wheel_neutral"),Rim,W);
             const FString File=FitBase+FString::Printf(TEXT(".%d.bin"),A.Style);
@@ -1424,6 +1432,47 @@ void FGT3Cockpit::RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat
 void FGT3Cockpit::WriteReport(const FString& Path) const
 {
     if(Path.IsEmpty()) {return;}
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    // NullRHI has no render MeshObject: never use GPU-dependent CPU-skinned
+    // readback for this fit probe. Export the actual solver component bone
+    // transforms instead, with immutable reference transforms for exact skin FK.
+    FString Base,Out;
+    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))))
+    {
+        if(!Base.EndsWith(TEXT(".allpose"))||!Path.StartsWith(Base)||!FSimAppOptions::Get().Out.Read(Out))return;
+        FString Full=FPaths::ConvertRelativePathToFull(Path);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+        Out=FPaths::ConvertRelativePathToFull(Out);FPaths::NormalizeDirectoryName(Out);FPaths::CollapseRelativeDirectories(Out);
+        FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
+        if(!Full.StartsWith(Out+TEXT("/"),ESearchCase::IgnoreCase)||!Out.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))return;
+        FString Poses=TEXT("style,car,frame,valid,bone,refx,refy,refz,refqx,refqy,refqz,refqw,px,py,pz,qx,qy,qz,qw\n");
+        FString Controls=TEXT("style,car,frame,valid,failures,shift_side,pull,elbow0,elbow1,wrist0,wrist1,knee0,knee1,kind,x,y,z,qx,qy,qz,qw\n");
+        const auto AppendTransform=[](FString& Text,const FTransform& T)
+        {
+            const auto P=T.GetLocation();const auto Q=T.GetRotation();Text+=FString::Printf(TEXT(",%.9f,%.9f,%.9f,%.12f,%.12f,%.12f,%.12f"),P.X,P.Y,P.Z,Q.X,Q.Y,Q.Z,Q.W);
+        };
+        TSet<int32> Seen;
+        for(int32 J=0;J<Seats.Num();++J)
+        {
+            const auto& S=Seats[J];const auto* M=S.Human.Mesh.Get();if(!M||Seen.Contains(S.Style))continue;Seen.Add(S.Style);
+            const auto* Asset=Cast<USkeletalMesh>(M->GetSkinnedAsset());if(!Asset)continue;
+            const int32 Valid=M->IsVisible()&&S.LastFrame>=0?1:0;
+            for(int32 I0=0;I0<S.Human.RefComponent.Num();++I0)
+            {
+                Poses+=FString::Printf(TEXT("%d,%d,%d,%d,%s"),S.Style,J+1,S.LastFrame,Valid,*Asset->GetRefSkeleton().GetBoneName(I0).ToString());
+                AppendTransform(Poses,S.Human.RefComponent[I0]);AppendTransform(Poses,S.Human.PoseScratch[I0]);Poses+=TEXT("\n");
+            }
+            for(int32 K=0;K<3;++K)
+            {
+                auto* Component=K==0?S.Rim.Get():S.Pedal[K-1].Get();if(!Component)continue;
+                Controls+=FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%.8f,%.8f,%.8f,%.8f,%.8f,%.8f,%.8f,%d"),S.Style,J+1,S.LastFrame,Valid,S.HumanPoseFailures,S.HumanShiftSide,S.HumanShiftPull,S.Human.LastElbowDeg[0],S.Human.LastElbowDeg[1],S.Human.LastWristDeg[0],S.Human.LastWristDeg[1],S.Human.LastKneeDeg[0],S.Human.LastKneeDeg[1],K);
+                AppendTransform(Controls,Component->GetRelativeTransform());Controls+=TEXT("\n");
+            }
+        }
+        FFileHelper::SaveStringToFile(Poses,*(Full+TEXT(".pose.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        FFileHelper::SaveStringToFile(Controls,*(Full+TEXT(".controls.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+        return;
+    }
+#endif
     FString Aux=FString::Printf(TEXT("driver_max_yaw=%.3f\ndriver_mirror_samples=%d\n"),MaxDriverYaw,DriverMirrorSamples);
     #if !UE_BUILD_SHIPPING
     Aux+=FString::Printf(TEXT("simframe_size_bytes=%llu\n"),static_cast<uint64>(sizeof(FSimFrame)));
