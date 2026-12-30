@@ -36,6 +36,7 @@ def get_hand(file,side):
   viable=[q for q in data['results'] if q.get('score')==[0,0,0]]
   if len(viable)!=1:raise ValueError('Expected one source-certified alternate station')
   h=viable[0]['hand']
+ elif 'result' in data:h=data['result']['hand']
  else:h=data.get('hand') or data.get('hands',{}).get(side) or data
  return unpack(h)
 def run(name,side,file):
@@ -62,4 +63,5 @@ def main():
    import traceback;traceback.print_exc();q=dict(name=name,side=side,status='REJECT input/geometry',reason=str(e))
   (p/f'v20-regrasp-{name}-{side}-endpoint-proof.json').write_text(json.dumps(q,indent=2))
 if __name__=='__main__':main()
+
 

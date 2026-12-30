@@ -99,8 +99,8 @@ class Problem:
   # Local hard-clearance proxy: exact closest point on near baseline faces,
   # then fixed side inequality. Final triangle check remains authoritative.
   # Include a sparse torso/head/sleeve sample; only moving geometry needed.
-  ii=np.unique(np.r_[self.torsoids[::5],self.ids['R'],self.ids['L']]);pts=self.base[ii];ob=[]
-  faces=np.concatenate([v for k,v in geo.items()if k not in ('Cmesh','Bmesh','Cushion','Back','Hmesh','Head','Base','mounts','BaseRails','FloorTracks','UpperBridge')])
+  ii=np.unique(np.r_[self.torsoids[::5],self.ids['R'],self.ids['L'],getattr(self,'extra_sample_ids',np.zeros(0,dtype=int))]);pts=self.base[ii];ob=[]
+  faces=np.concatenate([v for k,v in geo.items()if k not in getattr(self,'soft_names',('Cmesh','Bmesh','Cushion','Back','Hmesh','Head','Base','mounts','BaseRails','FloorTracks','UpperBridge'))])
   tree=cKDTree(faces.mean(1));_,jj=tree.query(pts,k=min(12,len(faces)))
   for k,(q,js) in enumerate(zip(pts,jj)):
    best=None
@@ -147,10 +147,16 @@ class Problem:
   ry=np.interp(t,TR[:,0],TR[:,1]);rz=np.interp(t,TR[:,0],TR[:,2]);radius=1./np.sqrt((yy/ry)**2+(zz/rz)**2+1.e-12);c=d-radius
   # Outside axial source ellipse no torso contact; signed cap distance.
   return np.maximum(c,np.maximum((TR[0,0]-t)*length,(t-TR[-1,0])*length))
- def constraints(self,x):
-  P,B,h,o=self.pose(x[:-1]);sl=x[-1];limits=[];clears=[]
+ def parameter_scale(self):return np.array([5,3,2,2,2,45,20,2,2,45,20.])
+ def parameter_bounds(self):return [(-5,5),(-3,3),(-2,2),(-2,2),(-2,2),(-45,45),(-20,20),(-2,2),(-2,2),(-45,45),(-20,20),(0,10)]
+ def joint_limits(self,o):
+  limits=[]
   for s in 'RL':
    q=o[s];limits.extend([(150-q['elbow'])/10.,(q['elbow']-15.)/10.,(60-q['wrist'])/10.,2.-q['clavicle_excursion'],61.1-q['reach'],q['reach']-6.7])
+  return limits
+ def constraints(self,x):
+  P,B,h,o=self.pose(x[:-1]);sl=x[-1];limits=self.joint_limits(o);clears=[]
+  for s in 'RL':
    ap=skin_subset(M,self.ids[s],P);clears.extend(self.torso_clear(ap,B,h)+sl)
   hard=np.sum((skin_subset(M,self.oid,P)-self.op)*self.on,axis=1) if len(self.oid) else np.array([])
   return np.r_[limits,clears,hard]
@@ -205,15 +211,13 @@ class Problem:
   terms,seat=self.active_terms(x);idx=np.unique(np.r_[np.asarray([q[0]for q in terms],int).ravel(),np.asarray([q[1]for q in terms],int).ravel(),np.asarray([q[0]for q in seat],int).ravel()]);mp=np.full(len(V),-1,dtype=int);mp[idx]=np.arange(len(idx))
   AA=np.array([mp[q[0]]for q in terms]);BB=np.array([mp[q[1]]for q in terms]);aw=np.array([q[2]for q in terms]);bw=np.array([q[3]for q in terms]);SA=np.asarray([mp[q[0]]for q in seat],int).reshape(-1,3);sw=np.array([q[1]for q in seat]).reshape(-1,3);sp=np.array([q[2]for q in seat]).reshape(-1,3);sn=np.array([q[3]for q in seat]).reshape(-1,3)
   def con(z):
-   P,B,h,o=self.pose(z[:-1]);limits=[]
-   for s in 'RL':
-    q=o[s];limits.extend([(150-q['elbow'])/10.,(q['elbow']-15.)/10.,(60-q['wrist'])/10.,2.-q['clavicle_excursion'],61.1-q['reach'],q['reach']-6.7])
+   P,B,h,o=self.pose(z[:-1]);limits=self.joint_limits(o)
    v=skin_subset(M,idx,P);a=v[AA];b=v[BB];norm=np.cross(b[:,1]-b[:,0],b[:,2]-b[:,0]);norm/=np.maximum(np.linalg.norm(norm,axis=1)[:,None],1.e-10);d=np.sum((np.sum(a*aw[:,:,None],axis=1)-np.sum(b*bw[:,:,None],axis=1))*norm,axis=1)
    sd=np.sum((np.sum(v[SA]*sw[:,:,None],axis=1)-sp)*sn,axis=1) if len(seat) else np.zeros(0)
    hard=np.sum((skin_subset(M,self.oid,P)-self.op)*self.on,axis=1) if len(self.oid) else np.array([])
    return np.r_[limits,d+.3+z[-1],sd+.3+z[-1],hard]
   if not len(terms):return dict(status='no active self terms',candidate=self.exact(x))
-  scale=np.array([5,3,2,2,2,45,20,2,2,45,20.]);bounds=[(-5,5),(-3,3),(-2,2),(-2,2),(-2,2),(-45,45),(-20,20),(-2,2),(-2,2),(-45,45),(-20,20),(0,10)]
+  scale=self.parameter_scale();bounds=self.parameter_bounds()
   fun=lambda z:float(z[-1]*10.+.05*np.sum(((z[:-1]-self.x0)/scale)**2));start=time.monotonic()
   opt=minimize(fun,np.r_[x,5.],bounds=bounds,constraints=[{'type':'ineq','fun':con}],method='SLSQP',options=dict(maxiter=80,ftol=1.e-6,eps=1.e-4));dt=time.monotonic()-start
   ans=self.exact(opt.x[:-1]);return dict(terms=len(terms),seat_back_terms=len(seat),optimizer=dict(success=bool(opt.success),message=opt.message,iterations=int(opt.nit),seconds=dt,slack=float(opt.x[-1]),min_constraint=float(con(opt.x).min())),parameters=opt.x[:-1].tolist(),candidate=ans,limitation='Single active local contact set; not a global infeasibility certificate; actual final finite mesh crossings decide.')
@@ -223,8 +227,8 @@ class Problem:
   # Bounded trunk excursion relative actual recorded pose only; no pelvis/foot
   # movement and no wider shoulder reach. Penalize departing from baseline.
   x=np.r_[self.x0,10.]
-  bounds=[(-5,5),(-3,3),(-2,2),(-2,2),(-2,2),(-45,45),(-20,20),(-2,2),(-2,2),(-45,45),(-20,20),(0,10)]
-  scale=np.array([5,3,2,2,2,45,20,2,2,45,20.])
+  bounds=self.parameter_bounds()
+  scale=self.parameter_scale()
   fun=lambda z:float(z[-1]*10.+.05*np.sum(((z[:-1]-self.x0)/scale)**2))
   print('START',self.name,'baseline',base['self_depth'],base['hard'],'x0',self.x0.tolist(),flush=True)
   start=time.monotonic();opt=minimize(fun,x,bounds=bounds,constraints=[{'type':'ineq','fun':self.constraints}],method='SLSQP',options=dict(maxiter=80,ftol=1.e-6,eps=1.e-4));dt=time.monotonic()-start
@@ -240,5 +244,8 @@ def main():
    import traceback;traceback.print_exc();out.append(dict(name=name,error=str(e)))
   (p/('v20-simultaneous-'+name+'-contact-proof.json')).write_text(json.dumps(out[-1],indent=2))
 if __name__=='__main__':main()
+
+
+
 
 
