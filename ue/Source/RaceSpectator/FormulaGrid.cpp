@@ -728,10 +728,24 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         FormulaCC0RaisedPedals::FResult Motion;
         auto* PedalState=bPedal?FormulaCC0RaisedPedals::State(Car.CC0):nullptr;
         bool bValid=!bPedal;
+        const bool bGasSweep=bSingleChannel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0DiagnosticGasSweep"));
         if(bPedal&&PedalState)
         {
-            FormulaCC0RaisedPedals::ScanOnce(*PedalState,Recording,Index);
-            bValid=FormulaCC0RaisedPedals::ReadInterval(Recording,Frame,Next,Alpha,Index,Input,bSingleChannel)&&
+            bool bInput=false;
+            if(bGasSweep)
+            {
+                // Private visual calibration only, not a recorded driver input.
+                // 60 ticks rise, 15 hold, 60 release; fixed neutral wheel and zero brake.
+                const double T=double(Frame)+Alpha;
+                Input.Gas=FMath::Clamp(FMath::Min(T/60.,(135.-T)/60.),0.,1.);
+                bInput=FMath::IsFinite(T)&&T>=0.;
+            }
+            else
+            {
+                FormulaCC0RaisedPedals::ScanOnce(*PedalState,Recording,Index);
+                bInput=FormulaCC0RaisedPedals::ReadInterval(Recording,Frame,Next,Alpha,Index,Input,bSingleChannel);
+            }
+            bValid=bInput&&
                 Car.CC0Pieces.IsValidIndex(19)&&Car.CC0Pieces[13].IsValid()&&Car.CC0Pieces[14].IsValid()&&
                 Car.CC0Pieces[18].IsValid()&&Car.CC0Pieces[19].IsValid()&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion);
         }
@@ -766,9 +780,10 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                 if(PedalState&&PedalState->LastLogged!=Frame)
                 {
                     PedalState->LastLogged=Frame;
-                    if(bSingleChannel)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalSingleRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f brake_stroke=%.9f gas_stroke=%.9f heel_R=%.9f heel_L=%.9f knee_R=%.9f knee_L=%.9f leg_cm=%.9f bone_cm=%.9f; sampled support only"),Frame,Alpha,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],Motion.Heel[0],Motion.Heel[1],Motion.Knee[0],Motion.Knee[1],Motion.LengthError,Motion.BoneError);
-                    UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f command_deg=%.9f wheel_deg=%.9f stroke=%.9f heel=%.9f knee=%.9f leg_cm=%.9f bone_cm=%.9f; visual preview, sampled support only"),
-                        Frame,Alpha,Input.Brake,Input.Gas,Input.CommandDegrees,Input.WheelDegrees,Motion.Stroke[0],Motion.Heel[0],Motion.Knee[0],Motion.LengthError,Motion.BoneError);
+                    if(bGasSweep){UE_LOG(LogTemp,Display,TEXT("CC0FormulaDiagnosticGasSweep frame=%lld alpha=%.9f synthetic_gas=%.9f gas_stroke=%.9f heel_L=%.9f knee_L=%.9f leg_cm=%.9f bone_cm=%.9f; NOT a race input"),Frame,Alpha,Input.Gas,Motion.Stroke[1],Motion.Heel[1],Motion.Knee[1],Motion.LengthError,Motion.BoneError);}
+                    else if(bSingleChannel)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalSingleRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f brake_stroke=%.9f gas_stroke=%.9f heel_R=%.9f heel_L=%.9f knee_R=%.9f knee_L=%.9f leg_cm=%.9f bone_cm=%.9f; sampled support only"),Frame,Alpha,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],Motion.Heel[0],Motion.Heel[1],Motion.Knee[0],Motion.Knee[1],Motion.LengthError,Motion.BoneError);
+                    if(!bGasSweep){UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f command_deg=%.9f wheel_deg=%.9f stroke=%.9f heel=%.9f knee=%.9f leg_cm=%.9f bone_cm=%.9f; visual preview, sampled support only"),
+                        Frame,Alpha,Input.Brake,Input.Gas,Input.CommandDegrees,Input.WheelDegrees,Motion.Stroke[0],Motion.Heel[0],Motion.Knee[0],Motion.LengthError,Motion.BoneError);}
                 }
             }
             if(FApp::CanEverRender())
@@ -780,13 +795,13 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                     if(Capture)
                     {
                         if(!bPedal)Car.bCC0Reported=true;
-                        const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
+                        const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bGasSweep?TEXT(".diagnostic-sweep"):TEXT(""))+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
                         const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
                         const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure,bPedal);
                         if(bPedal)
                         {
-                            UE_LOG(LogTemp,Display,TEXT("CC0Formula actual slot=%d sample=%s frame=%lld alpha=%.9f brake=%.9f gas=%.9f degrees=%.6f skin=%d geometry=%d"),
-                                Index,*Car.CC0Sample,Frame,Alpha,Input.Brake,Input.Gas,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+                            UE_LOG(LogTemp,Display,TEXT("CC0Formula actual slot=%d sample=%s diagnostic_gas=%d frame=%lld alpha=%.9f brake=%.9f gas=%.9f degrees=%.6f skin=%d geometry=%d"),
+                                Index,*Car.CC0Sample,bGasSweep?1:0,Frame,Alpha,Input.Brake,Input.Gas,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
                         }
                         else
                         {
