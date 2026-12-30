@@ -264,7 +264,11 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     const FQuat Body=(Lean*Seat).GetNormalized();const FVector Pivot=Seat.RotateVector(At(Spine));
     const auto Upper=[&](const FVector& P){return Pivot+Body.RotateVector(P-At(Spine));};
     Set(Pelvis,Reference[Pelvis]);Set(Spine,FTransform(Body*Reference[Spine].GetRotation(),Pivot));
-    const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,-10.,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
+    // ZR1 actual helmet/headliner: native brake gaze pitch -4.79664deg
+    // raised the rear crown through the liner. The measured -3deg limit
+    // preserves near roof clearance with the same real neck pivot and gaze.
+    const double MinGazePitch=&Fit==RoadFitV2::Find(RoadSportRoster::Zr1)?-3.:-10.;
+    const FQuat BaseLook=FRotator(FMath::Clamp(Gaze.Pitch,MinGazePitch,10.),FMath::Clamp(Gaze.Yaw,-30.,30.),FMath::Clamp(Gaze.Roll,-8.,8.)).Quaternion();
     // GR86 actual hold helmets contact only rear headliner. Exact rigid motion
     // from logged hit vertices reproduces 51/47 and -3deg neck pitch removes both.
     const double Nod=&Fit==RoadFitV2::Find(RoadSportRoster::Gr86)?-3.*Shift.Reach:0.;
