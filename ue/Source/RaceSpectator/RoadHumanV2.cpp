@@ -475,6 +475,22 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double BackGate=bGR86Shift?GR86TransferEase(-Shift.Gate.X/2.7)*GR86TransferEase(Reach):0.;
         const double CrossGate=bGR86Shift?GR86TransferEase((4.1-Shift.Gate.Y)/8.2):0.;
         const double GR86GripBlend=bGR86Shift?GR86TransferEase((Reach-.85)/.15):0.;
+        // Exact held-shift source arm planes. Keep the opposite hand in its
+        // measured pole; the selected H-gate arm has a continuously blended
+        // centre-versus-outer/rear gate shoulder choice, same 2 cm limit.
+        if(Family==RoadSportRoster::Z&&Shift.Reach>=.999)
+        {
+            ProChoices[0]=0.;ProCount=PoleCount=1;
+            if(!Side)PoleChoices[0]=-.45;
+            else if(FixedKnob)
+            {
+                const double X=Shift.Gate.X,Y=Shift.Gate.Y;
+                const double Front=GR86TransferEase(X/1.35),Far=GR86TransferEase((X-1.35)/1.35);
+                const double Centre=1.-GR86TransferEase(FMath::Abs(Y)/4.1);
+                const double LowCol=GR86TransferEase(-Y/4.1);
+                PoleChoices[0]=-.20-.25*FMath::Max(Front*Centre,Far*LowCol);
+            }
+        }
         const double ZShiftWeight=Family==RoadSportRoster::Z&&Side&&FixedKnob
             ?GR86TransferEase((2.7-Shift.Gate.X)/2.7)*GR86TransferEase((Reach-.85)/.15):0.;
         const double BackLift=FMath::Max(BackGate,ZShiftWeight);
