@@ -34,6 +34,7 @@
 #include "FormulaCC0SourceLocalReconstruction.h"
 #include "FormulaCC0RaisedParts.h"
 #include "FormulaCC0RaisedPedals.h"
+#include "FormulaCC0PhotoWheel.h"
 #include "Components/PointLightComponent.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
@@ -509,6 +510,13 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
+        // Unoccupied static inspection only; not a claim of successful hand fit.
+        const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&J==22&&
+            FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"));
+        SpectatorBody::FMesh PhotoWheel;
+        TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
+        bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns);
+        if(bPhotoRequested&&!bPhotoReady){UE_LOG(LogTemp,Error,TEXT("CC0Formula measured wheel package unavailable; original closure retained"));}
         if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
 #endif
 #if !UE_BUILD_SHIPPING
@@ -549,6 +557,15 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     if(FormulaCC0RaisedParts::LoadVisibleFHR(VisibleFHR)){Sections.Append(MoveTemp(VisibleFHR));UE_LOG(LogTemp,Display,TEXT("CC0Formula visible fixed FHR upper/lap only; hidden lower6point NOT accepted"));}
                     else {UE_LOG(LogTemp,Error,TEXT("CC0Formula visible FHR package rejected; retained brake-only preview without restraints"));}
                 }
+                if(bPhotoReady)
+                {
+                    if(Sections.Num()!=26||PhotoColumns.Num()!=2||Sections[22].Name!=FName(TEXT("column_shaft"))||Sections[23].Name!=FName(TEXT("column_bearing")))bPhotoReady=false;
+                    else
+                    {
+                        Sections[22]=MoveTemp(PhotoColumns[0]);Sections[23]=MoveTemp(PhotoColumns[1]);
+                        UE_LOG(LogTemp,Display,TEXT("CC0Formula actual measured photo-wheel replaces only shaft and bearing; supported stays retained"));
+                    }
+                }
                 Car.CC0Cabin=Candidate.Install(Owner,Material);
                 Car.CC0Cabin->SetVisibility(false,false);
                 for(const auto& S:Sections)
@@ -556,7 +573,16 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     auto* P=MakeCC0Piece(S,Livery).Install(Owner,Material);
                     P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
-                Car.CC0Sample=CC0Sample;Car.CC0Degrees=CC0Degrees;
+                Car.CC0Sample=bPhotoReady?TEXT("raised-neutral-photo-wheel"):CC0Sample;Car.CC0Degrees=CC0Degrees;
+                if(bPhotoReady)
+                {
+                    auto* Lamp=NewObject<UPointLightComponent>(Owner);
+                    Owner->AddInstanceComponent(Lamp);Lamp->SetupAttachment(Car.Tub.Get());
+                    Lamp->SetMobility(EComponentMobility::Movable);Lamp->SetRelativeLocation(FVector(22.,0.,75.));
+                    Lamp->SetIntensityUnits(ELightUnits::Candelas);Lamp->SetIntensity(8.f);Lamp->SetAttenuationRadius(80.f);
+                    Lamp->SetLightColor(FLinearColor::White);Lamp->SetCastShadows(true);Lamp->RegisterComponent();
+                    UE_LOG(LogTemp,Display,TEXT("CC0Formula unoccupied measured-wheel inspection lamp 8cd, ordinary lighting unchanged"));
+                }
                 // Explicit private inspection lamp only. Neither the product
                 // nor the ordinary/other diagnostic lighting and materials change.
                 if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView"))&&
@@ -610,7 +636,12 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // candidate wheel. Ordinary/failed-bind paths retain original geometry.
         const bool bRecessPreview=bRaised&&RaisedSample==TEXT("closure")&&J==22&&Car.CC0.Get()&&Car.CC0Cabin.IsValid()&&
             FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0AuthenticGripRecess"));
-        if(bRecessPreview)
+        if(bPhotoReady&&Car.CC0Sample==TEXT("raised-neutral-photo-wheel")&&Car.CC0.Get()&&Car.CC0Cabin.IsValid())
+        {
+            Car.Controls=PhotoWheel.Install(Owner,Material);
+            UE_LOG(LogTemp,Display,TEXT("CC0Formula full measured photo wheel, UNoccupied preview only"));
+        }
+        else if(bRecessPreview)
         {
             Car.Controls=Controls(Trim,false,true).Install(Owner,Material);
             UE_LOG(LogTemp,Display,TEXT("CC0Formula authentic grip recess FROZEN NEUTRAL preview; deeper turn unaccepted"));
@@ -641,6 +672,10 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
         Car.Panel->AttachToComponent(Car.Controls.Get(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        // Old display geometry/layout would obscure the observed new screen.
+        if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))Car.Panel->SetVisibility(false);
+#endif
         for (int32 W=0;W<4;++W) Car.Wheel[W]=Wheels[W].Install(Owner,Material);
         Owner->SetActorHiddenInGame(true);
     }
@@ -735,7 +770,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     {
         const bool bSingleChannel=Car.CC0Sample==TEXT("raised-neutral-pedal-single");
         const bool bPedal=bSingleChannel||Car.CC0Sample==TEXT("raised-neutral-pedal");
-        const bool bClosure=bPedal||Car.CC0Sample==TEXT("raised-neutral-closure");
+        const bool bPhotoWheel=Car.CC0Sample==TEXT("raised-neutral-photo-wheel");
+        const bool bClosure=bPedal||bPhotoWheel||Car.CC0Sample==TEXT("raised-neutral-closure");
         const bool bRaised=bClosure||Car.CC0Sample==TEXT("raised-neutral");
         FormulaCC0RaisedPedals::FInput Input;
         FormulaCC0RaisedPedals::FResult Motion;
@@ -765,7 +801,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         // Unsupported recorded samples restore all ordinary visuals and
         // continue the ordinary driver update below, never freeze the new
         // body at a fake input or imply full motion acceptance.
-        Root->SetVisibility(!bValid,false);Car.CC0Cabin->SetVisibility(bValid,false);Car.CC0.SetVisible(bValid);
+        Root->SetVisibility(!bValid,false);Car.CC0Cabin->SetVisibility(bValid,false);Car.CC0.SetVisible(bValid&&!bPhotoWheel);
         if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(!bValid,false);
         for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(!bValid,false);
         for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(bValid,false);
@@ -809,7 +845,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                     {
                         if(!bPedal)Car.bCC0Reported=true;
                         const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bGasSweep?TEXT(".diagnostic-sweep"):TEXT(""))+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
-                        const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
+                        // This diagnostic deliberately hides the incompatible old hand/body.
+                        const bool Skin=bPhotoWheel?false:Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
                         const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure,bPedal);
                         if(bPedal)
                         {
@@ -922,6 +959,9 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     FString Sample;
     if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
+        // Explicit unoccupied wheel photograph, no hand/driver acceptance.
+        if(Sample==TEXT("closure")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")))
+        {Eye=Place+FVector(18.,0.,73.);Target=Place+FVector(46.,0.,58.);return true;}
         // Explicit brake-only camera inside the measured clear footwell.
         if((Sample==TEXT("pedal")||Sample==TEXT("pedal-single"))&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
         {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
