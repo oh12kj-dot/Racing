@@ -19,7 +19,9 @@ if not asset.is_relative_to(root.parent/'target') or not report.is_relative_to(r
     raise RuntimeError('Files must remain inside private project')
 if hashlib.sha256(asset.read_bytes()).hexdigest()!=expected:
     raise RuntimeError('Source SHA mismatch')
-folder='/Game/DriverRedesign20261229/OfficialCC0'
+variant=os.environ.get('RACE_DRIVER_IMPORT_VARIANT','')
+if variant not in ('','final'):raise RuntimeError('Invalid private asset variant')
+folder='/Game/DriverRedesign20261229/OfficialCC0'+('Final' if variant=='final' else '')
 dest=folder+'/DriverAdultOfficial'
 if u.EditorAssetLibrary.does_directory_exist(folder):
     raise RuntimeError('Candidate destination already exists; preserve previous result')
