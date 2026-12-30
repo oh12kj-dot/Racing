@@ -53,8 +53,8 @@ bool SplitApproxCamaroTrim(FMesh& Shared,FMesh& Original,FMesh& Candidate)
     for(const auto& F:CamaroApproxTrimFingerprint)
     {
         const auto Base=Key((F[0]+F[1]+F[2])/3.);
-        for(int X=-1;X<=1;++X)for(int Y=-1;Y<=1;++Y)for(int Z=-1;Z<=1;++Z)
-            Relevant.Add(Base+FIntVector(X,Y,Z));
+        for(int DX=-1;DX<=1;++DX)for(int DY=-1;DY<=1;++DY)for(int DZ=-1;DZ<=1;++DZ)
+            Relevant.Add(Base+FIntVector(DX,DY,DZ));
     }
     TMap<FIntVector,TArray<int32>> Buckets;
     for(int32 I=0;I+2<Shared.I.Num();I+=3)
@@ -67,8 +67,8 @@ bool SplitApproxCamaroTrim(FMesh& Shared,FMesh& Original,FMesh& Candidate)
     for(const auto& F:CamaroApproxTrimFingerprint)
     {
         const auto Base=Key((F[0]+F[1]+F[2])/3.);int32 Found=0,Face=INDEX_NONE;
-        for(int X=-1;X<=1;++X)for(int Y=-1;Y<=1;++Y)for(int Z=-1;Z<=1;++Z)
-            if(const auto* Faces=Buckets.Find(Base+FIntVector(X,Y,Z)))for(int32 I:*Faces)
+        for(int DX=-1;DX<=1;++DX)for(int DY=-1;DY<=1;++DY)for(int DZ=-1;DZ<=1;++DZ)
+            if(const auto* Faces=Buckets.Find(Base+FIntVector(DX,DY,DZ)))for(int32 I:*Faces)
                 if(!Claimed.Contains(I)&&SameTriangle(Shared,I,F)){++Found;Face=I;}
         if(Found!=1)
         {

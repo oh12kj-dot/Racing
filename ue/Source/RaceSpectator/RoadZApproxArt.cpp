@@ -136,15 +136,15 @@ FVector ApproxZPedalAnkle(int32 K,double Pressure)
 {
     const FVector* P=K==0?ZPedal0Ankle:K==1?ZPedal1Ankle:K==2?ZPedal2Ankle:nullptr;
     if(!P)return FVector::ZeroVector;
-    const double X=FMath::Clamp(Pressure,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(X));
-    return FMath::Lerp(P[I],P[I+1],X-I);
+    const double SampleAt=FMath::Clamp(Pressure,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(SampleAt));
+    return FMath::Lerp(P[I],P[I+1],SampleAt-I);
 }
 FVector ApproxZTransferAnkle(bool bClutch,double T,double& PitchDeg)
 {
     const FVector* P=bClutch?ZClutchTransferAnkle:ZBrakeTransferAnkle;
     const double* Q=bClutch?ZClutchTransferPitch:ZBrakeTransferPitch;
-    const double X=FMath::Clamp(T,0.,1.)*16.;const int32 I=FMath::Min(15,FMath::FloorToInt(X));
-    PitchDeg=FMath::Lerp(Q[I],Q[I+1],X-I);return FMath::Lerp(P[I],P[I+1],X-I);
+    const double SampleAt=FMath::Clamp(T,0.,1.)*16.;const int32 I=FMath::Min(15,FMath::FloorToInt(SampleAt));
+    PitchDeg=FMath::Lerp(Q[I],Q[I+1],SampleAt-I);return FMath::Lerp(P[I],P[I+1],SampleAt-I);
 }
 double ZApproxClutchPressure(double Cue)
 {

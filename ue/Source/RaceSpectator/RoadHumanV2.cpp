@@ -728,7 +728,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const double BrakeWeight=FMath::Clamp(Brake/(Brake+Gas+.08),0.,1.);
         FVector Target=Side?FMath::Lerp(ThrottlePad,BrakePad,BrakeWeight):ClutchPad;
         if(!Side && (!bManual || Shift.Clutch<.001))Target=ClutchPad-FVector(2.5,0.,3.);
-        FQuat BootQ;FVector AnkleCar;FVector ApproxKneePole;
+        FQuat BootQ;FVector AnkleCar;FVector ApproxKneePole=FVector::ZeroVector;
         const bool bApproxZ=&Fit==RoadFitV2::Find(RoadSportRoster::Z);
         const bool bApproxCamaro=&Fit==RoadFitV2::Find(RoadSportRoster::Camaro);
         const bool bApproxCivic=&Fit==RoadFitV2::Find(RoadSportRoster::Civic);

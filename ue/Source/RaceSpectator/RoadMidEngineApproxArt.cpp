@@ -92,11 +92,11 @@ void AppendGrid(FMesh& M,const FVector* P,int32 Rows,int32 Cols,FColor Shade,FCo
 template<typename T,int32 N>
 T Sample(const T (&P)[N],double U)
 {
-    const double X=FMath::Clamp(U,0.,1.)*double(N-1);
-    const int32 I=FMath::Min(N-2,FMath::FloorToInt(X));
-    return FMath::Lerp(P[I],P[I+1],X-I);
+    const double SampleAt=FMath::Clamp(U,0.,1.)*double(N-1);
+    const int32 I=FMath::Min(N-2,FMath::FloorToInt(SampleAt));
+    return FMath::Lerp(P[I],P[I+1],SampleAt-I);
 }
-double Ease(double X){X=FMath::Clamp(X,0.,1.);return X*X*(3.-2.*X);}
+double Ease(double U){U=FMath::Clamp(U,0.,1.);return U*U*(3.-2.*U);}
 }
 bool IsApproxMidEngineFamily(int32 Family){return Family>=13&&Family<=15;}
 bool SplitApproxMidEngineTrim(int32 Family,FMesh& Shared,FMesh& Original,FMesh& Candidate)
@@ -211,12 +211,12 @@ void MidEngineApproxFootPose(int32 Family,int32 Side,double Brake,double Gas,dou
     else
     {
         const FVector A=Sample(MidEnginePedal2Ankle,Gas),B=Sample(MidEnginePedal1Ankle,Brake);
-        const double X=Transfer<.25?FMath::Lerp(A.X,MidEngineTransferSafeX,Ease(Transfer/.25)):Transfer>.75?FMath::Lerp(MidEngineTransferSafeX,B.X,Ease((Transfer-.75)/.25)):MidEngineTransferSafeX;
-        const double Y=FMath::Lerp(A.Y,B.Y,Ease((Transfer-.25)/.5));
+        const double AnkleX=Transfer<.25?FMath::Lerp(A.X,MidEngineTransferSafeX,Ease(Transfer/.25)):Transfer>.75?FMath::Lerp(MidEngineTransferSafeX,B.X,Ease((Transfer-.75)/.25)):MidEngineTransferSafeX;
+        const double AnkleY=FMath::Lerp(A.Y,B.Y,Ease((Transfer-.25)/.5));
         const double Pb=Brake*2.,Pg=Gas*2.;const int32 Ib=FMath::Min(1,FMath::FloorToInt(Pb)),Ig=FMath::Min(1,FMath::FloorToInt(Pg));
         const auto ZAt=[&](int32 I,int32 J){return Sample(MidEngineTransferAnkle[I][J],Transfer).Z;};
-        const double Z=FMath::Lerp(FMath::Lerp(ZAt(Ib,Ig),ZAt(Ib,Ig+1),Pg-Ig),FMath::Lerp(ZAt(Ib+1,Ig),ZAt(Ib+1,Ig+1),Pg-Ig),Pb-Ib);
-        Ankle=FVector(X,Y,Z);if(Transfer<=0.)Ankle=A;else if(Transfer>=1.)Ankle=B;
+        const double AnkleZ=FMath::Lerp(FMath::Lerp(ZAt(Ib,Ig),ZAt(Ib,Ig+1),Pg-Ig),FMath::Lerp(ZAt(Ib+1,Ig),ZAt(Ib+1,Ig+1),Pg-Ig),Pb-Ib);
+        Ankle=FVector(AnkleX,AnkleY,AnkleZ);if(Transfer<=0.)Ankle=A;else if(Transfer>=1.)Ankle=B;
         Pitch=Sample(MidEnginePedal1Pitch,Brake)*Ease((Transfer-.75)/.25);
         const double GasPole=Family==14?-16.:-20.,BrakePole=Family==14?-25.:Family==15?-27.5:-20.;
         Pole=FMath::Lerp(GasPole,BrakePole,FMath::Clamp((Transfer-.25)/.5,0.,1.));

@@ -8,8 +8,8 @@ void CivicApproxFootPose(int32 Side,double Cue,double Brake,double Gas,double Tr
     {
         const FVector* P=K==0?CivicApproxAnkle0:K==1?CivicApproxAnkle1:CivicApproxAnkle2;
         const double* Q=K==0?CivicApproxBootPitch0:K==1?CivicApproxBootPitch1:CivicApproxBootPitch2;
-        const double X=FMath::Clamp(Pressure,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(X));
-        Pitch=FMath::Lerp(Q[I],Q[I+1],X-I);return FMath::Lerp(P[I],P[I+1],X-I);
+        const double SampleAt=FMath::Clamp(Pressure,0.,1.)*20.;const int32 I=FMath::Min(19,FMath::FloorToInt(SampleAt));
+        Pitch=FMath::Lerp(Q[I],Q[I+1],SampleAt-I);return FMath::Lerp(P[I],P[I+1],SampleAt-I);
     };
     double Pitch=55.;
     if(Side==0)
