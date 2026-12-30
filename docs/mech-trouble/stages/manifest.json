@@ -1,0 +1,107 @@
+{
+ "label": "mech-trouble",
+ "fences": true,
+ "sha1_full": "640be48dbb12ad1669995cba0ec723f751c731f1",
+ "order": [
+  {
+   "kind": "shared",
+   "heading": "",
+   "sha1": "9fbf7b04ed8426481ab1b7f2d3d9e067d283df0c"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 進め方",
+   "sha1": "d0373225c57a6addfc92693b99ec8d73b99a1bc8"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 検証の決まり（KJ の指示 2026-12-26、2026-12-28 改訂。CLAUDE.md の 9 節と AGENTS.md の中身。どの段もこれに従い、この文書のほかのどの行よりも優先する）",
+   "sha1": "c71d606cfe8a0e5ca10e8ea1803fe86a0970babe"
+  },
+  {
+   "kind": "shared",
+   "heading": "## KJ が決めること（既定値。KJ が書き換えていなければこのとおりに進める）",
+   "sha1": "e3ee184b594ac71eee17d45ea286dd58dbc28d79"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 絶対にしないこと（KJ が言うまで）",
+   "sha1": "2e709b0d2bb4a2514a0afd6c68cfefdf272be8a0"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 止まる条件（止まって KJ に報告し、返事を待つ）",
+   "sha1": "35f341f1ade21bd3f44ad83af0ed8f1bd59c42c8"
+  },
+  {
+   "kind": "start",
+   "heading": "## 準備（本体のフォルダは何も変えない）",
+   "sha1": "8ec05bd45e5daabce2e60d9d5c4ee3177fbecb79"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 触るファイル",
+   "sha1": "636076ba87e94dbf8c447c91e76574f8292e1a23"
+  },
+  {
+   "kind": "start",
+   "heading": "## 最初に読むもの",
+   "sha1": "5211e38037ff9b0ba5ebede4b60cbab93e18ca2b"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 役割の読み替え（CLAUDE.md の Opus・Sonnet）",
+   "sha1": "0b794df7747424274f12e79984f3d00a67b0cfab"
+  },
+  {
+   "kind": "stage-0",
+   "heading": "## 第0段: 棚卸しと、負荷の量（何も変えない）",
+   "sha1": "4d38bba6c748b456686301b5d9189feba5282234"
+  },
+  {
+   "kind": "stage-1",
+   "heading": "## 第1段: 設計と独立した点検",
+   "sha1": "79976763e8d3fecad3f299e1ef2cc50b97a57b8d"
+  },
+  {
+   "kind": "stage-2",
+   "heading": "## 第2段: 見積もりだけ（走りには効かせない）",
+   "sha1": "71a6249a3a7eb7d71214c548f1e77d33afb685a1"
+  },
+  {
+   "kind": "stage-3",
+   "heading": "## 第3段: 効き目とチームの対応",
+   "sha1": "bb0f19bc533c976ceac724c36967107487e6746b"
+  },
+  {
+   "kind": "stage-4",
+   "heading": "## 第4段: FFI と画面と音",
+   "sha1": "e195b24c8505cf7be7b52dcd48bfe71d188d4bce"
+  },
+  {
+   "kind": "stage-5",
+   "heading": "## 第5段: 実況と字幕",
+   "sha1": "af4f5f677f08884624c25c5e85e7b5021cc25a42"
+  },
+  {
+   "kind": "stage-6",
+   "heading": "## 第6段: まとめ",
+   "sha1": "1a15ce8b5af34fd56281cdf4474db009c4fb1b2e"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 報告の形（どの段も）",
+   "sha1": "45c7c329cc22582432529c7c4d9413f1a8b23985"
+  }
+ ],
+ "stages": [
+  "stage-00.md",
+  "stage-01.md",
+  "stage-02.md",
+  "stage-03.md",
+  "stage-04.md",
+  "stage-05.md",
+  "stage-06.md"
+ ],
+ "source": "docs/mech-trouble/MECH-TROUBLE-PROMPT.md (the section after '## プロンプト', inside the ```text fence)"
+}
