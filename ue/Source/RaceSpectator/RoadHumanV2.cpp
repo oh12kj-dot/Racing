@@ -989,9 +989,9 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 FVector(41.866681592,-24.000000000,32.967234999),
                 FVector(42.045440093,-24.000000000,32.979445792),
             };
-            const auto At=[](const FVector* Anchors,double P){const double Cursor=20.*FMath::Clamp(P,0.,1.);const int32 I=FMath::Min(19,FMath::FloorToInt(Cursor));return FMath::Lerp(Anchors[I],Anchors[I+1],Cursor-I);};
+            const auto PressureAnchor=[](const FVector* Anchors,double P){const double Cursor=20.*FMath::Clamp(P,0.,1.);const int32 I=FMath::Min(19,FMath::FloorToInt(Cursor));return FMath::Lerp(Anchors[I],Anchors[I+1],Cursor-I);};
             const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
-            const FVector G=At(GasAnchors,Gas),B=At(BrakeAnchors,Brake);
+            const FVector G=PressureAnchor(GasAnchors,Gas),B=PressureAnchor(BrakeAnchors,Brake);
             const double T=FMath::Clamp(FootBlend,0.,1.);
             if(T<=0.)AnkleCar=G;else if(T>=1.)AnkleCar=B;else
             {
