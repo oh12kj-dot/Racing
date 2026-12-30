@@ -162,3 +162,17 @@ Six matched GT3 Aoyama comparisons per intervention, covering four people and th
 | Pace, ordinary error and braking | 5 / 0 / 1 | -1, 24, 25, 26, 33, 42 | 25.5 |
 
 Reused formal-results.csv, brake-only.log, brake-probe.log and brake-probe-person43.log. Counts describe the measured pairs. Person 43 accounts for half of the sample. A favorable distribution with occasional reversals is the design intent. This summary does not set a new numerical acceptance threshold or supersede the current Stage 0 gate.
+
+## Expanded formal qualifying comparisons
+
+GT3 Aoyama, same roster seed 31 and scoring path as the prior comparison. Crossed five people (32, 47, 3, 22, 46) with four new race seeds (4–7), 20 matched pairs per intervention. People 22 and 46 were new, giving six distinct people and seven race seeds across both batches. All 120 new attacks returned valid lap times with matching sector totals.
+
+| Intervention | Strong faster / tied / slower (new) | Tick gain min / median / max | Median gain relative to weak | Strong faster / tied / slower (both batches) |
+|---|---:|---:|---:|---:|
+| Pace and ordinary error | 19 / 0 / 1 | -4 / 20 / 34 | 0.398% | 22 / 2 / 2 |
+| Braking only | 18 / 0 / 2 | -5 / 25 / 33 | 0.491% | 23 / 0 / 3 |
+| Combined | 19 / 0 / 1 | -4 / 45 / 62 | 0.892% | 24 / 0 / 2 |
+
+Four of five new-batch people showed a strong advantage in all four seeds for every intervention. Person 32 retained seed-dependent reversals. Brake-only gains were -5, +4, +7, -3 ticks across seeds 4–7. The earlier pace/error batch had a 2-tick median gain, so its effect varies across the tested combinations. The combined median is above the existing 0.2–0.6% guide. Counts describe this paired sample, with repeated people and one vehicle/course, and do not estimate the production win rate.
+
+Evidence in target/abilities-20261230/formal-quali: expanded_pairs.py, qualifying-expanded-pairs.rs, expanded-pairs.log, summarize_expanded.py and expanded-results.csv. Filtered test passed in 247.82 s including compilation (223.55 s test). Initial script generation failed before writing source and was corrected. Diagnostic source restored. No product code or Stage 0 criterion changes.
