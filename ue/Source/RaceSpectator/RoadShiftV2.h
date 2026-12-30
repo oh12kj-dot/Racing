@@ -9,7 +9,7 @@
 namespace RoadShiftV2
 {
     struct FGate { double X=0.,Y=0.; }; // vehicle +X front, +Y right, cm
-    struct FPose { FGate Gate{};double Reach=0.,Clutch=0.; FGate Guide{}; };
+    struct FPose { FGate Gate{};double Reach=0.,Clutch=0.; FGate Guide{}; bool RearColumnGrip=false; };
     struct FEvent { int From=0,To=0;double Tick=0.; };
     constexpr double Duration=29.;
     constexpr bool Forward(int Gear,int Gears){return Gear>=1 && Gear<=Gears;}
@@ -28,7 +28,7 @@ namespace RoadShiftV2
         const FGate Target=Gate(To,Gears,Throw,Row);
         const double ReachIn=Ease(0.,8.,Age),ReachOut=1.-Ease(21.,Duration,Age);
         const double ClutchIn=Ease(0.,5.,Age),ClutchOut=1.-Ease(18.,26.,Age);
-        FPose P;P.Reach=Mix(Start.Reach,1.,ReachIn)*ReachOut;
+        FPose P;P.RearColumnGrip=Start.RearColumnGrip;P.Reach=Mix(Start.Reach,1.,ReachIn)*ReachOut;
         P.Clutch=Mix(Start.Clutch,1.,ClutchIn)*ClutchOut;
         P.Gate.X=Age<13.?Mix(Start.Gate.X,0.,Ease(8.,13.,Age)):Target.X*Ease(16.,21.,Age);
         P.Gate.Y=Mix(Start.Gate.Y,Target.Y,Ease(13.,16.,Age));
@@ -55,6 +55,9 @@ namespace RoadShiftV2
             if(E.Tick>Now || E.From==E.To || !Forward(E.From,Gears) || !Forward(E.To,Gears))continue;
             if(Active)P=Advance(P,To,Gears,E.Tick-At,Throw,Row);
             else P={Gate(E.From,Gears,Throw,Row)};
+            // Select only before the hand starts moving. Consecutive events
+            // retain the grasp until the hand has returned to the wheel.
+            if(P.Reach==0.)P.RearColumnGrip=Gate(E.From,Gears,Throw,Row).Y< -Row&&Gate(E.To,Gears,Throw,Row).Y< -Row;
             At=E.Tick;To=E.To;Active=true;
         }
         return Active?Advance(P,To,Gears,Now-At,Throw,Row):P;

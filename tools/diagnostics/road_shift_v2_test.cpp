@@ -19,5 +19,11 @@ int main(){
  FEvent Pull{3,4,100.};auto G=Pose(4,6,110.,&Pull,1);assert(G.Guide.X<0&&G.Guide.Y==0.);++Checks;
  // A 2->3 shift moves across the actual gate during neutral.
  FEvent Cross{2,3,100.};G=Pose(3,6,114.,&Cross,1);assert(G.Guide.Y>0.);++Checks;
+ // Rear-column calibration must not replace the grasp while the hand is off the rim.
+ assert(Pose(2,6,110.,E,1).RearColumnGrip);++Checks;
+ assert(Pose(3,6,120.,E,2).RearColumnGrip);++Checks;
+ FEvent Apart[2]={{1,2,100.},{2,3,130.}};
+ assert(!Pose(3,6,140.,Apart,2).RearColumnGrip);++Checks;
+ assert(!Pose(3,6,140.,Apart+1,1).RearColumnGrip);++Checks;
  std::printf("Road H4/H6 deterministic shift %d checks PASS\n",Checks);
 }
