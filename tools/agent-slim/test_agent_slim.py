@@ -48,27 +48,20 @@ r = run([inst, "install", "--slim", slim, "--user-home", home], home)
 check("install runs", r.returncode == 0)
 s = json.load(open(os.path.join(home, ".claude", "settings.json")))
 check("claude: other hook kept", any("other.exe" in json.dumps(g) for g in s["hooks"]["Stop"]))
-check("claude: 4 agent-slim events", all(e in s["hooks"] and "agent_slim.py" in json.dumps(s["hooks"][e])
-                                         for e in ("UserPromptSubmit", "PostToolUse", "PreCompact", "SessionStart")))
-check("claude: autoCompactWindow set", s.get("autoCompactWindow") == 200000 and s.get("model") == "opus")
+check("claude: 2 agent-slim events", all(e in s["hooks"] and "agent_slim.py" in json.dumps(s["hooks"][e])
+                                         for e in ("PostToolUse", "PreCompact")))
+check("claude: compaction left at the official default", "autoCompactWindow" not in s and s.get("model") == "opus")
 cfg = open(os.path.join(home, ".codex", "config.toml")).read()
-try:
-    import tomllib
-    t = tomllib.loads(cfg)
-    check("codex: toml valid, key at top level", t["model_auto_compact_token_limit"] == 160000
-          and "tool_output_token_limit" not in t and t["model"] == "gpt-x" and "foo" in t["features"])
-except ImportError:
-    check("codex: toml block at top", cfg.startswith("# >>> agent-slim"))
-x = json.load(open(os.path.join(home, ".codex", "hooks.json")))
-check("codex: 3 agent-slim events", all("agent_slim.py" in json.dumps(x["hooks"][e])
-                                        for e in ("UserPromptSubmit", "PreToolUse", "SessionStart")))
+check("codex: config.toml unchanged", cfg == 'model = "gpt-x"\n\n[features]\nfoo = true\n\n[mcp_servers.a]\ncommand = "a"\n')
+hj = os.path.join(home, ".codex", "hooks.json")
+check("codex: no agent-slim hooks", not os.path.exists(hj) or "agent_slim.py" not in open(hj).read())
 check("codex AGENTS.md: own text kept + rule", "keep me" in open(os.path.join(home, ".codex", "AGENTS.md")).read()
       and "agent-slim:begin" in open(os.path.join(home, ".codex", "AGENTS.md")).read())
-
+s1 = open(os.path.join(home, ".claude", "settings.json")).read()
 r = run([inst, "install", "--slim", slim, "--user-home", home], home)
-x2 = json.load(open(os.path.join(home, ".codex", "hooks.json")))
-check("install twice: no duplicates", json.dumps(x2).count("agent_slim.py") == json.dumps(x).count("agent_slim.py"))
-check("install twice: toml block once", open(os.path.join(home, ".codex", "config.toml")).read().count("# >>> agent-slim") == 1)
+s2 = open(os.path.join(home, ".claude", "settings.json")).read()
+check("install twice: no duplicates", s1.count("agent_slim.py") == s2.count("agent_slim.py") == 2)
+check("install twice: rule once", open(os.path.join(home, ".claude", "CLAUDE.md")).read().count("agent-slim:begin") == 1)
 
 if LG:
     r = run([os.path.join(LG, "install_hooks.py"), "install", "--guard", os.path.join(LG, "loop_guard.py"),
@@ -81,8 +74,24 @@ s = json.load(open(os.path.join(home, ".claude", "settings.json")))
 check("uninstall: agent-slim gone", "agent_slim.py" not in json.dumps(s) and "autoCompactWindow" not in s)
 check("uninstall: other hook kept", "other.exe" in json.dumps(s) and (not LG or "loop_guard.py" in json.dumps(s)))
 cfg2 = open(os.path.join(home, ".codex", "config.toml")).read()
-check("uninstall: config.toml back", "agent-slim" not in cfg2 and 'model = "gpt-x"' in cfg2 and "[mcp_servers.a]" in cfg2)
+check("uninstall: config.toml untouched", "agent-slim" not in cfg2 and 'model = "gpt-x"' in cfg2 and "[mcp_servers.a]" in cfg2)
 check("uninstall: AGENTS.md back", "agent-slim" not in open(os.path.join(home, ".codex", "AGENTS.md")).read()
       and "keep me" in open(os.path.join(home, ".codex", "AGENTS.md")).read())
+big = "\n".join(f"   Compiling c{i}" for i in range(900)) + "\nerror[E0308]: mismatched types\n" + "\n".join(f"x{i}" for i in range(60))
+pay = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo build"},
+                  "tool_response": {"stdout": big, "stderr": "", "interrupted": False, "isImage": False}})
+r = run([slim, "claude", "post"], home, pay)
+try:
+    o = json.loads(r.stdout)["hookSpecificOutput"]["updatedToolOutput"]
+    lp = o["stdout"].split("Full output: ", 1)[1].splitlines()[0]
+    check("post: long output -> summary + log", "error[E0308]" in o["stdout"] and "x59" in o["stdout"]
+          and len(o["stdout"]) < len(big) / 4 and os.path.exists(lp) and "x59" in open(lp, encoding="utf-8").read())
+except Exception as ex:
+    check(f"post: long output -> summary + log ({ex})", False)
+pay2 = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git diff"}, "tool_response": {"stdout": big, "stderr": ""}})
+check("post: file reads untouched", run([slim, "claude", "post"], home, pay2).stdout.strip() == "")
+pay3 = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo build"}, "tool_response": {"stdout": "ok", "stderr": ""}})
+check("post: short output untouched", run([slim, "claude", "post"], home, pay3).stdout.strip() == "")
+check("precompact prints instructions", "Keep:" in run([slim, "claude", "precompact"], home, "{}").stdout)
 print("ALL PASSED" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""install_slim.py - wire agent_slim.py into Claude Code and Codex (user-wide, beside loop-guard).
+"""install_slim.py - agent-slim for Claude Code (two hooks) and Codex (one AGENTS.md rule), user-wide.
 
     python install_slim.py install   [--python EXE] [--slim PATH] [--user-home DIR]
-                                     [--claude-window N] [--codex-compact N] [--codex-tool-limit N]
     python install_slim.py uninstall [--user-home DIR]
     python install_slim.py check     [--user-home DIR]
 
 Every file is backed up first (<file>.agentslim-bak-YYYYMMDD-HHMMSS). Only agent-slim's own
-entries are touched; loop-guard's and anything else stay. Running install again replaces
-agent-slim's entries and never duplicates them. A setting the user already has is never changed.
+entries are touched; loop-guard's and everything else stay. Compaction settings are left at
+the official defaults. Running install again replaces agent-slim's entries, never duplicates them.
 """
 import argparse
 import json
@@ -27,25 +26,19 @@ TIMEOUT_S = 20
 
 RULE_CLAUDE = MD_BEGIN + """
 ## Saving tokens (agent-slim)
-- A hook on this PC (agent-slim, ~/.agent-slim) shortens long Bash/PowerShell output: the full output goes to a log file and you get the first lines, error/result lines and the last lines, with the log path. Read or search that log for more; do not re-run the command just to see output. If you truly need the whole output inline, add the comment `# full-output` to the command.
-- Prefer commands that print little: send long build/test output to a file and print only the result lines.
-- Read big files in parts (offset/limit or a search) and do not re-read a file you already read in this session unless it changed.
-- When a long prompt has stages, agent-slim saves it as stage files and tells you where. Work from the shared rules and the current stage file, update the progress file after each stage, and after a summary re-read only those, not the whole prompt.
-- Start subagents only for independent work that runs in parallel, with short briefs.
+- A hook on this PC (agent-slim) shortens Bash/PowerShell output over 6000 characters: the whole output is kept in a log file, and you get the first lines, the error/result lines from anywhere in it and the last lines, with the log path. When you need more, search that log for the error or file name and read only those lines; do not read the whole log and do not run the command again just to see its output. Add the comment `# full-output` to a command only when you truly need all of it inline.
+- Read big files in parts (offset/limit or a search) and do not read again a file you already read in this session unless it changed.
+- When a prompt is split into stage files (a stages/README.md), follow its README: read the shared rules and the current stage only, and after a summary read those again instead of the whole prompt.
 """ + MD_END + "\n"
 
 RULE_CODEX = MD_BEGIN + """
 ## Saving tokens (agent-slim)
-- A hook on this PC (agent-slim, ~/.agent-slim) runs single build, test and script commands (cargo, msbuild, dotnet, cmake, npm/pnpm, UE Build.bat/RunUAT, pytest, `python <script>.py`) through `agent_slim.py run`: the full output goes to a log file and you get the first lines, error/result lines and the last lines, with the log path and the exit code. Read or search that log for more; do not re-run the command just to see output. To run such a command unchanged, add the comment `# full-output` to it.
-- For other commands that may print a lot, send the output to a file and print only the result lines.
-- Read big files in parts (a range of lines or a search) and do not re-read a file you already read in this session unless it changed.
-- When a long prompt has stages, agent-slim saves it as stage files and tells you where. Work from the shared rules and the current stage file, update the progress file after each stage, and after a summary re-read only those, not the whole prompt.
+- Codex cuts long command output, and the cut part is lost. For a build, test or script run that may print more than about 200 lines, send the whole output to a log file under the work folder's target\\ (for example `cargo test 2>&1 | Out-File -Encoding utf8 target\\logs\\test-1.log`) and then show only the error/result lines and the last 40 lines (`Select-String -Path <log> -Pattern 'error|FAILED|panicked|test result' | Select-Object -First 40` and `Get-Content <log> -Tail 40`). When you need more, search that log; do not run the command again just to see its output.
+- Read big files in parts (a range of lines or a search) and do not read again a file you already read in this session unless it changed.
+- When a prompt is split into stage files (a stages/README.md), follow its README: read the shared rules and the current stage only, and after a summary read those again instead of the whole prompt.
 """ + MD_END + "\n"
 
-CLAUDE_EVENTS = [("UserPromptSubmit", None, "prompt"), ("PostToolUse", "Bash|PowerShell", "post"),
-                 ("PreCompact", None, "precompact"), ("SessionStart", "compact|resume", "start")]
-CODEX_EVENTS = [("UserPromptSubmit", None, "prompt"), ("PreToolUse", "^Bash$", "pre"),
-                ("SessionStart", "compact|resume", "start")]
+CLAUDE_EVENTS = [("PostToolUse", "Bash|PowerShell", "post"), ("PreCompact", None, "precompact")]
 
 
 def stamp():
@@ -172,11 +165,6 @@ def toml_ok(text):
         return False
 
 
-def toml_has_top_key(text, key):
-    """True when the key is already set before the first [table] (that is, at the top level)."""
-    top = re.split(r"(?m)^\s*\[", text, maxsplit=1)[0]
-    return re.search(r"(?m)^\s*" + re.escape(key) + r"\s*=", top) is not None
-
 
 def paths(home):
     cd = os.path.join(home, ".claude")
@@ -205,59 +193,28 @@ def install(a):
     add_groups(h, CLAUDE_EVENTS, lambda ev, arg: {"type": "command", "command": py,
                                                   "args": [slim, "claude", arg], "timeout": TIMEOUT_S})
     settings["hooks"] = h
-    if a.claude_window and "autoCompactWindow" not in settings:
-        settings["autoCompactWindow"] = a.claude_window
-        record["claude_autoCompactWindow"] = a.claude_window
-        print(f"  autoCompactWindow = {a.claude_window} (was not set)")
-    elif "autoCompactWindow" in settings:
-        print(f"  autoCompactWindow already {settings['autoCompactWindow']}; left as is")
     backup(P["claude_settings"], done)
     write_text(P["claude_settings"], json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
     print(f"  hooks written: {P['claude_settings']} (replaced {n} old agent-slim handlers)")
     put_md(P["claude_md"], RULE_CLAUDE, done)
 
-    print("Codex:")
-    ch = codex_hooks.get("hooks") or {}
-    if not isinstance(ch, dict):
-        sys.exit("hooks.json 'hooks' is not an object; Claude part done, Codex part not changed")
-    n = strip_ours(ch)
-
-    def codex_handler(ev, arg):
-        cl = f"{q(py)} {q(slim)} codex {arg}"
-        hd = {"type": "command", "command": cl, "commandWindows": cl, "timeout": TIMEOUT_S}
-        if ev in ("SessionStart", "UserPromptSubmit"):
-            hd["additionalContextLimit"] = 3500
-        return hd
-    add_groups(ch, CODEX_EVENTS, codex_handler)
-    codex_hooks["hooks"] = ch
-    backup(P["codex_hooks"], done)
-    write_text(P["codex_hooks"], json.dumps(codex_hooks, indent=2, ensure_ascii=False) + "\n")
-    print(f"  hooks written: {P['codex_hooks']} (replaced {n} old agent-slim handlers)")
-
-    text = remove_block(read_text(P["codex_config"]), TOML_BEGIN, TOML_END)
-    keys = []
-    for k, v in (("model_auto_compact_token_limit", a.codex_compact), ("tool_output_token_limit", a.codex_tool_limit)):
-        if not v:
-            continue
-        if toml_has_top_key(text, k):
-            print(f"  {k} already set in config.toml; left as is")
-        else:
-            keys.append(f"{k} = {int(v)}")
-    if keys:
-        block = TOML_BEGIN + "\n" + "\n".join(keys) + "\n" + TOML_END + "\n"
-        new = block + ("\n" + text if text else "")   # top-level keys must come before any [table]
-        if not toml_ok(new):
-            sys.exit("config.toml not changed")
+    print("Codex (no hooks, one rule in AGENTS.md):")
+    ch = codex_hooks.get("hooks")
+    if isinstance(ch, dict) and strip_ours(ch):   # entries of an earlier agent-slim draft
+        backup(P["codex_hooks"], done)
+        codex_hooks["hooks"] = ch
+        write_text(P["codex_hooks"], json.dumps(codex_hooks, indent=2, ensure_ascii=False) + "\n")
+        print(f"  removed old agent-slim hooks: {P['codex_hooks']}")
+    t = read_text(P["codex_config"])
+    if TOML_BEGIN in t:
         backup(P["codex_config"], done)
-        write_text(P["codex_config"], new)
-        print(f"  config.toml: {', '.join(keys)}")
-    if re.search(r"(?ms)^\s*\[features\][^\[]*^\s*hooks\s*=\s*false", text):
-        print("  WARNING: config.toml has [features] hooks = false, so Codex hooks are off")
+        write_text(P["codex_config"], remove_block(t, TOML_BEGIN, TOML_END))
+        print(f"  removed old agent-slim block: {P['codex_config']}")
     put_md(P["codex_agents"], RULE_CODEX, done)
 
     record["installed_at"] = stamp()
     write_text(P["record"], json.dumps(record, indent=1) + "\n")
-    print("Done. Codex: open Codex, type /hooks and trust the agent-slim hooks (again after any change).")
+    print("Done.")
 
 
 def uninstall(a):
@@ -323,8 +280,6 @@ def check(a):
                 info = " agent-slim events: " + ",".join(
                     e for e, gs in hk.items() if isinstance(gs, list)
                     and any(is_ours(h) for g in gs if isinstance(g, dict) for h in g.get("hooks", [])))
-                if k == "claude_settings":
-                    info += f"; autoCompactWindow={d.get('autoCompactWindow')}"
             except Exception as ex:
                 info, ok = f" INVALID JSON: {ex}", False
         elif os.path.exists(p):
@@ -342,10 +297,6 @@ def main():
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--slim", default=os.path.join(os.path.expanduser("~"), ".agent-slim", "agent_slim.py"))
     ap.add_argument("--user-home", default=os.path.expanduser("~"))
-    ap.add_argument("--claude-window", type=int, default=200000, help="0 = leave autoCompactWindow alone")
-    ap.add_argument("--codex-compact", type=int, default=160000, help="0 = leave it alone")
-    ap.add_argument("--codex-tool-limit", type=int, default=0,
-                    help="tool_output_token_limit; 0 (default) = leave Codex's own limit alone")
     a = ap.parse_args()
     if a.action == "install":
         install(a)
