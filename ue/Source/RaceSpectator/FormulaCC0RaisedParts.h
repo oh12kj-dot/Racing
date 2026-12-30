@@ -47,13 +47,16 @@ namespace FormulaCC0RaisedParts
         {TEXT("column_stay_R"),26,144,0xa4397c2627593094ull,TEXT("outsert"),-1},
         {TEXT("column_stay_L"),26,144,0x8a4a972529c49dcbull,TEXT("outsert"),-1},
     };
-    inline bool Load(TArray<CC0FormulaProof::FInteriorSection>& Out,bool bClosure=false)
+    constexpr FSpec PressureRail={TEXT("rail_inner"),14478,84672,0x68bde0f32e691288ull,TEXT("carbon"),-1};
+    constexpr FSpec PressureFoam={TEXT("seat_foam"),1838,11016,0x3402c6bb5e549eb4ull,TEXT("foam"),-1};
+    inline bool Load(TArray<CC0FormulaProof::FInteriorSection>& Out,bool bClosure=false,bool bPressure=false)
     {
+        if(bPressure&&!bClosure)return false;
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
         const FString BaseName=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-neutral-parametric-parts");
-        FString P=FPaths::ConvertRelativePathToFull(Root/(BaseName+(bClosure?TEXT("-closure-rail-terminal.fc0r"):TEXT(".fc0r"))));
+        FString P=FPaths::ConvertRelativePathToFull(Root/(BaseName+(bPressure?TEXT("-closure-rail-terminal-pressure-union.fc0r"):(bClosure?TEXT("-closure-rail-terminal.fc0r"):TEXT(".fc0r")))));
         const int32 ExpectedBytes=bClosure?1892768:1839350;
-        const uint64 ExpectedFNV=bClosure?0x6762776374ded2a8ull:0xa98ce3cb78a36f71ull;
+        const uint64 ExpectedFNV=bPressure?0x06823871fe2c3b84ull:bClosure?0x6762776374ded2a8ull:0xa98ce3cb78a36f71ull;
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(P);FPaths::CollapseRelativeDirectories(P);
         TArray<uint8> B;if(!P.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||IFileManager::Get().FileSize(*P)!=ExpectedBytes||
             !FFileHelper::LoadFileToArray(B,*P)||B.Num()!=ExpectedBytes)return false;
@@ -68,7 +71,7 @@ namespace FormulaCC0RaisedParts
         const FVector Pivots[]={FVector(115.7516941955609,-9.,21.2),FVector(115.75169678548855,9.,21.2)};
         for(uint32 Section=0;Section<Count;++Section)
         {
-            const auto& S=bClosure&&Section<UE_ARRAY_COUNT(TerminalRails)?TerminalRails[Section]:(Section<UE_ARRAY_COUNT(Specs)?Specs[Section]:ClosureSpecs[Section-UE_ARRAY_COUNT(Specs)]);
+            const auto& S=bPressure&&Section==1?PressureRail:(bPressure&&Section==7?PressureFoam:(bClosure&&Section<UE_ARRAY_COUNT(TerminalRails)?TerminalRails[Section]:(Section<UE_ARRAY_COUNT(Specs)?Specs[Section]:ClosureSpecs[Section-UE_ARRAY_COUNT(Specs)])));
             uint32 NameBytes=0,NV=0,NI=0;uint64 Hash=0;
             if(!Read(NameBytes)||!Read(NV)||!Read(NI)||!Read(Hash)||NameBytes==0||NameBytes>40||NV!=S.NV||NI!=S.NI||NI%3||Hash!=S.FNV)return false;
             ANSICHAR Name[41]{};if(!Take(Name,NameBytes)||FString(ANSI_TO_TCHAR(Name))!=S.Name)return false;
@@ -164,7 +167,7 @@ namespace FormulaCC0RaisedParts
     }
     inline bool Replay(const FString& Sample,CC0FormulaProof::FReplayIdentity& ID)
     {
-        if(Sample!=TEXT("neutral")&&Sample!=TEXT("closure")&&Sample!=TEXT("pedal"))return false;
+        if(Sample!=TEXT("neutral")&&Sample!=TEXT("closure")&&Sample!=TEXT("pedal")&&Sample!=TEXT("pedal-single"))return false;
         ID=CC0FormulaProof::FReplayIdentity{};
         ID.AssetObjectPath=TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaRaisedDiagnostic/DriverAdultOfficial.DriverAdultOfficial");
         ID.ReplayRelativePath=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-native-exact-replay.json");

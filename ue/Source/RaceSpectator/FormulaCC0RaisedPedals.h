@@ -31,12 +31,12 @@ namespace FormulaCC0RaisedPedals
         double ImportY=1.;
         int32 Limb[2][3]{};
         TSet<int64> Exported;
-        bool bScanned=false;
+        bool bScanned=false,bSingleChannel=false;
         int64 LastLogged=INDEX_NONE;
     };
     inline TMap<TWeakObjectPtr<UPoseableMeshComponent>,FState> Baselines;
     inline FVector Reflect(const FVector& P,double S){return FVector(P.X,S*P.Y,P.Z);}
-    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay)
+    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay,bool bSingleChannel=false)
     {
         auto* C=Replay.Get();if(!C)return false;
         const auto* A=Cast<USkeletalMesh>(C->GetSkinnedAsset());
@@ -44,7 +44,7 @@ namespace FormulaCC0RaisedPedals
         const auto& Morphs=A->GetMorphTargets();if(Morphs.Num()!=4||C->MorphTargetWeights.Num()!=4||C->ActiveMorphTargets.Num()!=1)return false;
         for(int32 I=0;I<4;++I)
             if(!Morphs[I]||C->MorphTargetWeights[I]!=(Morphs[I]->GetFName()==FName(TEXT("FormulaRaisedNeutral"))?1.f:0.f))return false;
-        FState S;S.Neutral=C->GetComponentSpaceTransforms();S.ImportY=Replay.ImportY;
+        FState S;S.Neutral=C->GetComponentSpaceTransforms();S.ImportY=Replay.ImportY;S.bSingleChannel=bSingleChannel;
         const auto& R=A->GetRefSkeleton();
         for(int32 I=0;I<2;++I)
         {
@@ -67,15 +67,19 @@ namespace FormulaCC0RaisedPedals
     {
         double Brake=0.,Gas=0.,CommandDegrees=0.,WheelDegrees=0.;
     };
-    inline bool ReadFrame(const FSimRecording& R,int64 Frame,int32 Slot,FInput& Out)
+    inline bool PressureValid(double Brake,double Gas,bool bSingleChannel)
+    {
+        return FMath::IsFinite(Brake)&&FMath::IsFinite(Gas)&&Brake>=0.&&Brake<=1.&&Gas>=0.&&Gas<=1.&&
+            (bSingleChannel?(Brake==0.||Gas==0.):Gas==0.);
+    }
+    inline bool ReadFrame(const FSimRecording& R,int64 Frame,int32 Slot,FInput& Out,bool bSingleChannel=false)
     {
         if(Frame<0||Frame>=R.NumPublished())return false;
         const auto& F=R.Get(Frame);
         if(Slot<0||Slot>=int32(F.CarCount)||!F.bSteeringValid||F.Status[Slot].run_state==SIM_RUN_WITHDRAWN)return false;
         Out.Brake=F.Pedals[Slot].brake;Out.Gas=F.Pedals[Slot].throttle;
         const double Input=F.Steering[Slot];
-        if(!FMath::IsFinite(Input)||FMath::Abs(Input)>1.||!FMath::IsFinite(Out.Brake)||!FMath::IsFinite(Out.Gas)||
-           Out.Brake<0.||Out.Brake>1.||Out.Gas!=0.)return false;
+        if(!FMath::IsFinite(Input)||FMath::Abs(Input)>1.||!PressureValid(Out.Brake,Out.Gas,bSingleChannel))return false;
         Out.CommandDegrees=Input*.50*415.;
         if(FMath::Abs(Out.CommandDegrees)>.2)return false;
         const FQuat CarQ=SimCoords::ToUeRotation(F.Body[Slot].orientation);
@@ -93,11 +97,12 @@ namespace FormulaCC0RaisedPedals
         const auto Paddle=RaceDriver::Paddle(R,Frame,0.,Slot);
         return Paddle.Pull<.001&&Paddle.Curl<.001;
     }
-    inline bool ReadInterval(const FSimRecording& R,int64 Frame,int64 Next,double Alpha,int32 Slot,FInput& Out)
+    inline bool ReadInterval(const FSimRecording& R,int64 Frame,int64 Next,double Alpha,int32 Slot,FInput& Out,bool bSingleChannel=false)
     {
         if(!FMath::IsFinite(Alpha)||Alpha<0.||Alpha>1.)return false;
-        FInput A,B;if(!ReadFrame(R,Frame,Slot,A)||!ReadFrame(R,Next,Slot,B))return false;
-        Out.Brake=FMath::Lerp(A.Brake,B.Brake,Alpha);Out.Gas=0.;
+        FInput A,B;if(!ReadFrame(R,Frame,Slot,A,bSingleChannel)||!ReadFrame(R,Next,Slot,B,bSingleChannel))return false;
+        Out.Brake=FMath::Lerp(A.Brake,B.Brake,Alpha);Out.Gas=FMath::Lerp(A.Gas,B.Gas,Alpha);
+        if(!PressureValid(Out.Brake,Out.Gas,bSingleChannel))return false;
         Out.CommandDegrees=FMath::Lerp(A.CommandDegrees,B.CommandDegrees,Alpha);
         Out.WheelDegrees=FMath::Lerp(A.WheelDegrees,B.WheelDegrees,Alpha);
         return true;
@@ -122,23 +127,26 @@ namespace FormulaCC0RaisedPedals
             if(First==INDEX_NONE)return;
             const double Range=Hi-Lo;
             if(Last>First&&Range>BestRange){BestRange=Range;BestFirst=First;BestLast=Last;}
-            if(Last-First>=5&&Range>.01)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan segment=%lld..%lld brake_min=%.9f brake_max=%.9f gas0 near_neutral=1"),First,Last,Lo,Hi);
+            if(S.bSingleChannel){if(Last-First>=5&&Range>.01)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan segment=%lld..%lld gas_min=%.9f gas_max=%.9f brake0 near_neutral=1"),First,Last,Lo,Hi);}
+            else if(Last-First>=5&&Range>.01)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan segment=%lld..%lld brake_min=%.9f brake_max=%.9f gas0 near_neutral=1"),First,Last,Lo,Hi);
             First=INDEX_NONE;Lo=1.;Hi=0.;
         };
         for(int64 I=0;I<N;++I)
         {
-            FInput P;if(!ReadFrame(R,I,Slot,P)){End(I-1);continue;}
+            FInput P;if(!ReadFrame(R,I,Slot,P,S.bSingleChannel)||(S.bSingleChannel&&P.Brake!=0.)){End(I-1);continue;}
             ++Valid;if(First==INDEX_NONE)First=I;
-            Lo=FMath::Min(Lo,P.Brake);Hi=FMath::Max(Hi,P.Brake);
+            const double Value=S.bSingleChannel?P.Gas:P.Brake;
+            Lo=FMath::Min(Lo,Value);Hi=FMath::Max(Hi,Value);
         }
         End(N-1);
-        UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld brake_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);
+        if(S.bSingleChannel)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld gas_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);
+        else UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld brake_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);
     }
     struct FResult { double Heel[2]{},Knee[2]{},BoneError=0.,LengthError=0.,Stroke[2]{}; };
     inline bool Apply(CC0FormulaProof::FExactReplay& Replay,const FInput& In,FResult& Result)
     {
         auto* C=Replay.Get();auto* S=State(Replay);const auto* A=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
-        if(!C||!S||!A||S->Neutral.Num()!=50||In.Gas!=0.||!FMath::IsFinite(In.Brake)||In.Brake<0.||In.Brake>1.)return false;
+        if(!C||!S||!A||S->Neutral.Num()!=50||!PressureValid(In.Brake,In.Gas,S->bSingleChannel))return false;
         const auto& Ref=A->GetRefSkeleton();
         TArray<FTransform> Desired=S->Neutral,Local;Local.SetNum(50);
         const double Inputs[]={In.Brake,In.Gas};

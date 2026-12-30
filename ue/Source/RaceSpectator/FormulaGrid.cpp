@@ -487,9 +487,10 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
     const bool bRaised=bCC0Requested&&bRaisedRequested;
     const bool bCC0Valid=bCC0Requested&&(bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees));
-    const bool bPedal=bRaised&&RaisedSample==TEXT("pedal");
+    const bool bSingleChannel=bRaised&&RaisedSample==TEXT("pedal-single");
+    const bool bPedal=bSingleChannel||(bRaised&&RaisedSample==TEXT("pedal"));
     const bool bClosure=bPedal||(bRaised&&RaisedSample==TEXT("closure"));
-    if(bRaised)CC0Sample=bPedal?TEXT("raised-neutral-pedal"):(bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral"));
+    if(bRaised)CC0Sample=bSingleChannel?TEXT("raised-neutral-pedal-single"):bPedal?TEXT("raised-neutral-pedal"):(bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral"));
     auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
     if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
 #endif
@@ -539,8 +540,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
             const bool SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
-            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity)
-                &&(!bPedal||FormulaCC0RaisedPedals::BindNeutral(Car.CC0)))
+            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity)
+                &&(!bPedal||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel)))
             {
                 if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
                 {
@@ -719,7 +720,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(Car.CC0.Get()&&Car.CC0Cabin.IsValid())
     {
-        const bool bPedal=Car.CC0Sample==TEXT("raised-neutral-pedal");
+        const bool bSingleChannel=Car.CC0Sample==TEXT("raised-neutral-pedal-single");
+        const bool bPedal=bSingleChannel||Car.CC0Sample==TEXT("raised-neutral-pedal");
         const bool bClosure=bPedal||Car.CC0Sample==TEXT("raised-neutral-closure");
         const bool bRaised=bClosure||Car.CC0Sample==TEXT("raised-neutral");
         FormulaCC0RaisedPedals::FInput Input;
@@ -729,7 +731,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         if(bPedal&&PedalState)
         {
             FormulaCC0RaisedPedals::ScanOnce(*PedalState,Recording,Index);
-            bValid=FormulaCC0RaisedPedals::ReadInterval(Recording,Frame,Next,Alpha,Index,Input)&&
+            bValid=FormulaCC0RaisedPedals::ReadInterval(Recording,Frame,Next,Alpha,Index,Input,bSingleChannel)&&
                 Car.CC0Pieces.IsValidIndex(19)&&Car.CC0Pieces[13].IsValid()&&Car.CC0Pieces[14].IsValid()&&
                 Car.CC0Pieces[18].IsValid()&&Car.CC0Pieces[19].IsValid()&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion);
         }
@@ -764,6 +766,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                 if(PedalState&&PedalState->LastLogged!=Frame)
                 {
                     PedalState->LastLogged=Frame;
+                    if(bSingleChannel)UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalSingleRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f brake_stroke=%.9f gas_stroke=%.9f heel_R=%.9f heel_L=%.9f knee_R=%.9f knee_L=%.9f leg_cm=%.9f bone_cm=%.9f; sampled support only"),Frame,Alpha,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],Motion.Heel[0],Motion.Heel[1],Motion.Knee[0],Motion.Knee[1],Motion.LengthError,Motion.BoneError);
                     UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalRecorded valid frame=%lld alpha=%.9f brake=%.9f gas=%.9f command_deg=%.9f wheel_deg=%.9f stroke=%.9f heel=%.9f knee=%.9f leg_cm=%.9f bone_cm=%.9f; visual preview, sampled support only"),
                         Frame,Alpha,Input.Brake,Input.Gas,Input.CommandDegrees,Input.WheelDegrees,Motion.Stroke[0],Motion.Heel[0],Motion.Knee[0],Motion.LengthError,Motion.BoneError);
                 }
@@ -892,7 +895,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
         // Explicit brake-only camera inside the measured clear footwell.
-        if(Sample==TEXT("pedal")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
+        if((Sample==TEXT("pedal")||Sample==TEXT("pedal-single"))&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
         {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
         // Explicit private, frozen-sample photography only; the prior view stays identical.
         if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ProofWide")))
