@@ -258,6 +258,48 @@ namespace FormulaCC0SourceLocal
         for(int32 I=0;I<Roots;++I){auto& R=Summary[I];int32 Ord=I;A<<Ord;A<<R.In;A<<R.Out;A<<R.InHash;A<<R.OutHash;}
         return FFileHelper::SaveArrayToFile(A,*Path);
     }
+    inline void MixAttribute(uint64& Hash,const FTri& T)
+    {
+        for(const auto& V:T)
+        {
+            const double N[]={V.N.X,V.N.Y,V.N.Z},UV[]={V.UV.X,V.UV.Y};
+            const float C[]={V.C.R,V.C.G,V.C.B,V.C.A};
+            Mix(Hash,N,sizeof(N));Mix(Hash,C,sizeof(C));Mix(Hash,UV,sizeof(UV));
+        }
+    }
+    // Attribute companion retains exact normals, linear vertex colors and
+    // UVs for every permitted source root. Non-permitted attributes are
+    // compared in-memory via ordered hashes below. Mesh uses one material.
+    inline bool DumpShadowAttributes(const FString& Path,int32 Stage,const TArray<FWork>& In,const TArray<FWork>& Out)
+    {
+        TSet<int32> Permitted;bool Error=false;
+        for(const auto& W:In)if(Permit(W,EStage(Stage),Error))Permitted.Add(W.I0);
+        if(Error)return false;
+        int32 InCount=0,OutCount=0;
+        for(const auto& W:In)InCount+=Permitted.Contains(W.I0)?1:0;
+        for(const auto& W:Out)OutCount+=Permitted.Contains(W.I0)?1:0;
+        FBufferArchive A;uint32 Magic=0x414c4346,Version=1;A<<Magic;A<<Version;A<<Stage;A<<InCount;A<<OutCount;
+        auto Write=[&](const TArray<FWork>& Rows)
+        {
+            int32 Ordinal=0;
+            for(const auto& W:Rows)if(W.Roi!=INDEX_NONE)
+            {
+                if(Permitted.Contains(W.I0))
+                {
+                    int32 Roi=W.Roi,I0=W.I0;A<<Ordinal;A<<Roi;A<<I0;
+                    for(const auto& V:W.T)
+                    {
+                        double NX=V.N.X,NY=V.N.Y,NZ=V.N.Z,U=V.UV.X,VV=V.UV.Y;
+                        float R=V.C.R,G=V.C.G,B=V.C.B,Alpha=V.C.A;
+                        A<<NX;A<<NY;A<<NZ;A<<R;A<<G;A<<B;A<<Alpha;A<<U;A<<VV;
+                    }
+                }
+                ++Ordinal;
+            }
+        };
+        Write(In);Write(Out);
+        return FFileHelper::SaveArrayToFile(A,*Path);
+    }
     // Shadow-only verification retains every source root/semantic identity.
     // A missing root can be valid only for an explicitly permitted cavity
     // subtraction; all original, unowned and out-of-ROI triangles stay exact.
@@ -271,7 +313,7 @@ namespace FormulaCC0SourceLocal
             auto& R=Roots.FindOrAdd(W.I0);
             if(!R.Representative){R.Representative=&W;R.bMutable=Permit(W,Stage,Error);}
             else if(W.Roi!=R.Representative->Roi||W.Tag!=R.Representative->Tag||W.Fingerprint!=R.Representative->Fingerprint)return false;
-            ++R.Input;MixTri(R.Before,W.T);
+            ++R.Input;MixTri(R.Before,W.T);MixAttribute(R.Before,W.T);
         }
         if(Error)return false;
         for(const auto& W:Out)
@@ -279,7 +321,7 @@ namespace FormulaCC0SourceLocal
             auto* R=Roots.Find(W.I0);
             if(!R||W.Roi!=R->Representative->Roi||W.Tag!=R->Representative->Tag||
                 W.Fingerprint!=R->Representative->Fingerprint||W.bOriginal!=R->Representative->bOriginal)return false;
-            ++R->Output;MixTri(R->After,W.T);
+            ++R->Output;MixTri(R->After,W.T);MixAttribute(R->After,W.T);
         }
         for(const auto& KV:Roots)
         {
@@ -330,8 +372,9 @@ namespace FormulaCC0SourceLocal
                 const bool KnownStage0=K==0&&Count==71453&&Actual==0x76aba358eeae5b66ull;
                 const bool LineageOK=!Error&&ShadowLineageValid(Work,Out,Stages[K]);
                 const bool Dumped=KnownStage0||DumpFailure(FailurePrefix+FString::Printf(TEXT(".stage%d.lineage.bin"),K),K,Work,Out);
-                UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal SHADOW stage=%d lineage_ok=%d dumped=%d known_stage0=%d; never installed"),K,LineageOK?1:0,Dumped?1:0,KnownStage0?1:0);
-                if(!LineageOK||!Dumped||(K==0&&!KnownStage0))return false;
+                const bool Attributes=LineageOK&&DumpShadowAttributes(FailurePrefix+FString::Printf(TEXT(".stage%d.attributes.bin"),K),K,Work,Out);
+                UE_LOG(LogTemp,Display,TEXT("FormulaCC0SourceLocal SHADOW stage=%d lineage_ok=%d dumped=%d attributes=%d known_stage0=%d; never installed"),K,LineageOK?1:0,Dumped?1:0,Attributes?1:0,KnownStage0?1:0);
+                if(!LineageOK||!Dumped||!Attributes||(K==0&&!KnownStage0))return false;
                 Work=MoveTemp(Out);continue;
             }
             if(Error||Actual!=Expected[K]||Count!=ExpectedCount[K])
