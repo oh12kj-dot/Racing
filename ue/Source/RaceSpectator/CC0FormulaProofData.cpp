@@ -10,6 +10,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
+#include "Serialization/BufferArchive.h"
 
 namespace CC0FormulaProof
 {
@@ -120,6 +123,81 @@ namespace CC0FormulaProof
         Sections=MoveTemp(Result);
         UE_LOG(LogTemp,Display,TEXT("CC0FormulaNeutralInterior exact FC0G verified sections=%d bytes=%d"),Sections.Num(),B.Num());
         return true;
+    }
+
+    bool LoadSignedExactIdentity(const FString& Sample,FReplayIdentity& ID,double& Degrees)
+    {
+        // Source key, not rounded degrees. Only the 33 frozen measured samples.
+        bool bLeft=Sample.StartsWith(TEXT("left")),bRight=Sample.StartsWith(TEXT("right"));
+        int32 K=0;
+        if(Sample!=TEXT("neutral"))
+        {
+            if(!bLeft&&!bRight)return false;
+            const FString Tail=Sample.Mid(bLeft?4:5);
+            if(Tail.Len()!=2||!Tail.IsNumeric())return false;
+            K=FCString::Atoi(*Tail);if(K<1||K>16)return false;
+        }
+        ID=FReplayIdentity{};
+        ID.AssetObjectPath=TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaSignedDiagnostic/DriverAdultOfficial.DriverAdultOfficial");
+        ID.ReplayRelativePath=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-signed-native-exact-replay.json");
+        ID.ReplayFileFNV=0x615e2d0c51dbe9c3ull;
+        ID.ReplayAssetSHA=TEXT("71df90d23c903bcf97e89a5fec8ea416078301f96b68c575281fafcd4a08858b");
+        ID.ReplayPoseSHA=TEXT("1ff320de5ddd74b891447b7064ba122ce4c71d896b03130207125bcb95a660a1");
+        ID.Sample=FName(*Sample);
+        TArray<uint8> B;if(!ReadPrivate(ID.ReplayRelativePath,ID.ReplayFileFNV,512*1024,B)||B.Num()!=491708)return false;
+        FString Text;FFileHelper::BufferToString(Text,B.GetData(),B.Num());
+        TSharedPtr<FJsonObject> Root;
+        if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Root)||!Root.IsValid())return false;
+        bool Exact=false,Continuous=true;
+        if(!Root->TryGetBoolField(TEXT("diagnostic_exact_samples_only"),Exact)||!Exact||
+           !Root->TryGetBoolField(TEXT("continuous_motion_passed"),Continuous)||Continuous)return false;
+        const TArray<TSharedPtr<FJsonValue>>* Names=nullptr;
+        const TSharedPtr<FJsonObject> *Samples=nullptr,*Entry=nullptr,*Weights=nullptr;
+        if(!Root->TryGetArrayField(TEXT("complete_morph_names"),Names)||Names->Num()!=37||
+           !Root->TryGetObjectField(TEXT("samples"),Samples)||(*Samples)->Values.Num()!=33||
+           !(*Samples)->TryGetObjectField(Sample,Entry)||!(*Entry)->TryGetObjectField(TEXT("active_morphs"),Weights)||
+           !(*Entry)->TryGetNumberField(TEXT("degrees"),Degrees)||!FMath::IsFinite(Degrees)||Degrees!=(bLeft?-1.:1.)*33.*K/16.)return false;
+        for(const auto& V:*Names)
+        {
+            FString N;if(!V->TryGetString(N)||N.IsEmpty()||ID.CompleteMorphNames.Contains(FName(*N)))return false;
+            ID.CompleteMorphNames.Add(FName(*N));
+        }
+        if((*Weights)->Values.Num()!=(K?3:2))return false;
+        for(const auto& Pair:(*Weights)->Values)
+        {
+            double V=0.;if(!Pair.Value->TryGetNumber(V)||V!=1.||!ID.CompleteMorphNames.Contains(FName(*Pair.Key)))return false;
+            ID.ActiveMorphWeights.Add(FName(*Pair.Key),V);
+        }
+        if(!ID.ActiveMorphWeights.Contains(FName(TEXT("FormulaHipSeatedNeutral")))||!ID.ActiveMorphWeights.Contains(FName(TEXT("FormulaUpperNeutral"))))return false;
+        // Signed name is the exact assembled sample mapping, not a generated
+        // geometric or interpolated pose; no other class target may activate.
+        for(const auto& Pair:ID.ActiveMorphWeights)
+            if(!Pair.Key.ToString().StartsWith(TEXT("Formula")))return false;
+        return true;
+    }
+
+    bool FExactReplay::WriteNativeSkin(const FString& Path) const
+    {
+        auto* C=Mesh.Get();if(!C||!C->GetAttachParent())return false;
+        const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FString Full=FPaths::ConvertRelativePathToFull(Path),Target=Root;
+        FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);FPaths::NormalizeDirectoryName(Target);FPaths::CollapseRelativeDirectories(Target);
+        if(!Full.StartsWith(Target+TEXT("/"),ESearchCase::IgnoreCase))return false;
+        const auto* MeshAsset=Cast<USkeletalMesh>(C->GetSkinnedAsset());const auto* Data=MeshAsset?MeshAsset->GetResourceForRendering():nullptr;
+        if(!Data||Data->LODRenderData.IsEmpty())return false;
+        const auto& L=Data->LODRenderData[0];TArray<FFinalSkinVertex> Vertices;C->GetCPUSkinnedVertices(Vertices,0);
+        TArray<uint32> Indices;L.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+        if(Vertices.Num()!=L.GetNumVertices()||Indices.Num()!=33444*3)return false;
+        const FTransform Frame=C->GetAttachParent()->GetComponentTransform(),Model=C->GetComponentTransform();
+        if(!Frame.GetScale3D().Equals(FVector::OneVector,.0001)||!Model.GetScale3D().GetAbs().Equals(FVector::OneVector,.0001))return false;
+        FBufferArchive A;uint32 Magic=0x304f4343,Version=1;int32 NV=Vertices.Num(),NI=Indices.Num();A<<Magic;A<<Version;A<<NV;A<<NI;
+        for(const auto& V:Vertices)
+        {
+            const FVector P=Frame.InverseTransformPosition(Model.TransformPosition(FVector(V.Position)));
+            if(P.ContainsNaN())return false;float X=float(P.X),Y=float(P.Y),Z=float(P.Z);A<<X;A<<Y;A<<Z;
+        }
+        for(uint32 I:Indices){if(I>=uint32(NV))return false;A<<I;}
+        return FFileHelper::SaveArrayToFile(A,*Full);
     }
 
     UPoseableMeshComponent* FExactReplay::Get() const{return Mesh.Get();}

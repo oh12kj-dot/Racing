@@ -34,12 +34,16 @@ namespace CC0FormulaProof
         FName Sample;
         TMap<FName,double> ActiveMorphWeights; // unspecified known targets zero
     };
+    // Pinned final sampled-only 33-pose asset, exact sample name, fixed
+    // signed wheel angle and explicit morph activation. No interpolation.
+    bool LoadSignedExactIdentity(const FString& Sample,FReplayIdentity& Identity,double& Degrees);
     struct FExactReplay
     {
         bool BindHidden(USceneComponent* AxleParent,USkeletalMesh* SharedAsset,const FReplayIdentity& Identity);
         void Remove();
         UPoseableMeshComponent* Get() const;
         void SetVisible(bool bVisible);
+        bool WriteNativeSkin(const FString& Path) const;
         double MaxRefErrorCm=0.,MaxBoneReadbackCm=0.,ImportY=1.;
     private:
         TWeakObjectPtr<UPoseableMeshComponent> Mesh;

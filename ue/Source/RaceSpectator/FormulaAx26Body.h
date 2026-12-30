@@ -216,7 +216,7 @@ namespace FormulaArt
             M.Loft({{-49,10,18,61,17*S},{-30,7,15,62,22*S},{8,5.,14,56,24*S},
                 {40,6,13,54,23*S},{59,10,11,55,18*S},{68,12,13,54,14*S}},Paint,.49);
             #if !UE_BUILD_SHIPPING
-            if(Turn)Turn->Capture(M,RailStart);
+            if(Turn)Turn->Capture(M,RailStart,FormulaAdultTurn::EPart::Rail);
 #endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,RailStart);
 #if !UE_BUILD_SHIPPING
@@ -344,7 +344,7 @@ namespace FormulaArt
             {158,17,19,47.8},{190,14,22,44.8},{217,12,22,39},{245,10,19,32},
             {269,9,14,25},{279,7,13,21},{282,4,14,19}},Paint,.55,32);
         #if !UE_BUILD_SHIPPING
-        if(Turn)Turn->Capture(M,NoseStart);
+        if(Turn)Turn->Capture(M,NoseStart,FormulaAdultTurn::EPart::Nose);
 #endif
         if(bAdult)FormulaAdultGeometry::Relieve(M,NoseStart,true);
 #if !UE_BUILD_SHIPPING
@@ -372,7 +372,7 @@ namespace FormulaArt
                 {-47,23,11,39,39*S},{-5,23,13,43,41*S},{16,20,18,45,40*S},
                 {27,18,23,46,39*S},{35,15,26,43,38*S}},Carbon,.63);
             #if !UE_BUILD_SHIPPING
-            if(Turn)Turn->Capture(M,LowerPodStart);
+            if(Turn)Turn->Capture(M,LowerPodStart,FormulaAdultTurn::EPart::LowerPod);
 #endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,LowerPodStart);
 #if !UE_BUILD_SHIPPING
@@ -382,7 +382,7 @@ namespace FormulaArt
             M.Loft({{-133,7,21,27,28*S},{-104,14,21,33,34*S},{-73,22,24,38,39*S},
                 {-32,25,27,45,44*S},{4,25,30,49,45*S},{24,26,32,51,45*S},{37,25.4,33,51.6,44.5*S}},Paint,.61,36);
             #if !UE_BUILD_SHIPPING
-            if(Turn)Turn->Capture(M,UpperPodStart);
+            if(Turn)Turn->Capture(M,UpperPodStart,FormulaAdultTurn::EPart::UpperPod);
 #endif
             if(bAdult)FormulaAdultGeometry::Relieve(M,UpperPodStart);
 #if !UE_BUILD_SHIPPING
@@ -400,7 +400,7 @@ namespace FormulaArt
                     42.3+1.1*U+V*(9.3-1.6*U)+.95*FMath::Sin(PI*U));
             },Paint,false);
 #if !UE_BUILD_SHIPPING
-            if(Turn){Turn->Capture(M,IntakeStart);Turn->Mark(M,IntakeStart,FormulaAdultTurn::EPart::Intake);}
+            if(Turn){Turn->Capture(M,IntakeStart,FormulaAdultTurn::EPart::Intake);Turn->Mark(M,IntakeStart,FormulaAdultTurn::EPart::Intake);}
 #endif
             M.Patch(2,36,[&](int J,int K){
                 const double A=2.*PI*K/36.;

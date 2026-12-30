@@ -222,17 +222,29 @@ namespace FormulaAdultTurn
             else{M.Tri(Base,Base+2,Base+1);M.Tri(Base+2,Base+3,Base+1);}
         }
     }
-    enum class EPart:uint8 {Nose,Rail,LowerPod,UpperPod,Intake};
+    enum class EPart:uint8 {Nose,Rail,LowerPod,UpperPod,Intake,Unowned,RearRim,Liner};
     struct FPartRange {int32 Start,End;EPart Part;};
     struct FContext
     {
         FSurface Outer;
         TArray<FPartRange> Parts;
         bool bVisualTurnPreview=false,bVisualSixPointPreview=false;
-        void Capture(const FMesh& M,int32 First)
+        // Explicit source-local lineage trace, unused by every old caller.
+        // Per-output tags preserve source ownership through actual split/emit.
+        bool bCaptureCC0Lineage=false;
+        TArray<FTriangle> CapturedOriginal,CapturedRail;
+        TArray<EPart> OutputTags;
+        void Capture(const FMesh& M,int32 First,EPart Source=EPart::Unowned)
         {
             for(int32 I=First;I+2<M.I.Num();I+=3)
+            {
                 Outer.Add(std::array<FVector,3>{M.P[M.I[I]],M.P[M.I[I+1]],M.P[M.I[I+2]]});
+                if(bCaptureCC0Lineage)
+                {
+                    const auto T=Read(M,I);CapturedOriginal.Add(T);
+                    if(Source==EPart::Rail)CapturedRail.Add(T);
+                }
+            }
         }
         void Mark(const FMesh& M,int32 First,EPart Part)
         {Parts.Add({First,M.I.Num(),Part});}
@@ -248,6 +260,13 @@ namespace FormulaAdultTurn
             // these explicit authored primitive ranges. Never remesh external
             // bodywork, Halo, floor, suspension, wings or unrelated trims.
             FMesh New;TArray<int32> Original;
+            TArray<EPart> RetainedTags,GeneratedTags;
+            if(bCaptureCC0Lineage)OutputTags.Reset();
+            const auto KeepTag=[&](EPart Tag){if(bCaptureCC0Lineage)RetainedTags.Add(Tag);};
+            const auto EmitTags=[&](int32 Before,EPart Tag)
+            {
+                if(bCaptureCC0Lineage)for(int32 J=Before;J<New.I.Num();J+=3)GeneratedTags.Add(Tag);
+            };
             Swap(Original,M.I);
             auto ReadOriginal=[&](int32 I)
             {
@@ -260,7 +279,7 @@ namespace FormulaAdultTurn
             for(int32 I=0;I+2<Original.Num();I+=3)
             {
                 while(R<Parts.Num()&&I>=Parts[R].End)++R;
-                if(R>=Parts.Num()||I<Parts[R].Start){M.I.Append(Original.GetData()+I,3);continue;}
+                if(R>=Parts.Num()||I<Parts[R].Start){M.I.Append(Original.GetData()+I,3);KeepTag(EPart::Unowned);continue;}
                 const auto& Part=Parts[R];const FTriangle T=ReadOriginal(I);
                 if(Part.Part==EPart::Nose)
                 {
@@ -269,19 +288,29 @@ namespace FormulaAdultTurn
                     FBox B(ForceInit);for(const auto& V:T)B+=V.P;
                     if(B.Max.X>=47&&B.Min.X<=53.3&&B.Max.Y>=-20.5&&B.Min.Y<=20.5&&B.Max.Z>=42.5)
                     {
+                        const int32 Before=New.I.Num();
                         FMesh Pieces;CutControlOpening(Pieces,T);
                         for(int32 K=0;K+2<Pieces.I.Num();K+=3)
                         {const auto Q=Read(Pieces,K);if(NearFootprint(Q))Split(New,Q,Outer,FMath::Max3(FVector::Dist(Q[0].P,Q[1].P),FVector::Dist(Q[1].P,Q[2].P),FVector::Dist(Q[2].P,Q[0].P))>4.);else Emit(New,Q,false);}
-                        continue;
+                        EmitTags(Before,Part.Part);continue;
                     }
                 }
-                if(NearFootprint(T))Split(New,T,Outer,FMath::Max3(FVector::Dist(T[0].P,T[1].P),FVector::Dist(T[1].P,T[2].P),FVector::Dist(T[2].P,T[0].P))>4.);
-                else M.I.Append(Original.GetData()+I,3);
+                if(NearFootprint(T))
+                {
+                    const int32 Before=New.I.Num();
+                    Split(New,T,Outer,FMath::Max3(FVector::Dist(T[0].P,T[1].P),FVector::Dist(T[1].P,T[2].P),FVector::Dist(T[2].P,T[0].P))>4.);
+                    EmitTags(Before,Part.Part);
+                }
+                else {M.I.Append(Original.GetData()+I,3);KeepTag(Part.Part);}
             }
-            AppendRearRim53(New,SpectatorBody::Carbon);
-            AppendLiner(New,SpectatorBody::Carbon);
+            int32 Before=New.I.Num();AppendRearRim53(New,SpectatorBody::Carbon);EmitTags(Before,EPart::RearRim);
+            Before=New.I.Num();AppendLiner(New,SpectatorBody::Carbon);EmitTags(Before,EPart::Liner);
             const int32 Base=M.P.Num();M.P.Append(New.P);M.N.Append(New.N);M.C.Append(New.C);M.UV.Append(New.UV);
             for(int32 I:New.I)M.I.Add(Base+I);
+            if(bCaptureCC0Lineage)
+            {
+                OutputTags=MoveTemp(RetainedTags);OutputTags.Append(GeneratedTags);
+            }
         }
     };
 

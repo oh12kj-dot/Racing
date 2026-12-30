@@ -30,6 +30,13 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/BufferArchive.h"
+#if WITH_EDITOR
+#include "FormulaCC0SourceLocalReconstruction.h"
+#include "HumanDriverV2QA.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/App.h"
+#endif
 #endif
 
 namespace
@@ -62,6 +69,89 @@ namespace
         return Body ? Body->Cockpit : FVector::ZeroVector;
     }
 
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    bool BuildCC0SignedCabin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Wheel,FormulaArt::FMesh& Out)
+    {
+        using namespace FormulaCC0SourceLocal;
+        const FTransform Neutral(FRotator(9.,0.,0.),FVector(44.,0.,56.8));
+        uint64 Hash=0xcbf29ce484222325ull;
+        for(int32 I:Wheel.I)
+        {
+            if(!Wheel.P.IsValidIndex(I))return false;
+            const FVector V=Neutral.TransformPosition(Wheel.P[I]);const float P[]={float(V.X),float(V.Y),float(V.Z)};
+            Mix(Hash,P,sizeof(P));
+        }
+        if(Wheel.I.Num()!=4714*3||Hash!=0x2ab8963e8e77d70bull)
+        {
+            UE_LOG(LogTemp,Error,TEXT("CC0Formula wheel source guard slot=%d faces=%d hash=%016llx"),Slot,Wheel.I.Num()/3,Hash);return false;
+        }
+        FormulaArt::FMesh Interior[4];FormulaAdultTurn::FContext Turn;
+        Turn.bCaptureCC0Lineage=true; // identical prior turn RFIT flags, no old seat or harness inside structural part
+        auto Candidate=FormulaArt::Chassis(Livery,Trim,Slot+1,Interior,true,&Turn);
+        if(Turn.OutputTags.Num()!=Candidate.I.Num()/3||Turn.CapturedRail.Num()!=576)
+        {
+            UE_LOG(LogTemp,Error,TEXT("CC0Formula lineage guard slot=%d faces=%d tags=%d raw_rail=%d"),Slot,Candidate.I.Num()/3,Turn.OutputTags.Num(),Turn.CapturedRail.Num());return false;
+        }
+        TArray<ETag> Tags;Tags.Reserve(Turn.OutputTags.Num());
+        for(auto Tag:Turn.OutputTags)
+        {
+            switch(Tag)
+            {
+            case FormulaAdultTurn::EPart::Rail:Tags.Add(ETag::Rail);break;
+            case FormulaAdultTurn::EPart::Nose:Tags.Add(ETag::Nose);break;
+            case FormulaAdultTurn::EPart::LowerPod:Tags.Add(ETag::LowerPod);break;
+            case FormulaAdultTurn::EPart::UpperPod:Tags.Add(ETag::UpperPod);break;
+            case FormulaAdultTurn::EPart::Intake:Tags.Add(ETag::Intake);break;
+            case FormulaAdultTurn::EPart::RearRim:Tags.Add(ETag::RearRim);break;
+            case FormulaAdultTurn::EPart::Liner:Tags.Add(ETag::Liner);break;
+            default:Tags.Add(ETag::Unowned);break;
+            }
+        }
+        // Use source-local exact clipping on a copy of actual source topology,
+        // never install an offline hard mesh dump or waive any stage hash.
+        if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100))))
+        {UE_LOG(LogTemp,Error,TEXT("CC0Formula source-local stage gate failed slot=%d; legacy retained"),Slot);return false;}
+        Out=MoveTemp(Candidate);
+        return true;
+    }
+    FormulaArt::FMesh MakeCC0Piece(const CC0FormulaProof::FInteriorSection& Piece)
+    {
+        using namespace FormulaArt;
+        FMesh M;
+        FColor Color=Carbon;
+        if(Piece.MaterialRole==FName(TEXT("foam")))Color=Cloth;
+        else if(Piece.MaterialRole==FName(TEXT("webbing")))Color=FColor(34,37,40,246);
+        else if(Piece.MaterialRole==FName(TEXT("outsert")))Color=Graphite;
+        else if(Piece.MaterialRole==FName(TEXT("pedal_metal_or_pad")))Color=Alloy;
+        TArray<FVector> N;N.Init(FVector::ZeroVector,Piece.Vertices.Num());
+        for(int32 I=0;I<Piece.Indices.Num();I+=3)
+        {
+            const int32 A=Piece.Indices[I],B=Piece.Indices[I+1],C=Piece.Indices[I+2];
+            // Source exact topology, UE procedural winding convention.
+            const FVector Q=(Piece.Vertices[C]-Piece.Vertices[A]).Cross(Piece.Vertices[B]-Piece.Vertices[A]);
+            N[A]+=Q;N[B]+=Q;N[C]+=Q;
+        }
+        for(int32 I=0;I<Piece.Vertices.Num();++I)M.Vertex(Piece.Vertices[I],N[I].GetSafeNormal(SMALL_NUMBER,FVector::UpVector),Color);
+        M.I=Piece.Indices;return M;
+    }
+    bool DumpCC0Pieces(const FString& Path,int32 Slot,const FTransform& Frame,UProceduralMeshComponent* Hard,UProceduralMeshComponent* Wheel,
+                       const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces)
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Path);
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+        if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||!Hard||!Wheel||Pieces.Num()!=15)return false;
+        FBufferArchive A;uint32 Magic=0x54494652,Version=1;int32 Count=17;A<<Magic;A<<Version;A<<Slot;A<<Count;
+        const auto Write=[&](int32 Kind,UProceduralMeshComponent* C)->bool
+        {
+            if(!C)return false;const auto T=HumanRuntimeQA::ReadProc(C,Frame);int32 Num=T.Num();if(Num<=0)return false;A<<Kind;A<<Num;
+            for(const auto& Tri:T)for(const auto& P:Tri.V){if(P.ContainsNaN())return false;float X=P.X,Y=P.Y,Z=P.Z;A<<X;A<<Y;A<<Z;}
+            return true;
+        };
+        if(!Write(1,Hard)||!Write(7,Wheel))return false;
+        for(int32 I=0;I<Pieces.Num();++I)if(!Write(100+I,Pieces[I].Get()))return false;
+        return FFileHelper::SaveArrayToFile(A,*Full);
+    }
+#endif
 #if !UE_BUILD_SHIPPING
     // Explicit diagnostic export of the exact procedural chassis and control
     // triangles installed by Bind, in axle-centred cm. No production work.
@@ -239,6 +329,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bSixDiagnostic=bHumanDiagnostic&&(bPaddleDiagnostic||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa")));
     const bool bTurnDiagnostic=bSixDiagnostic||(bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-turn-qa")));
     auto* HumanAsset=bHumanDiagnostic?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+#if WITH_EDITOR
+    FString CC0Sample;
+    CC0FormulaProof::FReplayIdentity CC0Identity;double CC0Degrees=0.;
+    const bool bCC0Requested=!bHumanDiagnostic&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
+    const bool bCC0Valid=bCC0Requested&&CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees);
+    auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
+    if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
+#endif
 #endif
     for (int32 J=0;J<RaceLineup::Num();++J)
     {
@@ -277,6 +375,26 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        if(CC0Asset&&!Team&&J==22&&Seat(J).IsNearlyZero())
+        {
+            FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
+            const bool SourceOK=BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
+            if(SourceOK&&CC0FormulaProof::LoadNeutralInterior(Sections)&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity))
+            {
+                Car.CC0Cabin=Candidate.Install(Owner,Material);
+                Car.CC0Cabin->SetVisibility(false,false);
+                for(const auto& S:Sections)
+                {
+                    auto* P=MakeCC0Piece(S).Install(Owner,Material);
+                    P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
+                }
+                Car.CC0Sample=CC0Sample;Car.CC0Degrees=CC0Degrees;
+                UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
+            }
+            else UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);
+        }
+#endif
 #if !UE_BUILD_SHIPPING
         if(bHumanDiagnostic&&!Team&&(J==22||J==23))
         {
@@ -413,6 +531,32 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         Car.LastPanel=State;
     }
     const FVector Place=Seat(Index);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    if(Car.CC0.Get()&&Car.CC0Cabin.IsValid())
+    {
+        // All exact measured sample data fixed, not live wheel or pressure.
+        // Preserve ordinary shell/root transform and hide only legacy visuals.
+        Root->SetVisibility(false,false);Car.CC0Cabin->SetVisibility(true,false);Car.CC0.SetVisible(true);
+        if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(false,false);
+        for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(false,false);
+        for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(true,false);
+        const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(Car.CC0Degrees));
+        if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,FVector(44.,0.,56.8)));
+        if(!Car.bCC0Reported&&FApp::CanEverRender())
+        {
+            FString Base;
+            if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(TEXT("formula-cc0-signed-qa")))
+            {
+                Car.bCC0Reported=true;
+                const FString Prefix=Base+TEXT(".")+Car.CC0Sample;
+                const bool Skin=Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
+                const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces);
+                UE_LOG(LogTemp,Display,TEXT("CC0Formula frozen actual slot=%d sample=%s degrees=%.6f skin=%d geometry=%d"),Index,*Car.CC0Sample,Car.CC0Degrees,Skin?1:0,Geometry?1:0);
+            }
+        }
+        return;
+    }
+#endif
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
     if(auto* Helm=Car.Helm.Get())
         Helm->SetRelativeLocationAndRotation(Place+FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);
@@ -504,6 +648,13 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
 {
     // Slightly off axis as with an eye camera, clear of the helmet and brow.
     const FVector Place=Seat(Index);
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    FString Sample;
+    if(Index==22&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample))
+    {
+        Eye=Place+FVector(35.,67.,103.);Target=Place+FVector(31.,0.,42.);return true;
+    }
+#endif
     Eye=Place+FVector(4.,4.1,69.5);
     Target=Place+FVector(320.,4.1,39.);
     return true;

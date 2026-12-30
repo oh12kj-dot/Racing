@@ -3,6 +3,9 @@
 #include "DriverWear.h"
 #if !UE_BUILD_SHIPPING
 #include "FormulaHumanV2.h"
+#if WITH_EDITOR
+#include "CC0FormulaProofData.h"
+#endif
 #endif
 
 class UProceduralMeshComponent;
@@ -34,6 +37,14 @@ private:
 #if !UE_BUILD_SHIPPING
         TWeakObjectPtr<UProceduralMeshComponent> CandidateTub,TurnShoulder,PaddleControls,PaddlePlate[2],PaddleLink[2],PaddleBracket[2];
         FFormulaHumanV2 Human;
+#if WITH_EDITOR
+        CC0FormulaProof::FExactReplay CC0;
+        TWeakObjectPtr<UProceduralMeshComponent> CC0Cabin;
+        TArray<TWeakObjectPtr<UProceduralMeshComponent>> CC0Pieces;
+        FString CC0Sample;
+        double CC0Degrees=0.;
+        bool bCC0Reported=false;
+#endif
 #endif
         FColor OriginalPaint;
         int32 LastPanel = -1;
