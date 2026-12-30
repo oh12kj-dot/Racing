@@ -86,5 +86,6 @@
   "stage-03.md",
   "stage-04.md"
  ],
- "source": "docs/team-boss/TEAM-BOSS-PROMPT.md (the section after '## プロンプト')"
+ "source": "docs/team-boss/TEAM-BOSS-PROMPT.md (the section after '## プロンプト')",
+ "toc": "Each stage file starts with a <!-- toc:begin --> ... <!-- toc:end --> block (added 2026-12-30); remove it before joining the files back."
 }
