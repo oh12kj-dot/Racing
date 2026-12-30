@@ -489,9 +489,16 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             double Pal=FMath::Clamp(-.80*Raw,-20.,20.);
             if(FixedGrip)Pal*=FMath::Clamp(Reach/.15,0.,1.);
             if(FixedKnob)Pal*=FMath::Clamp((1.-Reach)/.15,0.,1.);
+            const double RawPal=Pal;
             const int32 T0=Thumb[Side][0],T1=Thumb[Side][1],T2=Thumb[Side][2];
             const double ThumbReach=FVector::Dist(At(T0),At(T1))+FVector::Dist(At(T1),At(T2))-.03;
             for(int32 Try=0;Try<5;++Try){const FVector TR=Support+FQuat(Across,FMath::DegreesToRadians(Pal)).RotateVector(HandAt(T0)-Support);if(FVector::Dist(TR,HandAt(T2))<=ThumbReach)break;Pal*=.5;}
+            // GR86 actual approach: the fixed-thumb pre-anchor bound is
+            // excessively conservative once both contact wraps are released.
+            // The free thumb later rotates its root AND tip together. Relax
+            // only the middle free-hand palm estimate; both true grips unchanged.
+            if(Family==RoadSportRoster::Gr86&&!Side&&FixedKnob&&FixedGrip)
+                Pal=FMath::Lerp(Pal,RawPal,.35*GR86TransferEase((Reach-.15)/.15)*GR86TransferEase((.85-Reach)/.15));
             const FQuat PQ(Across,FMath::DegreesToRadians(Pal));
             const FVector W=Support+PQ.RotateVector(W0-Support);
             const auto A=Solve(W);const FVector D=(W-A.Joint).GetSafeNormal();
