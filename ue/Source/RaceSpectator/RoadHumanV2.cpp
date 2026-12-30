@@ -939,6 +939,72 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             AnkleCar=Park+(Neutral-Park)*A+(Full-Neutral)*P;
             BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(10.));
         }
+        else if(Side && &Fit==RoadFitV2::Find(RoadSportRoster::Charger))
+        {
+            // Source RFIT pedal face, original -12 degree hinge, floor-supported 10 degree toe-up boot.
+            // 82 active pressure interpolation + 68 transfer samples, exact adjacent pedal zero.
+            static const FVector BrakeAnchors[21]={
+                FVector(38.851797872,-35.000000000,32.618240725),
+                FVector(38.985283850,-35.000000000,32.627276935),
+                FVector(39.131189450,-35.000000000,32.637153880),
+                FVector(39.285606969,-35.000000000,32.647607032),
+                FVector(39.438776111,-35.000000000,32.657975676),
+                FVector(39.590728173,-35.000000000,32.668261931),
+                FVector(39.741494128,-35.000000000,32.678467894),
+                FVector(39.891104362,-35.000000000,32.688595621),
+                FVector(40.039588686,-35.000000000,32.698647131),
+                FVector(40.189686096,-35.000000000,32.708807837),
+                FVector(40.355348557,-35.000000000,32.720022205),
+                FVector(40.519724748,-35.000000000,32.731149500),
+                FVector(40.682852353,-35.000000000,32.742192273),
+                FVector(40.844768330,-35.000000000,32.753153026),
+                FVector(41.005508944,-35.000000000,32.764034214),
+                FVector(41.165109801,-35.000000000,32.774838247),
+                FVector(41.323606080,-35.000000000,32.785567507),
+                FVector(41.481032134,-35.000000000,32.796224319),
+                FVector(41.652098032,-35.000000000,32.807804467),
+                FVector(41.825499573,-35.000000000,32.819542725),
+                FVector(41.997595769,-35.000000000,32.831038659),
+            };
+            static const FVector GasAnchors[21]={
+                FVector(38.360143451,-24.000000000,32.727707302),
+                FVector(38.554894754,-24.000000000,32.741010546),
+                FVector(38.748075248,-24.000000000,32.754206489),
+                FVector(38.939731384,-24.000000000,32.767298305),
+                FVector(39.129908660,-24.000000000,32.780289102),
+                FVector(39.318651667,-24.000000000,32.793181926),
+                FVector(39.506004128,-24.000000000,32.805979763),
+                FVector(39.692008942,-24.000000000,32.818685544),
+                FVector(39.876708220,-24.000000000,32.831302145),
+                FVector(40.060143324,-24.000000000,32.843832391),
+                FVector(40.242354903,-24.000000000,32.856279060),
+                FVector(40.423382933,-24.000000000,32.868644883),
+                FVector(40.603266745,-24.000000000,32.880932545),
+                FVector(40.782045066,-24.000000000,32.893144692),
+                FVector(40.959756051,-24.000000000,32.905283930),
+                FVector(41.141672727,-24.000000000,32.917710455),
+                FVector(41.324499534,-24.000000000,32.930199149),
+                FVector(41.506250224,-24.000000000,32.942614336),
+                FVector(41.686964519,-24.000000000,32.954958727),
+                FVector(41.866681592,-24.000000000,32.967234999),
+                FVector(42.045440093,-24.000000000,32.979445792),
+            };
+            const auto At=[](const FVector* Anchors,double P){const double Cursor=20.*FMath::Clamp(P,0.,1.);const int32 I=FMath::Min(19,FMath::FloorToInt(Cursor));return FMath::Lerp(Anchors[I],Anchors[I+1],Cursor-I);};
+            const auto Smooth=[](double T){T=FMath::Clamp(T,0.,1.);return T*T*(3.-2.*T);};
+            const FVector G=At(GasAnchors,Gas),B=At(BrakeAnchors,Brake);
+            const double T=FMath::Clamp(FootBlend,0.,1.);
+            if(T<=0.)AnkleCar=G;else if(T>=1.)AnkleCar=B;else
+            {
+                constexpr double Safe=37.61014345116838;
+                PedalLateral=Smooth((T-.25)/.5);
+                const double X=T<.25?FMath::Lerp(G.X,Safe,Smooth(T/.25)):T>.75?FMath::Lerp(Safe,B.X,Smooth((T-.75)/.25)):Safe;
+                const double Y=FMath::Lerp(G.Y,B.Y,PedalLateral);
+                const auto Floor=[](double X0,double Y0){return 30.4800134+.0668555308*X0+.0130721399*Y0;};
+                const double Z=Floor(X,Y)+FMath::Lerp(G.Z-Floor(G.X,G.Y),B.Z-Floor(B.X,B.Y),PedalLateral);
+                AnkleCar=FVector(X,Y,Z);
+            }
+            BootQ=FQuat(FVector::RightVector,-FMath::DegreesToRadians(10.));
+        }
         else if(&Fit==RoadFitV2::Find(RoadSportRoster::Gtr))
         {
             BootQ=FQuat::Identity;
