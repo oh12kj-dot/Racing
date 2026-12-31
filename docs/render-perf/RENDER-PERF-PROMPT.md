@@ -141,6 +141,17 @@ KJ が「止まらずに最後まで」と言ったら、段の終わりでは�
 5. 毎コマの CPU: `RaceSpectatorGameMode.cpp` の `Tick`、`RaceField.cpp`（`ApplyPlayback`、`MoveCarParts`、`UpdateEffects`）、`RoadCarGrid.cpp`、`FormulaGrid.cpp`、`GT3Cockpit.cpp`、`PitCrewPlayback.cpp`、`VenueCrowdAnimation.cpp`、`VenueFacilities.cpp` の `UpdateCrowd`、`VenuePaddockActivity.cpp`、`RaceDust.cpp`、`RaceWetVisuals.cpp`、`CourseSmoke.cpp`、`BrakeLockSmoke.cpp`、`RaceImpactFx.cpp`、`RaceHud*.cpp`、`RaceHudDesk.cpp`、`HudDesk.UpdateVenueScreens`、`RacePipWindow.cpp`、`RaceBattlePip.cpp`、`SimWorker.cpp`。
 6. 描画の仕組み: `ue/Config/DefaultEngine.ini`、`TrackMesh.cpp`、`VenueScene.cpp`、`VenueLandscape.inl`、`VenueBackdropWoods.inl`、`VenueBackdropBuildings.inl`、`VenueFacilities.cpp`、`VenueRoadDetail.cpp`、`VenueScreens.cpp`、`VenueCrowdMesh.cpp`、`RaceSurfaceEffects.cpp`、`RaceRainAppearance.h`、`ClearSkyAppearance.h`、`SmallView.h`、`RaceGarageRoom.cpp`（ガレージだけの VSM の設定）。
 
+## 読む場所（2026-12-31 に origin/master `5cbd5b10` で確かめた。行は目安。ずれていたら関数や型の名前で探す。ここに無い所を広く探す前に、まずここを読む。パスは `ue/Source/RaceSpectator/` から）
+- 毎コマの順番と区間の時計: `RaceSpectatorGameMode.cpp` 149 行 `ARaceSpectatorGameMode::Tick`（192 行 `FRaceFrameTimer`、199 行 Scan、210 行 Parts、221 行 Effects の印）。区間の型は `RaceReports.h` 5 行 `FRaceFrameRow`（12 行に Scan・Parts・Director・Effects・Audio・HUD）。起動オプションは `SimAppOptionTable.inl` 270 行 `SimAppTimingReport=`。
+- 車の部品（K2、K7）: `RaceField.cpp` 489 行 `FRaceField::UpdateEffects`、539 行 `ApplyPlayback`、651 行 `MoveCarParts`。
+- 毎コマ形を作り直す物（K1、R4）: 土ぼこり `RaceDust.cpp` 129 行 `ReorientBillboards`（143 行 `UpdateMeshSection_LinearColor`）、190 行 `FRaceDust::Update`（218 行 `CreateMeshSection_LinearColor`）。濡れた路面 `RaceWetVisuals.cpp` 84 行 `Draw`（87 行）。煙 `CourseSmoke.cpp` 454 行（消す）と 479 行（作り直す）。PMC を作る所は 30 行・84 行・179 行など（下の一覧）。
+- PMC を作る所（`NewObject<UProceduralMeshComponent>` の最初の行。R1〜R3、R5、R6 の数え上げはここから）: `TrackMesh.cpp` 759 行（3 か所）、`VenueScene.cpp` 357 行、`VenueLandscape.inl` 381 行、`VenueBackdropWoods.inl` 37 行、`VenueBackdropBuildings.inl` 145 行、`VenueFacilities.cpp` 893 行（2）、`VenueRoadDetail.cpp` 125 行（3）、`VenueScreens.cpp` 126 行（2）、`VenueCrowdAnimation.cpp` 325 行、`RaceYellowFlags.cpp` 92 行、`CourseHeatShimmer.h` 58 行、`GT3CabinShapes.inl` 239 行、`GT3Effects.cpp` 27 行、`BrakeLockSmoke.cpp` 22 行、`RaceImpactFx.cpp` 262 行（2）、`RaceDust.cpp` 179 行（2）、`RaceWetVisuals.cpp` 30 行、`CourseSmoke.cpp` 84 行（2）、`PitCrewMesh.cpp` 310 行、`PitCrewStage.h` 184 行、`SpectatorBodyMesh.h` 170 行。市販車とフォーミュラの部品は `RoadCarGrid.h`、`FormulaGrid.h`。
+- 動き方（R1）: `SetMobility` は `Movable` の 8 か所だけ（`PitCrewMesh.cpp` 315 行、`PitCrewStage.h` 186 行、`RaceGarageStudio.cpp` 102・126・142 行、`RaceSurfaceEffects.cpp` 112・140 行、`SpectatorBodyMesh.h` 174 行）。
+- 観客（K6）: `VenueFacilities.cpp` 349 行 `FVenueFacilities::UpdateCrowd`（旗は 1050 行の注）、形は `VenueCrowdMesh.cpp`、姿勢は `VenueCrowdAnimation.cpp`。
+- 画面と小窓（K4、R8）: `RaceHudDesk.cpp` 269 行 `UpdateVenueScreens`。小窓の写しは `RacePipWindow.cpp` 212 行 `CaptureScene`、バトルの小窓は `RaceBattlePip.cpp` 155 行。
+- レースの計算のスレッド（K5）: `SimWorker.cpp` 25 行 `FRunnableThread::Create(…, TPri_Normal)`、458 行 `FSimWorker::Run`。
+- 描画の設定（L1）: `ue/Config/DefaultEngine.ini` 64 行 `r.Lumen.HardwareRayTracing.LightingMode=2`。雨のぼかし（L3）は `RaceRainAppearance.h` 33 行 `SetTrailFix`。
+
 ## 役割の読み替え
 CLAUDE.md の Opus・Sonnet の役割は、使っている AI に読み替える。点検を別のモデルに頼めない道具なら、自分で項目表を作って 1 項目ずつ確かめ、そう報告に書く。
 
