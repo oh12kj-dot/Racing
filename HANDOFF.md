@@ -730,5 +730,5 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 - `abilities-20261230`: FFI ABI 12, screen display, 7 commentary lines (no voice yet) are in; default off. Opus audit findings fixed. Not merged, pushed or deployed.
 - origin/master is 530 commits ahead (`ba3d388e`, ABI still 11); a trial merge conflicts only in `docs/simapp-options.md` and `RaceRunConfig.h`.
-- Open: voice for cues 211–217 (no model inside the Racing folder; KJ allows no work outside it), full-race batch and merge-level checks (need KJ's OK).
+- Voice for cues 211–217 is rendered (`C:\AI\tools\chatterbox\ability-14-mx`, models in `...\chatterbox\hf`; set `HF_HOME` there) but not wired into packaging. Open: that wiring, full-race batch and merge-level checks (need KJ's OK).
   Details: [REPORT](docs/abilities/2026-12-30/REPORT.md).
