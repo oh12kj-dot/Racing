@@ -50,6 +50,7 @@
 #include "VenueRoadDetail.h"
 #include "RaceRoster.h"
 #include "RaceGarageStudio.h"
+#include "RaceQaSurfaceId.h"
 #include "RaceQaViews.h"
 #include "RaceSpectator.h"
 #include "SimCoords.h"
@@ -632,6 +633,7 @@ void FRaceSpectatorQa::RunScript(float DeltaSeconds)
 	{
 		return;
 	}
+	if (FSimAppOptions::Get().bSurfaceIdView) { RaceQaSurfaceId::Paint(GetWorld()); }
 	if (PendingRelease.IsValid())
 	{
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
@@ -1219,6 +1221,18 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunCaptureStep(const FString& Op
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, Host.Playback.PlaySeconds, Host.Playback.ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
+	}
+	else if (Op == TEXT("burst"))
+	{
+		// burst:NAME,N - every one of the next N frames. With -benchmark -fps=30 they are 1/30 s apart.
+		FString Name, Count;
+		if (!Arg.Split(TEXT(","), &Name, &Count)) { return EScriptStep::Done; }
+		if (BurstLeft == 0) { BurstLeft = BurstOf = FMath::Clamp(FCString::Atoi(*Count), 1, 600); }
+		const FString Path = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("b_%s_%03d.png"), *Name, BurstOf - BurstLeft)));
+		FScreenshotRequest::RequestScreenshot(Path, true, false);
+		if (BurstLeft == BurstOf) { UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op burst=%s play_s=%.3f"), *Name, Host.Playback.PlaySeconds); }
+		if (--BurstLeft > 0) { return EScriptStep::Repeat; }
 	}
 	else return EScriptStep::Unknown;
 	return EScriptStep::Done;

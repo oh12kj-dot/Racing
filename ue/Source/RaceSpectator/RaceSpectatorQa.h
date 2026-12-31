@@ -63,4 +63,5 @@ public:
 	double ScriptWaitUntil = 0.0;
 	FKey PendingRelease;
 	bool bShiftHeld = false;
+	int32 BurstLeft = 0, BurstOf = 0;
 };

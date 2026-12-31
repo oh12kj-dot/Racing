@@ -1,17 +1,150 @@
-# Racing — AI エージェント向け規則
+# Realistic Race Spectator Simulator
 
-このリポジトリの規則の正本は [CLAUDE.md](CLAUDE.md)。作業前に `CLAUDE.md` と `HANDOFF.md` を読み、その規則に従うこと。
-下の検証の方針は `CLAUDE.md` の Section 9 と同じ内容（変えるときは両方を直す）。**確かめるのは変えた所だけ、1 回の確認は数分、上限を超えるものは先に KJ に聞く。**
+**まず `HANDOFF.md` を読むこと。**
+現在地・実装済み API・環境・次作業・既知の落とし穴はそこから確認し、他の文書は必要なものだけ開く。
 
-## 検証の進め方（ユーザー指示 2026-12-26、2026-12-28 改訂。毎回守る）
+- AI のセッションは本体のフォルダでブランチを切り替えず、`tools/worktree/new_worktree.ps1` で作った作業フォルダで作業する（[docs/worktrees.md](docs/worktrees.md)）。
+- セッション開始時に `py -I tools/clean_workspaces.py check` を実行し、FAIL があれば作業前に容量を是正する（保持規則の正本は [docs/retention.md](docs/retention.md)。素の `python` はWindowsAppsスタブを掴む場合があるため `py` を使う）。
+- QA候補は `target/app1/package_Shipping_*` アーカイブに置く。`dist/` への名前付き手動ミラーは禁止（保持は現行ショートカット先＋ロールバック＋正規の3個まで）。クリーンな作業ツリーはセッション終了時に除去する（ブランチ参照は残る）。
 
-時間も、PC も、AI を動かすお金も有限。**確かめるのは、変えた所だけ。** 目安は、1 回の確認が数分で終わること（KJ 2026-12-28「検証なんか数分で終わらない？」）。
+- 検証はグローバルの差分・時間上限規則と **Section 9** に従う。
+- Rust の全部の試験（`cargo test --release` と同じもの）は GitHub の CI が push のたびに回す。基準は「all tests must pass」のまま。KJPC では、変えた crate の試験だけを回す。
+
+既知の失敗テストは [TODO.md の「既知の失敗テスト」](TODO.md#既知の失敗テスト) に登録する（CI 用の一覧は `tools/known-failing-tests.txt`）。登録されていても合格扱いにはしない。結果を報告するときは、失敗したテスト名と、それが登録済みの既知の失敗かどうかを明記する。
+
+このファイルは各AIの利用者全体向け規則を補強する。
+モデル運用、reasoning effort、subagent、evidence-first debugging、review、handoff、usage efficiency、continuous execution の共通規則はグローバル規則に従う。
+ここでは Racing 固有の設計境界・承認ゲート・不変条件・環境制約だけを定義する。
+
+## 1. Project Objective
+
+プレイヤーは運転せず**観戦**する。
+目標は「実際のモータースポーツ中継に見え、よく見ると各 AI が本当にレースをしている」こと。
+映像品質とレース挙動のどちらか一方だけを優先しない。
+
+## 2. Project-Specific Design Authority
+
+通常の実装・テスト・デバッグはグローバル規則どおり 実装担当 が担当する。
+非自明な behavior change や design boundary では、グローバル規則どおり 独立レビュアー の Design Contract を先に確定する。
+
+次は **独立レビュアー の明示的な設計判断 / 承認が必須**:
+- Engine / 言語 / 主要フレームワークの変更
+- 物理アーキテクチャの重大変更
+- `crates/sim-vehicle/**` または `crates/sim-driver/**` の凍結解除・意味的変更
+- CRITICAL 原則に触れる変更
+- correctness / determinism / simulation integrity を左右する重大変更
+- 複数サブシステムの契約を変える変更
+
+実装担当 はこれらを自己承認しない。
+独立レビュアー へ渡す内容は、対象、理由、影響範囲、現行契約、候補、検証計画、必要な evidence に絞る。
+独立レビュアー の結論は `APPROVED / APPROVED WITH NOTES / REJECTED` のいずれかとする。
+REJECTED なら 実装担当 は勝手に代替設計へ進まず、承認済み境界内で再設計する。
+
+この技術判断に通常の人間承認は不要。
+人間への確認条件はグローバル規則に従う。
+
+## 3. Implementation Contract
+
+実装担当 へ実装タスクを渡すときは `TODO.md` の `# NEXT SONNET TASK` を全文渡す。
+`IMPORTANT IMPLEMENTATION CONTRACT` がある場合は省略しない。
+
+通常の局所変更は次で完了できる:
+`実装担当 implement -> targeted verification -> 実装担当 self-review -> commit`
+
+次の場合は実装・自動検証後に **1回の bounded 独立レビュアー audit** を必須とする:
+- Section 2 の 独立レビュアー 必須ゲートに該当
+- 重要リリース
+- ユーザーが独立監査を明示要求
+- グローバル規則上、高リスク review が必要
+
+独立レビュアー へ渡す evidence package:
+- relevant diff
+- acceptance criteria / `# NEXT SONNET TASK`
+- affected files / contracts
+- test / build / lint / runtime evidence
+- unresolved risks / specific review question
+
+独立レビュアー に repository 全体の再探索、routine tests、routine fixes をさせない。
+通常の finding は `独立レビュアー finding -> 実装担当 fix -> 実装担当 verification` で完了する。
+独立レビュアー recheck は blocking / CRITICAL / frozen-area / architecture-sensitive finding の修正確認が本当に必要な場合だけ行う。
+
+## 4. Autonomous Execution
+
+通常の技術判断・実装・テスト・修正・commit は人間承認を待たず進める。
+milestone、test成功、commit、独立レビュアー audit完了、HANDOFF更新、TODO完了、phase boundary は停止条件ではない。
+
+1タスク完了後は `TODO.md` / `HANDOFF.md` / current Design Contract を確認し、既に許可された範囲に次の明確な作業があれば自動継続する。
+
+「進めてよいですか」「この方針でよいですか」「変更してよいですか」のような routine technical approval を求めない。
+明示的なユーザー要件を変更する必要がある場合や、不可逆な外部操作など、グローバル規則が要求する場合だけ確認する。
+
+### 不合格時の進め方（stop rule、ユーザー指示 2026-11-07）
+
+事前登録した確認が不合格でも、**修正するかどうかをユーザーに聞かない**。何回目の不合格でも同じ。
+- 不合格のたびに run を止め、原因の evidence を取り、独立レビュアー が次の修正を決めて事前登録してから再実行する。
+- 同じ契約で2回不合格になったら、次のパッチの前に 独立レビュアー が設計全体を見直す。
+- 修正が凍結クレートや契約の範囲外に及ぶ場合も、Section 2 の 独立レビュアー ゲートで判断し、ユーザーに戻さない。
+- 結果は報告する。不合格、緩めた基準、未解決は報告と結果文書に明記する。
+
+次はこの規則でも**ユーザーに確認する**:
+- 合格基準を緩める、または不合格の行を残したまま受け入れる。
+- 明示的なユーザー要件を変える。
+- 次にどのフェーズ・機能へ進むかを決める（TODO / HANDOFF に決定済みの場合を除く）。
+
+各契約の「failure 2 はユーザーへ戻す」という記述は、この規則で置き換える。
+
+## 5. CRITICAL Simulation Invariants
+
+以下への違反は CRITICAL:
+
+1. AI は Transform / Position / Velocity を直接書き換えない。
+   出力可能なのは `steering / throttle / brake / gear / clutch / drs` のみ。
+2. Lap Time を乱数生成して順位を決めない。結果は Tick の積み重ねから創発させる。
+3. 乱数は「結果」ではなく「原因」に作用させる。
+4. Simulation Core は Rendering / UI / Camera を知らない。
+5. 固定タイムステップのみ。グローバル乱数・時刻依存乱数は禁止。
+6. トラック上の位置は Waypoint index ではなく連続量 `s`（弧長[m]）。
+   ラップ処理は `wrap_s` / `signed_delta_s` / `detect_lap_crossing` に一本化する。
+7. 順位は `(laps_completed, s)` の辞書順のみで決める。ここでの `s` は S/F ラインからの前進距離
+   （`distance_from_start_finish`。S/F が 0 のコースでは弧長 `s` と同じ）。ワールド距離で並べない。
+   チェッカーのあとは、これとは別に、ペナルティの秒を足した正式な結果（周回数が多い順、同じ周回ならゴールのタイム＋加算の秒が短い順）を出してよい。走っている間の順位はこの規則のまま。
+8. `VehicleState` を `Vehicle::step()` 以外から書き換えない。
+
+これらに関わる bug fix でも、グローバルの evidence-first debugging を省略しない。
+「原則違反らしい」という推測だけで修正せず、再現・観測・判別 evidence を得てから最小修正する。
+
+## 6. Coordinate System — Do Not Change
+
+右手系 / `+Y` 上 / SI単位 / 角度はラジアン。
+車両ローカル: `+X` 前方 / `+Y` 上 / `+Z` 右。
+`TrackCoord { s, t }` の `+t` は**左**。曲率は左カーブが正。
+
+## 7. Current-State Sources
+
+進行状況や一時的な実装状態をこのファイルへ固定しない。
+- 現在地・継続状態: `HANDOFF.md`
+- 次タスク / 実装契約: `TODO.md`
+- 物理仕様等の詳細設計: `HANDOFF.md` / `TODO.md` から参照される該当文書
+
+`HANDOFF.md` / plan / TODO の圧縮・prune-before-write はグローバル規則に従う。
+この `AGENTS.md` には長期間有効な Racing 固有ルールだけを置く。
+
+## 8. Environment Traps
+
+- Blender は Store版。`blender-launcher.exe` 経由でのみ起動でき、stdout が届かない。
+  結果は JSON summary file で返す。
+- Bash の長い heredoc は失敗することがある。長文は Write tool を使う。
+- PowerShell は 5.1。`if` 式・`&&`・`||` は使えない。
+
+## 9. 検証の進め方（ユーザー指示 2026-12-26、2026-12-28 改訂。毎回守る）
+
+差分検証と時間上限の共通原則はグローバル規則に従い、ここでは Racing 固有の確認方法を定める。
 この節は、プロンプト・TODO・HANDOFF・ほかの文書の「段の最後に全部」「cargo test --release の全部」「`--level merge` をそのまま」より優先する。
 
 ### 何を確かめるか（差分から選ぶ）
 
 1. **先に差分を見る:** `git diff --stat origin/master...HEAD`（直している間は、前に確かめたコミットからの差分）で、変えたファイルを確かめてから、走らせる確認を決める。
-2. **変えていない所は確かめ直さない:** 別の crate、UE、素材、音、画面など、差分に入っていない部分の試験・レース・撮影・速さの測定は走らせない。前に合格したもので、その入力が変わっていないものも走らせない（`run_checks.py` は入力が同じ合格を使い回す）。
+2. **既存結果の再利用:** `run_checks.py` は入力が同じ合格を使い回す。
 3. **変えたものごとの最小の確認:**
 
 | 変えたもの | 走らせる確認 |
@@ -30,11 +163,11 @@
 
 ### 時間の上限（長い確認は、先に KJ に聞く）
 
-7. **上限: 1 回の確認で 10 分（KJ が 2026-12-28 に決めた）。** 上限を超えそうな確認（フルレース、`--level merge` の全部、`visual-all`、速さの測定 `speed`、`accept-run.sh`、長い証明の組など）は、走らせる前に止まり、何を・なぜ・見込みの時間（何分）を書いて、KJ の「はい」を待つ。見込みが分からないときも聞く。
+7. **共通時間上限の適用:** フルレース、`--level merge` の全部、`visual-all`、速さの測定 `speed`、`accept-run.sh`、長い証明の組などは上限超過が見込まれるため、グローバル規則どおり事前に確認する。見込みが分からないときも聞く。
 8. **段の終わりも、その段で変えた所だけ:** 「段の最後に cargo test --release の全部・ダイジェスト 7 種・長い組・WASM との一致・clippy・fmt を全部」は回さない。その段の差分が触れたものだけを回す。
 9. **Rust の全部の試験は CI に任せる:** GitHub の CI が push のたびに `tools/test-fast.py` で全部の試験、fmt、clippy を回す。KJPC では回さず、push して CI の結果を見る。基準（全部の試験が通る、既知の失敗は `tools/known-failing-tests.txt`）は変えない。
 10. **master の前:** 変えた入力に関わる検査だけ（`run_checks.py --level merge --changed`）と、CI の合格。`--level merge` の全部（約 55〜95 分）とフルレースの一括の確認は、上限を超えるので KJ の「はい」のあと。
-11. **重い確認を並べない:** ほかのセッションが KJPC で重い処理をしているときに、速さを測らない（数字が使えなくなる）。同じ確認を 2 回走らせない（入力が変わったときだけ）。
+11. **重い確認を並べない:** ほかのセッションが KJPC で重い処理をしているときに、速さを測らない（数字が使えなくなる）。
 
 ### ゲートは緩めない
 
@@ -44,13 +177,22 @@
 
 13. 報告に、走らせた確認と、それぞれの時間を書く。走らせなかった確認は、理由（「変えていない」「上限を超えるので KJ 待ち」）と一緒に書く。
 
+## 10. 観戦アプリ（`ue/Source`）の作り方
+
+部品の地図、毎フレームの順番、置き場所の決め方の正本は [docs/ue-architecture.md](docs/ue-architecture.md)。
+
+- 新しい機能は GameMode に足さず、部品かその外のファイルに置く。状態を書くのは持ち主の部品だけ。
+- 起動オプションは登録表（`SimAppOptionTable.inl`）に足す。ほかの場所でコマンドラインを読まない。
+- 検証のためだけの処理は QA の部品に置く。
+- 前の動きに戻すスイッチには、入れた日と消してよい条件を書く。
+- 目安は 1 ファイル 1,200 行、1 関数 150 行。`py -I tools/check_ue_structure.py` を通す。検査は、理由を書けば外せる。
+- 描画・読み込み・パッケージを変える作業は、master に入れる前に `tools/perf/check_budget.py` を通す（速さの測定は長いので、Section 9 のとおり先に KJ に聞く）。
+- 確認は `py -X utf8 tools/check/run_checks.py` から回す: 直している間と段の終わりは `--level quick --changed`、master の前は `--level merge --changed`。`merge` と `release` の全部は長い（約 1 時間以上）ので、Section 9 のとおり見込みの時間を書いて KJ の「はい」のあと。
+- 素材（`ue/Content`）を変えるときは、先に印を取り（`tools/worktree/content_lock.py take`）、終わったら目録を書き直す。
+
 ## ビルドの再利用と書込み範囲（KJ 2026-12-29）
 
 - 差分ビルドを優先する。Rust の target と UE の Intermediate/UBA は作業フォルダごとに保持し、同じ作業中に clean・作り直しを繰り返さない。Rust は `--locked --offline` を使い、依存関係の追加は必要性を確認してから行う。
 - UE の共有 DDC は Racing 内 `build/shared/ue-ddc` を使う（AppData へ新規キャッシュを作らない）。新規作業フォルダの `.session-env.ps1` は Racing 専用のパス情報だけを設定し、標準ビルド入口は実行中のみ実際の環境変数を適用・復元する。他プロジェクトや Windows/UE のグローバル設定に効かせない。ログ・TEMP も Racing 内に置く。UE/UBT/UAT が強制的に作る小さな標準ログ・一時トレース・マーカーのみ例外とし、毎回の許可は不要。標準入口が前後の限定計測を記録し、外部の観測済みファイル増加が256 MiBを超えたら次の処理を止める。外部 DDC・大容量キャッシュ・独自生成物は例外にしない。所有不明の外部物は削除しない。
 - 変更した場面の短い確認には既存の `run_checks.py` の差分・証拠を使う。Cook/Shipping は素材・設定の変更で必要なとき、または配布直前のみ。`build_dist.ps1` は既存の目録一致素材が標準で、素材再生成は `-RegenerateAssets` を明示する。配布時は `reflect_to_desktop.ps1` の release-trunk と検証済み同一入力の archive を再利用する。合格基準・実機確認を省かない。
 - 作業完了時に自分の不要な生成物だけ整理する。必要なキャッシュ、証拠、現行配布・復旧、他セッションの物を消さない。出力先・再利用条件・許可については [docs/worktrees.md](docs/worktrees.md) と [配布手順](tools/ue_build/README-distribution.md) を参照。
-
-## 観戦アプリ（`ue/Source`）と作業フォルダ
-
-観戦アプリの作り方は `CLAUDE.md` の Section 10、部品の地図は `docs/ue-architecture.md`、作業フォルダの作り方は `docs/worktrees.md`。

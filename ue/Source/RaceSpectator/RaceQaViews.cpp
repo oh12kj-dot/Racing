@@ -73,6 +73,15 @@ static constexpr FArtView Views[] = {
     {TEXT("screenterrace"), 144.0,-36.0,4.0,194.0,-34.0,50.f},
     {TEXT("screenbank"), 1720.0,-45.0,4.5,1702.0,43.0,50.f},
     {TEXT("screenhairpin"), 3345.0,-48.0,4.5,3412.0,-37.0,50.f},
+    // Course ground (docs/course-ground): straight down for repeats and seams, and close to the asphalt.
+    {TEXT("topstraight"), 2540.0,0.0,240.0,2540.6,0.0,25.f},
+    {TEXT("topclose"), 2540.0,0.0,40.0,2540.2,0.0,25.f},
+    {TEXT("topfield"), 2540.0,-150.0,240.0,2540.6,-150.0,25.f},
+    {TEXT("topentry"), 3240.0,0.0,40.0,3240.2,0.0,25.f},
+    {TEXT("toprunoff"), 1206.0,-10.0,40.0,1206.2,-10.0,25.f},
+    {TEXT("nearroad"), 2540.0,-5.0,1.6,2556.0,0.0,35.f},
+    {TEXT("nearentry"), 3236.0,5.0,1.6,3252.0,0.0,35.f},
+    {TEXT("nearverge"), 1538.0,-3.0,2.2,1552.0,-12.0,35.f},
     {TEXT("screenback"), 3425.0,-20.0,4.0,3412.0,-37.0,30.f},
 };
 
@@ -368,6 +377,18 @@ void Venue(const FScene& S, FPose& P)
         P.Loc=S.Track.ToUe(EyeS,Pit.Centre(EyeS)+(bDriver?0.:-13.),bDriver?1.35:18.5);
         P.Rot=(S.Track.ToUe(AimS,Pit.Centre(AimS),0.)-P.Loc).Rotation();
         P.Focal=bDriver?28.f:30.f;
+    }
+    if (S.bVenueReady && S.Name.StartsWith(TEXT("at_")))
+    {
+        // at_FROMS_FROMT_HEIGHT_TOS_TOT_LENS: any place of the course, for a look at the whole lap.
+        TArray<FString> F;
+        S.Name.ParseIntoArray(F, TEXT("_"));
+        if (F.Num() == 7)
+        {
+            P.Loc = S.Track.ToUe(FCString::Atod(*F[1]), FCString::Atod(*F[2]), FCString::Atod(*F[3]));
+            P.Rot = (S.Track.ToUe(FCString::Atod(*F[4]), FCString::Atod(*F[5]), 0.0) - P.Loc).Rotation();
+            P.Focal = FCString::Atof(*F[6]);
+        }
     }
     if (S.bVenueReady)
     {
