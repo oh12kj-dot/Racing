@@ -703,3 +703,5 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - Ordinary mistake isolation, brake-only person 32 seed 1 with corner mistakes disabled. Clearing tick 10601 (4054/3999 m before the timed lap) changed 5119/5109 to 5114/5108, the biggest individual reduction of the reversal. Clearing all nine yielded 5113/5113 while preserving event draws. Individual and joint results, evidence, and limitations are in the inventory. Source restored. Stage 0 gate continues to apply.
 
 - Expanded formal qualifying: 20 new pairs per intervention, five people (two new), race seeds 4–7. Strong faster/tied/slower: pace/error 19/0/1, braking 18/0/2, combined 19/0/1. Person 32 retained reversals. Valid laps and matching sectors throughout. Evidence and median effects in inventory. Product source restored and Stage 0 criterion unchanged.
+
+- Qualifying tuning: future growth ceiling reference is the combined diagnostic (24/26 faster). Current candidate is brake-only +/-0.08 with both mistake mechanisms active (17/20 faster, median 0.277%, three reversals). See inventory. Test source restored; product integration remains pending under Stage 0.

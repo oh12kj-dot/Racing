@@ -176,3 +176,11 @@ GT3 Aoyama, same roster seed 31 and scoring path as the prior comparison. Crosse
 Four of five new-batch people showed a strong advantage in all four seeds for every intervention. Person 32 retained seed-dependent reversals. Brake-only gains were -5, +4, +7, -3 ticks across seeds 4–7. The earlier pace/error batch had a 2-tick median gain, so its effect varies across the tested combinations. The combined median is above the existing 0.2–0.6% guide. Counts describe this paired sample, with repeated people and one vehicle/course, and do not estimate the production win rate.
 
 Evidence in target/abilities-20261230/formal-quali: expanded_pairs.py, qualifying-expanded-pairs.rs, expanded-pairs.log, summarize_expanded.py and expanded-results.csv. Filtered test passed in 247.82 s including compilation (223.55 s test). Initial script generation failed before writing source and was corrected. Diagnostic source restored. No product code or Stage 0 criterion changes.
+
+## 将来の成長上限と現段階の予選調整
+
+将来の成長上限の暫定参照点は、正式予選でペース ±0.20、通常ミス率 ×0.5／×1.5、ブレーキ能力 ±0.12 を組み合わせた比較とする。高い側は通算24勝2敗（92.3%）、追加20組の短縮率中央値は0.892%。同条件で格下が勝った例もある。この値はGT3・青山リングの同一人物対照の参照値で、成長システムの実装値や対戦全体の勝率には使わない。
+
+現段階は上限候補の3項目を重ねず、通常ミスとコーナーミスを有効にして、ペースとミス率を基礎値に固定したブレーキ能力幅を比較する。現在の目安0.2〜0.6%に収まる中央値、高い側の優位、低い側の勝利が残ることを評価する。逆転例のミスを個別に除去しない。
+
+現段階の予選調整候補はブレーキ能力 ±0.08 とする。同じ5人×seed 4〜7の正式予選で、高い側17勝・同タイム0・3敗、短縮率中央値0.277%、差の中央値14 tick。低い側の3勝は人物32のseed 5〜7で、6・7・13 tick差。対照の ±0.12 は18勝2敗、中央値0.491%。±0.08 の40走はすべて有効でセクター合計が一致した。ビルド込み107.95秒。証拠は target/abilities-20261230/formal-quali の tuned_pairs.py、qualifying-tuned-pairs.rs、tuned-pairs.log、summarize_tuned.py、tuned-results.csv。Stage 0の残件があるため、確認済みの調整値として記録し製品コードへの組み込みは保留。
