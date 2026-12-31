@@ -487,8 +487,8 @@ namespace FormulaTeamRBProof
             // This one team's optimized build changed source triangle ordinals.
             // Admit only geometrically identical raw faces, and require all
             // original near geometry in the conservative operator envelope.
-            TArray<uint8> Near;const FString P=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/team05-source-near.fco");
-            if(!FFileHelper::LoadFileToArray(Near,*P)||Near.Num()!=3661320)return false;
+            TArray<uint8> Near;const FString NearPath=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/team05-source-near.fco");
+            if(!FFileHelper::LoadFileToArray(Near,*NearPath)||Near.Num()!=3661320)return false;
             uint64 NH=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(NH,Near.GetData(),Near.Num());if(NH!=0xf60a5310fa525223ull)return false;
             const auto Key=[](uint16 K,const FVector* P)
             {uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,&K,2);for(int32 J=0;J<3;++J){const int64 Q[]={FMath::RoundToInt64(P[J].X*100000.),FMath::RoundToInt64(P[J].Y*100000.),FMath::RoundToInt64(P[J].Z*100000.)};FormulaCC0RaisedOrigin::Mix(H,Q,sizeof(Q));}return H;};
