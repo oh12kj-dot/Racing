@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys,time,json,numpy as np
 from PIL import Image,ImageDraw,ImageFont
-P=Path('target/driver-redesign-20261229');D=P/'official-base-human-cc0';R=D/'real-f1-wheel-reference';t=P/'hand-posing-isolated'; now=time.monotonic()
+P=Path('target/driver-redesign-20261229');D=P/'official-base-human-cc0';R=D/'real-f1-wheel-reference';t=P/(sys.argv[1] if len(sys.argv)>1 else 'hand-posing-isolated'); now=time.monotonic()
 sys.path[:0]=[str(P),str(Path('tools/diagnostics'))]
 from road_v2_geometry import TriangleHash
 from road_exact_glove_fit import point_surface_dist
