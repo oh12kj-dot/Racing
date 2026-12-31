@@ -50,12 +50,13 @@ KJ（2026-12-31）:「指示書を全て守る必要はないです。あなた�
 | `sim-session` の保存と再開（`snapshot`） | 8 合格、1 ignored。`focused_file_gate` は除外 |
 | D1 の判断の記録 | 28 本一致（`target/course-indep-20261231/runs/index.csv`） |
 | 製品プリセットのダイジェスト 7 種 | 一致（322 秒） |
+| `sim-track` の試験 | 合格（14 秒） |
 
 試験 1 本の比べ方を直した: `racecraft_trace` に NaN があると同じ値でも不一致になるので、文字列どうしで比べる。
 
 ## 走らせていないもの
 
-- **`run_checks.py --level merge --changed`**: 全 Rust 試験、S1〜S4、画面、音、速さの測定まで走り、約 55〜95 分かかるので、KJ の「はい」待ち。
+- **`run_checks.py --level merge --changed`**: 走らせない（KJ 2026-12-31: 変更した部分だけ確認する）。S1〜S4、画面、音、速さは、UE と素材を変えておらず、青山のレースが一致しているので省く。
 - **全 Rust 試験、clippy、fmt、`focused_file_gate`、WASM とネイティブの一致**: push のあと CI で回す。`focused_file_gate` が通るまで master へ入れない。
 - UE のビルドと実機。
 
