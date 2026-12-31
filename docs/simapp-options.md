@@ -13,7 +13,7 @@
 | `-SimAppBarIdle=` | 4 | 2026-12-19 |  | 操作バーが隠れるまでの秒数（既定 4） |
 | `-SimAppCloudShadowKm=` | 37.5 | 2026-12-24 |  | 雲の影を計算する範囲の半径（km、37.5〜150、既定 37.5。150 で以前の広さ） |
 | `-SimAppContactDamage` | 切 | 2026-12-13 |  | 接触による損傷あり |
-| `-SimAppDriverFigure=` | legacy | 2026-12-29 |  | Driver figure: legacy / v2 (experimental GT3 human rig) |
+| `-SimAppDriverFigure=` | official | 2026-12-29 |  | Driver figure: official / legacy / v2 (legacy diagnostics) |
 | `-SimAppExposureBias=` | -0.5 | 2026-12-13 |  | 露出の補正[EV]（-8〜8、既定 -0.5） |
 | `-SimAppFollowGap=` | 1 | 2026-12-08 |  | 車間の調整 C-d1 + C-d2（0 / 1） |
 | `-SimAppFormula` | 切 | 2026-12-14 |  | F1 で、メニューを出さずに始める |
