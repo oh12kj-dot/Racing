@@ -57,7 +57,7 @@ void FRaceAudio::DispatchAbilityRace(int64 Frame,const FSimRecording& Rec,double
     int Laps[MaxCars], Compound[MaxCars];
     for(int32 C=0;C<Cars;++C)
     {
-        Laps[C]=Running(C) ? int32(Tyres->Cars[C].StintLaps) : -1;
+        Laps[C]=B.Status[C].run_state==SIM_RUN_RUNNING ? int32(Tyres->Cars[C].StintLaps) : -1;
         Compound[C]=int32(Tyres->Cars[C].Compound);
     }
     SayAbility(RaceAbilityTalk::StintLine(AbilitySaid,Car,Strong,Laps,Compound,Cars),Frame,Car);

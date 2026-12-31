@@ -725,3 +725,10 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 - `abilities-20261230` (worktree `build/wt-abilities`): master `31b306e5` merged, then `Pb2Config`/`RaceSetup.abilities` (default off) reaches rain, qualifying, start release and grid draw. Seven product digests and three personas-on baselines unchanged; Opus review passed. Not merged, pushed or deployed.
 - Tyres (KJ chose this 2027-01-01): wear coefficient x0.85 / x1.15, no driving change. About 1-2 s over 8 laps; no effect in 5-lap races. Stage 1 is complete; stages 2-5 remain. FFI must set `RaceSetup.abilities` before `resolve`. Details: [stage 1 report](docs/abilities/2026-12-30/02-stage1-report.md).
+
+## Driver abilities — stages 3–5 on the branch (2027-01-01)
+
+- `abilities-20261230`: FFI ABI 12, screen display, 7 commentary lines (no voice yet) are in; default off. Opus audit findings fixed. Not merged, pushed or deployed.
+- origin/master is 530 commits ahead (`ba3d388e`, ABI still 11); a trial merge conflicts only in `docs/simapp-options.md` and `RaceRunConfig.h`.
+- Open: voice for cues 211–217 (no model inside the Racing folder; KJ allows no work outside it), full-race batch and merge-level checks (need KJ's OK).
+  Details: [REPORT](docs/abilities/2026-12-30/REPORT.md).

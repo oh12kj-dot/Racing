@@ -660,10 +660,19 @@ typedef struct SimRaceSetupV2 {
      */
     uint8_t grid_places[24];
     /**
+     * Not read. Version 11 ended with 4 bytes of padding here, which its `size` counts, so
+     * nothing new may live in them.
+     */
+    uint32_t padding_v11;
+    /**
      * 1: each person's strong and weak ability is on (read only with personalities). A
      * `size` that ends before this field reads as 0.
      */
     uint32_t abilities;
+    /**
+     * 0. Keeps the end of the struct free of unnamed padding.
+     */
+    uint32_t reserved_v12;
 } SimRaceSetupV2;
 
 /**

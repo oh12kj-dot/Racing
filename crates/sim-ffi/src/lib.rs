@@ -2058,9 +2058,14 @@ pub mod ffi {
         pub grid_count: u32,
         /// `grid[car]` is the grid position of the car, as [`sim_qualifying_grid`] gives it.
         pub grid_places: [u8; 24],
+        /// Not read. Version 11 ended with 4 bytes of padding here, which its `size` counts, so
+        /// nothing new may live in them.
+        pub padding_v11: u32,
         /// 1: each person's strong and weak ability is on (read only with personalities). A
         /// `size` that ends before this field reads as 0.
         pub abilities: u32,
+        /// 0. Keeps the end of the struct free of unnamed padding.
+        pub reserved_v12: u32,
     }
 
     /// One car's qualifying attack.
@@ -4881,7 +4886,9 @@ mod race_tests {
             mixed_grid: 0,
             grid_count: 0,
             grid_places: [0; 24],
+            padding_v11: 0,
             abilities: 0,
+            reserved_v12: 0,
             klass,
             field_size: 24,
             lineup: 0,
@@ -5372,6 +5379,20 @@ mod race_tests {
                 assert!(tyres > 0);
                 sim_race_destroy(race);
             }
+        }
+        // A version 11 caller: its size ends at the old padding, whatever that holds.
+        use std::mem::{offset_of, size_of};
+        assert_eq!(offset_of!(SimRaceSetupV2, padding_v11), 140);
+        assert_eq!(offset_of!(SimRaceSetupV2, abilities), 144);
+        assert_eq!(size_of::<SimRaceSetupV2>(), 152);
+        v2.size = 144;
+        v2.padding_v11 = 0xDEAD_BEEF;
+        let mut race = std::ptr::null_mut();
+        unsafe {
+            let code =
+                sim_race_create_from_setup_with_personas(tp, sp, pp, &v2, 31, &mut race);
+            assert_eq!(code, SIM_OK, "{}", last_error());
+            sim_race_destroy(race);
         }
     }
 

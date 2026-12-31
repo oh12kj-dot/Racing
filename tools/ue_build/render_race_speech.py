@@ -445,8 +445,8 @@ assert len(CUES) == len(CUE_NAMES) == ABILITY_FIRST
 ABILITY_CUES = [
     ("CastAbilityRainStrong", [_cast("The wet is one of this driver's strengths.", "雨は、このドライバーの得意分野です。")]),
     ("CastAbilityRainWeak", [_cast("The wet has never been this driver's favourite.", "雨は、このドライバーが苦手としている条件です。")]),
-    ("CastAbilityStartStrong", [_cast("A strong starter, and it shows. Places gained already.", "スタート巧者らしく、早くも順位を上げています。")]),
-    ("CastAbilityStartWeak", [_cast("Starts are the weak spot, and places have gone there.", "苦手のスタートで、順位を落としました。")]),
+    ("CastAbilityStartStrong", [_cast("Up on the grid position already, and starts are a strength here.", "グリッドから順位を上げています。スタートが得意なドライバーです。")]),
+    ("CastAbilityStartWeak", [_cast("Down on the grid position. Starts are not this driver's strength.", "グリッドから順位を下げています。スタートは苦手なドライバーです。")]),
     ("CastAbilityPole", [_cast("On pole position. One flying lap is this driver's strength.", "ポールポジションです。一発の速さが持ち味のドライバーです。")]),
     ("CastAbilityFrontThree", [_cast("Starting in the top three. Qualifying suits this driver.", "上位3番手からのスタート。予選を得意とするドライバーです。")]),
     ("CastAbilityStint", [_cast("The longest run on these tyres. Looking after them is this driver's skill.", "このタイヤで最も長く走っています。タイヤの扱いが上手いドライバーです。")]),

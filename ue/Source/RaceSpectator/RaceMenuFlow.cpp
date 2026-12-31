@@ -566,7 +566,8 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				Line = FString::Printf(TEXT("GRID SET BY QUALIFYING   /   POLE  %s\n"), *RaceRoster::Label(int32(GridFrame.Classification[0]))) + Line;
 			}
-			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
+			int32 Strong = -1, Weak = -1;
+			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line), RaceRoster::Abilities(int32(GridFrame.Classification[0]), Strong, Weak));
 			bGridPreviewShown = true;
 			GridShownAt = FPlatformTime::Seconds();
 			GridShownFrame = GFrameCounter;

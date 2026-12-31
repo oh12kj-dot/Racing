@@ -45,9 +45,9 @@ namespace RaceAbilityTalk
 		return ELine::None;
 	}
 
-	// The longest run on the tyres it is on: nobody on that compound has gone further, and at least half of the others
-	// have gone less far (in a race nobody has stopped in, everyone has gone the same and there is nothing to say).
-	// Laps[I] < 0: that car is not running.
+	// The longest run on the tyres it is on: everyone else on that compound has gone less far, and so has at least half
+	// of the whole field (in a race nobody has stopped in, everyone has gone the same and there is nothing to say).
+	// Laps[I] < 0: that car is out of the race (a car in the pit lane still counts).
 	inline ELine StintLine(const FSaid& Said, int Car, int Strong, const int* Laps, const int* Compound, int Count)
 	{
 		if (!MaySpeakOf(Said, Car) || Said.bStint || Strong != Tyres || Car >= Count || Laps[Car] < 3) return ELine::None;
@@ -55,7 +55,7 @@ namespace RaceAbilityTalk
 		for (int I = 0; I < Count; ++I)
 		{
 			if (I == Car || Laps[I] < 0) continue;
-			if (Compound[I] == Compound[Car] && Laps[I] > Laps[Car]) return ELine::None;
+			if (Compound[I] == Compound[Car] && Laps[I] >= Laps[Car]) return ELine::None;
 			++Others;
 			Shorter += Laps[I] < Laps[Car];
 		}

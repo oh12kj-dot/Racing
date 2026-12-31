@@ -52,6 +52,8 @@ int main()
 	CHECK(StintLine(T, 0, Tyres, Level, Compound, 3) == ELine::None); // nobody stopped
 	int Other[3] = {5, 9, 4}, Mixed[3] = {4, 1, 1};
 	CHECK(StintLine(T, 0, Tyres, Other, Mixed, 3) == ELine::Stint); // the longer run is on another compound
+	int Tied[4] = {9, 9, 3, 3};
+	CHECK(StintLine(T, 0, Tyres, Tied, Compound, 4) == ELine::None); // another has gone just as far
 	Take(T, ELine::Stint, 0);
 	CHECK(StintLine(T, 2, Tyres, Other, Mixed, 3) == ELine::None);
 
