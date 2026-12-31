@@ -36,6 +36,7 @@
 #include "FormulaCC0RaisedPedals.h"
 #include "FormulaCC0PhotoWheel.h"
 #include "FormulaCC0ApprovedGrip.h"
+#include "FormulaTeamRBProof.h"
 #include "Components/PointLightComponent.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
@@ -522,6 +523,12 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
         bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns,bApprovedGrip?&PhotoRocker:nullptr);
         if(bPhotoRequested&&!bPhotoReady){UE_LOG(LogTemp,Error,TEXT("CC0Formula measured wheel package unavailable; original closure retained"));}
+        if(Team&&(J==4||J==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBShadow")))
+        {
+            FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
+            const auto Candidate=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
+            if(!FormulaTeamRBProof::VerifyShadow(J,Seat(J),Candidate,Origin))UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow rejected source slot=%d"),J);
+        }
         if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
 #endif
 #if !UE_BUILD_SHIPPING
