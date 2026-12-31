@@ -53,6 +53,19 @@ namespace
         FFileHelper::SaveStringToFile(Text+LINE_TERMINATOR,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     }
 
+    // Explicit packaged-source witness, only for the known Racing Bulls mismatch.
+    // File is task-local under the explicitly supplied UserDir.
+    void CaptureOfficialRB2(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin)
+    {
+        if((Slot!=10&&Slot!=11)||!OfficialDriverRuntime::Enabled()||!FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialCaptureSource")))return;
+        FString Root;if(!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),Root)||Root.IsEmpty()||!Origin.bValid||Origin.Face.Num()*3!=M.I.Num())return;
+        FBufferArchive A;uint32 Magic=0x31534252,Version=1;int32 S=Slot,NR=Origin.Raw.Num(),NF=Origin.Face.Num();
+        A<<Magic<<Version<<S<<NR<<NF;
+        for(int32 I=0;I<NR;++I){const auto& R=Origin.Raw[I];uint16 Kind=R.Kind;A<<Kind;for(const FVector& P:R.P){FVector Local=P-D;A<<Local;}}
+        for(int32 I=0;I<NF;++I){uint32 R=Origin.Face[I];A<<R;for(int J=0;J<3;++J){FVector Local=M.P[M.I[3*I+J]]-D;A<<Local;}}
+        const FString Path=FPaths::ConvertRelativePathToFull(Root)/FString::Printf(TEXT("official-rb2-source-%d.bin"),Slot);
+        FFileHelper::SaveArrayToFile(A,*Path);
+    }
     /** The measured body of the slot's team; null: the AX-26. */
     const FormulaTeam::FTeamBody* TeamBody(int32 Slot)
     {
@@ -589,6 +602,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             {
                 FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
                 const auto Source=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
+                CaptureOfficialRB2(J,Seat(J),Source,Origin);
                 FString Why;const bool bShadowOK=FormulaTeamRBProof::VerifyShadow(J,Seat(J),Source,Origin,&Candidate,&Why);
                 if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d photo=%d shadow=%d %s"),J,bPhotoReady,bShadowOK,*Why));
                 SourceOK=bPhotoReady&&bShadowOK;
