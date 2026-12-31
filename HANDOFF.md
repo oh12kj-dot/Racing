@@ -1,3 +1,7 @@
+## 走行ロジックのコース依存をなくす (2026-12-31)
+
+ブランチ `course-indep-20261231`（`build/wt-course-indep`、push なし、master 未反映）。発進・譲り・隊列解除・復帰の判断からコース名と座標原点の前提を除き、コースのデータは `start_turn_exit_m` の 1 つ。青山はダイジェスト 7 種と判断の記録 28 本が一致。ハヤカゼの T4 は不合格（14 → 2 件）。残り: CI（`focused_file_gate` を含む）と `--level merge --changed`（約 1 時間、KJ の「はい」待ち）。サーキットより先に master へ入れる。詳細 [REPORT](docs/driving/2026-12-31/REPORT.md)、[引き継ぎ](docs/driving/2026-12-31/RETURN-TO-CIRCUITS.md)。
+
 ## コースの地面のつぎはぎ (2026-12-30)
 
 ブランチ `course-ground-20261229`（`build/wt-course-ground-2`）。舗装・芝・砂利の境目と雨のちらつきを直した画を**既定にした**。前の画は `-SimAppLegacyGroundSeams`。**KJ の指示で 2026-12-30 に push・master・デスクトップへ**。S1 のダイジェストは同じ。枯れた芝は演出なので残す。まわりに物を足す案は KJ の決定でやらない。GPU 平均は市販車と雨で `budget.json` の上限をわずかに超えたまま（直す前から）。記録は [notes.md](docs/course-ground/2026-12-29/notes.md)。
