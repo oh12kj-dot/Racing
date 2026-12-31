@@ -555,7 +555,8 @@ impl World {
     }
 
     /// Immutable for a session: wheel contacts, forecasts and loaded profiles share the same weather.
-    pub fn with_surface_condition(track: Track, surface_condition: SurfaceCondition) -> Self {
+    pub fn with_surface_condition(mut track: Track, surface_condition: SurfaceCondition) -> Self {
+        crate::start_turn::attach(&mut track);
         World {
             blue_flags: Vec::new(),
             track: proof_construction(track),
