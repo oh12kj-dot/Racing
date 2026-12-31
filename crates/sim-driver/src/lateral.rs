@@ -2297,6 +2297,81 @@ mod tests {
             assert_eq!(old.dt2(&fx.track, end), new.dt2(&fx.track, end));
         }
     }
+
+    /// The bundled circuit with its arc length starting at control point `k` and the
+    /// start/finish line at the same place on the ground.
+    fn shifted_origin(k: usize) -> Fx {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .expect("bundled circuit loads");
+        let first = def.centerline[0];
+        def.centerline.rotate_left(k);
+        def.sections.rotate_left(k);
+        let origin = Track::build(&def).expect("builds");
+        let line = origin.world_to_track(first, None).s;
+        def.start_finish = line / origin.length();
+        let track = Track::build(&def).expect("builds");
+        let base = Fx::new();
+        let corridor = Corridor::from_track(&track, STEP_M, 0.5 * base.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, STEP_M);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &base.envelope, STEP_M);
+        Fx {
+            track,
+            corridor,
+            trajectory,
+            speed_profile,
+            ..base
+        }
+    }
+
+    /// Docs `driving/2026-12-31/DESIGN-CONTRACT.md` test b1: where the grid columns end is
+    /// measured from the start/finish line, wherever the arc length has its zero. With 334 the
+    /// grid straddles the zero, with 168 the line is half a lap away from it.
+    #[test]
+    fn the_grid_columns_end_at_the_same_place_for_any_arc_length_origin() {
+        let base = Fx::new();
+        for k in [334, 168] {
+            let other = shifted_origin(k);
+            let line = other.track.start_finish_s();
+            assert!(line > 20.0 && (other.track.length() - base.track.length()).abs() < 0.01);
+            for (grid, back, side) in [
+                (GridLane::CentrePaired, 10.0, 2.117),
+                (GridLane::CentrePaired, 194.0, -2.117),
+                (GridLane::Paired, 10.0, 1.5),
+                (GridLane::Paired, 194.0, -1.5),
+            ] {
+                let lane = |fx: &Fx| {
+                    let s0 = fx.track.wrap_s(fx.track.start_finish_s() - back);
+                    LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, side, 1.0, grid)
+                };
+                let (a, b) = (lane(&base), lane(&other));
+                let released = |fx: &Fx, lane: &LanePath| {
+                    (0..1200)
+                        .map(f64::from)
+                        .find(|x| !lane.paired_hold(&fx.track, lane.s0 + x))
+                };
+                // One metre of search step: the two lengths differ by less.
+                let (at, other_at) = (released(&base, &a), released(&other, &b));
+                let near = at
+                    .zip(other_at)
+                    .is_some_and(|(at, other_at)| (at - other_at).abs() <= 1.0);
+                assert!(near, "k {k} {grid:?} {back}: {at:?} {other_at:?}");
+                // The lane itself, 0.05 m beyond what the line differs there and at the slot: the
+                // line is made of 2 m samples that start elsewhere.
+                for x in (0..1900).step_by(10).map(f64::from) {
+                    let line = |x: f64| {
+                        (LanePath::cr(&a.samples, x).0 - LanePath::cr(&b.samples, x).0).abs()
+                    };
+                    let (ta, tb) = (a.lane_t(x), b.lane_t(x));
+                    assert!(
+                        (ta - tb).abs() <= 0.05 + line(x) + line(0.0),
+                        "k {k} {grid:?} {back}: at {x} m {ta} {tb}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(feature = "snapshot-tools")]
