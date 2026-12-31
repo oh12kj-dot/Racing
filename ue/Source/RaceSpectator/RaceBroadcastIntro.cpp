@@ -1,6 +1,9 @@
 #include "RaceBroadcastIntro.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Layout/SBorder.h"
@@ -20,6 +23,19 @@ namespace
 	{
 		return SNew(STextBlock).Text(FText::FromString(Value)).ColorAndOpacity(Tint)
 			.Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size));
+	}
+
+	// 16 points, or smaller to fit the card's 720 units with room: on a scaled card letters draw up to 8% wider
+	// than they measure.
+	FSlateFontInfo GridFont(const FString& Line)
+	{
+		FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", 16);
+		if (FSlateApplication::IsInitialized())
+		{
+			const float Wide = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Line, Font).X;
+			if (Wide > 640.f) { Font.Size = 16.f * 640.f / Wide; }
+		}
+		return Font;
 	}
 }
 
@@ -55,12 +71,10 @@ void SRaceBroadcastIntro::Construct(const FArguments&, FString Format, FString R
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,4.f,0.f,0.f)[Text(Conditions,15,Muted)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,14.f,0.f,0.f)
 							[
-								// A long team name beside a driver's type is wider than the card: shrunk to fit, never cut.
-									SNew(SScaleBox).Stretch(EStretch::ScaleToFitX).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
-									[
-										SNew(STextBlock).ColorAndOpacity(Accent).Font(FCoreStyle::GetDefaultFontStyle("Bold",16))
-											.Text_Lambda([this] { return FText::FromString(GridLine); })
-									]
+								// A long team name beside a driver's type is wider than the card: smaller letters, never cut.
+								SNew(STextBlock).ColorAndOpacity(Accent)
+									.Font_Lambda([this] { return GridFont(GridLine); })
+									.Text_Lambda([this] { return FText::FromString(GridLine); })
 							]
 						]
 					]
