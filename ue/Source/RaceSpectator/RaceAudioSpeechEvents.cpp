@@ -42,6 +42,8 @@ void FRaceAudio::DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& 
     const int64 Room=(Until-Frame)*PerFrame;   // in samples
     if(Room<Rate) { GridTold|=uint8(1<<Part); return; }
     GridCar=ShownSince>=.4 ? Shown : INDEX_NONE;
+    // A driver's strong or weak point comes first: it can only be said while that car is in the picture.
+    if(ShownLeft>=1. && DispatchAbilityGrid(Frame,Grid,GridCar,Room)) { GridTold|=uint8(1<<Part); return; }
 
     const auto Longest=[this](ECall Kind)
     {

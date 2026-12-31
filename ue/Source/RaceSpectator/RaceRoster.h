@@ -212,6 +212,7 @@ namespace RaceRoster
 		bool bSeated; // Seat() replaced the draw by the simulator's seating
 		int32 Persona[24]; // type of the person in each car, -1 none
 		int32 Strong[24], Weak[24]; // abilities of the person in each car, -1 none
+		bool bQualified; // qualifying set this race's grid
 	};
 
 	inline FAssignment& Assignment()
@@ -258,6 +259,7 @@ namespace RaceRoster
 		A.Seed = Seed;
 		A.bBuilt = true;
 		A.bSeated = false;
+		A.bQualified = false;
 	}
 
 	// Called once per race with the resolved race seed (ARaceSpectatorGameMode::StartRace), before
@@ -339,16 +341,24 @@ namespace RaceRoster
 		Assignment().Weak[Car] = Weak;
 	}
 
+	// False without abilities, or with their display switched off.
+	inline bool Abilities(int32 Car, int32& Strong, int32& Weak)
+	{
+		static const bool bOff = FSimAppOptions::Get().bNoAbilities;
+		if (bOff || !Find(Car)) return false;
+		Strong = Assignment().Strong[Car];
+		Weak = Assignment().Weak[Car];
+		return Strong >= 0 && Strong < 4 && Weak >= 0 && Weak < 4;
+	}
+
 	// "Strong: Rain · Weak: Starts" (short: "Rain+ Starts-"), empty without abilities. The order of the names is
 	// that of sim_session::ability_of.
 	inline FString AbilityLine(int32 Car, bool bJapanese, bool bShort)
 	{
-		static const bool bOff = FSimAppOptions::Get().bNoAbilities;
-		if (bOff || !Find(Car)) return FString();
+		int32 S = -1, W = -1;
+		if (!Abilities(Car, S, W)) return FString();
 		static const TCHAR* English[] = {TEXT("Rain"), TEXT("Qualifying"), TEXT("Starts"), TEXT("Tyres")};
 		static const TCHAR* Japanese[] = {TEXT("雨"), TEXT("予選"), TEXT("スタート"), TEXT("タイヤ")};
-		const int32 S = Assignment().Strong[Car], W = Assignment().Weak[Car];
-		if (S < 0 || S >= UE_ARRAY_COUNT(English) || W < 0 || W >= UE_ARRAY_COUNT(English)) return FString();
 		const TCHAR* const* Names = bJapanese ? Japanese : English;
 		if (bShort)
 		{

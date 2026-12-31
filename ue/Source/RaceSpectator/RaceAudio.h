@@ -11,6 +11,7 @@
 #include "CornerCompare.h"
 #include "PitComparison.h"
 #include "SeriesStore.h"
+#include "RaceAbilityTalk.h"
 
 class AActor;
 class UAudioComponent;
@@ -228,6 +229,9 @@ private:
         CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
         CastStewardReview, CastStewardWarning, CastStewardFive, CastStewardTen, CastFinishPending,
         CastStrategyGridChoice, CastStrategySecondCompound, CastStrategyOldTyres, CastStrategyUndercutFailed,
+        // 211-217: a driver's strong or weak point, only when the record shows it (RaceAbilityTalk.h).
+        CastAbilityRainStrong, CastAbilityRainWeak, CastAbilityStartStrong, CastAbilityStartWeak,
+        CastAbilityPole, CastAbilityFrontThree, CastAbilityStint,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -528,6 +532,11 @@ private:
     // Stage 3 Q: the commentary before the race. GridFrame is negative while the show runs.
     void DispatchGridTalk(int64 Frame,int64 ShowFrames,const FSimFrame& Grid,uint32 RaceLaps,int32 Shown,double ShownSince,double ShownLeft);
     void EndGridTalk();
+    // RaceAudioSpeechAbility.cpp. Grid: a line about the car in the picture (rain, qualifying), within Room samples.
+    bool DispatchAbilityGrid(int64 Frame,const FSimFrame& Grid,int32 Shown,int64 Room);
+    void DispatchAbilityRace(int64 Frame,const FSimRecording& Rec,double SinceGreen);
+    bool SayAbility(RaceAbilityTalk::ELine Line,int64 Frame,int32 Car);
+    RaceAbilityTalk::FSaid AbilitySaid;
     enum EGridTopic : int32 { GridWeather=0, GridFormat, GridPair, GridBio, GridSeries, GridTopicCount };
     int64 GridFrame=0;
     uint8 GridTold=0, GridTopics=0;                 // bits: the two places for a line, the topics used

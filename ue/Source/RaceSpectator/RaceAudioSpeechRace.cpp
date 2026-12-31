@@ -581,6 +581,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             TakeRadioInserts(I,A,B,News.Best,RaceLaps);
             DispatchRadioInsert(I,B);
             if(I%15!=0 || SinceGreen<7*SimFrameHz) continue;
+            DispatchAbilityRace(I,Rec,SinceGreen);
             if(!bMentionedFormat && !bRaceOpeningCommitted && SinceGreen<=26*SimFrameHz && SpokenLaps)
                 bMentionedFormat=(RaceLineup::IsMixed() && SpokenLaps!=5 /* its pit window is one class's */) || PlaySpeech(SpokenLaps==5 ? ECall::CastFormat5 : ECall::CastFormat8,1,I,Lead);
             if(bRaceOpeningCommitted && !bLaunchNews && SinceGreen>=9*SimFrameHz &&

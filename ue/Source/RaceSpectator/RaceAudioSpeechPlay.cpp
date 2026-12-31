@@ -407,6 +407,7 @@ void FRaceAudio::ResetBroadcastHistory()
     bLastCallNamed=false; CallsSaid=CallsNamed=0;
     for(auto& T:BroadcastLastFull) T=-600*SimFrameHz;
     ContactSaid.Reset(); YellowSaid=BackgroundSaid=0; BackgroundCount=AskBattleCount=0;
+    AbilitySaid={};
     BioSaid=0; BioCount=0; LastBioAt=LastWhoAt=-36000; BioNoteUsed=0; bLastWhoBio=false; WhoSaidAt.Init(-36000,MaxCars);
     bAskLateSaid=bAskTyresSaid=false; LastAskBattleAt=-36000;
     FMemory::Memzero(BroadcastTakeUse);

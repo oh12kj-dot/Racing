@@ -268,6 +268,7 @@ bool FRaceStartup::TickQualifying()
 void FRaceStartup::FinishStart(const FRacePlan& Plan, FSimRaceInputs&& Inputs)
 {
 	const bool bDrive = Inputs.bPlayerDrive;
+	RaceRoster::Assignment().bQualified = Host.Qualifying.Ran();
 	if (!bDrive && !StartWorker(MoveTemp(Inputs))) return;
 	Host.IncidentLog.ResetIncidents();
 	Host.Replay.ResetReplayNotes();

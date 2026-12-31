@@ -438,11 +438,29 @@ STRATEGY_CUES = [
 LIVELY += STRATEGY_CUES
 CUE_NAMES += [name for name, _ in STRATEGY_CUES]
 CUES += [takes[0] for _, takes in STRATEGY_CUES]
+# Driver abilities (docs/abilities): a fixed sentence after the usual name callout, only when the race record shows it
+# (ue/Source/RaceSpectator/RaceAbilityTalk.h). Everything is fiction about fictional drivers.
+ABILITY_FIRST = 211
+assert len(CUES) == len(CUE_NAMES) == ABILITY_FIRST
+ABILITY_CUES = [
+    ("CastAbilityRainStrong", [_cast("The wet is one of this driver's strengths.", "雨は、このドライバーの得意分野です。")]),
+    ("CastAbilityRainWeak", [_cast("The wet has never been this driver's favourite.", "雨は、このドライバーが苦手としている条件です。")]),
+    ("CastAbilityStartStrong", [_cast("A strong starter, and it shows. Places gained already.", "スタート巧者らしく、早くも順位を上げています。")]),
+    ("CastAbilityStartWeak", [_cast("Starts are the weak spot, and places have gone there.", "苦手のスタートで、順位を落としました。")]),
+    ("CastAbilityPole", [_cast("On pole position. One flying lap is this driver's strength.", "ポールポジションです。一発の速さが持ち味のドライバーです。")]),
+    ("CastAbilityFrontThree", [_cast("Starting in the top three. Qualifying suits this driver.", "上位3番手からのスタート。予選を得意とするドライバーです。")]),
+    ("CastAbilityStint", [_cast("The longest run on these tyres. Looking after them is this driver's skill.", "このタイヤで最も長く走っています。タイヤの扱いが上手いドライバーです。")]),
+]
+LIVELY += ABILITY_CUES
+CUE_NAMES += [name for name, _ in ABILITY_CUES]
+CUES += [takes[0] for _, takes in ABILITY_CUES]
 CALL_COUNT = len(CUES)
-assert CALL_COUNT == len(CUE_NAMES) == 211
+assert CALL_COUNT == len(CUE_NAMES) == 218
 # Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
 # leaves a cue without a clip out of the draw.
 UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
+# The ability lines have no voice in the product bank yet: render them with --ability-only, then take them out of here.
+UNVOICED |= set(range(ABILITY_FIRST, CALL_COUNT))
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
 # The one cue that may say the words: it is spoken only for a car the yellow-flag display shows stopped.
@@ -1013,6 +1031,7 @@ def main():
                    help="Copy the --reuse bank and render only the cast slots it lacks")
     p.add_argument("--steward-only",action="store_true",help="Render only cues 202-206 and their standalone manifest; no old bank copied")
     p.add_argument("--strategy-only",action="store_true",help="Render only cues 207-210 into a standalone overlay; no old bank copied")
+    p.add_argument("--ability-only",action="store_true",help="Render only cues 211-217 into a standalone overlay; no old bank copied")
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--count", action="store_true", help="Print the number of clips the bank holds and exit")
     a=p.parse_args()
@@ -1022,7 +1041,8 @@ def main():
         return
     if a.model_dir is None or a.out is None:
         p.error("--model-dir and --out are required")
-    if (a.steward_only or a.strategy_only) and (a.opening_overlay or a.cast_overlay or a.reuse or (a.steward_only and a.strategy_only)):
+    standalone = a.steward_only + a.strategy_only + a.ability_only
+    if standalone and (standalone > 1 or a.opening_overlay or a.cast_overlay or a.reuse):
         p.error("standalone cue overlays cannot be combined with opening overlay, reuse or each other")
     content_lock.require(a.out)
     import onnxruntime as ort
@@ -1174,8 +1194,15 @@ def main():
         (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
         return
 
+    if a.ability_only:
+        for i in range(ABILITY_FIRST, CALL_COUNT):
+            render(i, CUES[i])
+        assert len(manifest)==14
+        (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        return
+
     if a.strategy_only:
-        for i in range(STRATEGY_FIRST, CALL_COUNT):
+        for i in range(STRATEGY_FIRST, ABILITY_FIRST):
             render(i, CUES[i])
         assert len(manifest)==8
         (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
