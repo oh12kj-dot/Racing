@@ -1,0 +1,91 @@
+{
+ "label": "team-boss",
+ "fences": true,
+ "sha1_full": "d571514e29a61dc1af1cd26927a612b84fa1e5ee",
+ "order": [
+  {
+   "kind": "shared",
+   "heading": "",
+   "sha1": "1f8a801febfe8bade76217c5c30c47f3c343960f"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 検証の決まり（CLAUDE.md 9 節と AGENTS.md。KJ の指示 2026-12-26、2026-12-28 改訂。この文書のほかのどの行よりも優先する）",
+   "sha1": "8ed7027bee89bf796d6c8455e7817918d93f2746"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 既定の値（KJ が変えてよい。変えたら Design Contract に KJ の言葉と日付を書く）",
+   "sha1": "2a5db95bc38666a9f0a6ff5827aa83a3ce9b0343"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 言葉の意味",
+   "sha1": "5ad9cf1c84969b0df4a719cee86ac9f85953876e"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 絶対にしないこと（KJ が言うまで）",
+   "sha1": "21396050885e9e5d43cc8d0207eb5b47621223a3"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 止まる条件（止まって KJ に報告し、返事を待つ）",
+   "sha1": "ce44ca0f2568ceb8354f564a4445af5933c09052"
+  },
+  {
+   "kind": "start",
+   "heading": "## 準備（本体のフォルダは何も変えない）",
+   "sha1": "d13d12dbb530d66f946aae2bb19b5e181ce2d1a9"
+  },
+  {
+   "kind": "start",
+   "heading": "## 最初に読むもの",
+   "sha1": "206ac0c812d42d86a77e87bf76fd2a3bf09a934e"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 役割の読み替え",
+   "sha1": "f64aacb6e4cd6e7faa039132088074051418f0d6"
+  },
+  {
+   "kind": "stage-0",
+   "heading": "## 第0段: 調べて、Design Contract を書く（コードは変えない）",
+   "sha1": "0b4f2ae932dada60352badbc6047ec0419b53207"
+  },
+  {
+   "kind": "stage-1",
+   "heading": "## 第1段: Rust の指示の記録と効き方（スイッチの裏。off は今とビット一致）",
+   "sha1": "9f3caced79cfe0ac13e56823ef9b10fdcff90e24"
+  },
+  {
+   "kind": "stage-2",
+   "heading": "## 第2段: FFI、ワーカー、構成",
+   "sha1": "521f430a475798a3f57d3c7bfce466ec66a40007"
+  },
+  {
+   "kind": "stage-3",
+   "heading": "## 第3段: キー、画面、無線、終わりの結果",
+   "sha1": "f57f75c21ac7e1786e7bf713269ddcf5e5bafbe9"
+  },
+  {
+   "kind": "stage-4",
+   "heading": "## 第4段: シリーズ、まとめと master の前の確認",
+   "sha1": "bcf8096b0cd697980cef46d47b6147c8e108a4c5"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 報告の書き方（どの段も）",
+   "sha1": "e21aae51b5ca2ac04f93df44e1ce3bc36671d6fc"
+  }
+ ],
+ "stages": [
+  "stage-00.md",
+  "stage-01.md",
+  "stage-02.md",
+  "stage-03.md",
+  "stage-04.md"
+ ],
+ "source": "docs/team-boss/TEAM-BOSS-PROMPT.md (the section after '## プロンプト')",
+ "toc": "Each stage file starts with a <!-- toc:begin --> ... <!-- toc:end --> block (added 2026-12-30); remove it before joining the files back."
+}
