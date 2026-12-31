@@ -207,7 +207,7 @@ namespace CC0FormulaProof
     // Private interpolation between actual recorded steering pose samples.
     // Never extrapolate beyond the measured corridor. Source hands turn with
     // the actual wheel; small intermediate arm interpolation is visual only.
-    bool FExactReplay::ApplyRecordedAngle(double Degrees,int32 ShiftSide,double Curl)
+    bool FExactReplay::ApplyRecordedAngle(double Degrees,int32 ShiftSide,double Curl,double HeadYaw)
     {
         auto* C=Mesh.Get();const auto* A=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
         if(!A||!IsAngleDriven()||!FMath::IsFinite(Degrees)||
@@ -225,6 +225,24 @@ namespace CC0FormulaProof
             Desired[I]=FTransform(FQuat::Slerp(L.Component[I].GetRotation(),U.Component[I].GetRotation(),T).GetNormalized(),
                 FMath::Lerp(L.Component[I].GetLocation(),U.Component[I].GetLocation(),T),FVector::OneVector);
             if(Desired[I].ContainsNaN())return false;
+        }
+        // Explicit visual yaw-only diagnostic; no FHR/G-force product claim.
+        // Preserve the approved head/neck length and neutral arm/hand transforms.
+        if(!FMath::IsFinite(HeadYaw)||FMath::Abs(HeadYaw)>17.01)return false;
+        if(FMath::Abs(HeadYaw)>1.e-8)
+        {
+            const int32 Neck=R.FindRawBoneIndex(FName(TEXT("neck"))),Head=R.FindRawBoneIndex(FName(TEXT("head")));
+            if(Neck<0||Head<0||R.GetRawParentIndex(Head)!=Neck)return false;
+            const FVector V=Desired[Head].GetLocation()-Desired[Neck].GetLocation();
+            if(V.IsNearlyZero())return false;
+            const FQuat NQ(V.GetSafeNormal(),FMath::DegreesToRadians(.25*HeadYaw));
+            const FQuat HQ(FVector::UpVector,FMath::DegreesToRadians(HeadYaw));
+            Desired[Neck].SetRotation((NQ*Desired[Neck].GetRotation()).GetNormalized());
+            Desired[Head].SetLocation(Desired[Neck].GetLocation()+NQ.RotateVector(V));
+            Desired[Head].SetRotation((HQ*Desired[Head].GetRotation()).GetNormalized());
+        }
+        for(int32 I=0;I<50;++I)
+        {
             const int32 P=R.GetRawParentIndex(I);
             C->BoneSpaceTransforms[I]=P==INDEX_NONE?Desired[I]:Desired[I].GetRelativeTransform(Desired[P]);
         }

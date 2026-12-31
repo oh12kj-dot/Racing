@@ -45,7 +45,7 @@ namespace CC0FormulaProof
         UPoseableMeshComponent* Get() const;
         void SetVisible(bool bVisible);
         bool IsAngleDriven() const { return AngleSamples.Num()>1; }
-        bool ApplyRecordedAngle(double Degrees,int32 ShiftSide=-1,double Curl=0.);
+        bool ApplyRecordedAngle(double Degrees,int32 ShiftSide=-1,double Curl=0.,double HeadYaw=0.);
         bool WriteNativeSkin(const FString& Path) const;
         double MaxRefErrorCm=0.,MaxBoneReadbackCm=0.,ImportY=1.;
     private:

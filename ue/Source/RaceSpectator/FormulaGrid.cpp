@@ -817,7 +817,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const auto GripShift=bApprovedGrip?RaceDriver::Paddle(Recording,Frame,Alpha,Index):RaceAnatomy::FShift{};
         if(bApprovedGrip)
         {
-            bValid=bPhotoWheel&&Car.CC0.ApplyRecordedAngle(VisualDegrees,GripShift.Side,GripShift.Curl);
+            const double HeadYaw=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadYaw"))?RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true).Look.Yaw:0.;
+            bValid=bPhotoWheel&&Car.CC0.ApplyRecordedAngle(VisualDegrees,GripShift.Side,GripShift.Curl,HeadYaw);
             Input.Brake=FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha);
             Input.Gas=FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha);
             bValid=bValid&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion,true);
@@ -826,8 +827,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             if(Car.CC0LastShiftFrame!=Frame&&(Car.CC0LastShiftFrame<0||Car.CC0LastShiftFrame/6!=Frame/6||GripShift.Pull>.01))
             {
                 Car.CC0LastShiftFrame=Frame;
-                UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f valid=%d bone_error_cm=%.6f"),
-                    Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl,bValid?1:0,Motion.BoneError);
+                UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f valid=%d bone_error_cm=%.6f head_yaw=%.6f"),
+                    Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl,bValid?1:0,Motion.BoneError,HeadYaw);
             }
         }
         const bool bGasSweep=bSingleChannel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0DiagnosticGasSweep"));
@@ -1024,6 +1025,8 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
             {
                 if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
                 {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
+                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadView")))
+                {Eye=Place+FVector(25.,-75.,100.);Target=Place+FVector(0.,0.,68.);return true;}
                 if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0GripRearView")))
                 {Eye=Place+FVector(59.,0.,66.);Target=Place+FVector(48.,0.,55.);return true;}
                 Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,53.);return true;
