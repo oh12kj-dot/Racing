@@ -71,7 +71,8 @@ fn same_decisions(a: &World, b: &World, i: usize) -> bool {
         && x.start_yield_debug() == y.start_yield_debug()
         && x.rejoin_status() == y.rejoin_status()
         && x.rejoin_crawls() == y.rejoin_crawls()
-        && x.racecraft_trace() == y.racecraft_trace()
+        // As text: the trace holds NaN, which is not equal to itself.
+        && format!("{:?}", x.racecraft_trace()) == format!("{:?}", y.racecraft_trace())
 }
 
 fn same_under_another_name(setup: &RaceSetup, seconds: u64) {

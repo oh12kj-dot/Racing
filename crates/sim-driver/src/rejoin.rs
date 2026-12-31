@@ -789,7 +789,7 @@ impl Rejoin {
         // normal running, track occupancy, and traffic decisions unchanged.
         let inward = -((p.t - 0.5 * (left + right)).signum()) * psi.dsin() > 0.075;
         let mut crawl_power = GRAVEL_CRAWL_THROTTLE;
-        if i.track.name() == "Aoyama Ring" && drive == Drive::Crawl {
+        if drive == Drive::Crawl {
             if d_in > 0.8 && !blocked && !nearby && inward {
                 if self.crawl_aid_ticks == 0 {
                     self.crawl_still_ticks = if p.speed.abs() < 0.15 && i.rear_slip.abs() < 0.24 {

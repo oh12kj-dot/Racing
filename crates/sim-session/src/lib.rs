@@ -1810,12 +1810,10 @@ impl RaceSession {
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
         let formula_grid = formula
-            && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
             && length.paired_grid;
         let road_grid = config.spectator_road
-            && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
             && length.paired_grid

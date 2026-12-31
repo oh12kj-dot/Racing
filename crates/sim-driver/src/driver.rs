@@ -910,7 +910,6 @@ impl Driver {
             && !self.start_yield_over
             && !self.centre_grid
             && !self.road_grid
-            && obs.track.name() == "Aoyama Ring"
             && self.engagement.clear_road_release
             && self
                 .planner
@@ -2085,13 +2084,9 @@ impl Driver {
                 .start_distance(obs.track, perceived.s)
                 .is_some_and(|x| x >= START_YIELD_RANGE_M);
         } else if self.start_lanes {
-            // The paired corridor is authored for Aoyama's start; do not
-            // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
                 GridLane::CentrePaired
-            } else if (self.green_prep.enabled || self.road_grid)
-                && obs.track.name() == "Aoyama Ring"
-            {
+            } else if self.green_prep.enabled || self.road_grid {
                 GridLane::Paired
             } else {
                 GridLane::Reference
