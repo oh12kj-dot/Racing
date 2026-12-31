@@ -13,6 +13,9 @@ for t in (1,4,5,6,7,8,9):
  for suf in ('-extended-pose.json','-extended-lining.fcl','-extended-roots.fcr'):files.append(b/(f'team{t:02d}'+suf))
 for t in range(11):files.append(b/f'team{t:02d}-native-witness.fco')
 files.extend([b/'team05-shipping-roots.fcr',b/'team05-shipping-native-witness.fco'])
+for t in range(11):
+ for suf in ('-extended-pose.json','-extended-lining.fcl','-roots.fcr','-native-witness.fco'):files.append(b/(f'team{t:02d}-full'+suf))
+files.extend([b/'team05-full-shipping-roots.fcr',b/'team05-full-shipping-native-witness.fco'])
 def hashfile(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 for f in files:
  assert (target/f).is_file(),f

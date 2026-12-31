@@ -92,6 +92,7 @@ namespace
         TArray<FTransform> Neutral;
         double ImportY=1.;
         bool bTeamPreview=false;int64 LastPreviewFrame=INDEX_NONE;
+        FVector TeamWheel=FVector::ZeroVector,TeamScale=FVector::ZeroVector;
         int32 Morph[3]={INDEX_NONE,INDEX_NONE,INDEX_NONE};
     };
     // Explicit QA only; one bound sample actor, never a product allocation.
@@ -477,6 +478,9 @@ bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic& Replay,UStaticMeshCo
     auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));if(!C||!B||!Parent)return false;
     const FVector S=Parent->GetComponentScale();if(S.ContainsNaN()||S.GetAbsMin()<.1)return false;
     const FVector SourceWheel(-.6614020855206522,-28.494998931884766,87.4316486673666);
+    // The source mount may be pre-scaled at Bind and normalized by model
+    // profile setup before playback. Reconcile the actual resulting frame.
+    B->TeamWheel=Wheel;B->TeamScale=S;
     const FVector Inv(1./S.X,1./S.Y,1./S.Z);
     C->SetRelativeTransform(FTransform(FQuat::Identity,Wheel-SourceWheel*Inv,FVector(Inv.X,B->ImportY*Inv.Y,Inv.Z)));
     B->bTeamPreview=true;C->SetForcedLOD(0);C->SetVisibility(true);return true;
@@ -488,8 +492,16 @@ FVector CC0GT3TeamPoint(FCC0DriverReplayDiagnostic& Replay,const FVector& Point)
 }
 bool ApplyCC0GT3TeamMotion(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,const FQuat& WheelQ,double HeadYaw,int32 ShiftSide,double ShiftPull,int64 Frame,double Alpha)
 {
-    if(!ApplyCC0RecordedPedals(Replay,Brake,Gas,Frame,Alpha))return false;
     auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));const auto* Asset=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
+    if(!C||!B||!Asset||!B->bTeamPreview||!C->GetAttachParent())return false;
+    const FVector ParentScale=C->GetAttachParent()->GetComponentScale();if(ParentScale.ContainsNaN()||ParentScale.GetAbsMin()<.1)return false;
+    if(!ParentScale.Equals(B->TeamScale,1.e-6))
+    {
+        const FVector Inv(1./ParentScale.X,1./ParentScale.Y,1./ParentScale.Z),SourceWheel(-.6614020855206522,-28.494998931884766,87.4316486673666);
+        C->SetRelativeTransform(FTransform(FQuat::Identity,B->TeamWheel-SourceWheel*Inv,FVector(Inv.X,B->ImportY*Inv.Y,Inv.Z)));
+        B->TeamScale=ParentScale;
+    }
+    if(!ApplyCC0RecordedPedals(Replay,Brake,Gas,Frame,Alpha))return false;
     if(!C||!B||!Asset||!B->bTeamPreview)return false;
     const auto& R=Asset->GetRefSkeleton();auto Pose=C->GetComponentSpaceTransforms();TArray<FTransform> Local;Local.SetNum(50);
     if(Pose.Num()!=50)return false;

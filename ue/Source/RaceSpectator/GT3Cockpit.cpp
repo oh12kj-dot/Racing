@@ -1540,7 +1540,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             const bool Valid=ApplyCC0GT3TeamMotion(A.CC0Replay,B,G,Turn,Gaze,Shift.Side,Shift.Pull,Frame,Alpha);
             A.CC0Replay.Get()->SetVisibility(Valid);
             Put(A.Rim.Get(),A.Wheel,Turn);
-            for(int32 I=0;I<2;++I){const FQuat Pull(FVector::UpVector,(I?1.:-1.)*FMath::DegreesToRadians(I==Shift.Side?12.5*Shift.Pull:0.));Put(A.Paddles[I].Get(),A.Wheel+Turn.RotateVector(PaddleHinge(I)),Turn*Pull);Put(A.Pedal[I].Get(),A.PedalPivot[I],FQuat(FVector::RightVector,FMath::DegreesToRadians(I?23.*G:15.*B)));}
+            for(int32 I=0;I<2;++I){A.PedalPivot[I]=CC0GT3TeamPoint(A.CC0Replay,FVector(41.4363655090332,I?-18.994998931884766:-37.994998931884766,12.));const FQuat Pull(FVector::UpVector,(I?1.:-1.)*FMath::DegreesToRadians(I==Shift.Side?12.5*Shift.Pull:0.));Put(A.Paddles[I].Get(),A.Wheel+Turn.RotateVector(PaddleHinge(I)),Turn*Pull);Put(A.Pedal[I].Get(),A.PedalPivot[I],FQuat(FVector::RightVector,FMath::DegreesToRadians(I?23.*G:15.*B)));}
             return;
         }
 #if !UE_BUILD_SHIPPING && WITH_EDITOR

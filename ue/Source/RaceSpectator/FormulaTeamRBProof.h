@@ -444,13 +444,16 @@ namespace FormulaTeamRBProof
         const TCHAR* Stem;const TCHAR* PoseSHA;
         FVector Wheel,Foot,KneeR,KneeL;
         const TCHAR* RootStem=nullptr;
+        double PitchDeg=9.;
     };
     // Generated from exact per-team geometry and verified source pose bundles.
     #include "FormulaTeamExtendedPreviewData.inl"
+    #include "FormulaTeamFullPreviewData.inl"
     // Actual Shipping Racing Bulls native source: independently screened 12 poses.
     const FExtended ShippingRB2={10,87256,122144,122552,2188,1635,0xb1132836c4f13bfaull,0xbe2456606c623abeull,0x7609113e501a5b99ull,0x64112b34dded4601ull,TEXT("team05"),TEXT("adb0492a5db1d95d011248c39277518b8730fd67fedbd51c27a01144e3c0a68b"),FVector(38,0,56.8),FVector(0,0,5.2),FVector(75.68789427,-14.1116962,50.85840867),FVector(75.68713825,14.11189957,50.85975002),TEXT("team05-shipping")};
     inline const FExtended* Extended(int32 Slot)
     {
+        if(OfficialDriverRuntime::Enabled())for(const auto& P:FullSpecs)if(Slot==P.FirstSlot||Slot==P.FirstSlot+1)return &P;
         for(const auto& P:ExtendedSpecs)if(Slot==P.FirstSlot||Slot==P.FirstSlot+1)return &P;
         return nullptr;
     }
@@ -468,7 +471,7 @@ namespace FormulaTeamRBProof
     inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin,SpectatorBody::FMesh* Out=nullptr,FString* Why=nullptr)
     {
         const FExtended* E=Out?Extended(Slot):nullptr;
-        if(E&&E->FirstSlot==10&&OfficialDriverRuntime::Enabled()&&Origin.Raw.Num()==ShippingRB2.Raw)E=&ShippingRB2;
+        if(E&&E->FirstSlot==10&&OfficialDriverRuntime::Enabled()&&Origin.Raw.Num()==ShippingFullRB2.Raw)E=E->PitchDeg!=9.?&ShippingFullRB2:&ShippingRB2;
         const bool bMCL=(Slot==0||Slot==1)&&Out,bSF=(Slot==6||Slot==7)&&Out,bMAC=(Slot==20||Slot==21)&&Out;
         const int32 ExpectedRaw=E?E->Raw:bSF?87864:bMAC?87896:bMCL?87840:87200;
         const int32 ExpectedFace=E?(Slot==E->FirstSlot?E->Face0:E->Face1):bSF?(Slot==6?117751:118209):bMAC?(Slot==20?128963:129327):bMCL?(Slot==0?106513:106815):(Slot==4?115505:115651);

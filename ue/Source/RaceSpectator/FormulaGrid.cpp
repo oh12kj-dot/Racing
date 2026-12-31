@@ -547,12 +547,12 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto WheelMesh=Controls(Trim);
         // Unoccupied static inspection only; not a claim of successful hand fit.
         const bool bRBMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
-        const bool bRBPreview=bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
         const bool bMCLMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
         const bool bExtraMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"));
-        const bool bMCLPreview=bApprovedGrip&&Team&&(((J==0||J==1)&&bMCLMode)||((J==6||J==7||J==20||J==21)&&bExtraMode));
         const bool bExtendedMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"));
         const auto* Extended=bApprovedGrip&&Team&&bExtendedMode?FormulaTeamRBProof::Extended(J):nullptr;
+        const bool bRBPreview=!Extended&&bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
+        const bool bMCLPreview=!Extended&&bApprovedGrip&&Team&&(((J==0||J==1)&&bMCLMode)||((J==6||J==7||J==20||J==21)&&bExtraMode));
         const bool bTeamPreview=bRBPreview||bMCLPreview||Extended;
         const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode&&!bMCLMode&&!bExtraMode&&!bExtendedMode)||bTeamPreview)&&
             (bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")));
@@ -653,7 +653,14 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     if(bMCLPreview&&(K==22||K==23))Offset+=FVector(-6.5,0.,2.);
                     if(Extended&&(K==22||K==23))Offset+=Extended->Wheel-FVector(46.,0.,54.8);
                     if(Extended&&K>=10&&K<=19)Offset+=Extended->Foot;
-                    P->SetRelativeLocation(S.RelativePivot+Offset);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
+                    if(Extended&&Extended->PitchDeg!=9.&&K>=22&&K<=25)
+                    {
+                        const FQuat R(FRotator(Extended->PitchDeg-9.,0.,0.));
+                        const FVector Centre(46.,0.,54.8),Origin=Seat(J)+Extended->Wheel-R.RotateVector(Centre);
+                        P->SetRelativeLocationAndRotation(Origin+R.RotateVector(S.RelativePivot),R);
+                    }
+                    else P->SetRelativeLocation(S.RelativePivot+Offset);
+                    P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
                 Car.CC0Sample=bPhotoReady?TEXT("raised-neutral-photo-wheel"):CC0Sample;Car.CC0Degrees=CC0Degrees;
                 if(bPhotoReady)
@@ -942,11 +949,11 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         {
             // Unoccupied measured-wheel diagnostic follows the very same
             // physical front-wheel visual angle as the ordinary Formula wheel.
-            const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             const bool bOfficial=OfficialDriverRuntime::Enabled();
             const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")));
             const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"))))||((Index==6||Index==7||Index==20||Index==21)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview")))));
             const auto* ExtView=bPhotoWheel&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview")))?FormulaTeamRBProof::Extended(Index):nullptr;
+            const FQuat Q=FQuat(FRotator(ExtView?ExtView->PitchDeg:9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,ExtView?Place+ExtView->Wheel:bMCL?Place+FVector(39.5,0.,56.8):bRB?Place+FVector(44.35,0.,54.8):(bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8))));
             if(bPedal||bApprovedGrip)
             {

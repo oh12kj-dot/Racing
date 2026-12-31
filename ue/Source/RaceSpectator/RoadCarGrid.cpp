@@ -962,7 +962,9 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                             if(bApproxMid)Candidate=RoadArt::ApproxMidEngineMountedSeat(Id,J!=0);
                             auto* NewSeat=Candidate.Install(Owner,Surface);NewSeat->ComponentTags.Add(TEXT("RoadHumanSeat"));
                             NewSeat->AttachToComponent(Humans[0],FAttachmentTransformRules::KeepRelativeTransform);
-                            NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation());NewSeat->SetVisibility(false,true);
+                            const auto* MountedSeat=RoadFitV2::FindSeat(Id);
+                            const double Advance=bOfficialReady&&MountedSeat?Humans[0]->GetRelativeLocation().X-MountedSeat->H.X:0.;
+                            NewSeat->SetRelativeLocation(-Humans[0]->GetRelativeLocation()+FVector(Advance,0.,0.));NewSeat->SetVisibility(false,true);
                         }
                     }
                     const bool bMountedM2=Id==RoadFamily::M2,bMountedMustang=Id==RoadFamily::Mustang;

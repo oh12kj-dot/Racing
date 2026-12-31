@@ -202,6 +202,37 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
     const auto* Seat=RoadFitV2::FindSeat(Family);
     if(!Root||!Seat||!ReadRig(Asset)||!ReadRim(Family,WheelVertices))return false;
     H=Seat->H;ReclineDeg=Seat->Recline;
+    // Move the adjustable seat, not the adult's legs or the actual pedal contact.
+    // Derive the smallest forward adjustment from the mounted travel endpoints.
+    if(bOfficialAdult&&(Family==RoadSportRoster::M2||Family==RoadSportRoster::Gr86||Family==RoadSportRoster::Cayman))
+    {
+        double Advance=0.;
+        const auto Admit=[&](int32 Side,const FVector& Ankle)
+        {
+            const auto& L=Leg[Side];const FVector Hip=H+Reference[L[0]].GetLocation();
+            const double A=FVector::Dist(Reference[L[0]].GetLocation(),Reference[L[1]].GetLocation()),B=FVector::Dist(Reference[L[1]].GetLocation(),Reference[L[2]].GetLocation());
+            const double Reach2=A*A+B*B-2.*A*B*FMath::Cos(FMath::DegreesToRadians(157.));
+            const FVector D=Ankle-Hip;const double X2=Reach2-D.Y*D.Y-D.Z*D.Z;
+            if(X2>0.)Advance=FMath::Max(Advance,D.X-FMath::Sqrt(X2));
+        };
+        if(Family==RoadSportRoster::M2)
+        {
+            Admit(0,M2ParkAnkle);for(const auto& P:M2ClutchAnkle)Admit(0,P);
+            for(const auto& G:M2GasAnkle)for(const auto& B:M2BrakeAnkle){Admit(1,G);Admit(1,B);Admit(1,FVector(M2TransferSafeX,G.Y,G.Z));Admit(1,FVector(M2TransferSafeX,B.Y,B.Z));}
+        }
+        else if(Family==RoadSportRoster::Gr86)
+        {
+            for(const auto& P:GR86UprightAnkle0)Admit(0,P);
+            for(int32 I=0;I<=100;++I){const double T=I/100.;Admit(0,GR86ClutchReadyToReleased(T));const FVector P=GR86ReleasedGasToBrake(T);Admit(1,P+(GR86UprightAnkle2[20]-GR86UprightAnkle2[0])*(1.-GR86TransferEase(T*4.))+(GR86UprightAnkle1[20]-GR86UprightAnkle1[0])*GR86TransferEase((T-.75)*4.));}
+        }
+        else
+        {
+            for(int32 I=0;I<=100;++I){const double T=I/100.;double Pitch=0.,Knee=0.;Admit(0,RoadArt::ApproxCaymanTransferAnkle(true,T,Pitch,Knee));Admit(0,RoadArt::ApproxCaymanFootPose(0,T));const FVector P=RoadArt::ApproxCaymanTransferAnkle(false,T,Pitch,Knee);for(double Pressure:{0.,1.})Admit(1,P+(RoadArt::ApproxCaymanFootPose(2,Pressure)-RoadArt::ApproxCaymanFootPose(2,0.))*(1.-GR86TransferEase(T*4.))+(RoadArt::ApproxCaymanFootPose(1,Pressure)-RoadArt::ApproxCaymanFootPose(1,0.))*GR86TransferEase((T-.75)*4.));}
+        }
+        if(Advance>0.&&Advance<=5.){Advance=FMath::CeilToDouble((Advance+.15)*10.)/10.;H.X+=Advance;}
+        else Advance=0.;
+        UE_LOG(LogTemp,Display,TEXT("RoadOfficialSeat family=%d adjustable_forward_cm=%.3f"),Family,Advance);
+    }
     if(H.ContainsNaN()||FMath::Abs(H.Y-Fit.Wheel.Y-(Family==RoadSportRoster::Gr86?-.85:0.))>.1||ReclineDeg<0.||ReclineDeg>35.)return false;
     auto* Owner=Root->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
     C->SetupAttachment(Root);C->SetRelativeLocation(H);C->SetSkinnedAssetAndUpdate(Asset);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
