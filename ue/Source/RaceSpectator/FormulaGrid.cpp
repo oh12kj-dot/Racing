@@ -24,25 +24,23 @@
 #include "FormulaA526.h"
 #include "FormulaMAC26.h"
 #include "FormulaW17.h"
-#if !UE_BUILD_SHIPPING
 #include "SimAppOptions.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/BufferArchive.h"
-#if WITH_EDITOR
-#include "FormulaCC0SourceLocalReconstruction.h"
 #include "FormulaCC0RaisedParts.h"
 #include "FormulaCC0RaisedPedals.h"
 #include "FormulaCC0PhotoWheel.h"
 #include "FormulaCC0ApprovedGrip.h"
 #include "FormulaTeamRBProof.h"
 #include "Components/PointLightComponent.h"
-#include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/App.h"
-#endif
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "FormulaCC0SourceLocalReconstruction.h"
+#include "HumanDriverV2QA.h"
 #endif
 
 namespace
@@ -263,6 +261,7 @@ namespace
             Deleted,RollFaces,IntakeFaces,M.I.Num()/3,bClosure?1:0,OldColumnFaces);
         Out=MoveTemp(M);return true;
     }
+#endif
     FormulaArt::FMesh MakeCC0Piece(const CC0FormulaProof::FInteriorSection& Piece,FColor Paint=FormulaArt::Carbon)
     {
         using namespace FormulaArt;
@@ -286,6 +285,7 @@ namespace
         for(int32 I=0;I<Piece.Vertices.Num();++I)M.Vertex(Piece.Vertices[I],N[I].GetSafeNormal(SMALL_NUMBER,FVector::UpVector),Color);
         M.I=Piece.Indices;return M;
     }
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
     bool DumpCC0Pieces(const FString& Path,int32 Slot,const FTransform& Frame,UProceduralMeshComponent* Hard,UProceduralMeshComponent* Wheel,
                        const TArray<TWeakObjectPtr<UProceduralMeshComponent>>& Pieces,bool bRaised=false,bool bClosure=false,bool bPedal=false)
     {
@@ -481,27 +481,35 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bSixDiagnostic=bHumanDiagnostic&&(bPaddleDiagnostic||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa")));
     const bool bTurnDiagnostic=bSixDiagnostic||(bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-turn-qa")));
     auto* HumanAsset=bHumanDiagnostic?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
-#if WITH_EDITOR
+#else
+    constexpr bool bHumanDiagnostic=false;
+#endif
     FString CC0Sample;
     CC0FormulaProof::FReplayIdentity CC0Identity;double CC0Degrees=0.;
     FString RaisedSample;
-    const bool bSignedRequested=FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
-    const bool bRaisedRequested=FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),RaisedSample);
+    const bool bOfficial=OfficialDriverRuntime::Enabled();
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    const bool bSignedRequested=!bOfficial&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
+    const bool bRaisedRequested=bOfficial||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),RaisedSample);
+#else
+    constexpr bool bSignedRequested=false;
+    const bool bRaisedRequested=bOfficial;
+#endif
+    if(bOfficial)RaisedSample=TEXT("closure");
     const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
     const bool bRaised=bCC0Requested&&bRaisedRequested;
     const bool bApprovedGrip=bRaised&&RaisedSample==TEXT("closure")&&
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"))&&
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip"));
-    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity,FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0FullGripRange"))):
+        (bOfficial||(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"))&&
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip"))));
+    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity,bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0FullGripRange"))):
         (bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees)));
     const bool bSingleChannel=bRaised&&RaisedSample==TEXT("pedal-single");
     const bool bPedal=bSingleChannel||(bRaised&&RaisedSample==TEXT("pedal"));
     const bool bClosure=bPedal||(bRaised&&RaisedSample==TEXT("closure"));
     if(bRaised)CC0Sample=bSingleChannel?TEXT("raised-neutral-pedal-single"):bPedal?TEXT("raised-neutral-pedal"):(bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral"));
+    if(bOfficial&&bCC0Valid)CC0Identity.AssetObjectPath=TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof");
     auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
     if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
-#endif
-#endif
     for (int32 J=0;J<RaceLineup::Num();++J)
     {
         if (RaceLineup::ClassOf(J,ERaceClass::Formula)!=ERaceClass::Formula) { Cars.AddDefaulted(); continue; }
@@ -515,22 +523,22 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         Car.OriginalPaint=Livery;
         const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
         const auto WheelMesh=Controls(Trim);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
         // Unoccupied static inspection only; not a claim of successful hand fit.
-        const bool bRBMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
+        const bool bRBMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
         const bool bRBPreview=bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
-        const bool bMCLMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
-        const bool bExtraMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"));
+        const bool bMCLMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
+        const bool bExtraMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"));
         const bool bMCLPreview=bApprovedGrip&&Team&&(((J==0||J==1)&&bMCLMode)||((J==6||J==7||J==20||J==21)&&bExtraMode));
-        const bool bExtendedMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"));
+        const bool bExtendedMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"));
         const auto* Extended=bApprovedGrip&&Team&&bExtendedMode?FormulaTeamRBProof::Extended(J):nullptr;
         const bool bTeamPreview=bRBPreview||bMCLPreview||Extended;
         const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode&&!bMCLMode&&!bExtraMode&&!bExtendedMode)||bTeamPreview)&&
-            FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"));
+            (bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")));
         SpectatorBody::FMesh PhotoWheel,PhotoRocker;
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
         bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns,bApprovedGrip?&PhotoRocker:nullptr);
         if(bPhotoRequested&&!bPhotoReady){UE_LOG(LogTemp,Error,TEXT("CC0Formula measured wheel package unavailable; original closure retained"));}
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(Team&&(J==4||J==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBShadow")))
         {
             FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
@@ -564,7 +572,6 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(CC0Asset&&((!bRBMode&&!bMCLMode&&!bExtraMode&&!bExtendedMode&&!Team&&J==22&&Seat(J).IsNearlyZero())||bTeamPreview))
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
@@ -581,7 +588,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 if(Extended){Identity.ReplayRelativePath=FormulaTeamRBProof::BundlePath(*Extended,TEXT("-extended-pose.json")); Identity.ReplayFileFNV=Extended->PoseHash;Identity.ReplayPoseSHA=Extended->PoseSHA;}
                 if(bMCLPreview){Identity.ReplayRelativePath=TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/mcl-approved-grip-preview.json");Identity.ReplayFileFNV=0x5cf919908eddce03ull;Identity.ReplayPoseSHA=TEXT("6ba971a482b9f88369f16499a3381a337b795f50a30c1ae9c5972049b24b5b2f");}
             }
+            #if !UE_BUILD_SHIPPING && WITH_EDITOR
             else SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
+#endif
             const FVector ExtKnees[]={Extended?Extended->KneeR:FVector::ZeroVector,Extended?Extended->KneeL:FVector::ZeroVector};
             if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&(!bTeamPreview||FormulaTeamRBProof::ApplyLining(Sections,bMCLPreview,Extended))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,Identity)
                 &&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel,bMCLPreview?2:bRBPreview?1:0,Extended?ExtKnees:nullptr,Extended?Extended->Foot:FVector::ZeroVector)))
@@ -651,8 +660,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             }
             else {if(bPedal||bTeamPreview)Car.CC0.Remove();UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);}
         }
-#endif
-#if !UE_BUILD_SHIPPING
+ #if !UE_BUILD_SHIPPING
         if(bHumanDiagnostic&&!Team&&(J==22||J==23))
         {
             const bool bBound=Car.Human.Bind(Car.Tub.Get(),HumanAsset,bTurnDiagnostic,bSixDiagnostic);
@@ -675,7 +683,6 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         Car.Helm=RaceDriver::ShellHelmet(Livery,Trim,false).Install(Owner,Material);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
         // BuildCC0RaisedCabin above always verifies original source. Only the
         // separately requested, successfully bound frozen closure receives the
         // candidate wheel. Ordinary/failed-bind paths retain original geometry.
@@ -701,7 +708,6 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             UE_LOG(LogTemp,Display,TEXT("CC0Formula authentic grip recess FROZEN NEUTRAL preview; deeper turn unaccepted"));
         }
         else
-#endif
         Car.Controls=WheelMesh.Install(Owner,Material);
 #if !UE_BUILD_SHIPPING
         if(bPaddleDiagnostic&&Car.Human.IsBound())
@@ -723,11 +729,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         }
 #endif
         for(int K=0;K<2;++K) Car.Arms[K].Bind(Owner,Material,K?1.:-1.,Trim,true);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))
             Car.Panel=FormulaCC0PhotoWheel::Instruments(FormulaCC0PhotoWheel::FPanelState{}).Install(Owner,Material);
         else
-#endif
         Car.Panel=Instruments(0,0).Install(Owner,Material);
         Car.Panel->SetCastShadow(false);
         Car.Panel->AttachToComponent(Car.Controls.Get(),FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -813,7 +817,6 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
     const int32 Gear=Alpha<.5 ? A.Gear[Index] : B.Gear[Index];
     const int32 Lit=FMath::Clamp(FMath::RoundToInt((FMath::Lerp(A.EngineRpm[Index],B.EngineRpm[Index],Alpha)-7850.)/315.),0,13);
     const int32 State=Gear*16+Lit;
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(Car.CC0Sample==TEXT("raised-neutral-photo-wheel"))
     {
         const double Speed=FMath::Lerp(A.Status[Index].speed_mps,B.Status[Index].speed_mps,Alpha);
@@ -827,12 +830,11 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             const auto M=FormulaCC0PhotoWheel::Instruments(Panel);
             Car.Panel->UpdateMeshSection_LinearColor(0,M.P,M.N,M.UV,M.C,{},false);
             Car.LastPanel=Panel.Key();
-            UE_LOG(LogTemp,Display,TEXT("CC0FormulaPhotoWheel observed frame=%lld alpha=%.9f gear=%d speed_mps=%.9f rpm=%.9f brake=%.9f throttle=%.9f pit=%u valid=%d displayed_speed=%d rpm_tens=%d shift=%d brake_led=%d throttle_led=%d raw_wheel_deg=%.9f"),
+            if(!OfficialDriverRuntime::Enabled())UE_LOG(LogTemp,Display,TEXT("CC0FormulaPhotoWheel observed frame=%lld alpha=%.9f gear=%d speed_mps=%.9f rpm=%.9f brake=%.9f throttle=%.9f pit=%u valid=%d displayed_speed=%d rpm_tens=%d shift=%d brake_led=%d throttle_led=%d raw_wheel_deg=%.9f"),
                 Frame,Alpha,Gear,Speed,RPM,Brake,Throttle,Pit,Panel.bValid?1:0,Panel.Speed,Panel.RpmTens,Panel.Shift(),Panel.Brake,Panel.Throttle,Steer*415.);
         }
     }
     else
-#endif
     if (State!=Car.LastPanel && Car.Panel.IsValid())
     {
         const auto M=FormulaArt::Instruments(Gear,Lit);
@@ -840,7 +842,6 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         Car.LastPanel=State;
     }
     const FVector Place=Seat(Index);
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
     if(Car.CC0.Get()&&Car.CC0Cabin.IsValid())
     {
         const bool bSingleChannel=Car.CC0Sample==TEXT("raised-neutral-pedal-single");
@@ -857,14 +858,14 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const auto GripShift=bApprovedGrip?RaceDriver::Paddle(Recording,Frame,Alpha,Index):RaceAnatomy::FShift{};
         if(bApprovedGrip)
         {
-            const double HeadYaw=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadYaw"))?RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true).Look.Yaw:0.;
+            const double HeadYaw=(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadYaw")))?FMath::Clamp(RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true).Look.Yaw,-17.,17.):0.;
             bValid=bPhotoWheel&&Car.CC0.ApplyRecordedAngle(VisualDegrees,GripShift.Side,GripShift.Curl,HeadYaw);
             Input.Brake=FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha);
             Input.Gas=FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha);
             bValid=bValid&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion,true);
             if(auto* Rocker=Car.CC0Rocker.Get())
                 Rocker->SetRelativeRotation(FQuat(FVector::UpVector,FMath::DegreesToRadians((GripShift.Side==1?-2.:2.)*GripShift.Pull)));
-            if(Car.CC0LastShiftFrame!=Frame&&(Car.CC0LastShiftFrame<0||Car.CC0LastShiftFrame/6!=Frame/6||GripShift.Pull>.01))
+            if(!OfficialDriverRuntime::Enabled()&&Car.CC0LastShiftFrame!=Frame&&(Car.CC0LastShiftFrame<0||Car.CC0LastShiftFrame/6!=Frame/6||GripShift.Pull>.01))
             {
                 Car.CC0LastShiftFrame=Frame;
                 UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f valid=%d bone_error_cm=%.6f head_yaw=%.6f"),
@@ -914,9 +915,10 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             // Unoccupied measured-wheel diagnostic follows the very same
             // physical front-wheel visual angle as the ordinary Formula wheel.
             const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
-            const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
-            const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview")))||((Index==6||Index==7||Index==20||Index==21)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"))));
-            const auto* ExtView=bPhotoWheel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"))?FormulaTeamRBProof::Extended(Index):nullptr;
+            const bool bOfficial=OfficialDriverRuntime::Enabled();
+            const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")));
+            const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"))))||((Index==6||Index==7||Index==20||Index==21)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview")))));
+            const auto* ExtView=bPhotoWheel&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview")))?FormulaTeamRBProof::Extended(Index):nullptr;
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,ExtView?Place+ExtView->Wheel:bMCL?Place+FVector(39.5,0.,56.8):bRB?Place+FVector(44.35,0.,54.8):(bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8))));
             if(bPedal||bApprovedGrip)
             {
@@ -934,7 +936,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                         Frame,Alpha,Input.Brake,Input.Gas,Input.CommandDegrees,Input.WheelDegrees,Motion.Stroke[0],Motion.Heel[0],Motion.Knee[0],Motion.LengthError,Motion.BoneError);}
                 }
             }
-            if(FApp::CanEverRender())
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+            if(!OfficialDriverRuntime::Enabled()&&FApp::CanEverRender())
             {
                 FString Base;
                 if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
@@ -962,10 +965,10 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                     }
                 }
             }
+ #endif
             return;
         }
     }
-#endif
     const auto Cue=RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true);
     if(auto* Helm=Car.Helm.Get())
         Helm->SetRelativeLocationAndRotation(Place+FVector(-14.,0.,66.)+Cue.Shift,Cue.Look);

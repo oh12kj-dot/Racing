@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "OfficialDriverRuntime.h"
 #include "SpectatorBodyMesh.h"
 #include "CC0FormulaProofData.h"
 #include "FormulaCC0RaisedOrigin.h"
@@ -13,7 +13,7 @@ namespace FormulaCC0PhotoWheel
 {
     inline bool Load(SpectatorBody::FMesh& Wheel,TArray<CC0FormulaProof::FInteriorSection>& Columns,SpectatorBody::FMesh* Rocker=nullptr)
     {
-        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FString Root=OfficialDriverRuntime::DataRoot();
         FString Path=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/real-f1-wheel-reference/photo-metrology-wheel-private-matte.fwv"));
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Path);FPaths::CollapseRelativeDirectories(Path);
         constexpr int32 Bytes=3097234;
@@ -155,4 +155,3 @@ namespace FormulaCC0PhotoWheel
         return M;
     }
 }
-#endif

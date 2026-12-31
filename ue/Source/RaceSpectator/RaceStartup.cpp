@@ -1,4 +1,5 @@
 #include "RaceStartup.h"
+#include "OfficialDriverRuntime.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -467,7 +468,7 @@ bool FRaceStartup::FillRaceInputs(FRacePlan& Plan, FSimRaceInputs& Inputs)
     if (!(Host.Setup.InUse() ? FillFromSetup(Plan, Inputs) : FillFromOptions(Plan, Inputs))) return false;
     FString Figure=TEXT("legacy");
     FSimAppOptions::Get().DriverFigure.Read(Figure);
-    if (Figure.Equals(TEXT("v2"),ESearchCase::IgnoreCase))
+    if (OfficialDriverRuntime::Enabled()||Figure.Equals(TEXT("v2"),ESearchCase::IgnoreCase))
     {
         Inputs.ReadSteering=reinterpret_cast<decltype(Inputs.ReadSteering)>(
             FPlatformProcess::GetDllExport(Host.Playback.FfiDllHandle,TEXT("sim_race_steering")));

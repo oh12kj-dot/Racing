@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "OfficialDriverRuntime.h"
 #include "FormulaTeamOrigin.h"
 #include "FormulaCC0RaisedOrigin.h"
 #include "CC0FormulaProofData.h"
@@ -455,7 +455,7 @@ namespace FormulaTeamRBProof
     {return FString(TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/"))+P.Stem+Suffix;}
     inline bool LoadExtendedRoots(const FExtended& P,TArray<uint32>& Roots)
     {
-        TArray<uint8> B;const FString Path=FPaths::ProjectDir()/TEXT("../target")/BundlePath(P,TEXT("-extended-roots.fcr"));
+        TArray<uint8> B;const FString Path=OfficialDriverRuntime::DataRoot()/BundlePath(P,TEXT("-extended-roots.fcr"));
         if(!FFileHelper::LoadFileToArray(B,*Path)||B.Num()!=8+4*P.RootCount)return false;
         uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=P.RootsFileHash)return false;
         uint32 Magic=0,N=0;FMemory::Memcpy(&Magic,B.GetData(),4);FMemory::Memcpy(&N,B.GetData()+4,4);
@@ -506,7 +506,7 @@ namespace FormulaTeamRBProof
     inline bool ApplyLining(TArray<CC0FormulaProof::FInteriorSection>& Sections,bool bMCL=false,const FExtended* E=nullptr)
     {
         if(Sections.Num()!=26)return false;
-        const FString P=E?FPaths::ProjectDir()/TEXT("../target")/BundlePath(*E,TEXT("-extended-lining.fcl")):FPaths::ProjectDir()/(bMCL?TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/mcl-lining-preview.fcl"):TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-lining-preview.fcl"));
+        const FString P=E?OfficialDriverRuntime::DataRoot()/BundlePath(*E,TEXT("-extended-lining.fcl")):OfficialDriverRuntime::DataRoot()/(bMCL?TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/mcl-lining-preview.fcl"):TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-lining-preview.fcl"));
         TArray<uint8> B;if(!FFileHelper::LoadFileToArray(B,*P)||B.Num()!=435728)return false;
         uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=(E?E->LiningHash:bMCL?0xca9b70291f452b51ull:0x0c6c5a39fa9faa1bull))return false;
         int64 At=0;auto Get=[&](void* D,int64 N){if(N>B.Num()-At)return false;FMemory::Memcpy(D,B.GetData()+At,N);At+=N;return true;};
@@ -519,4 +519,3 @@ namespace FormulaTeamRBProof
         return At==B.Num();
     }
 }
-#endif

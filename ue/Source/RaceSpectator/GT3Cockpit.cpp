@@ -1,11 +1,15 @@
 #include "GT3Cockpit.h"
+#include "OfficialDriverRuntime.h"
 #include "SimAppOptions.h"
 #include "RaceRoster.h"
 #include "GT3ShiftLamps.h"
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
 void ReportCC0PrivateLOD();
-bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,int64 Frame,double Alpha);
 #endif
+bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,int64 Frame,double Alpha);
+bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic&,UStaticMeshComponent*,const FVector&);
+FVector CC0GT3TeamPoint(FCC0DriverReplayDiagnostic&,const FVector&);
+bool ApplyCC0GT3TeamMotion(FCC0DriverReplayDiagnostic&,double,double,const FQuat&,double,int32,double,int64,double);
 #if !UE_BUILD_SHIPPING
 void ReadHumanDriverWristQA(const FHumanDriverV2& Driver,double (&Out)[8]);
 #endif
@@ -148,6 +152,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     Seats.SetNum(Actors.Num());
     TMap<const UStaticMesh*,FCabinEnvelope> Envelopes;
     TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
+const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview")));
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     TSet<int32> FitStyles;FString FitBase,FitOut;
     FString CC0Sample;
@@ -444,7 +449,14 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 #endif
         // Non-Crest bind here is solely a NullRHI export of the initial
         // unaccepted candidate (never the ordinary v2/Shipping path).
-        const bool bHuman=bPair || bFlareCandidate || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle||bCC0SourceFrame) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
+                const bool bOfficialBound=bOfficialTeam&&A.CC0Replay.Bind(Seat,TEXT("neutral"))&&ConfigureCC0GT3TeamPreview(A.CC0Replay,Seat,W);
+        if(bOfficialTeam)
+        {
+            if(bOfficialBound){AdultH=CC0GT3TeamPoint(A.CC0Replay,FVector(-41.,-28.494998931884766,28.050053430058593));}
+            else A.CC0Replay.Remove();
+            UE_LOG(LogTemp,Display,TEXT("GT3OfficialAdult style=%d car=%d bound=%d"),A.Style,Car+1,bOfficialBound?1:0);
+        }
+        const bool bHuman=bOfficialBound || bPair || bFlareCandidate || (!bPairStyle && bDriverFigureV2 && (bCrestFrame||bFitStyle||bCC0SourceFrame) && HumanAsset && A.Human.Bind(Seat,HumanAsset,AdultH));
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         if(bFitStyle&&bFitPoseOnly)UE_LOG(LogTemp,Display,TEXT("GT3DriverFitPoseBind style=%d car=%d candidate=%d"),A.Style,Car+1,bHuman?1:0);
 #endif
@@ -1124,6 +1136,7 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 Cabin.Oval(Knee,FVector(5.2,5.2,5.2),Cloth);
             }
             A.PedalPivot[Side]=bHuman?AdultH+FVector(83.6,S*9.5,-20.1):Foot+FVector(9.6,0,-4.1);
+            if(bOfficialBound)A.PedalPivot[Side]=CC0GT3TeamPoint(A.CC0Replay,FVector(41.4363655090332,Side?-18.994998931884766:-37.994998931884766,12.));
             FShape Calf,Boot,Pedal;
             Calf.Tube(FVector(-.06,0,0),FVector(1.05,0,0),4.95,3.15,Cloth);
             Boot.Oval(FVector(2,0,-1),FVector(6.0,3.45,3.2),Rubber);
@@ -1509,12 +1522,28 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             PeakBrake=FMath::Max(PeakBrake,Values.W*100/24);
         }
     }
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    // Explicit common driver mode reads the actual recorded controls.
+    // Exact Crest static/pedal diagnostics remain editor-only.
     // Explicit diagnostic only. Static samples immutable. pedal-live reads
     // actual recorded normalized controls and uses measured heel contact +
     // true two-link leg IK; upper body and rim remain fixed neutral.
     if(A.CC0Replay.Get())
     {
+        if(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview")))
+        {
+            const double B=FMath::Lerp(double(Now.Pedals[Car].brake),double(Then.Pedals[Car].brake),Alpha);
+            const double G=FMath::Lerp(double(Now.Pedals[Car].throttle),double(Then.Pedals[Car].throttle),Alpha);
+            const double Degrees=FMath::Lerp(HumanDriverMotion::WheelDegrees(Now,Car,Now.bSteeringValid?0.:RoadSteer(Now,Car)),HumanDriverMotion::WheelDegrees(Then,Car,Then.bSteeringValid?0.:RoadSteer(Then,Car)),Alpha);
+            const FQuat Turn(ColumnAxis,-FMath::DegreesToRadians(Degrees));
+            const auto Shift=RaceDriver::Paddle(Recording,Frame,Alpha,Car);bool bMirror=false;
+            const double Gaze=DriverGaze(Recording,Frame,Car,Degrees,bMirror,true);
+            const bool Valid=ApplyCC0GT3TeamMotion(A.CC0Replay,B,G,Turn,Gaze,Shift.Side,Shift.Pull,Frame,Alpha);
+            A.CC0Replay.Get()->SetVisibility(Valid);
+            Put(A.Rim.Get(),A.Wheel,Turn);
+            for(int32 I=0;I<2;++I){const FQuat Pull(FVector::UpVector,(I?1.:-1.)*FMath::DegreesToRadians(I==Shift.Side?12.5*Shift.Pull:0.));Put(A.Paddles[I].Get(),A.Wheel+Turn.RotateVector(PaddleHinge(I)),Turn*Pull);Put(A.Pedal[I].Get(),A.PedalPivot[I],FQuat(FVector::RightVector,FMath::DegreesToRadians(I?23.*G:15.*B)));}
+            return;
+        }
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
         static const bool bPedalLive=[](){FString Sample;return FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),Sample)&&Sample==TEXT("pedal-live");}();
         if(bPedalLive)
         {
@@ -1535,8 +1564,8 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
                 FMath::DegreesToRadians(I?23.*A.CC0Replay.Gas:15.*A.CC0Replay.Brake)));
         }
         return;
-    }
 #endif
+    }
     bool bHumanMotion=A.Human.IsBound();
 #if !UE_BUILD_SHIPPING
     bHumanMotion &= !bQAMotionBaseline;

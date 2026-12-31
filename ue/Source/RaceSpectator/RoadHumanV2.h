@@ -38,6 +38,7 @@ private:
     int32 Arm[2][3]{},Leg[2][3]{},Clavicle[2]{};
     int32 Fingers[2][4][3]{},Thumb[2][3]{};
     FVector H=FVector::ZeroVector;double ReclineDeg=0.;
+    bool bOfficialAdult=false;
     FVector JointGoal[2]{};
     double LastReach=0.,LastClutch=0.,LastElbow[2]{},LastWrist[2]{},LastKnee[2]{},LastGripError[2]{};
     uint32 Failures=0;

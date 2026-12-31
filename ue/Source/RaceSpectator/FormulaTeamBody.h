@@ -161,23 +161,17 @@ namespace FormulaTeam
         bool bFromAbove;
         FLinearColor Ink;
         TArray<int32> Out;
-#if !UE_BUILD_SHIPPING
         TArray<uint32> OriginOut;
         uint32 OriginId=0;
         bool bOrigin=false;
-#endif
         void Input(int32 I)
         {
-#if !UE_BUILD_SHIPPING
             bOrigin=FormulaTeamOrigin::ReadFace(M,I/3,OriginId);
-#endif
         }
         void Raw(int32 A,int32 B,int32 D)
         {
             Out.Append({A,B,D});
-#if !UE_BUILD_SHIPPING
             if(bOrigin)OriginOut.Add(OriginId);
-#endif
         }
         void Prefix(int32 First)
         {
@@ -186,15 +180,11 @@ namespace FormulaTeam
         void ResetOutput()
         {
             Out.Reset();
-#if !UE_BUILD_SHIPPING
             OriginOut.Reset();
-#endif
         }
         void CommitOutput()
         {
-#if !UE_BUILD_SHIPPING
             FormulaTeamOrigin::Commit(M,MoveTemp(OriginOut),Out.Num());
-#endif
             M.I=Out;
         }
 
@@ -484,22 +474,16 @@ namespace FormulaTeam
         }
         // Slivers left by the cuts have no area to draw.
         TArray<int32> Kept; Kept.Reserve(Out.I.Num());
-#if !UE_BUILD_SHIPPING
         TArray<uint32> KeptOrigins;
-#endif
         for(int32 K=0;K<Out.I.Num();K+=3)
         {
             const int32 A=Out.I[K], B=Out.I[K+1], D=Out.I[K+2];
             if(FVector::CrossProduct(Out.P[B]-Out.P[A],Out.P[D]-Out.P[A]).SizeSquared()<1.e-9) continue;
             Kept.Add(A); Kept.Add(B); Kept.Add(D);
-#if !UE_BUILD_SHIPPING
             uint32 Id=0;if(FormulaTeamOrigin::ReadFace(M,K/3,Id))KeptOrigins.Add(Id);
-#endif
         }
         Out.I=Kept;
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::Commit(M,MoveTemp(KeptOrigins),Kept.Num());
-#endif
         M=Out;
     }
 
@@ -635,9 +619,7 @@ namespace FormulaTeam
     {
         const int32 NoseStart=M.I.Num();
         Hull(M,B.NoseKeys,B.Finish[Main],3.2,64);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::NoseHull,B.NoseKeys.Last().X,B.NoseKeys[0].X);
-#endif
         if(FootwellOpening)OpenRearNose(M,B.NoseKeys.Last(),NoseStart,*FootwellOpening,B.Cockpit);
         const FVector D=B.Cockpit;
         // The well: floor, seat, headrest and belts sit where the driver sits.
@@ -649,16 +631,12 @@ namespace FormulaTeam
         Back.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
         Back.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
         M.Rod(FVector(50,0,49)+D,FVector(35,0,55)+D,2.5,Carbon);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Column);
-#endif
         for(double S:{-1.,1.})
         {
             const int32 First=M.I.Num();
             Hull(M,B.RailKeys,B.Finish[Dark],4.,28,S);
-#if !UE_BUILD_SHIPPING
             FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::RailL:FormulaTeamOrigin::RailR);
-#endif
             Paint(M,First,{{120,60},{120,90},{45,90},{33,69},{27,65.4},{21,62.5},{19,60}},false,B.Finish[Main]);
             UpperPad.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
             Back.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
@@ -714,9 +692,7 @@ namespace FormulaTeam
             const double From=Front-Back(S>0. ? A : PI-A);
             return OnKey(KeyAt(B.PodKeys,From+(Rear-From)*J/(Rows-1)),A,S);
         },B.Finish[Dark],false);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::PodL:FormulaTeamOrigin::PodR);
-#endif
         }
         Finish(Pod,First);
         for(double S:{-1.,1.})
@@ -730,19 +706,13 @@ namespace FormulaTeam
                 FKey At=KeyAt(B.PodKeys,X); const double In=1.5*J/3.;
                 At.HalfWidth-=In; At.Top-=In; At.Base+=In;
                 FVector P=OnKey(At,A,S); P.X+=1.1*FMath::Sin(PI*J/3.); return P; },B.Finish[Weave],true);
-#if !UE_BUILD_SHIPPING
             FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::LipL:FormulaTeamOrigin::LipR);
-#endif
             M.Patch(5,60,[&](int32 J,int32 K){ const double A=-2.*PI*K/60.;
                 FKey At=KeyAt(B.PodKeys,Lip.X-Back(S>0. ? A : PI-A)); At.HalfWidth-=1.5; At.Top-=1.5; At.Base+=1.5;
                 return OnKey(Lerp(At,T,J/4.),A,S); },B.bDarkMouth ? Inlet : Carbon,true);
-#if !UE_BUILD_SHIPPING
             FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::ThroatL:FormulaTeamOrigin::ThroatR);
-#endif
             Hull(M,{T,{T.X-2.5,T.HalfWidth,T.Base,T.Top,T.Belt,T.Above,T.Below,T.Centre}},Inlet,1.,40,S);
-#if !UE_BUILD_SHIPPING
             FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::ThroatHullL:FormulaTeamOrigin::ThroatHullR);
-#endif
         }
     }
 
@@ -846,17 +816,11 @@ namespace FormulaTeam
     inline void BuildFloor(FMesh& M,const FTeamBody& B)
     {
         Hull(M,B.FloorKeys,B.Finish[Weave],8.,28);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Floor);
-#endif
         Hull(M,B.KeelKeys,B.Finish[Weave],6.,32);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Keel);
-#endif
         Hull(M,B.TailKeys,B.Finish[Weave],5.,28);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Tail);
-#endif
         for(double K:{-40.,-21.,0.,21.,40.})
             M.Loft({{B.FloorKeys[B.FloorKeys.Num()-1].X-1.,.55,11,20,K},{-200,.85,6.5,17.5,K},{-181,.55,6,13,K}},B.Finish[Weave],.47,12);
         // Tail pipe and the rain light.
@@ -906,18 +870,14 @@ namespace FormulaTeam
         FTeamBody B=Table;
         if(Replace) { const uint8 Gloss=B.Finish[Main].A; B.Finish[Main]=*Replace; B.Finish[Main].A=Gloss; }
         FMesh M;
-#if !UE_BUILD_SHIPPING
         // Exact *legacy* origin capture only. Candidate openings need distinct
         // authored origin semantics before enabling this mode.
         FormulaTeamOrigin::FScope CaptureScope(Origin,M);
         if(Origin&&(!Interior||FootwellOpening))Origin->bValid=false;
-#endif
         const auto Finish=[&](EPart Part,int32 First)
         {
-#if !UE_BUILD_SHIPPING
             const uint16 Kind=Part==Cover?FormulaTeamOrigin::Cover:Part==Fin?FormulaTeamOrigin::Fin:Part==Airbox?FormulaTeamOrigin::Airbox:Part==Halo?FormulaTeamOrigin::Halo:Part==Mirror?FormulaTeamOrigin::Mirrors:uint16(FormulaTeamOrigin::FinishBase+int32(Part));
             FormulaTeamOrigin::AddRange(M,Kind);
-#endif
             for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black,B.bPlainInside && (Part==FrontPlate || Part==RearPlate) ? 1 : 0);
             if(Part==FrontPlate && B.FrontInside!=Weave) Paint(M,First,{{300,0},{300,100},{180,100},{180,0}},false,B.Finish[B.FrontInside],false,-1);
             if(TeamMarks) for(int32 K=0;K<B.MarkCount;++K) if(B.Marks[K].Parts&(1u<<Part)) PaintMark(M,First,B.Marks[K],B.Finish);
@@ -927,22 +887,16 @@ namespace FormulaTeam
         int32 First=M.I.Num();
         BuildNoseAndCockpit(M,B,Interior,FootwellOpening); Finish(Nose,First);
         BuildPods(M,B,Finish);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
-#endif
         First=M.I.Num(); BuildCover(M,B); Finish(Cover,First);
         First=M.I.Num(); BuildFin(M,B); Finish(Fin,First);
         BuildAirbox(M,B,Finish);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Airbox);
-#endif
         First=M.I.Num(); BuildHalo(M,B); Finish(Halo,First);
         First=M.I.Num(); BuildMirrors(M,B); Finish(Mirror,First);
         BuildFrontWing(M,B,Finish);
         BuildRearWing(M,B,Finish);
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
-#endif
         BuildFloor(M,B);
         for(const FTube& T:B.Tubes) M.Rod(T.From,T.To,T.Radius,B.Finish[T.Finish],14,T.Flat);
         for(double S:{-1.,1.})
@@ -950,9 +904,7 @@ namespace FormulaTeam
             for(const FTube& T:B.MirroredTubes) M.Rod(T.From*FVector(1,S,1),T.To*FVector(1,S,1),T.Radius,B.Finish[T.Finish],14,T.Flat);
             for(const FSlab& P:B.MirroredSlabs) Slab(M,P.Corner,P.Thick,B.Finish[P.Finish],S<0.);
         }
-#if !UE_BUILD_SHIPPING
         FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
-#endif
         Compact(M);
         return M;
     }

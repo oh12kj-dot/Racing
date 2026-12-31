@@ -1,7 +1,7 @@
 #pragma once
+#include "OfficialDriverRuntime.h"
 #include "CoreMinimal.h"
 
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
 class USceneComponent;
 class UPoseableMeshComponent;
 class USkeletalMesh;
@@ -56,4 +56,3 @@ namespace CC0FormulaProof
         TWeakObjectPtr<UPoseableMeshComponent> Mesh;
     };
 }
-#endif

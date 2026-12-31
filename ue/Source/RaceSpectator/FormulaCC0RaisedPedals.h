@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "OfficialDriverRuntime.h"
 #include "CC0FormulaProofData.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -214,4 +214,3 @@ namespace FormulaCC0RaisedPedals
         return false;
     }
 }
-#endif

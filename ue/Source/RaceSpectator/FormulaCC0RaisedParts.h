@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "OfficialDriverRuntime.h"
 #include "CC0FormulaProofData.h"
 #include "FormulaCC0RaisedOrigin.h"
 #include "Misc/FileHelper.h"
@@ -52,7 +52,7 @@ namespace FormulaCC0RaisedParts
     inline bool Load(TArray<CC0FormulaProof::FInteriorSection>& Out,bool bClosure=false,bool bPressure=false)
     {
         if(bPressure&&!bClosure)return false;
-        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FString Root=OfficialDriverRuntime::DataRoot();
         const FString BaseName=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-neutral-parametric-parts");
         FString P=FPaths::ConvertRelativePathToFull(Root/(BaseName+(bPressure?TEXT("-closure-rail-terminal-pressure-union.fc0r"):(bClosure?TEXT("-closure-rail-terminal.fc0r"):TEXT(".fc0r")))));
         const int32 ExpectedBytes=bClosure?1892768:1839350;
@@ -127,7 +127,7 @@ namespace FormulaCC0RaisedParts
     };
     inline bool LoadVisibleFHR(TArray<CC0FormulaProof::FInteriorSection>& Out)
     {
-        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FString Root=OfficialDriverRuntime::DataRoot();
         FString P=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/formula-raised-visible-fhr.fc0h"));
         const int32 ExpectedBytes=1339509;
         const uint64 ExpectedFNV=0xad9226600576986cull;
@@ -180,4 +180,3 @@ namespace FormulaCC0RaisedParts
         return true;
     }
 }
-#endif

@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING
+#include "OfficialDriverRuntime.h"
 #include "CoreMinimal.h"
 #include "SpectatorBodyMesh.h"
 
@@ -74,4 +74,3 @@ namespace FormulaCC0RaisedOrigin
         }
     };
 }
-#endif

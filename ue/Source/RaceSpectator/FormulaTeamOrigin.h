@@ -1,4 +1,5 @@
 #pragma once
+#include "OfficialDriverRuntime.h"
 // Development-only exact raw-face lineage for FormulaTeam procedural geometry.
 // No modification to P/N/UV/C/I; optional export only, no persistent global state.
 #include "CoreMinimal.h"
@@ -6,7 +7,6 @@
 namespace FormulaTeamOrigin
 {
 struct FCapture;
-#if !UE_BUILD_SHIPPING
 using FMesh=SpectatorBody::FMesh;
 enum EKind:uint16
 {
@@ -57,5 +57,5 @@ inline void Commit(const FMesh& M,TArray<uint32>&& Out,int32 Indexes)
     if(Out.Num()*3!=Indexes){C->bValid=false;return;}
     C->Face=MoveTemp(Out);
 }
-#endif
+
 }

@@ -4,7 +4,6 @@
 
 class UStaticMeshComponent;
 class UPoseableMeshComponent;
-#if !UE_BUILD_SHIPPING
 /** One of six independently measured Crest static control samples.
  * Call only from an explicit isolated QA scene, not the normal driver path.
  * Vehicle-local poses are absolute, not driven by a fabricated input timeline.
@@ -22,4 +21,3 @@ struct FCC0DriverReplayDiagnostic
 private:
     TWeakObjectPtr<UPoseableMeshComponent> Mesh;
 };
-#endif

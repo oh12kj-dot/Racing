@@ -1,5 +1,5 @@
 #include "CC0DriverReplayDiagnostic.h"
-#if !UE_BUILD_SHIPPING
+#include "OfficialDriverRuntime.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -91,6 +91,7 @@ namespace
     {
         TArray<FTransform> Neutral;
         double ImportY=1.;
+        bool bTeamPreview=false;int64 LastPreviewFrame=INDEX_NONE;
         int32 Morph[3]={INDEX_NONE,INDEX_NONE,INDEX_NONE};
     };
     // Explicit QA only; one bound sample actor, never a product allocation.
@@ -212,6 +213,7 @@ void ReportCC0PrivateLOD()
 }
 #endif
 UPoseableMeshComponent* FCC0DriverReplayDiagnostic::Get() const {return Mesh.Get();}
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
 bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
 {
     auto* C=Mesh.Get();
@@ -248,6 +250,10 @@ bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
         NV,NI,C->ActiveMorphTargets.Num(),bOK?1:0,*Full);
     return bOK;
 }
+#else
+bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString&) const{return false;}
+#endif
+
 void FCC0DriverReplayDiagnostic::Remove()
 {
     if(auto* C=Mesh.Get()){PedalBaselines.Remove(TWeakObjectPtr<UPoseableMeshComponent>(C));C->DestroyComponent();}
@@ -259,7 +265,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     if(!IsValid(VehicleParent)||!VehicleParent->GetOwner())return false;
     if(Sample!=TEXT("neutral")&&Sample!=TEXT("brake")&&Sample!=TEXT("gas")&&
        Sample!=TEXT("brake_mid")&&Sample!=TEXT("gas_mid")&&Sample!=TEXT("overlap1532"))return false;
-    const FString Path=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target/driver-redesign-20261229/official-base-human-cc0/cc0-crest-native-diagnostic-replay.json"));
+    const FString Path=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/official-base-human-cc0/cc0-crest-native-diagnostic-replay.json");
     FString Text;
     if(!FFileHelper::LoadFileToString(Text,*Path)||Text.Len()>512*1024)return false;
     TSharedPtr<FJsonObject> Root;
@@ -277,7 +283,8 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
        !(*Selected)->TryGetObjectField(TEXT("pose"),Pose)||(*Pose)->Values.Num()!=50||
        !(*Selected)->TryGetNumberField(TEXT("pressure_brake"),Brake)||!(*Selected)->TryGetNumberField(TEXT("pressure_gas"),Gas)||
        !FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||Brake<0.||Gas<0.||Brake>1.||Gas>1.)return false;
-    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
+    const bool bTeamPreview=OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview"));
+    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,bTeamPreview?TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
     if(!Asset)return false;
     const auto& R=Asset->GetRefSkeleton();const int32 N=R.GetRawBoneNum();
     if(N!=50)return false;
@@ -375,7 +382,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
         // frame. A seek therefore produces the same limb transforms.
         for(auto It=PedalBaselines.CreateIterator();It;++It)if(!It.Key().IsValid())It.RemoveCurrent();
         auto& Base=PedalBaselines.FindOrAdd(TWeakObjectPtr<UPoseableMeshComponent>(C));
-        Base.Neutral=Desired;Base.ImportY=YSign;
+        Base.Neutral=Desired;Base.ImportY=YSign;Base.bTeamPreview=bTeamPreview;
         Base.Morph[0]=Neutral;Base.Morph[1]=BrakeIndex;Base.Morph[2]=GasIndex;
     }
     UE_LOG(LogTemp,Display,TEXT("CC0DriverReplayDiagnostic sample=%s brake=%.9f gas=%.9f import_y=%g ref_cm=%.9f bone_cm=%.9f morph_active=%d"),
@@ -459,8 +466,74 @@ bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,doub
     if(MaxError>.01)return false;
     Replay.Brake=Brake;Replay.Gas=Gas;Replay.MaxBoneReadbackCm=MaxError;
     C->SetVisibility(true);
-    UE_LOG(LogTemp,Display,TEXT("CC0PedalRecorded frame=%lld alpha=%.9f brake=%.9f gas=%.9f heelR=%.9f heelL=%.9f kneeR=%.9f kneeL=%.9f leg_cm=%.9f bone_cm=%.9f morphs=%d"),
+    if(!Base->bTeamPreview)UE_LOG(LogTemp,Display,TEXT("CC0PedalRecorded frame=%lld alpha=%.9f brake=%.9f gas=%.9f heelR=%.9f heelL=%.9f kneeR=%.9f kneeL=%.9f leg_cm=%.9f bone_cm=%.9f morphs=%d"),
         Frame,Alpha,Brake,Gas,HeelAngle[0],HeelAngle[1],KneeAngle[0],KneeAngle[1],LegError,MaxError,C->ActiveMorphTargets.Num());
     return true;
 }
-#endif
+// Private all-style preview. Neutral source is exact Crest V9, then transformed
+// rigidly into each car's actual wheel station with true world-size compensation.
+bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic& Replay,UStaticMeshComponent* Parent,const FVector& Wheel)
+{
+    auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));if(!C||!B||!Parent)return false;
+    const FVector S=Parent->GetComponentScale();if(S.ContainsNaN()||S.GetAbsMin()<.1)return false;
+    const FVector SourceWheel(-.6614020855206522,-28.494998931884766,87.4316486673666);
+    const FVector Inv(1./S.X,1./S.Y,1./S.Z);
+    C->SetRelativeTransform(FTransform(FQuat::Identity,Wheel-SourceWheel*Inv,FVector(Inv.X,B->ImportY*Inv.Y,Inv.Z)));
+    B->bTeamPreview=true;C->SetForcedLOD(0);C->SetVisibility(true);return true;
+}
+FVector CC0GT3TeamPoint(FCC0DriverReplayDiagnostic& Replay,const FVector& Point)
+{
+    auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));
+    return C&&B?C->GetRelativeTransform().TransformPosition(Reflect(Point,B->ImportY)):Point;
+}
+bool ApplyCC0GT3TeamMotion(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,const FQuat& WheelQ,double HeadYaw,int32 ShiftSide,double ShiftPull,int64 Frame,double Alpha)
+{
+    if(!ApplyCC0RecordedPedals(Replay,Brake,Gas,Frame,Alpha))return false;
+    auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));const auto* Asset=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
+    if(!C||!B||!Asset||!B->bTeamPreview)return false;
+    const auto& R=Asset->GetRefSkeleton();auto Pose=C->GetComponentSpaceTransforms();TArray<FTransform> Local;Local.SetNum(50);
+    if(Pose.Num()!=50)return false;
+    const auto Mirror=[&](const FQuat& Q){return B->ImportY>0.?Q:FQuat(-Q.X,Q.Y,-Q.Z,Q.W);};
+    const auto Id=[&](const TCHAR* Name){return R.FindRawBoneIndex(FName(Name));};
+    const FVector W=Reflect(FVector(-.6614020855206522,-28.494998931884766,87.4316486673666),B->ImportY);
+    const FQuat Turn=Mirror(WheelQ);
+    double MaxError=0.;
+    for(int32 Side=0;Side<2;++Side)
+    {
+        const TCHAR* S=Side?TEXT("L"):TEXT("R");
+        const auto Bone=[&](const TCHAR* N){return Id(*FString::Printf(TEXT("%s_%s"),N,S));};
+        const int32 U=Bone(TEXT("upperarm")),L=Bone(TEXT("forearm")),H=Bone(TEXT("hand"));
+        if(U<0||L<0||H<0)return false;
+        const FVector Shoulder=B->Neutral[U].GetLocation(),Elbow0=B->Neutral[L].GetLocation(),Wrist0=B->Neutral[H].GetLocation();
+        const FVector Wrist=W+Turn.RotateVector(Wrist0-W);
+        const double L1=FVector::Dist(Shoulder,Elbow0),L2=FVector::Dist(Elbow0,Wrist0),D=FVector::Dist(Shoulder,Wrist);
+        if(D<=FMath::Abs(L1-L2)+.01||D>=L1+L2-.01)return false;
+        const FVector Axis=(Wrist-Shoulder)/D;
+        const double A=(L1*L1-L2*L2+D*D)/(2.*D),R2=L1*L1-A*A;if(R2<=0.)return false;
+        const FVector Projected=Elbow0-Shoulder-Axis*FVector::DotProduct(Elbow0-Shoulder,Axis);if(Projected.IsNearlyZero())return false;
+        const FVector Elbow=Shoulder+A*Axis+FMath::Sqrt(R2)*Projected.GetSafeNormal();
+        const auto Aim=[&](int32 I,const FVector& From,const FVector& To,const FVector& Pos)
+        {Pose[I]=FTransform((FQuat::FindBetweenNormals(From.GetSafeNormal(),To.GetSafeNormal())*B->Neutral[I].GetRotation()).GetNormalized(),Pos,FVector::OneVector);};
+        Aim(U,Elbow0-Shoulder,Elbow-Shoulder,Shoulder);Aim(L,Wrist0-Elbow0,Wrist-Elbow,Elbow);
+        for(int32 I=0;I<50;++I)
+        {
+            int32 P=I;while(P>=0&&P!=H)P=R.GetRawParentIndex(P);if(P!=H)continue;
+            const auto& N=B->Neutral[I];Pose[I]=FTransform((Turn*N.GetRotation()).GetNormalized(),W+Turn.RotateVector(N.GetLocation()-W),FVector::OneVector);
+            if(Side==ShiftSide&&ShiftPull>0.&&R.GetRawRefBoneInfo()[I].Name.ToString().Contains(TEXT("finger_2_3")))
+            {
+                const FQuat Curl(Turn.RotateVector(FVector::UpVector),FMath::DegreesToRadians((Side?1.:-1.)*B->ImportY*12.*FMath::Clamp(ShiftPull,0.,1.)));
+                Pose[I].SetRotation((Curl*Pose[I].GetRotation()).GetNormalized());
+            }
+        }
+        MaxError=FMath::Max3(MaxError,FMath::Abs(FVector::Dist(Shoulder,Elbow)-L1),FMath::Abs(FVector::Dist(Elbow,Wrist)-L2));
+    }
+    const int32 Neck=Id(TEXT("neck")),Head=Id(TEXT("head"));if(Neck<0||Head<0)return false;
+    const FQuat Gaze=Mirror(FQuat(FVector::UpVector,FMath::DegreesToRadians(FMath::Clamp(HeadYaw,-15.,15.))));
+    const FVector NeckP=B->Neutral[Neck].GetLocation();
+    for(int32 I=0;I<50;++I){int32 P=I;while(P>=0&&P!=Neck)P=R.GetRawParentIndex(P);if(P==Neck){const auto& N=B->Neutral[I];Pose[I]=FTransform((Gaze*N.GetRotation()).GetNormalized(),NeckP+Gaze.RotateVector(N.GetLocation()-NeckP),FVector::OneVector);}}
+    for(int32 I=0;I<50;++I){const int32 P=R.GetRawParentIndex(I);Local[I]=P<0?Pose[I]:Pose[I].GetRelativeTransform(Pose[P]);if(Local[I].ContainsNaN())return false;}
+    C->BoneSpaceTransforms=Local;C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();C->MarkRenderDynamicDataDirty();
+    if(!OfficialDriverRuntime::Enabled()&&B->LastPreviewFrame!=Frame&&(Frame%60==0||Frame==402||Frame==428||Frame==885))
+    {B->LastPreviewFrame=Frame;UE_LOG(LogTemp,Display,TEXT("GT3OfficialAdult motion frame=%lld brake=%.5f gas=%.5f shift=%d pull=%.5f gaze=%.3f arm_length_error=%.8f"),Frame,Brake,Gas,ShiftSide,ShiftPull,HeadYaw,MaxError);}
+    return MaxError<.001;
+}

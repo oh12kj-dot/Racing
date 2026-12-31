@@ -1,5 +1,4 @@
 #include "CC0FormulaProofData.h"
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/MorphTarget.h"
@@ -28,7 +27,7 @@ namespace CC0FormulaProof
         const FString Dir=TEXT("driver-redesign-20261229/official-base-human-cc0/formula-cc0-supported-neutral-native-design/");
         bool ReadPrivate(const FString& Relative,uint64 Expected,int64 Max,TArray<uint8>& Bytes)
         {
-            FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+            FString Root=OfficialDriverRuntime::DataRoot();
             FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
             FString Path=FPaths::ConvertRelativePathToFull(Root/Relative);
             FPaths::NormalizeFilename(Path);FPaths::CollapseRelativeDirectories(Path);
@@ -177,6 +176,7 @@ namespace CC0FormulaProof
         return true;
     }
 
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
     bool FExactReplay::WriteNativeSkin(const FString& Path) const
     {
         auto* C=Mesh.Get();if(!C||!C->GetAttachParent())return false;
@@ -207,6 +207,10 @@ namespace CC0FormulaProof
     // Private interpolation between actual recorded steering pose samples.
     // Never extrapolate beyond the measured corridor. Source hands turn with
     // the actual wheel; small intermediate arm interpolation is visual only.
+#else
+    bool FExactReplay::WriteNativeSkin(const FString&) const{return false;}
+#endif
+
     bool FExactReplay::ApplyRecordedAngle(double Degrees,int32 ShiftSide,double Curl,double HeadYaw)
     {
         auto* C=Mesh.Get();const auto* A=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
@@ -374,7 +378,7 @@ namespace CC0FormulaProof
         auto* Owner=Parent->GetOwner();auto* C=NewObject<UPoseableMeshComponent>(Owner);Owner->AddInstanceComponent(C);
         C->SetupAttachment(Parent);C->SetRelativeTransform(FTransform(FQuat::Identity,FVector::ZeroVector,FVector(1.,ImportY,1.)));
         C->SetSkinnedAssetAndUpdate(Asset);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetGenerateOverlapEvents(false);C->SetCastShadow(false);
-        C->SetForcedLOD(1);C->SetVisibility(false);C->RegisterComponent();
+        C->SetForcedLOD(OfficialDriverRuntime::Enabled()?0:1);C->SetVisibility(false);C->RegisterComponent();
         if(C->BoneSpaceTransforms.Num()!=50){C->DestroyComponent();return false;}
         C->BoneSpaceTransforms=Local;C->MorphTargetWeights=Weights;C->ActiveMorphTargets.Reset();
         for(int32 I=0;I<Morphs.Num();++I)if(Weights[I]>0.)C->ActiveMorphTargets.Add(Morphs[I].Get(),I);
@@ -397,4 +401,3 @@ namespace CC0FormulaProof
         return true;
     }
 }
-#endif

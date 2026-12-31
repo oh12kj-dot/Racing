@@ -1,4 +1,5 @@
 #include "RoadCarGrid.h"
+#include "OfficialDriverRuntime.h"
 #include "Components/PoseableMeshComponent.h"
 #if !UE_BUILD_SHIPPING
 #include "HumanDriverV2QA.h"
@@ -521,7 +522,11 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
 #if !UE_BUILD_SHIPPING
     Asset=DriverLODCameraQA::SafeCopy(Asset,0);
 #endif
-    const bool bHumanAsset=FRoadHumanV2::ValidAsset(Asset);
+    const bool bOfficialRoad=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadOfficialAdultPreview")));
+            auto* OfficialAsset=bOfficialRoad?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof")):nullptr;
+            const bool bOfficialReady=bOfficialRoad&&FRoadHumanV2::ValidAsset(OfficialAsset);
+    if(bOfficialRoad)UE_LOG(LogTemp,Display,TEXT("RoadOfficialAdult ready=%d"),bOfficialReady?1:0);
+            const bool bHumanAsset=bOfficialReady||FRoadHumanV2::ValidAsset(Asset);
     // Private experimental anatomical hand shares the exact same body;
     // only statically certified operator profiles use the changed rest rig.
     auto* AnatomicalAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
@@ -882,10 +887,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 if(Fit)
                 {
                     const bool bUseAnatomical=FRoadHumanV2::HasCalibratedGrip(Id);
-                    auto* Selected=bUseAnatomical?(Id==RoadFamily::Mc20?(bMC20Asset?MC20Asset:nullptr):(bAnatomicalAsset?AnatomicalAsset:nullptr)):Asset;
+                    auto* Selected=bOfficialReady?OfficialAsset:bUseAnatomical?(Id==RoadFamily::Mc20?(bMC20Asset?MC20Asset:nullptr):(bAnatomicalAsset?AnatomicalAsset:nullptr)):Asset;
                     const bool bBound=((Id!=RoadFamily::Gr86&&Id!=RoadFamily::Z&&Id!=RoadFamily::Camaro&&Id!=RoadFamily::Civic&&Id!=RoadFamily::Cayman&&!RoadArt::IsApproxMidEngineFamily(Id))||bMeasuredInterior)&&Car.Human.Bind(Car.Shell.Get(),Selected,*Fit,Id,Controls.P);
                     Car.Human.SetVisible(false);
-                    UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d"),Id,Index+1,bBound?1:0);
+                    UE_LOG(LogTemp,Display,TEXT("RoadDriverV2 family=%d car=%d asset=1 candidate_bound=%d official=%d"),Id,Index+1,bBound?1:0,bOfficialReady?1:0);
                     if(!DriverSeat[Id][0].P.IsEmpty()||!DriverSeat[Id][1].P.IsEmpty())
                     {
                         // Separate original driver chair from the rest of the

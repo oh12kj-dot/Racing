@@ -39,9 +39,9 @@ private:
         FHumanDriverV2 Human;
         int32 HumanPoseFailures=0,HumanShiftSide=INDEX_NONE;
         double HumanShiftPull=0.;
+        FCC0DriverReplayDiagnostic CC0Replay;
         #if !UE_BUILD_SHIPPING
         bool bCalibratedPair=false,bCalibratedFlare=false;
-        FCC0DriverReplayDiagnostic CC0Replay;
         int32 QACameraFrame=INDEX_NONE;double QACameraAlpha=-1.;
         TArray<FString> QAMotionRows;
         FVector QAEye=FVector::ZeroVector;FQuat QARotation=FQuat::Identity;

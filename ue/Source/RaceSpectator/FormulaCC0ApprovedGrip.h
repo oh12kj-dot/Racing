@@ -1,5 +1,5 @@
 #pragma once
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
+#include "OfficialDriverRuntime.h"
 #include "CC0FormulaProofData.h"
 // Explicit visual review of the accepted static grip on recorded steering.
 // Private source data and imported asset, not a default product override.
@@ -26,4 +26,3 @@ namespace FormulaCC0ApprovedGrip
         return true;
     }
 }
-#endif
