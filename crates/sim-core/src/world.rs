@@ -756,20 +756,66 @@ impl World {
         step_m: f64,
     ) -> Result<(), String> {
         let reference = crate::variants::variant_params(0);
-        let mut lines = specs
+        let lines = specs
             .iter()
-            .map(|p| {
-                RacingLine::from_baked_geometry(&self.track, &reference, p, step_m)
-                    .map(|line| line.with_surface_condition(&self.track, p, self.surface_condition))
+            .map(|spec| {
+                RacingLine::from_baked_geometry(&self.track, &reference, spec, step_m).map(|line| {
+                    let line =
+                        line.with_surface_condition(&self.track, spec, self.surface_condition);
+                    (spec.name.as_str(), line)
+                })
             })
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter();
-        self.attach_racing_line(lines.next().ok_or("empty spectator GT3 field")?);
-        self.spec_lines.clear();
-        for (p, line) in specs.iter().skip(1).zip(lines) {
-            self.attach_spec_racing_line(&p.name, line);
-        }
+            .collect::<Result<Vec<_>, _>>()?;
+        self.install_route_profiles(lines)?;
         self.baked_dive_bonus_disabled = true;
+        Ok(())
+    }
+
+    /// Install each model's measured route for a selected circuit. The optional
+    /// planning reserve affects the speed profile and leaves the geometry key unchanged.
+    /// Dry profiles require matching measured braking tables. In the rain the driver
+    /// uses the unboosted braking limit because the tables were measured in the dry.
+    pub fn attach_selected_course_lines(
+        &mut self,
+        geometry_fingerprint: &str,
+        classes: &[(&[VehicleParams], Option<f64>)],
+        step_m: f64,
+    ) -> Result<(), String> {
+        if geometry_fingerprint != crate::hayakaze_bakes::GEOMETRY_FINGERPRINT {
+            return Err(format!(
+                "no selected course line data for geometry {geometry_fingerprint}"
+            ));
+        }
+        let track = &self.track;
+        let surface = self.surface_condition;
+        let lines = classes
+            .iter()
+            .flat_map(|(specs, grip)| {
+                specs.iter().map(move |spec| {
+                    let mut plan = spec.clone();
+                    if let Some(grip) = grip {
+                        plan.tyre.mu0 *= grip;
+                    }
+                    RacingLine::from_baked_geometry(track, spec, &plan, step_m).map(|line| {
+                        let line = line.with_surface_condition(track, &plan, surface);
+                        (spec.name.as_str(), line)
+                    })
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.install_route_profiles(lines)?;
+        self.baked_dive_bonus_disabled = self.surface_condition != SurfaceCondition::Dry;
+        Ok(())
+    }
+
+    fn install_route_profiles(&mut self, lines: Vec<(&str, RacingLine)>) -> Result<(), String> {
+        let mut lines = lines.into_iter();
+        let (_, first) = lines.next().ok_or("empty spectator GT3 field")?;
+        self.attach_racing_line(first);
+        self.spec_lines.clear();
+        for (name, line) in lines {
+            self.attach_spec_racing_line(name, line);
+        }
         Ok(())
     }
 

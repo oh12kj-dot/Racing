@@ -650,11 +650,12 @@ pub(crate) fn resolve_for_course(
     seed: u64,
     grid: Option<&[u32]>,
     course: &CourseRules,
+    scaled: bool,
 ) -> Result<Resolved, Reason> {
     resolve_with(
         setup,
         seed,
-        true,
+        scaled,
         grid.filter(|_| setup.qualifying),
         Some(course),
     )

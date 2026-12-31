@@ -22,10 +22,11 @@
 //! BAKE_POLISHED=1 uses the matching candidate produced by the selected-circuit polish.
 //! With BAKE_WRITE=1 it exports a new candidate below target/circuit-bakes.
 //! BAKE_RUN_ID keeps that run's candidates together and checks their circuit geometry.
+//! BAKE_DIVE_GRIP_PERCENT measures a reserved dry profile (1?99) with BAKE_POLISHED and BAKE_RUN_ID.
 
 use sim_core::{
-    dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId,
-    World,
+    course_dive_spec_hash, dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel,
+    RacingLine, VehicleId, World,
 };
 use sim_driver::{heavy_braking_zones, HeavyZone};
 use sim_math::Rng;
@@ -71,15 +72,21 @@ fn world(
     input: &circuit_bake::BakeInput,
     spec: &sim_vehicle::VehicleParams,
     candidate: Option<&circuit_bake::LineCandidate>,
+    planning_grip: Option<f64>,
 ) -> World {
     let mut w = World::new(input.track());
     w.enable_overtaking_foundation();
     if let Some(candidate) = candidate {
-        let line = candidate.line(w.track(), spec);
+        let mut plan = spec.clone();
+        if let Some(grip) = planning_grip {
+            plan.tyre.mu0 *= grip;
+        }
+        let line = candidate.line(w.track(), &plan);
         w.attach_racing_line(line);
     } else {
         w.attach_field_racing_lines(std::slice::from_ref(spec), RacingLine::DEFAULT_STEP_M);
     }
+    w.set_planning_grip(planning_grip);
     w.set_corner_mistakes_enabled(false);
     w
 }
@@ -129,8 +136,9 @@ fn run(
     z: &HeavyZone,
     sign: f64,
     f: f64,
+    planning_grip: Option<f64>,
 ) -> Run {
-    let mut w = world(input, spec, candidate);
+    let mut w = world(input, spec, candidate, planning_grip);
     let len = w.track().length();
     let reach = w.track().signed_delta_s(z.start, z.apex).rem_euclid(len);
     let s0 = w.track().wrap_s(z.start - 700.0);
@@ -233,11 +241,25 @@ fn bake() {
     let input = circuit_bake::BakeInput::from_env();
     let track = input.track();
     let use_polished = std::env::var("BAKE_POLISHED").as_deref() == Ok("1");
+    let percent = std::env::var("BAKE_DIVE_GRIP_PERCENT").ok().map(|value| {
+        let percent: u8 = value.parse().expect("whole planning grip percent");
+        assert!(
+            (1..100).contains(&percent),
+            "planning grip must be 1?99 percent"
+        );
+        assert!(
+            use_polished && std::env::var_os("BAKE_RUN_ID").is_some(),
+            "a reserved profile requires BAKE_POLISHED and BAKE_RUN_ID"
+        );
+        percent
+    });
+    let planning_grip = percent.map(|p| f64::from(p) / 100.0);
     let mut out = String::new();
+    let selected_course = input.id != sim_track::catalog::DEFAULT_TRACK_ID;
     for (k, p) in input.specs.iter().enumerate() {
         let elapsed = std::time::Instant::now();
         let candidate = use_polished.then(|| input.candidate("polished_lines", &track, p));
-        let w = world(&input, p, candidate.as_ref());
+        let w = world(&input, p, candidate.as_ref(), planning_grip);
         let line = w.racing_line().unwrap();
         let (tr, prof) = (line.trajectory(), line.speed_profile());
         let zones = heavy_braking_zones(&track, prof);
@@ -264,7 +286,7 @@ fn bake() {
             zones.len(),
             groups.len()
         );
-        if use_polished {
+        if use_polished && planning_grip.is_none() {
             assert!(!groups.is_empty(), "candidate has no heavy braking zones");
         }
         let tasks: Vec<(usize, u32)> = (0..groups.len())
@@ -278,6 +300,7 @@ fn bake() {
                 &groups[g].0,
                 groups[g].1,
                 f64::from(f) / 100.0,
+                planning_grip,
             )
         });
         let mut entries: Vec<(i64, f64)> = Vec::new();
@@ -322,7 +345,7 @@ fn bake() {
                 .collect::<Vec<_>>()
                 .join("; "),
             track_hash(&track),
-            spec_hash(p),
+            if selected_course { course_dive_spec_hash(p) } else { spec_hash(p) },
             tyre_hash(CombinedSlip::Similarity),
             line_hash(line, &track),
             entries.iter().map(|e| format!("({}, {:.2})", e.0, e.1)).collect::<Vec<_>>().join(", ")
@@ -334,7 +357,13 @@ fn bake() {
             elapsed.elapsed().as_secs_f64()
         );
     }
-    input.export("baked_dive_limits", &format!(
+    let stem = match (selected_course, percent) {
+        (true, Some(p)) => format!("baked_course_dive_limits_grip_{p}"),
+        (true, None) => "baked_course_dive_limits".to_string(),
+        (false, Some(p)) => format!("baked_dive_limits_grip_{p}"),
+        (false, None) => "baked_dive_limits".to_string(),
+    };
+    input.export(&stem, &format!(
         "use crate::baked_dive_limits::BakedDiveLimits;\npub(crate) const LIMITS: &[BakedDiveLimits] = &[\n{out}];\n"
     ));
 }

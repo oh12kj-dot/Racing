@@ -33,6 +33,8 @@ mod ground;
 mod baked_dive_limits;
 #[rustfmt::skip]
 mod baked_lines;
+#[rustfmt::skip]
+mod hayakaze_bakes;
 #[allow(unsafe_code)]
 pub mod pool;
 pub mod prof;
@@ -43,7 +45,7 @@ pub mod venue_wall;
 mod wake;
 mod world;
 
-pub use baked_dive_limits::dive_limits;
+pub use baked_dive_limits::{course_dive_spec_hash, dive_limits};
 pub use consumables::{
     ConsumablesConfig, COMPOUND_GT_SLICK_MEDIUM, DASH_FUEL_STEP_KG, DASH_PERIOD_TICKS,
     DASH_TEMP_STEP_C,

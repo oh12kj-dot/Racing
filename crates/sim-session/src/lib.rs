@@ -1782,13 +1782,45 @@ impl RaceSession {
             )
             .map_err(|error| error.to_string());
         }
+        let race = race_setup::resolve_for_course(setup, seed, qualifying_grid, &rules, true)
+            .map_err(|reason| reason.text().to_owned())?;
+        Self::build_selected_course(assets, spec_json, seed, &race, &rules)
+    }
+
+    /// Measurement entry point for an unpublished circuit's tyre, fuel and pace calibration.
+    #[cfg(feature = "snapshot-tools")]
+    #[doc(hidden)]
+    pub fn new_course_probe(
+        assets: CourseAssets<'_>,
+        spec_json: &str,
+        seed: u64,
+        setup: &race_setup::RaceSetup,
+        scaled: bool,
+        customize: impl FnOnce(&mut Resolved),
+    ) -> Result<(Self, Resolved), String> {
+        let rules = CourseRules::from_json(assets.entry, assets.geometry_json, assets.rules_json)?;
+        if assets.entry.id() == DEFAULT_TRACK_ID || setup.qualifying {
+            return Err("course probe requires a selected circuit without qualifying".into());
+        }
+        let mut race = race_setup::resolve_for_course(setup, seed, None, &rules, scaled)
+            .map_err(|reason| reason.text().to_owned())?;
+        customize(&mut race);
+        let session = Self::build_selected_course(assets, spec_json, seed, &race, &rules)?;
+        Ok((session, race))
+    }
+
+    fn build_selected_course(
+        assets: CourseAssets<'_>,
+        spec_json: &str,
+        seed: u64,
+        race: &Resolved,
+        rules: &CourseRules,
+    ) -> Result<Self, String> {
         if rules.asphalt_grip != 1.0 || rules.start_corridor.is_some() || rules.gravel_crawl {
             return Err(
                 "circuit requires surface or launch rules unavailable in this session".into(),
             );
         }
-        let race = race_setup::resolve_for_course(setup, seed, qualifying_grid, &rules)
-            .map_err(|reason| reason.text().to_owned())?;
         let mut session = Self::build_on_course(
             assets.geometry_json,
             spec_json,
@@ -1796,8 +1828,8 @@ impl RaceSession {
             seed,
             race.arm,
             &race.config,
-            Some(&race),
-            Some(&rules),
+            Some(race),
+            Some(rules),
         )
         .map_err(|error| error.to_string())?;
         if race.config.personas.is_some() {
@@ -1812,7 +1844,7 @@ impl RaceSession {
                 seed,
                 (&race.config, race.arm),
                 (&race.config, race.arm),
-                Some(&race),
+                Some(race),
             )
             .for_selected_course(
                 assets.entry.id(),
@@ -1976,7 +2008,39 @@ impl RaceSession {
         fn lines(specs: &[VehicleParams], lone: Option<usize>) -> &[VehicleParams] {
             lone.map_or(specs, |m| &specs[m..=m])
         }
-        if let Some(specs) = road_specs.as_ref().map(|s| lines(s, lone)) {
+        if course.is_some() {
+            let selected_specs = |specs: &[VehicleParams]| {
+                specs
+                    .iter()
+                    .enumerate()
+                    .filter(|(model, _)| {
+                        race.is_some_and(|r| r.field.iter().any(|car| car.model == *model))
+                    })
+                    .map(|(_, spec)| spec.clone())
+                    .collect::<Vec<_>>()
+            };
+            let (specs, grip) = if let Some(specs) = road_specs.as_ref() {
+                (
+                    selected_specs(specs),
+                    Some(if road_grid { 0.80 } else { 0.72 }),
+                )
+            } else if let Some(specs) = gt3_specs.as_deref() {
+                (selected_specs(specs), None)
+            } else {
+                (vec![params.clone()], formula_grid.then_some(0.88))
+            };
+            if foundation || road_specs.is_some() {
+                world.enable_overtaking_foundation();
+            }
+            world
+                .attach_selected_course_lines(
+                    &sim_track::course_rules::geometry_fingerprint(track_json),
+                    &[(&specs, grip)],
+                    RacingLine::DEFAULT_STEP_M,
+                )
+                .map_err(SessionError::OvertakingLine)?;
+            world.set_planning_grip(grip);
+        } else if let Some(specs) = road_specs.as_ref().map(|s| lines(s, lone)) {
             world.enable_overtaking_foundation();
             if road_grid {
                 world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -2084,7 +2148,7 @@ impl RaceSession {
                     // The two columns remain parallel until the first bend
                     // clears, instead of converging on the solo line at green.
                     |s| {
-                        if formula_grid {
+                        if formula_grid || course.is_some() {
                             0.0
                         } else {
                             trajectory.t_at(s)

@@ -14,6 +14,10 @@
 //! qualify=1 (the grid is set by a qualifying session; writes qualifying.csv) slow_first=1
 //! aside=1 (the blue flag of a faster class reaches the driver) race_all=1 (the classes race each other)
 //! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
+//! track=ID track_dir=PATH (selected circuit with its own tracks.json, requires snapshot-tools)
+//! white=1 records starts of excursions at least 1 m beyond the white line
+//! resume_s=S saves and strictly reloads at S seconds after green (snapshot-file-tools)
+//! proof_ticks=N records a state fingerprint at every tick through tick N (snapshot-tools)
 //!
 //! OUT_DIR gets setup.txt, laps.csv and summary.txt.
 use sim_core::VehicleId;
@@ -39,7 +43,11 @@ struct Lap {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = std::path::PathBuf::from(&args[0]);
+    let out = args
+        .first()
+        .filter(|arg| !arg.starts_with("track="))
+        .expect("usage: setup_probe OUT_DIR [key=value ...]");
+    let out = std::path::PathBuf::from(out);
     std::fs::create_dir_all(&out).unwrap();
     let get = |key: &str| {
         args[1..].iter().find_map(|a| {
@@ -94,89 +102,156 @@ fn main() {
         (setup.lineup, setup.road_counts) = (Lineup::Counts, c);
     }
     let seed = num("seed").unwrap_or(f64::from(0x6C0A_0051u32)) as u64;
-    let mut race = if on("unscaled") {
-        resolve_without_wear(&setup, seed)
-    } else {
-        resolve(&setup, seed)
-    }
-    .unwrap_or_else(|r| panic!("{}", r.text()));
-    if let Some(w) = num("wear0") {
-        race.start_tyre_wear = w;
-    }
-    race.skill = num("skill");
-    if on("stay") {
-        race.config.pit_call_policy = sim_session::PitCallPolicy::Disabled;
-    }
-    if let Some(kg) = num("fuel") {
-        race.start_fuel_kg.fill(kg);
-    }
-    if on("qualify") {
-        use sim_session::qualifying;
-        setup.qualifying = true;
-        if on("slow_first") {
-            setup.mixed_grid = MixedGrid::SlowFirst;
+    let initial_settings = |race: &mut Resolved| {
+        if let Some(w) = num("wear0") {
+            race.start_tyre_wear = w;
         }
-        let spec = if race.parts[0].class == RaceClass::Formula {
-            FORMULA
-        } else {
-            GT
-        };
-        let course = qualifying::Course {
-            track: TRACK,
-            spec,
-            pit: PIT,
-            venue: Some(VENUE),
-            contact_damage: false,
-        };
-        let threads = num("threads").map_or_else(
-            || std::thread::available_parallelism().map_or(1, |p| p.get().saturating_sub(2)),
-            |v| v as usize,
-        );
-        let clock = std::time::Instant::now();
-        let attacks = qualifying::run(&course, &race, seed, threads).expect("qualifying");
-        let seconds = clock.elapsed().as_secs_f64();
-        let times: Vec<_> = attacks.iter().map(|a| a.lap_ticks).collect();
-        let grid = qualifying::grid(&race, &times, setup.mixed_grid);
-        let mut csv = format!(
-            "# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n"
-        );
-        for (i, a) in attacks.iter().enumerate() {
-            let [s1, s2, s3] = a.sector_ticks;
-            writeln!(
-                csv,
-                "{i},{:?},{},{},{s1},{s2},{s3},{}",
-                race.field[i].class,
-                race.field[i].model,
-                a.lap_ticks.unwrap_or(0),
-                grid[i]
-            )
-            .unwrap();
+        race.skill = num("skill");
+        if on("stay") {
+            race.config.pit_call_policy = sim_session::PitCallPolicy::Disabled;
         }
-        std::fs::write(out.join("qualifying.csv"), csv).unwrap();
-        println!("qualifying {seconds:.2} s on {threads} threads");
-        race = resolve_qualified(&setup, seed, &grid).expect("grid");
-    }
-    race.stop_lap = num("stop").map(|v| v as u32);
-    if let Some(load) = get("load") {
-        let less = match load.as_str() {
-            "heavy" => 0.0,
-            "middle" => 0.5,
-            "light" => 1.0,
-            _ => panic!("load=heavy|middle|light"),
-        };
-        race.set_load(setup.laps, less);
-    }
+        if let Some(kg) = num("fuel") {
+            race.start_fuel_kg.fill(kg);
+        }
+    };
+    let laps_requested = setup.laps;
+    let service_settings = |race: &mut Resolved| {
+        race.stop_lap = num("stop").map(|v| v as u32);
+        if let Some(load) = get("load") {
+            let less = match load.as_str() {
+                "heavy" => 0.0,
+                "middle" => 0.5,
+                "light" => 1.0,
+                _ => panic!("load=heavy|middle|light"),
+            };
+            race.set_load(laps_requested, less);
+        }
+    };
     let spec = if setup.class == RaceClass::Formula {
         FORMULA
     } else {
         GT
     };
-    let mut s = RaceSession::new_from_resolved(TRACK, spec, PIT, seed, &race).expect("race");
-    s.configure_venue_walls(VENUE).unwrap();
+    let (mut s, race) = if let Some(id) = get("track") {
+        #[cfg(not(feature = "snapshot-tools"))]
+        panic!("selected course {id} requires --features snapshot-tools");
+        #[cfg(feature = "snapshot-tools")]
+        {
+            use sim_session::CourseAssets;
+            use sim_track::catalog::{TrackCatalog, TrackFileKind};
+            assert!(
+                !on("qualify"),
+                "selected course probe does not run qualifying"
+            );
+            assert!(
+                get("load").is_none(),
+                "selected course probe uses fuel=KG for a specific fuel load"
+            );
+            assert!(
+                setup.class != RaceClass::Mixed || !on("stay"),
+                "selected course probe cannot disable automatic stops in a mixed field"
+            );
+            let dir = std::path::PathBuf::from(get("track_dir").expect("track_dir=PATH"));
+            let read = |path: std::path::PathBuf| {
+                std::fs::read_to_string(&path)
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            };
+            let catalog = TrackCatalog::from_json(&read(dir.join("tracks.json"))).unwrap();
+            let entry = catalog.select(&id).unwrap();
+            let geometry_json = read(entry.file(&dir, TrackFileKind::Geometry));
+            let pit_json = read(entry.file(&dir, TrackFileKind::Pit));
+            let rules_json = read(entry.file(&dir, TrackFileKind::Rules));
+            let venue_json = read(entry.file(&dir, TrackFileKind::Venue));
+            let assets = CourseAssets {
+                entry,
+                geometry_json: &geometry_json,
+                pit_json: &pit_json,
+                rules_json: Some(&rules_json),
+            };
+            let (mut s, race) = RaceSession::new_course_probe(
+                assets,
+                spec,
+                seed,
+                &setup,
+                !on("unscaled"),
+                |race| {
+                    initial_settings(race);
+                    service_settings(race);
+                },
+            )
+            .expect("selected course race");
+            s.configure_venue_walls(&venue_json).unwrap();
+            (s, race)
+        }
+    } else {
+        let mut race = if on("unscaled") {
+            resolve_without_wear(&setup, seed)
+        } else {
+            resolve(&setup, seed)
+        }
+        .unwrap_or_else(|r| panic!("{}", r.text()));
+        initial_settings(&mut race);
+        if on("qualify") {
+            use sim_session::qualifying;
+            setup.qualifying = true;
+            if on("slow_first") {
+                setup.mixed_grid = MixedGrid::SlowFirst;
+            }
+            let spec = if race.parts[0].class == RaceClass::Formula {
+                FORMULA
+            } else {
+                GT
+            };
+            let course = qualifying::Course {
+                track: TRACK,
+                spec,
+                pit: PIT,
+                venue: Some(VENUE),
+                contact_damage: false,
+            };
+            let threads = num("threads").map_or_else(
+                || std::thread::available_parallelism().map_or(1, |p| p.get().saturating_sub(2)),
+                |v| v as usize,
+            );
+            let clock = std::time::Instant::now();
+            let attacks = qualifying::run(&course, &race, seed, threads).expect("qualifying");
+            let seconds = clock.elapsed().as_secs_f64();
+            let times: Vec<_> = attacks.iter().map(|a| a.lap_ticks).collect();
+            let grid = qualifying::grid(&race, &times, setup.mixed_grid);
+            let mut csv = format!(
+            "# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n"
+        );
+            for (i, a) in attacks.iter().enumerate() {
+                let [s1, s2, s3] = a.sector_ticks;
+                writeln!(
+                    csv,
+                    "{i},{:?},{},{},{s1},{s2},{s3},{}",
+                    race.field[i].class,
+                    race.field[i].model,
+                    a.lap_ticks.unwrap_or(0),
+                    grid[i]
+                )
+                .unwrap();
+            }
+            std::fs::write(out.join("qualifying.csv"), csv).unwrap();
+            println!("qualifying {seconds:.2} s on {threads} threads");
+            race = resolve_qualified(&setup, seed, &grid).expect("grid");
+        }
+        service_settings(&mut race);
+        let mut s = RaceSession::new_from_resolved(TRACK, spec, PIT, seed, &race).expect("race");
+        s.configure_venue_walls(VENUE).unwrap();
+        (s, race)
+    };
     s.set_class_rules(sim_session::mixed::ClassRules {
         flag_moves_aside: on("aside"),
         no_racing_between_classes: !on("race_all"),
     });
+    let resume_s = num("resume_s");
+    #[cfg(not(feature = "snapshot-file-tools"))]
+    assert!(resume_s.is_none(), "resume_s requires snapshot-file-tools");
+    let proof_ticks = num("proof_ticks").map(|t| t as u64);
+    #[cfg(not(feature = "snapshot-tools"))]
+    assert!(proof_ticks.is_none(), "proof_ticks requires snapshot-tools");
     std::fs::write(
         out.join("setup.txt"),
         format!(
@@ -209,12 +284,51 @@ fn main() {
     // trace=1: twice a second, every slow car and every car on the pit surface.
     let mut trace = String::from("t_s,car,laps,s,t,speed,steer,throttle,brake,kn,run_state\n");
     let tracing = on("trace");
+    let white_check = on("white");
+    let mut white_events = String::from("tick,car,lap,s,t,excess_m\n");
+    let mut beyond_white = vec![false; n];
+    #[cfg(feature = "snapshot-file-tools")]
+    let mut pending_snapshot_tick = resume_s.map(|sec| {
+        assert!(sec.is_finite() && sec > 0.0, "resume_s must be positive");
+        let tick = (sec * 60.0).round() as u64;
+        assert!(tick > 0, "resume_s must reach at least one tick");
+        tick
+    });
+    #[cfg(feature = "snapshot-tools")]
+    let (mut proof, mut canonical) = (Vec::new(), Vec::new());
     loop {
         s.step(1);
+        #[cfg(feature = "snapshot-tools")]
+        if proof_ticks.is_some_and(|limit| s.sim_tick() <= limit) {
+            s.write_continuation(&mut canonical).unwrap();
+            proof.extend_from_slice(&sim_snapshot::sha256(&canonical));
+        }
         let Some(green) = s.green_tick() else {
             continue;
         };
         let t = s.sim_tick() - green;
+        #[cfg(feature = "snapshot-file-tools")]
+        if pending_snapshot_tick == Some(t) {
+            use sim_session::snapshot_file::{
+                load_snapshot_file, save_snapshot_file, SnapshotIdentity,
+            };
+            let path = out.join("resume.snapshot");
+            let identity = SnapshotIdentity::from_race("setup_probe", &s).unwrap();
+            let saved = s.save_state().unwrap();
+            save_snapshot_file(&path, &saved, identity.clone()).unwrap();
+            let (loaded, _, _) = load_snapshot_file(&path, &identity, false).unwrap();
+            let resumed = RaceSession::resume(&s.resume_inputs().unwrap(), &loaded).unwrap();
+            let (mut before, mut after) = (Vec::new(), Vec::new());
+            s.write_continuation(&mut before).unwrap();
+            resumed.write_continuation(&mut after).unwrap();
+            assert!(before == after, "snapshot differs at tick {}", s.sim_tick());
+            println!(
+                "strictly restored matching continuation at tick {}",
+                s.sim_tick()
+            );
+            s = resumed;
+            pending_snapshot_tick = None;
+        }
         if tracing && t % 30 == 0 {
             let status = s.car_status();
             for i in 0..n {
@@ -250,6 +364,21 @@ fn main() {
                 .world()
                 .last_vehicle_contact(id)
                 .map_or(0.0, |c| c.force.length());
+            if white_check {
+                let corridor = s.world().racing_line_of(id).unwrap().corridor();
+                let (right, left) = corridor.white_bounds(e.coord.s);
+                let excess = (right - e.coord.t).max(e.coord.t - left);
+                let beyond = excess >= 1.0;
+                if beyond && !beyond_white[i] {
+                    writeln!(
+                        white_events,
+                        "{t},{i},{},{:.3},{:.3},{excess:.3}",
+                        e.laps_completed, e.coord.s, e.coord.t,
+                    )
+                    .unwrap();
+                }
+                beyond_white[i] = beyond;
+            }
             hardest[i] = hardest[i].max(kn);
             let l = &mut now[i];
             if kn >= 1000.0 {
@@ -383,6 +512,11 @@ fn main() {
             break;
         }
     }
+    #[cfg(feature = "snapshot-file-tools")]
+    assert!(
+        pending_snapshot_tick.is_none(),
+        "run ended before the requested snapshot tick"
+    );
     let status = s.car_status();
     let entry = s.pit_entry_laps();
     let mut sum = String::new();
@@ -426,6 +560,14 @@ fn main() {
     }
     if tracing {
         std::fs::write(out.join("trace.csv"), trace).unwrap();
+    }
+    if white_check {
+        std::fs::write(out.join("white.csv"), white_events).unwrap();
+    }
+    #[cfg(feature = "snapshot-tools")]
+    if let Some(ticks) = proof_ticks {
+        assert_eq!(proof.len() as u64, ticks * 32, "proof ended early");
+        std::fs::write(out.join("tick-sha256.bin"), proof).unwrap();
     }
     std::fs::write(out.join("laps.csv"), laps).unwrap();
     std::fs::write(out.join("summary.txt"), &sum).unwrap();

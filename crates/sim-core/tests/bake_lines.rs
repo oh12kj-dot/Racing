@@ -178,16 +178,27 @@ fn optimise(track: &Track, p: &sim_vehicle::VehicleParams, knot: f64, lam: f64) 
 /// distance from the line and the ticks outside the limits.
 /// Builds its own World from the bundled track (`Track` is not `Clone`).
 fn driven(k: usize, line: RacingLine, pace: f64) -> (f64, f64, usize) {
-    driven_on(track(), sim_core::variants::variant_params(k), line, pace)
+    driven_measure(
+        track(),
+        sim_core::variants::variant_params(k),
+        line,
+        pace,
+        None,
+    )
+    .0
 }
 
-fn driven_on(
-    track: Track,
-    spec: sim_vehicle::VehicleParams,
-    line: RacingLine,
-    pace: f64,
-) -> (f64, f64, usize) {
-    driven_measure(track, spec, line, pace).0
+fn planning_grip(input: &circuit_bake::BakeInput) -> Option<f64> {
+    std::env::var("BAKE_LINE_GRIP_PERCENT").ok().map(|value| {
+        assert_ne!(input.id, sim_track::catalog::DEFAULT_TRACK_ID);
+        assert!(std::env::var_os("BAKE_RUN_ID").is_some());
+        let percent: u8 = value.parse().expect("whole planning grip percent");
+        assert!(
+            (1..100).contains(&percent),
+            "planning grip must be 1–99 percent"
+        );
+        f64::from(percent) / 100.0
+    })
 }
 
 fn driven_measure(
@@ -195,12 +206,14 @@ fn driven_measure(
     spec: sim_vehicle::VehicleParams,
     line: RacingLine,
     pace: f64,
+    grip: Option<f64>,
 ) -> ((f64, f64, usize), f64) {
     let mut w = World::new(track);
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
     w.set_similarity_tyre_enabled(true);
     w.set_line_tracking_enabled(true);
+    w.set_planning_grip(grip);
     w.attach_racing_line(line);
     let race = Rng::from_seed(0x0E20_5000);
     let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
@@ -239,6 +252,7 @@ fn driven_measure(
 #[ignore = "S3 bake tool: exports under target/circuit-bakes"]
 fn bake() {
     let input = circuit_bake::BakeInput::from_env();
+    let grip = planning_grip(&input);
     let track = input.track();
     let th = track_hash(&track);
     let mut out = String::new();
@@ -246,15 +260,18 @@ fn bake() {
         let elapsed = std::time::Instant::now();
         let mut planning = spec.clone();
         planning.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+        planning.tyre.mu0 *= grip.unwrap_or(1.0);
         let base: Vec<(f64, f64, usize)> = PACES
             .iter()
             .map(|&p| {
-                driven_on(
+                driven_measure(
                     input.track(),
                     spec.clone(),
                     RacingLine::generate(&track, &planning, RacingLine::DEFAULT_STEP_M),
                     p,
+                    grip,
                 )
+                .0
             })
             .collect();
         let configs: Vec<(f64, f64)> = KNOTS
@@ -271,7 +288,7 @@ fn bake() {
                         let r = PACES
                             .iter()
                             .map(|&p| {
-                                driven_on(
+                                driven_measure(
                                     input.track(),
                                     spec.clone(),
                                     RacingLine::with_offsets(
@@ -282,7 +299,9 @@ fn bake() {
                                         &[],
                                     ),
                                     p,
+                                    grip,
                                 )
+                                .0
                             })
                             .collect();
                         (knot, lam, off, r)
@@ -366,12 +385,14 @@ fn zone_time(
     pace: f64,
     from: f64,
     to: f64,
+    grip: Option<f64>,
 ) -> (f64, f64, usize) {
     let mut w = World::new(track);
     w.set_corner_mistakes_enabled(false);
     w.set_flat_out_straights_enabled(true);
     w.set_similarity_tyre_enabled(true);
     w.set_line_tracking_enabled(true);
+    w.set_planning_grip(grip);
     let s0 = from - 400.0;
     let (t0, v0) = (
         line.trajectory().t_at(s0),
@@ -446,6 +467,7 @@ fn polish_zone(
 #[ignore = "Polishes a selected circuit candidate under target/circuit-bakes"]
 fn polish_selected() {
     let input = circuit_bake::BakeInput::from_env();
+    let grip = planning_grip(&input);
     assert_ne!(input.id, "aoyama_ring", "use the legacy Aoyama polish");
     let track = input.track();
     let ranges: Vec<(f64, f64)> = std::env::var("BAKE_POLISH_WINDOWS")
@@ -467,6 +489,7 @@ fn polish_selected() {
         assert!(candidate.local.is_empty(), "expected a base candidate");
         let mut planning = spec.clone();
         planning.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+        planning.tyre.mu0 *= grip.unwrap_or(1.0);
         let mut zones: Vec<Vec<f64>> = ranges
             .iter()
             .map(|&(start, end)| vec![0.0; ((end - start) / LOCAL_STEP_M) as usize + 1])
@@ -495,6 +518,7 @@ fn polish_selected() {
                 spec.clone(),
                 candidate.line(&track, &planning),
                 pace,
+                grip,
             )
         });
         println!(
@@ -513,7 +537,7 @@ fn polish_selected() {
                     let workers = PACES.map(|pace| {
                         let line = build(zones);
                         sc.spawn(move || {
-                            zone_time(input.track(), spec.clone(), line, pace, from, to)
+                            zone_time(input.track(), spec.clone(), line, pace, from, to, grip)
                         })
                     });
                     let results = workers.map(|worker| worker.join().unwrap());
@@ -533,8 +557,8 @@ fn polish_selected() {
                 started.elapsed().as_secs_f64()
             );
         }
-        let laps =
-            PACES.map(|pace| driven_measure(input.track(), spec.clone(), build(&zones), pace));
+        let laps = PACES
+            .map(|pace| driven_measure(input.track(), spec.clone(), build(&zones), pace, grip));
         println!(
             "POLISH {} laps {:?}, total {:.2} s",
             spec.name,
@@ -632,6 +656,7 @@ fn polish() {
                                     pace,
                                     z.2,
                                     z.3,
+                                    None,
                                 )
                             })
                         })

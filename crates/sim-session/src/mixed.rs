@@ -391,12 +391,40 @@ impl RaceSession {
 
         let mut world = World::with_surface_condition(track, config.surface_condition);
         world.enable_overtaking_foundation();
-        let lines: Vec<(&[VehicleParams], Option<f64>)> = (race.parts.iter().zip(&specs))
+        let selected_specs: Vec<Vec<VehicleParams>>;
+        let line_specs = if course.is_some() {
+            selected_specs = race
+                .parts
+                .iter()
+                .zip(&specs)
+                .map(|(part, models)| {
+                    models
+                        .iter()
+                        .enumerate()
+                        .filter(|(model, _)| {
+                            part.cars.clone().any(|car| race.field[car].model == *model)
+                        })
+                        .map(|(_, spec)| spec.clone())
+                        .collect()
+                })
+                .collect();
+            &selected_specs
+        } else {
+            &specs
+        };
+        let lines: Vec<(&[VehicleParams], Option<f64>)> = (race.parts.iter().zip(line_specs))
             .map(|(p, s)| (s.as_slice(), planning_grip(p.class, rain)))
             .collect();
-        world
-            .attach_class_lines(&lines, RacingLine::DEFAULT_STEP_M)
-            .map_err(SessionError::OvertakingLine)?;
+        if course.is_some() {
+            world.attach_selected_course_lines(
+                &sim_track::course_rules::geometry_fingerprint(track_json),
+                &lines,
+                RacingLine::DEFAULT_STEP_M,
+            )
+        } else {
+            world.attach_class_lines(&lines, RacingLine::DEFAULT_STEP_M)
+        }
+        .map_err(SessionError::OvertakingLine)?;
         config.apply_world_settings(&mut world);
         world.set_consumables(Some(consumables(race.parts[0].class, rain)));
         world.enable_pit_lane(pit_def, &specs.concat());
@@ -421,7 +449,13 @@ impl RaceSession {
                     start_finish_s: track.start_finish_s(),
                 },
                 Some(2.0 * course.map_or(REAL_GRID_POSITION_M, |r| r.grid.stagger_m)),
-                |s| if straight { 0.0 } else { trajectory.t_at(s) },
+                |s| {
+                    if straight || course.is_some() {
+                        0.0
+                    } else {
+                        trajectory.t_at(s)
+                    }
+                },
                 |s| corridor.white_bounds(s),
             )
             .map_err(SessionError::Grid)

@@ -194,7 +194,8 @@ fn fnv(h: u64, x: u64) -> u64 {
 }
 
 // Add each circuit's generated table here; the accepted Aoyama source stays intact.
-const BAKED_LINE_TABLES: &[&[BakedLine]] = &[crate::baked_lines::LINES];
+const BAKED_LINE_TABLES: &[&[BakedLine]] =
+    &[crate::baked_lines::LINES, crate::hayakaze_bakes::LINES];
 
 fn find_baked_line<'a>(
     tables: &[&'a [BakedLine]],
@@ -205,9 +206,9 @@ fn find_baked_line<'a>(
         .iter()
         .flat_map(|table| table.iter())
         .filter(|entry| entry.track == track && entry.spec == spec);
-    let entry = matching.next().ok_or_else(|| {
-        format!("no baked line for track {track:#018x} spec {spec:#018x}")
-    })?;
+    let entry = matching
+        .next()
+        .ok_or_else(|| format!("no baked line for track {track:#018x} spec {spec:#018x}"))?;
     if matching.next().is_some() {
         return Err(format!(
             "duplicate baked line for track {track:#018x} spec {spec:#018x}"
