@@ -210,9 +210,6 @@ namespace CC0FormulaProof
     // Private interpolation between actual recorded steering pose samples.
     // Never extrapolate beyond the measured corridor. Source hands turn with
     // the actual wheel; small intermediate arm interpolation is visual only.
-#else
-    bool FExactReplay::WriteNativeSkin(const FString&) const{return false;}
-#endif
 
     bool FExactReplay::ApplyRecordedAngle(double Degrees,int32 ShiftSide,double Curl,double HeadYaw)
     {
