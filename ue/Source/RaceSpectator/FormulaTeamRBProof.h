@@ -2,6 +2,9 @@
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
 #include "FormulaTeamOrigin.h"
 #include "FormulaCC0RaisedOrigin.h"
+#include "CC0FormulaProofData.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
 // Private RB raw ancestry shadow only. The whitelist is determined by exact
 // current approved driver/wheel source pose and preserved directional exterior.
 // No installed mesh, no closed cavity or product claim.
@@ -49,30 +52,91 @@ namespace FormulaTeamRBProof
     80234,80235,80291,80292,80293,80298,80299,80300,80301,80354,80355,80356,80357,80359,80360,80361,
     80362,80363,80364,80420,80421,80422,80423,80424,80425,80426,
     };
-    inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin)
+    // Preview-only overlap clearance: raw inner roots intersecting new liner,
+    // plus entire old steering column. Exterior directional roots retained.
+    constexpr uint32 PreviewAdditional[]={
+        8408,8409,8422,8423,8536,8537,8550,8551,8604,8605,8610,8611,8663,8664,8665,8678,
+        8679,8680,8681,8731,8732,8738,8739,8740,8741,8789,8790,8808,8809,8810,8811,8858,
+        8859,8868,8869,8960,8961,8962,8963,8964,8965,8966,8967,8968,8970,8971,8972,8973,
+        8974,8975,8987,8988,8989,8990,8991,8992,8993,8994,8995,9001,9007,9008,9009,9010,
+        9011,9012,9013,9014,9015,9016,9017,9018,9019,9020,9021,9026,9027,9075,9076,9082,
+        9083,9130,9138,9139,9140,9141,9142,9143,9144,9145,9146,9147,9185,9202,9203,9240,
+        9241,9259,9260,9296,9297,9311,9312,9313,9314,9315,9353,9354,9408,9409,9464,9465,
+        9477,9478,9519,9520,9530,9574,9575,9630,9631,9640,9641,9686,9687,9698,9699,9742,
+        9743,9756,9757,9798,9799,9812,9813,9854,9855,9910,9911,9912,9913,9925,9968,9969,
+        9979,9980,10024,10025,10026,10027,10033,10034,10082,10083,10088,10089,10138,10139,10144,10145,
+        10194,10195,10200,10201,10250,10251,10252,10253,10256,10257,10308,10309,10312,10313,10364,10365,
+        10368,10369,10420,10421,10424,10450,10451,10452,10453,10454,10468,10469,10470,10471,10472,10473,
+        10474,10475,10476,10477,10478,10479,10504,10505,10512,10513,10560,10561,10609,10610,10611,10612,
+        10613,10614,10615,10616,10626,10627,10663,10664,10665,10682,10683,10718,10719,10720,10737,10738,
+        10739,10777,10778,10779,10792,10793,10794,10795,10832,10850,10851,10906,10907,10948,10949,10962,
+        10963,10964,10965,11008,11009,11020,11021,11076,11077,11123,11132,11133,11177,11178,11188,11189,
+        11231,11232,11244,11245,11286,11287,11300,11301,11342,11355,11356,11410,11411,11454,11455,11465,
+        11466,11512,11513,11520,11521,11570,11571,11576,11577,11626,11627,11632,11633,11682,11683,11687,
+        11688,11738,11739,11742,11743,11794,11795,11798,11799,11850,11851,11854,11855,11893,11894,11895,
+        12973,12974,12975,12976,12977,12978,12979,12980,12981,12982,12983,13092,13093,13102,13212,13213,
+        13214,13215,13216,13217,13232,13233,13234,13235,13236,13237,13336,13337,13338,13339,13360,13361,
+        13579,13580,13604,13605,13691,13697,13698,13723,13724,13810,13811,13812,13813,13814,13815,13816,
+        13841,13842,13957,13958,13959,13960,14078,14079,14198,14199,14317,14318,14436,14437,14556,14557,
+        14676,14677,14796,14797,14916,14917,15035,15036,15153,15154,21693,21694,21695,21696,21697,21698,
+        21699,21700,21701,21702,21703,21822,21823,21939,21940,21941,21942,22041,22042,22043,22044,22056,
+        22057,22058,22155,22156,22175,22294,22295,22296,22297,22391,22416,22417,22418,22419,22425,22510,
+        22511,22538,22539,22540,22541,22542,22543,22544,22632,22633,22754,22755,22756,22757,22876,22877,
+        22996,22997,23116,23117,23118,23119,23238,23239,23358,23359,23478,23479,23598,23599,23718,23719,
+        23838,23839,23840,23841,23960,23961,23962,30029,30030,30031,30148,30149,30150,30265,30266,30267,
+        31245,31246,31247,31364,31365,31366,31367,31368,31369,31370,79865,79866,79867,79868,79869,79870,
+        79873,79874,79875,79876,79877,79878,79907,79908,79916,79917,79969,79982,79983,80032,80033,80046,
+        80109,80162,80163,80172,80173,80226,80227,80236,80237,80290,80365,80418,80419,80428,80429,80482,
+        80483,80484,80485,80491,80492,80548,80549,80554,80555,80612,80613,80618,80619,80676,80677,80682,
+        80683,80740,80741,80746,80747,80804,80805,80810,80811,80868,80869,80874,80875,80932,80933,80934,
+        80935,80937,80938,80998,80999,81000,81001,
+    };
+    inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin,SpectatorBody::FMesh* Out=nullptr)
     {
-        if((Slot!=4&&Slot!=5)||!Origin.bValid||Origin.Raw.Num()!=87200||Origin.Face.Num()!=(Slot==4?115505:115651)||Origin.Face.Num()*3!=M.I.Num())return false;
+        if((Slot!=4&&Slot!=5)||!Origin.bValid||Origin.Raw.Num()!=87200||Origin.Face.Num()!=(Slot==4?115505:115651)||Origin.Face.Num()*3!=M.I.Num()){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow origin slot=%d valid=%d raw=%d face=%d indices=%d"),Slot,Origin.bValid?1:0,Origin.Raw.Num(),Origin.Face.Num(),M.I.Num());return false;}
         TBitArray<> Remove(false,Origin.Raw.Num());uint64 H=0xcbf29ce484222325ull;
-        for(uint32 Root:Removable)
+        const auto Admit=[&](uint32 Root)->bool
         {
-            if(!Origin.Raw.IsValidIndex(int32(Root))||Remove[Root])return false;
+            if(!Origin.Raw.IsValidIndex(int32(Root))||Remove[Root]){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow invalid/duplicate root %u"),Root);return false;}
             const auto& F=Origin.Raw[Root];const uint16 K=F.Kind;
-            if(K!=10&&K!=11&&K!=13&&K!=20&&K!=21&&K!=30&&K!=31&&K!=46)return false;
+            if(K!=10&&K!=11&&K!=13&&K!=20&&K!=21&&K!=30&&K!=31&&K!=34&&K!=35&&K!=46){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow wrong kind root=%u kind=%d"),Root,K);return false;}
             FormulaCC0RaisedOrigin::Mix(H,&Root,sizeof(Root));FormulaCC0RaisedOrigin::Mix(H,&K,sizeof(K));
             for(const FVector& P:F.P){const FVector Local=P-D;const double V[]={Local.X,Local.Y,Local.Z};FormulaCC0RaisedOrigin::Mix(H,V,sizeof(V));}
-            Remove[Root]=true;
+            Remove[Root]=true;return true;
+        };
+        for(uint32 Root:Removable)if(!Admit(Root))return false;
+        if(Out)for(uint32 Root:PreviewAdditional)if(!Admit(Root))return false;
+        if(H!=(Out?0x27333952cf921e6aull:0xcb09ce4409553d52ull))
+        {
+            UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow hash mismatch slot=%d actual=%016llx preview=%d"),Slot,H,Out?1:0);return false;
         }
-        if(H!=0xcb09ce4409553d52ull)return false;
         TArray<int32> Shadow;Shadow.Reserve(M.I.Num());int32 Removed=0;
         for(int32 I=0;I<Origin.Face.Num();++I)
         {
-            const uint32 Root=Origin.Face[I];if(!Remove.IsValidIndex(int32(Root)))return false;
+            const uint32 Root=Origin.Face[I];if(!Remove.IsValidIndex(int32(Root))){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow invalid face parent %u"),Root);return false;}
             if(Remove[Root]){++Removed;continue;}
             for(int32 J=0;J<3;++J)Shadow.Add(M.I[I*3+J]);
         }
-        const bool OK=Removed==656&&Shadow.Num()==M.I.Num()-3*Removed;
-        UE_LOG(LogTemp,Display,TEXT("FormulaRBShadow slot=%d raw_roots=%d removed=%d retained=%d checksum=%016llx pass=%d; NOT installed"),Slot,UE_ARRAY_COUNT(Removable),Removed,Shadow.Num()/3,H,OK?1:0);
+        const bool OK=Removed==(Out?1222:656)&&Shadow.Num()==M.I.Num()-3*Removed;
+        UE_LOG(LogTemp,Display,TEXT("FormulaRBShadow slot=%d raw_roots=%d removed=%d retained=%d checksum=%016llx pass=%d; NOT installed"),Slot,UE_ARRAY_COUNT(Removable)+(Out?UE_ARRAY_COUNT(PreviewAdditional):0),Removed,Shadow.Num()/3,H,OK?1:0);
+        if(OK&&Out){*Out=M;Out->I=MoveTemp(Shadow);}
         return OK;
+    }
+    // Only three verified reproductions of existing interior parts; same topology.
+    inline bool ApplyLining(TArray<CC0FormulaProof::FInteriorSection>& Sections)
+    {
+        if(Sections.Num()!=26)return false;
+        const FString P=FPaths::ProjectDir()/TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-lining-preview.fcl");
+        TArray<uint8> B;if(!FFileHelper::LoadFileToArray(B,*P)||B.Num()!=435728)return false;
+        uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=0x0c6c5a39fa9faa1bull)return false;
+        int64 At=0;auto Get=[&](void* D,int64 N){if(N>B.Num()-At)return false;FMemory::Memcpy(D,B.GetData()+At,N);At+=N;return true;};
+        uint32 Magic=0,N=0;if(!Get(&Magic,4)||!Get(&N,4)||Magic!=0x314c4252u||N!=3)return false;
+        const uint32 IDs[]={1,7,8};for(uint32 I:IDs)
+        {
+            uint32 J=0,Num=0;if(!Get(&J,4)||!Get(&Num,4)||J!=I||Num!=uint32(Sections[I].Vertices.Num()))return false;
+            for(FVector& V:Sections[I].Vertices){double A[3];if(!Get(A,sizeof(A)))return false;const FVector New(A[0],A[1],A[2]);if(New.ContainsNaN()||FVector::Dist(New,V)>10.)return false;V=New;}
+        }
+        return At==B.Num();
     }
 }
 #endif

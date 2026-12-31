@@ -517,7 +517,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto WheelMesh=Controls(Trim);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
         // Unoccupied static inspection only; not a claim of successful hand fit.
-        const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&J==22&&
+        const bool bRBMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
+        const bool bRBPreview=bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
+        const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode)||bRBPreview)&&
             FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"));
         SpectatorBody::FMesh PhotoWheel,PhotoRocker;
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
@@ -527,7 +529,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         {
             FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
             const auto Candidate=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
-            if(!FormulaTeamRBProof::VerifyShadow(J,Seat(J),Candidate,Origin))UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow rejected source slot=%d"),J);
+            FMesh Expanded;
+            if(!FormulaTeamRBProof::VerifyShadow(J,Seat(J),Candidate,Origin,FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreviewShadow"))?&Expanded:nullptr))UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow rejected source slot=%d"),J);
         }
         if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
 #endif
@@ -556,12 +559,23 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(CC0Asset&&!Team&&J==22&&Seat(J).IsNearlyZero())
+        if(CC0Asset&&((!bRBMode&&!Team&&J==22&&Seat(J).IsNearlyZero())||bRBPreview))
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
-            const bool SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
-            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity)
-                &&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel)))
+            bool SourceOK=false;auto Identity=CC0Identity;
+            if(bRBPreview)
+            {
+                FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
+                const auto Source=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
+                const bool bShadowOK=FormulaTeamRBProof::VerifyShadow(J,Seat(J),Source,Origin,&Candidate);
+                SourceOK=bPhotoReady&&bShadowOK;
+                UE_LOG(LogTemp,Display,TEXT("FormulaRBPreview source slot=%d photo=%d shadow=%d"),J,bPhotoReady?1:0,bShadowOK?1:0);
+                Identity.ReplayRelativePath=TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-approved-grip-preview.json");
+                Identity.ReplayFileFNV=0x3f9f6e770baf5597ull;Identity.ReplayPoseSHA=TEXT("fae8ec6d0ee0b036b29fe11eb8033748bc481455bcdb604a26ebd8bc5e28399e");Identity.Sample=FName(TEXT("rb-neutral"));
+            }
+            else SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
+            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&(!bRBPreview||FormulaTeamRBProof::ApplyLining(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,Identity)
+                &&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel,bRBPreview)))
             {
                 if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
                 {
@@ -578,12 +592,19 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                         UE_LOG(LogTemp,Display,TEXT("CC0Formula actual measured photo-wheel replaces only shaft and bearing; supported stays retained"));
                     }
                 }
+                if(bRBPreview)Car.CC0.Get()->SetRelativeLocation(Seat(J));
                 Car.CC0Cabin=Candidate.Install(Owner,Material);
                 Car.CC0Cabin->SetVisibility(false,false);
-                for(const auto& S:Sections)
+                for(int32 K=0;K<Sections.Num();++K)
                 {
+                    const auto& S=Sections[K];
+                    // Keep actual team outer shell, Halo, pillar and intake; only
+                    // the verified common interior components enter this preview.
+                    if(bRBPreview&&(K==0||K==2||K==5||K==6||K==20||K==21)){Car.CC0Pieces.AddDefaulted();continue;}
                     auto* P=MakeCC0Piece(S,Livery).Install(Owner,Material);
-                    P->SetRelativeLocation(S.RelativePivot);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
+                    FVector Offset=bRBPreview?Seat(J):FVector::ZeroVector;
+                    if(bRBPreview&&(K==22||K==23))Offset.X-=1.65;
+                    P->SetRelativeLocation(S.RelativePivot+Offset);P->SetVisibility(false,false);Car.CC0Pieces.Add(P);
                 }
                 Car.CC0Sample=bPhotoReady?TEXT("raised-neutral-photo-wheel"):CC0Sample;Car.CC0Degrees=CC0Degrees;
                 if(bPhotoReady)
@@ -616,7 +637,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                     UE_LOG(LogTemp,Display,TEXT("CC0Formula EXACT FROZEN bind PASS slot=%d sample=%s degrees=%.6f pieces=%d; continuous/6point/full range NOT accepted"),J,*CC0Sample,CC0Degrees,Car.CC0Pieces.Num());
                 }
             }
-            else {if(bPedal)Car.CC0.Remove();UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);}
+            else {if(bPedal||bRBPreview)Car.CC0.Remove();UE_LOG(LogTemp,Error,TEXT("CC0Formula exact frozen source/bind rejected slot=%d; previous car retained"),J);}
         }
 #endif
 #if !UE_BUILD_SHIPPING
@@ -881,7 +902,8 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             // Unoccupied measured-wheel diagnostic follows the very same
             // physical front-wheel visual angle as the ordinary Formula wheel.
             const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
-            if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
+            const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
+            if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRB?Place+FVector(44.35,0.,54.8):(bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8))));
             if(bPedal||bApprovedGrip)
             {
                 for(int32 I=0;I<2;++I)
@@ -1023,7 +1045,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     const FVector Place=Seat(Index);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     FString Sample;
-    if(Index==22&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
+    if((Index==22||((Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"))))&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
         // Explicit unoccupied wheel photograph, no hand/driver acceptance.
         if(Sample==TEXT("closure")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")))
