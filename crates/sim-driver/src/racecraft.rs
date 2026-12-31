@@ -1916,11 +1916,13 @@ mod tests {
     }
 
     fn bench() -> Bench {
-        let track = sim_track::load_track(
+        let mut track = sim_track::load_track(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../assets/tracks/aoyama_ring.track.json"),
         )
         .unwrap();
+        // The bench has no World to give the course its value.
+        track.set_start_turn_exit_m(280.0);
         let params = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
         ))

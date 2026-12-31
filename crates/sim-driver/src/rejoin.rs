@@ -789,7 +789,7 @@ impl Rejoin {
         // normal running, track occupancy, and traffic decisions unchanged.
         let inward = -((p.t - 0.5 * (left + right)).signum()) * psi.dsin() > 0.075;
         let mut crawl_power = GRAVEL_CRAWL_THROTTLE;
-        if i.track.name() == "Aoyama Ring" && drive == Drive::Crawl {
+        if drive == Drive::Crawl {
             if d_in > 0.8 && !blocked && !nearby && inward {
                 if self.crawl_aid_ticks == 0 {
                     self.crawl_still_ticks = if p.speed.abs() < 0.15 && i.rear_slip.abs() < 0.24 {
@@ -1967,6 +1967,184 @@ mod tests {
             );
         }
         assert!(r.active() && r.episodes == 1 && r.beached().unwrap().tick == kb);
+    }
+
+    /// The bundled circuit under another name: nothing else differs.
+    fn fx_named(name: &str) -> Fx {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .expect("bundled circuit loads");
+        def.name = name.into();
+        Fx {
+            track: Track::build(&def).expect("builds"),
+            ..fx()
+        }
+    }
+
+    const NAMES: [&str; 2] = ["Aoyama Ring", "Other Ring"];
+
+    /// A car standing on the gravel, nose towards the road, in its first Crawl tick.
+    fn standing_crawl(fx: &Fx) -> (Rejoin, PerceivedSelf) {
+        let mut p = on_gravel(fx, 0.02);
+        p.heading_error += 0.3;
+        let mut r = Rejoin::default();
+        until_crawl(fx, &mut r, &p);
+        (r, p)
+    }
+
+    fn crawl_step(
+        fx: &Fx,
+        r: &mut Rejoin,
+        p: &PerceivedSelf,
+        rear_slip: f64,
+        cars: &[PerceivedCar],
+    ) -> RejoinCommand {
+        let c = r
+            .update(
+                &RejoinInput {
+                    tick: 1000,
+                    grip: Some(0.8),
+                    perceived: p,
+                    track: &fx.track,
+                    corridor: &fx.corridor,
+                    trajectory: &fx.trajectory,
+                    half_length: 2.4,
+                    half_width: 0.95,
+                    center_x: 0.0,
+                    rear_slip,
+                },
+                cars.iter().copied(),
+            )
+            .unwrap();
+        assert_eq!(c.drive, Drive::Crawl);
+        c
+    }
+
+    /// Steps the standing Crawl until the aid runs.
+    fn until_aid(fx: &Fx, r: &mut Rejoin, p: &PerceivedSelf) {
+        for _ in 0..400 {
+            if crawl_step(fx, r, p, 0.0, &[]).crawl_power > GRAVEL_CRAWL_THROTTLE {
+                return;
+            }
+        }
+        panic!("no crawl aid on {:?}", fx.track.name());
+    }
+
+    #[test]
+    fn crawl_aid_starts_after_three_still_seconds_on_any_course() {
+        for name in NAMES {
+            let fx = fx_named(name);
+            let (mut r, p) = standing_crawl(&fx);
+            // `standing_crawl` has run the first of the 180 ticks; the raise is zero on the 180th.
+            for k in 2..=180 {
+                let c = crawl_step(&fx, &mut r, &p, 0.0, &[]);
+                assert_eq!(c.crawl_power, GRAVEL_CRAWL_THROTTLE, "{name}, tick {k}");
+            }
+            let mut last = GRAVEL_CRAWL_THROTTLE;
+            for k in 0..200 {
+                let c = crawl_step(&fx, &mut r, &p, 0.0, &[]);
+                assert!(c.crawl_power >= last, "{name}, aid tick {k}: {c:?}");
+                assert!(c.crawl_power <= GRAVEL_CRAWL_THROTTLE + 0.18);
+                last = c.crawl_power;
+            }
+            assert!(last > GRAVEL_CRAWL_THROTTLE + 0.15, "{name}: {last}");
+        }
+    }
+
+    #[test]
+    fn crawl_aid_ends_for_good_when_a_car_comes_near_or_blocks() {
+        let near = PerceivedCar {
+            id: 1,
+            ds: 20.0,
+            t: 0.0,
+            s_dot: 0.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.4,
+            half_width: 0.95,
+        };
+        for name in NAMES {
+            let fx = fx_named(name);
+            for ahead in [true, false] {
+                let (mut r, p) = standing_crawl(&fx);
+                until_aid(&fx, &mut r, &p);
+                // Ahead beside it (near, not blocking), or coming from behind on the road (blocking).
+                let car = if ahead {
+                    PerceivedCar {
+                        t: p.t + 5.0,
+                        ..near
+                    }
+                } else {
+                    PerceivedCar {
+                        ds: -40.0,
+                        t: p.t + 10.0,
+                        s_dot: 40.0,
+                        ..near
+                    }
+                };
+                let c = crawl_step(&fx, &mut r, &p, 0.0, &[car]);
+                assert_eq!(c.blocked, !ahead, "{name}");
+                assert_eq!(c.crawl_power, GRAVEL_CRAWL_THROTTLE, "{name}");
+                for _ in 0..300 {
+                    let c = crawl_step(&fx, &mut r, &p, 0.0, &[]);
+                    assert_eq!(
+                        c.crawl_power, GRAVEL_CRAWL_THROTTLE,
+                        "{name}: started again"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn crawl_aid_gives_way_to_wheelspin_and_never_starts_with_it() {
+        for name in NAMES {
+            let fx = fx_named(name);
+            let (mut r, p) = standing_crawl(&fx);
+            for _ in 0..400 {
+                let c = crawl_step(&fx, &mut r, &p, 0.24, &[]);
+                assert_eq!(c.crawl_power, GRAVEL_CRAWL_THROTTLE, "{name}");
+            }
+            let (mut r, p) = standing_crawl(&fx);
+            until_aid(&fx, &mut r, &p);
+            for _ in 0..60 {
+                crawl_step(&fx, &mut r, &p, 0.0, &[]);
+            }
+            let free = r.power_at_slip(&fx, &p, 0.0);
+            let slipping = r.power_at_slip(&fx, &p, 0.15);
+            let spinning = r.power_at_slip(&fx, &p, 0.30);
+            assert!(free > slipping && slipping > spinning, "{name}");
+            assert_eq!(spinning, GRAVEL_CRAWL_THROTTLE, "{name}");
+        }
+    }
+
+    impl Rejoin {
+        /// The Crawl power of this tick at one slip, with the aid's clock put back afterwards.
+        fn power_at_slip(&mut self, fx: &Fx, p: &PerceivedSelf, rear_slip: f64) -> f64 {
+            let at = self.crawl_aid_ticks;
+            let power = crawl_step(fx, self, p, rear_slip, &[]).crawl_power;
+            self.crawl_aid_ticks = at;
+            power
+        }
+    }
+
+    #[test]
+    fn crawl_aid_runs_for_1620_ticks() {
+        for name in NAMES {
+            let fx = fx_named(name);
+            let (mut r, mut p) = standing_crawl(&fx);
+            until_aid(&fx, &mut r, &p);
+            p.speed = 0.0;
+            r.crawl_aid_ticks = 1620;
+            r.crawl_ticks = 0;
+            let c = crawl_step(&fx, &mut r, &p, 0.0, &[]);
+            assert_eq!(c.crawl_power, GRAVEL_CRAWL_THROTTLE + 0.18, "{name}");
+            for _ in 0..300 {
+                let c = crawl_step(&fx, &mut r, &p, 0.0, &[]);
+                assert_eq!(c.crawl_power, GRAVEL_CRAWL_THROTTLE, "{name}");
+            }
+        }
     }
 
     #[test]

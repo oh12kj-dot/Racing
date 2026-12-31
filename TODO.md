@@ -39,7 +39,7 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
 
 CI では `tools/known-failing-tests.txt` に載せたテストを走らせて表示するが、その失敗だけでは赤にしない（KJ 決定 2026-12-26「CIだけ既知の失敗にする」。`tools/test-fast.py --known-failures`）。ほかの失敗、一覧のテストの合格、一覧の古い行は CI を赤にする。直したら、この節の行と一覧の行を同じコミットで消す。手元の `cargo test --release` は変えていない。
 
-監査（2026-12-21）で登録。`CLAUDE.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、CLAUDE.md §4）。
+監査（2026-12-21）で登録。`AGENTS.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、AGENTS.md §4）。
 
 - [x] （2026-12-27 に閉じた: 走行の刷新を製品で入れて合格。期待値は変えていない）`crates/sim-session/tests/launch_shoulder.rs` の `paired_handover_keeps_a_real_shoulder_open`（`#[cfg_attr(debug_assertions, ignore = ...)]` のため release でだけ走る。テストの追加は 2026-12-16 の `61e1e63c`、最終変更 `1dcc7db8`）。
   - 失敗の内容（HANDOFF 2026-12-19 の記録）: `hard contact while releasing car 6 at 1245`。

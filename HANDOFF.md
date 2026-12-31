@@ -1,3 +1,7 @@
+## 走行ロジックのコース依存をなくす (2026-12-31)
+
+ブランチ `course-indep-20261231`（`build/wt-course-indep`、2026-12-31 に master・GitHub へ、CI 合格（3f639e9c）、デスクトップ未反映）。発進・譲り・隊列解除・復帰の判断からコース名と座標原点の前提を除き、コースのデータは `start_turn_exit_m` の 1 つ。青山はダイジェスト 7 種と判断の記録 28 本が一致。ハヤカゼの T4 は不合格（14 → 2 件）。**完了**: KJ（2026-12-31）の判断で、ミス中の接触は直さず、ハヤカゼの T4 不合格（seed 42 で 2 件、青山は 0 件）を受け入れる。残るのはサーキット側の作業（ハヤカゼの表の行と焼き込み、rules.json の整理）だけ。長い merge 確認は走らせない（KJ 2026-12-31: 変えた部分だけ）。サーキットより先に master へ入れる。詳細 [REPORT](docs/driving/2026-12-31/REPORT.md)、[引き継ぎ](docs/driving/2026-12-31/RETURN-TO-CIRCUITS.md)。
+
 ## コースの地面のつぎはぎ (2026-12-30)
 
 ブランチ `course-ground-20261229`（`build/wt-course-ground-2`）。舗装・芝・砂利の境目と雨のちらつきを直した画を**既定にした**。前の画は `-SimAppLegacyGroundSeams`。**KJ の指示で 2026-12-30 に push・master・デスクトップへ**。S1 のダイジェストは同じ。枯れた芝は演出なので残す。まわりに物を足す案は KJ の決定でやらない。GPU 平均は市販車と雨で `budget.json` の上限をわずかに超えたまま（直す前から）。記録は [notes.md](docs/course-ground/2026-12-29/notes.md)。
@@ -601,7 +605,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、CLAUDE.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、AGENTS.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。
