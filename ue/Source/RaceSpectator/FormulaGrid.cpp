@@ -520,9 +520,10 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const bool bRBMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
         const bool bRBPreview=bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
         const bool bMCLMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
-        const bool bMCLPreview=bApprovedGrip&&Team&&(J==0||J==1)&&bMCLMode;
+        const bool bExtraMode=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"));
+        const bool bMCLPreview=bApprovedGrip&&Team&&(((J==0||J==1)&&bMCLMode)||((J==6||J==7||J==20||J==21)&&bExtraMode));
         const bool bTeamPreview=bRBPreview||bMCLPreview;
-        const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode&&!bMCLMode)||bTeamPreview)&&
+        const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode&&!bMCLMode&&!bExtraMode)||bTeamPreview)&&
             FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"));
         SpectatorBody::FMesh PhotoWheel,PhotoRocker;
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
@@ -562,7 +563,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #endif
         Car.Tub=TubMesh.Install(Owner,Material);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(CC0Asset&&((!bRBMode&&!bMCLMode&&!Team&&J==22&&Seat(J).IsNearlyZero())||bTeamPreview))
+        if(CC0Asset&&((!bRBMode&&!bMCLMode&&!bExtraMode&&!Team&&J==22&&Seat(J).IsNearlyZero())||bTeamPreview))
         {
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
             bool SourceOK=false;auto Identity=CC0Identity;
@@ -908,7 +909,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             // physical front-wheel visual angle as the ordinary Formula wheel.
             const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
-            const bool bMCL=bPhotoWheel&&(Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
+            const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview")))||((Index==6||Index==7||Index==20||Index==21)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"))));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bMCL?Place+FVector(39.5,0.,56.8):bRB?Place+FVector(44.35,0.,54.8):(bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8))));
             if(bPedal||bApprovedGrip)
             {
@@ -1051,7 +1052,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     const FVector Place=Seat(Index);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     FString Sample;
-    if((Index==22||((Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")))||((Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"))))&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
+    if((Index==22||((Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")))||((Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview")))||((Index==6||Index==7||Index==20||Index==21)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"))))&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
     {
         // Explicit unoccupied wheel photograph, no hand/driver acceptance.
         if(Sample==TEXT("closure")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")))
