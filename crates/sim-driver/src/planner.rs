@@ -2889,10 +2889,16 @@ mod start_lane_tests {
         def.start_finish = 0.3;
         let track = Track::build(&def).expect("builds");
         let line = track.start_finish_s();
-        let s0 = track.wrap_s(line + 50.0);
-        let (_, handed) = run_on(&track, s0, PathOwner::Scenario, 0.0, 45.0, 4800.0, false);
-        let past = track.signed_delta_s(line, handed.expect("handed over"));
-        assert!(past.abs() <= 5.0, "handed over {past} m past the line");
+        // A slot just after the line and one before it, as on a real grid.
+        for from_line in [50.0, -50.0] {
+            let s0 = track.wrap_s(line + from_line);
+            let (_, handed) = run_on(&track, s0, PathOwner::Scenario, 0.0, 45.0, 4800.0, false);
+            let past = track.signed_delta_s(line, handed.expect("handed over"));
+            assert!(
+                past.abs() <= 5.0,
+                "slot {from_line} m: handed over {past} m past the line"
+            );
+        }
     }
 
     /// APP1 S10b: past 400 m a merge is wanted only at v >= 30; below it, never.

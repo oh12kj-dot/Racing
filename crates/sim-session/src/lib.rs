@@ -1809,10 +1809,7 @@ impl RaceSession {
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula
-            && config.real_grid
-            && config.start_lanes
-            && length.paired_grid;
+        let formula_grid = formula && config.real_grid && config.start_lanes && length.paired_grid;
         let road_grid = config.spectator_road
             && config.real_grid
             && config.start_lanes

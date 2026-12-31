@@ -4840,7 +4840,7 @@ pub(crate) fn start_merge_clear(
     })
 }
 
-/// Aoyama's paired launch handover: a leading axle beside us is not yet
+/// The paired launch handover: a leading axle beside us is not yet
 /// a car cutting in. Only permit lifting for this one legacy yield when
 /// observed speeds keep the two body envelopes apart. All ordinary caps
 /// and any actual crossing can still demand braking.
