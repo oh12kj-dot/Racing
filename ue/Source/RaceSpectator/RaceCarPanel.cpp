@@ -134,6 +134,7 @@ void RaceCarPanel::Fill(FCarPanelData& Out, const FCarPanelInput& In)
 		{ return In.Class < 0 ? FString() : FString::Printf(TEXT("%s P%d"), ClassName(In.Class), In.ClassPos); });
 	Out.Model.Set(In.Model);
 	Out.Persona.Set(In.Persona); // the type of the driver (personalities on), on its own line so nothing is cut
+	Out.Ability.Set(In.Ability);
 	const int64 DriverKey = (static_cast<int64>(In.Car) << 32) | (static_cast<int64>(In.Lap) << 16) | In.TotalLaps;
 	Out.Driver.Set(DriverKey, [&In]()
 	{

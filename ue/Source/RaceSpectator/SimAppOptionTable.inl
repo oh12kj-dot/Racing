@@ -71,6 +71,8 @@ SIMAPP_SWITCH(bPenalties, "SimAppPenalties", Product, "2026-12-28", "", "接触�
 SIMAPP_SWITCH(bNoPenalties, "SimAppNoPenalties", Off, "2026-12-28", "", "SimAppPenalties使用時に審議・警告・秒加算の表示と実況だけを隠す（記録・公式順位・得点は維持）")
 SIMAPP_SWITCH(bPersona, "SimAppPersona", Product, "2026-12-28", "", "ドライバーの個性を走りに入れて、型の名前を英語で出す（スタートメニューの保存済み選択を優先、ガレージ・試乗は自動OFF）")
 SIMAPP_SWITCH(bNoPersona, "SimAppNoPersona", Off, "2026-12-28", "", "個性の型の名前を出さない（走りは変えない）")
+SIMAPP_VALUE(Abilities, FString, "SimAppAbilities=", Product, "構成の保存値", "2027-01-01", "", "on: ドライバーの得意・苦手を走りに入れる（個性が on のときだけ）／off: 入れない。この回だけで保存しない")
+SIMAPP_SWITCH(bNoAbilities, "SimAppNoAbilities", Off, "2027-01-01", "", "得意・苦手の表示を出さない（走りは変えない）")
 SIMAPP_SWITCH(bNoRoster, "SimAppNoRoster", Product, "2026-12-13", "", "選手名を使わず車番だけにする")
 SIMAPP_SWITCH(bNoSurround51, "SimAppNoSurround51", Product, "2026-12-13", "", "5.1ch を切る（Surround51 より優先）")
 SIMAPP_SWITCH(bNoVenueWalls, "SimAppNoVenueWalls", Product, "2026-12-23", "", "会場（壁・退避路・景色・開始メニュー）を無しにする")

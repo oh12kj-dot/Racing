@@ -661,7 +661,17 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
         }
         UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP personality exports unavailable: using the original lineup and driving"));
     }
-    const uint64 RosterSeed = Host.SeriesDesk.BeginSeriesRace(Inputs.bPersona);
+    Inputs.AbilityApi = FSimAbilityApi::Resolve(Host.Playback.FfiDllHandle);
+    const bool bAbilitiesRequested = Inputs.bPersona
+        && RaceSetupRules::AbilitiesRequested(Inputs.bFromSetup && Host.Setup.Chosen.Abilities != 0);
+    Inputs.bAbilities = bAbilitiesRequested && Inputs.AbilityApi.Ready();
+    Inputs.Chosen.abilities = Inputs.bAbilities ? 1 : 0;
+    Host.Run.bRaceAbilities = Inputs.bAbilities;
+    if (bAbilitiesRequested && !Inputs.bAbilities)
+    {
+        UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP ability exports unavailable: racing without abilities"));
+    }
+    const uint64 RosterSeed = Host.SeriesDesk.BeginSeriesRace(Inputs.bPersona, Inputs.bAbilities);
     RaceRoster::SetSeed(RosterSeed);
     if (!Inputs.bPersona) return true;
     // Personalities: the same seating as the race the worker is about to create, asked before it starts.
@@ -671,7 +681,7 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     Inputs.Chosen.conditions = &Inputs.Conditions;
     const int32 Rc = Inputs.bFromSetup
         ? Inputs.PersonaApi.LineupFromSetup(&Inputs.Chosen, RosterSeed, Person, Type, 24, &Cars)
-        : Inputs.PersonaApi.Lineup(&Inputs.Setup, RosterSeed, Person, Type, 24, &Cars);
+        : (Inputs.bAbilities ? Inputs.AbilityApi.Lineup : Inputs.PersonaApi.Lineup)(&Inputs.Setup, RosterSeed, Person, Type, 24, &Cars);
     if (Rc != SIM_OK)
     {
         Host.Fail(FString::Printf(TEXT("cannot seat the drivers (%d)"), Rc), 3);
@@ -681,6 +691,12 @@ bool FRaceStartup::DrawNames(FSimRaceInputs& Inputs)
     for (uint32 Car = 0; Car < Cars; ++Car)
     {
         UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP persona car=%u pool=%d type=%d"), Car + 1, Person[Car], Type[Car]);
+        int32 Strong = -1, Weak = -1;
+        if (Inputs.bAbilities && Inputs.AbilityApi.Of(uint32(Person[Car]), &Strong, &Weak) == SIM_OK)
+        {
+            RaceRoster::SetAbility(int32(Car), Strong, Weak);
+            UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP ability car=%u pool=%d strong=%d weak=%d"), Car + 1, Person[Car], Strong, Weak);
+        }
     }
     return true;
 }
@@ -742,6 +758,7 @@ void FRaceStartup::SaveLastRaceSetup(const FRacePlan& Plan) const
             FRaceSetup Again = Host.Setup.Chosen;
             Again.Seed = Host.Run.Seed;
             Again.DriverPersonality = Host.Run.bRacePersona;
+            Again.Abilities = Host.Run.bRaceAbilities ? 1 : 0;
             Again.Penalties = Host.Run.bRacePenalties;
             Again.Strategy = Host.Run.bRaceStrategy;
             Reproduction += TEXT("setup=") + FRaceSetupFile::OneLine(Again) + TEXT("\n");

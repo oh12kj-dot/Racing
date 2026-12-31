@@ -153,8 +153,11 @@ namespace
         return RaceSeries::PairFingerprintMatches(true, TCHAR_TO_ANSI(*Fingerprint), Store.Encode());
     }
 
-    bool PersonalityChanged(const TSharedPtr<FJsonObject>& Json, bool bExists, bool bNext, uint32 NextClasses)
+    bool PersonalityChanged(const TSharedPtr<FJsonObject>& Json, bool bExists, bool bNext, uint32 NextClasses, bool bNextAbilities)
     {
+        bool bSavedAbilities = false; // a series from before abilities had none
+        if (Json && Json->HasField(TEXT("abilities")) && !Json->TryGetBoolField(TEXT("abilities"), bSavedAbilities)) { return true; }
+        if (bSavedAbilities != bNextAbilities) { return true; }
         bool bSaved = false;
         double SavedClasses = 0;
         if (Json)
@@ -167,7 +170,7 @@ namespace
         return RaceSeries::PersonalityNeedsRestart(bSaved, uint32(SavedClasses), bNext, NextClasses, !bExists || Json.IsValid());
     }
 
-    bool WriteGrid(const FRaceSetup* Setup, bool bPersona, uint32 Classes, bool bFresh, const RaceSeries::FStore& Store)
+    bool WriteGrid(const FRaceSetup* Setup, bool bPersona, bool bAbilities, uint32 Classes, bool bFresh, const RaceSeries::FStore& Store)
     {
         // Legacy direct launch without a grid/identity file may still continue as before.
         // Any existing identity must be refreshed with the new points fingerprint.
@@ -184,6 +187,7 @@ namespace
             else { Json->RemoveField(TEXT("mix")); }
         }
         Json->SetBoolField(TEXT("persona"), bPersona);
+        Json->SetBoolField(TEXT("abilities"), bAbilities);
         Json->SetNumberField(TEXT("persona_classes"), Classes);
         const std::string Fingerprint = RaceSeries::PointsFingerprint(Store.Encode());
         Json->SetStringField(TEXT("points_fingerprint"), ANSI_TO_TCHAR(Fingerprint.c_str()));
@@ -218,7 +222,9 @@ bool FRaceSeriesDesk::NeedsRestart(const FRaceSetup& Next) const
     if (Store->Cars != int32(Next.Cars)) { return true; }
     const TSharedPtr<FJsonObject> Json = FRaceSetupFile::ObjectIn(GridFile());
     if (!GridMatchesPoints(Json, *Store) || PersonalityChanged(Json, IFileManager::Get().FileExists(*GridFile()),
-        Next.PersonaRequested(FSimAppOptions::Get().bPersona) && FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle).Ready(), ClassMask(Next))) { return true; }
+        Next.PersonaRequested(FSimAppOptions::Get().bPersona) && FSimPersonaApi::Resolve(Host.Playback.FfiDllHandle).Ready(), ClassMask(Next),
+        Next.PersonaRequested(FSimAppOptions::Get().bPersona) && RaceSetupRules::AbilitiesRequested(Next.Abilities != 0)
+            && FSimAbilityApi::Resolve(Host.Playback.FfiDllHandle).Ready())) { return true; }
     // A series from before setups, or a direct launch with only the persona identity,
     // has no full grid record: preserve the existing rule for the remaining grid checks.
     if (!IFileManager::Get().FileExists(*GridFile()) || (Json && Json->HasField(TEXT("persona")) && !Json->HasField(TEXT("class")))) { return false; }
@@ -242,7 +248,7 @@ int32 FRaceSeriesDesk::SeriesProgress(FString& Text) const
 }
 
 // Called by StartRace before the drivers are drawn. Returns the seed for the draw.
-uint64 FRaceSeriesDesk::BeginSeriesRace(bool bPersona)
+uint64 FRaceSeriesDesk::BeginSeriesRace(bool bPersona, bool bAbilities)
 {
     Series.Reset();
     FString Forced;
@@ -252,13 +258,14 @@ uint64 FRaceSeriesDesk::BeginSeriesRace(bool bPersona)
     }
     Series = MakeUnique<FSeriesRace>();
     Series->bPersona = bPersona;
+    Series->bAbilities = bAbilities;
     RaceSeries::FStore& Store = Series->Before;
     const bool bInvalidStore = !LoadSeries(Store) && IFileManager::Get().FileExists(*SeriesFile());
     const bool bUnderWay = Store.Races > 0 && !Store.Complete();
     const TSharedPtr<FJsonObject> Grid = FRaceSetupFile::ObjectIn(GridFile());
     const bool bOtherCars = bUnderWay && (Store.Cars != RaceLineup::Num()
         || !GridMatchesPoints(Grid, Store)
-        || PersonalityChanged(Grid, IFileManager::Get().FileExists(*GridFile()), bPersona, ClassMask(Host.Run))
+        || PersonalityChanged(Grid, IFileManager::Get().FileExists(*GridFile()), bPersona, ClassMask(Host.Run), bAbilities)
         || (Host.Setup.InUse() && NeedsRestart(Host.Setup.Chosen)));
     if (bOtherCars || bInvalidStore)
     {
@@ -374,7 +381,7 @@ void FRaceSeriesDesk::SaveSeries(int64 Frame)
     }
     const auto Result = RaceSeries::SavePair(
         [&] { return WriteGrid(Host.Setup.InUse() ? &Host.Setup.Chosen : nullptr,
-            Series->bPersona, ClassMask(Host.Run), Series->bFresh, Store); },
+            Series->bPersona, Series->bAbilities, ClassMask(Host.Run), Series->bFresh, Store); },
         [&] { return WriteSeries(Store); },
         [&] { return bHadGrid ? FRaceSetupFile::Replace(GridFile(), PreviousGrid)
             : !IFileManager::Get().FileExists(*GridFile()) || IFileManager::Get().Delete(*GridFile(), false, false, true); });

@@ -558,7 +558,8 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 				{
 					const int32 Car = int32(GridFrame.Classification[P]);
 					const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr,
+						Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese) && !Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English)));
 				}
 			}
 			if (Host.Qualifying.Ran())

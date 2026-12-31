@@ -85,6 +85,12 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 			&& Read.PersonaRequested(true)==((Bits&1)!=0) && Read.PenaltiesRequested(true)==((Bits&2)!=0)
 			&& Read.PersonaRequested(false)==((Bits&1)!=0) && Read.PenaltiesRequested(false)==((Bits&2)!=0), TEXT("independent explicit flags over launch defaults"));
 	}
+	for (uint32 Abilities=0; Abilities<2; ++Abilities)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.Abilities=Abilities;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags && Read.Abilities==Abilities, TEXT("abilities on and off"));
+	}
 	for (int32 Bits=0; Bits<4; ++Bits)
 	{
 		FRaceSetup Flags=Usual, Read;

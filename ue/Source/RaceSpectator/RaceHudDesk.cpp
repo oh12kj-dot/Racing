@@ -592,6 +592,8 @@ void FRaceHudDesk::FillCarPanel(FHudModel& M, int64 FrameIdx, int32 Car, int32 I
 	In.Driver = RaceRoster::Surname(Car);
 	const FString Type = RaceRoster::PersonaName(Car, true);
 	In.Persona = Type;
+	In.Ability = RaceRoster::AbilityLine(Car,
+		Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese) && !Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English), false);
 	for (int32 I = 0; I < M.NumRows; ++I)
 	{
 		const FTowerRow& R = M.Rows[I];

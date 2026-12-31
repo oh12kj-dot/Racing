@@ -51,6 +51,7 @@ RACE_ROW_CHOICE(Time, Conditions, "Time of day", "Usual|09:00|13:00|17:00|19:30"
 RACE_ROW_GROUP(Rules, "RULES")
 RACE_ROW_TOGGLE(Damage, Rules, "Contact damage")
 RACE_ROW_FEATURE(DriverPersonality, Rules, "Driver Personality", 1)
+RACE_ROW_TOGGLE(Abilities, Rules, "Driver Abilities")
 RACE_ROW_FEATURE(Penalties, Rules, "Penalties", 0)
 RACE_ROW_TOGGLE(Strategy, Rules, "Race Strategy")
 RACE_ROW_GROUP(Other, "OTHER")

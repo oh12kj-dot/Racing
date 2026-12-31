@@ -146,6 +146,15 @@ void SRaceSetupScreen::Refresh()
 			}
 		}
 		if (Row.Value == &FRaceSetup::Qualifying) { State.Note = TEXT("One timed lap each sets the grid."); }
+		if (Row.Value == &FRaceSetup::Abilities)
+		{
+			State.Note = TEXT("Each driver is strong at one thing and weak at another.");
+			if (!Actions.FeatureRequested(true))
+			{
+				State.Reasons.Init(RaceSetupRules::NeedsQualifying, State.Reasons.Num()); // any reason: the row is dark
+				State.Note = TEXT("Needs personality");
+			}
+		}
 		if (State.bWarning || !bFacts) { continue; }
 		if (Row.Value == &FRaceSetup::Pit) { State.Note = RaceSetupRules::PitWords(Shown); }
         if (Row.Value == &FRaceSetup::Strategy)

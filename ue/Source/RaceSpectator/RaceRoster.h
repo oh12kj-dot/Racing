@@ -211,6 +211,7 @@ namespace RaceRoster
 		bool bBuilt;
 		bool bSeated; // Seat() replaced the draw by the simulator's seating
 		int32 Persona[24]; // type of the person in each car, -1 none
+		int32 Strong[24], Weak[24]; // abilities of the person in each car, -1 none
 	};
 
 	inline FAssignment& Assignment()
@@ -253,6 +254,7 @@ namespace RaceRoster
 			A.Entries[Car] = {P.FirstF, P.Last, P.LastJa, Teams[Car], P.Nation};
 		}
 		for (int32& P : A.Persona) P = -1;
+		for (int32 Car = 0; Car < 24; ++Car) A.Strong[Car] = A.Weak[Car] = -1;
 		A.Seed = Seed;
 		A.bBuilt = true;
 		A.bSeated = false;
@@ -329,6 +331,30 @@ namespace RaceRoster
 		return bShort ? N.Short : N.Long;
 	}
 
+	// The abilities of this car's driver, as the simulation gave them (sim_ability_of).
+	inline void SetAbility(int32 Car, int32 Strong, int32 Weak)
+	{
+		if (Car < 0 || Car >= 24) return;
+		Assignment().Strong[Car] = Strong;
+		Assignment().Weak[Car] = Weak;
+	}
+
+	// "Strong: Rain · Weak: Starts" (short: "Rain+ Starts-"), empty without abilities. The order of the names is
+	// that of sim_session::ability_of.
+	inline FString AbilityLine(int32 Car, bool bJapanese, bool bShort)
+	{
+		static const bool bOff = FSimAppOptions::Get().bNoAbilities;
+		if (bOff || !Find(Car)) return FString();
+		static const TCHAR* English[] = {TEXT("Rain"), TEXT("Qualifying"), TEXT("Starts"), TEXT("Tyres")};
+		static const TCHAR* Japanese[] = {TEXT("雨"), TEXT("予選"), TEXT("スタート"), TEXT("タイヤ")};
+		const int32 S = Assignment().Strong[Car], W = Assignment().Weak[Car];
+		if (S < 0 || S >= UE_ARRAY_COUNT(English) || W < 0 || W >= UE_ARRAY_COUNT(English)) return FString();
+		const TCHAR* const* Names = bJapanese ? Japanese : English;
+		if (bShort) return FString::Printf(bJapanese ? TEXT("%s◎ %s△") : TEXT("%s+ %s-"), Names[S], Names[W]);
+		return bJapanese ? FString::Printf(TEXT("得意 %s · 苦手 %s"), Names[S], Names[W])
+			: FString::Printf(TEXT("Strong: %s · Weak: %s"), Names[S], Names[W]);
+	}
+
 	// "TAKAHASHI" for the tower and banners.
 	inline FString Surname(int32 Car)
 	{
@@ -345,13 +371,15 @@ namespace RaceRoster
 
 	// "#1  H. TAKAHASHI  JPN  /  Azure Kite Racing" for the grid introduction.
 	// Team: the name to say instead of the roster's own (a real Formula team).
-	inline FString Introduce(int32 Car, const TCHAR* Team = nullptr)
+	inline FString Introduce(int32 Car, const TCHAR* Team = nullptr, bool bJapanese = false)
 	{
 		const FEntry* E = Find(Car);
 		if (!E) return FString::Printf(TEXT("#%d"), Car + 1);
 		const FString Type = PersonaName(Car, false);
-		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s%s%s"), Car + 1, E->First[0],
-			*FString(E->Last).ToUpper(), E->Nation->Code, Team ? Team : E->Team, Type.IsEmpty() ? TEXT("") : TEXT("   /   "), *Type);
+		const FString Ability = AbilityLine(Car, bJapanese, true);
+		return FString::Printf(TEXT("#%d   %c. %s   %s   /   %s%s%s%s%s"), Car + 1, E->First[0],
+			*FString(E->Last).ToUpper(), E->Nation->Code, Team ? Team : E->Team, Type.IsEmpty() ? TEXT("") : TEXT("   /   "), *Type,
+			Ability.IsEmpty() ? TEXT("") : TEXT("   "), *Ability);
 	}
 
 	// Subtitle tags: "#14 Nakamura" in English, "14号車 ナカムラ" in Japanese.

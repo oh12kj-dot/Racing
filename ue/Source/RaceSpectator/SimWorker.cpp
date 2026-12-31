@@ -445,7 +445,8 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	}
 	if (Inputs.bPersona)
 	{
-		const int32 Rc = Inputs.PersonaApi.Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
+		const auto Create = Inputs.bAbilities ? Inputs.AbilityApi.Create : Inputs.PersonaApi.Create;
+		const int32 Rc = Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_with_personas"), Rc); }
 		return Rc;
 	}
