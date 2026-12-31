@@ -136,7 +136,7 @@ KJ が「止まらずに最後まで」と言ったら、止まる条件に当�
 
 ## 最初に読むもの
 1. CLAUDE.md（5 節、7 節、9 節、10 節）、AGENTS.md、HANDOFF.md、ARCHITECTURE.md の 1 章と 10 章、docs/ue-architecture.md、docs/worktrees.md、docs/simapp-options.md と ue/Source/RaceSpectator/SimAppOptionTable.inl。
-2. 作戦: docs/phase-6c-strategy.md、docs/strategy/（STRATEGY-PROMPT.md と 2026-12-29 の契約と報告）。コードは crates/sim-race/src/strategy.rs（PaceMode、PublicCar、OwnReading、「ピットの壁から見えるもの」の決まり）、crates/sim-session/src/team_strategy_v2.rs（new、update の速さの段とピットの呼び出し、request、called_compound、StrategyCarStatus、StrategyEvent）、strategy_planner.rs（pace_mode_with_preference、Decision、Rules）、strategy_tyres.rs（allowed、rain）、team_pit.rs（TeamPit、decide、Stint）、lib.rs の PACE_BIAS_PUSH / PACE_BIAS_SAVE と PitWiring（2126 行と 2144 行あたり）と step。
+2. 作戦: docs/phase-6c-strategy.md、docs/strategy/（STRATEGY-PROMPT.md と 2026-12-29 の契約と報告）。コードは crates/sim-race/src/strategy.rs（PaceMode、PublicCar、OwnReading、「ピットの壁から見えるもの」の決まり）、crates/sim-session/src/team_strategy_v2.rs（new、update の速さの段とピットの呼び出し、request、called_compound、StrategyCarStatus、StrategyEvent）、strategy_planner.rs（pace_mode_with_preference、Decision、Rules）、strategy_tyres.rs（allowed、rain）、team_pit.rs（TeamPit、decide、Stint）、lib.rs の PACE_BIAS_PUSH / PACE_BIAS_SAVE と PitWiring（2127 行と 2147 行あたり）と step。
 3. ピット: crates/sim-race/src/pit.rs（PitControl、at_call_gate、call_for_team_strategy、begin_extra_cycle、advance_for_strategy、is_called、called_tick、PitCallPolicy の窓）、docs/gt3-pit-timing.md、docs/desktop-pit-formats.md。
 4. 途中から再開: docs/snapshot/README.md、docs/snapshot/2026-12-28/DESIGN-CONTRACT.md、crates/sim-session/src/checkpoint_schema.rs と ResumeInputs、crates/sim-session/examples/snapshot.rs と drive_review.rs。
 5. 構成と予選: docs/race-setup/2026-12-27/DESIGN-CONTRACT.md（1 章の表と「将来の項目は 1 行足す」、6 章の保存、7 章の起動の区分、8 章の FFI）、docs/qualifying/2026-12-29/（契約 第2版: 番号はドライバーに固定）、race_setup.rs（RaceSetup の末尾、Resolved）、ue/Source/RaceSpectator/RaceSetup.*、RaceSetupDesk.*、RaceSetupScreen.*、RaceSetupTable.inl、RaceSetupSelfTest.*。
@@ -145,12 +145,24 @@ KJ が「止まらずに最後まで」と言ったら、止まる条件に当�
 8. 無線と実況: RaceAudio.h（無線の行の一覧、RadioPush、RadioSave、CastRadioBox、どの車の無線を流すか）、RaceAudioSpeech*.cpp、docs/commentary/design-contract.md、design-contract-2.md、notes.md（声の作り方）。
 9. シリーズ: RaceSeriesDesk.*、SeriesStore.h、構成の「Race mode」と「Series results」の行。
 
+## 読む場所（2026-12-31 に origin/master `5cbd5b10` で確かめた。行は目安。ずれていたら関数や型の名前で探す。ここに無い所を広く探す前に、まずここを読む）
+- 速さの段: `crates/sim-session/src/team_strategy_v2.rs` の `TeamStrategyV2::update`（367 行〜。`world.set_pace_bias` は 525 行）、`request`（544 行、`called_compound` は 147 行の項目で 484 行で入り 548 行で使う）、`new`（175 行）、`StrategyCarStatus`（10 行）、`StrategyEvent`（25 行）。値は `crates/sim-session/src/lib.rs` 251 行 `PACE_BIAS_PUSH`、253 行 `PACE_BIAS_SAVE`。ドライバー側の受け口は `crates/sim-core/src/world.rs` 1068 行 `World::set_pace_bias`（読むだけ）。
+- 作戦が off のときの速さ: `crates/sim-session/src/lib.rs` 818 行 `struct StrategyWiring` と 831 行の `update`（`StrategyAi` の `mode` を変えるのは 862〜864 行）。
+- ピットの配線: `crates/sim-session/src/lib.rs` 615 行 `struct PitWiring`、637 行 `impl PitWiring`（`update` 657 行。作戦 on の道 680 行と 772 行、TeamPit の道 691 行）。組み立ては `RaceSession::new_from_resolved`（1700 行）の中で、`PitWiring::new` 2127 行、`strategy_v2` を付ける 2128 行、`TeamPit::new` 2147 行、枠 `plan.box_index` 2116 行。tick は `RaceSession::step`（2292 行）。
+- ピットの呼び出し: `crates/sim-race/src/pit.rs` 222 行 `PitControl`、185 行 `PitCallPolicy`、341 行 `at_call_gate`、348 行 `advance_for_strategy`、367 行 `call_for_team_strategy`、386 行 `begin_extra_cycle`、902 行 `is_called`、922 行 `called_tick`。
+- 作戦が off の窓の判断: `crates/sim-session/src/team_pit.rs` 51 行 `decide`、106 行 `Stint`、159 行 `TeamPit`。
+- 見てよいもの: `crates/sim-race/src/strategy.rs` 14 行 `PaceMode`、34 行 `PublicCar`、47 行 `OwnReading`。`strategy_planner.rs` 33 行 `Rules`、109 行 `Decision`、1037 行 `pace_mode_with_preference`。`strategy_tyres.rs` 26 行 `allowed`、35 行 `rain`。
+- 構成と保存: `crates/sim-session/src/race_setup.rs` 84 行 `RaceSetup`、205 行 `Resolved`、616 行 `resolve`。途中から再開の入力は `crates/sim-session/src/checkpoint/inputs.rs` 7 行 `ResumeInputs`、項目の表は `crates/sim-session/src/checkpoint_schema.rs`。例は `crates/sim-session/examples/snapshot.rs` と `drive_review.rs`。
+- FFI: `crates/sim-ffi/src/lib.rs` 777 行 `SIM_FFI_ABI_VERSION`（今は 11）、1354 行 `sim_race_set_player_input`（先例）、2638 行 `sim_race_create_from_setup_with_strategy`、2734 行 `sim_race_strategy_status`、2793 行 `sim_race_strategy_events`。
+- ワーカーと再生（`ue/Source/RaceSpectator/`）: `SimWorker.h` 48 行 `FSimRaceInputs`。`SimWorker.cpp` 40 行 `SetPlayerInput`、458 行 `FSimWorker::Run`（試乗の道 `bPlayerDrive` は 506 行と 535 行）。`RacePlayback.cpp` 205 行 `LiveEdgeSeconds`。`RaceControls.cpp` 144 行 `SkipSeconds`、150 行 `GoLive`、222 行 `BindKeys`（試乗の E・Q 253〜254 行、ガレージ 273〜275 行、レースの再生 286〜326 行）。
+- 画面・カメラ・無線: 順位表は `RaceHudDesk.h` 25 行 `FillTower` と 27 行 `PlaceClasses`。追う車は `RaceDirectorDesk.cpp` 611 行 `KeyDigit` と `RaceDirectorDesk.h` 50 行 `FocusCar`（`RaceDirector.h` 128 行にも `FocusCar`）。チーム名は `RaceRoster.h` 185 行 `Teams[]`、`FormulaRoster.h` 24 行 `Teams[]`。無線の行は `RaceAudio.h` 184〜213 行、どの車の無線を流すかは `RaceAudioSpeechRace.cpp` 245 行 `TakeRadioInserts`（`BroadcastMask`、Push / Save は 267〜268 行、Box は 262 行）と 281 行 `DispatchRadioInsert`、作戦の声は 335 行 `DispatchStrategyV2`。構成の行は `RaceSetupTable.inl` 51〜55 行（RULES の行）。シリーズは `SeriesStore.h` 21 行 `namespace RaceSeries`（71 行 `FRace`、73 行 `FStore`）。
+
 ## 役割の読み替え
 CLAUDE.md の Opus・Sonnet の役割は、使っている AI に読み替える。点検を別のモデルに頼めない道具なら、自分で項目表を作って 1 項目ずつ確かめ、そう報告に書く。
 
 ## 第0段: 調べて、Design Contract を書く（コードは変えない）
 1. docs/team-boss/YYYY-MM-DD/00-inventory.md に、準備 4 の結果と、次を書く（ファイルと行の番号を付ける）。
-   - 速さの段: 作戦が on のとき、作戦係がいつ（毎 tick か、周ごとか）、どの条件で段を決め、`set_pace_bias` を呼ぶか。代表の指示を「作戦係の判断の代わり」に入れる 1 か所はどこか。Normal に固定する場面の一覧。作戦が off のとき、速さの段が使われているか（lib.rs 826 行あたりの StrategyAi の `mode` が生きているか）。
+   - 速さの段: 作戦が on のとき、作戦係がいつ（毎 tick か、周ごとか）、どの条件で段を決め、`set_pace_bias` を呼ぶか。代表の指示を「作戦係の判断の代わり」に入れる 1 か所はどこか。Normal に固定する場面の一覧。作戦が off のとき、速さの段が使われているか（lib.rs 862 行あたり（`StrategyWiring::update`）の StrategyAi の `mode` が生きているか）。
    - ピットの呼び出し: 呼んでよい場所（at_call_gate）が 1 周のどこにあり、ピットの入口まで何メートル・何秒か。代表の Box を `call_for_team_strategy` で入れる時、窓の外・最後の周・2 回目からの道。Stay out で、作戦係のこの周の呼び出しを止める方法（呼んだあとに取り消せるか、呼ぶ前に止めるだけか）。作戦が off の TeamPit で同じことができるか。次のタイヤを `called_compound` に入れる時の決まり（allowed、2 種類の決まり、雨）。F1 の 2 台を同じ周に入れたときの枠と待ち。
    - 走りの計算と再生: ワーカーが表示よりどれだけ先に進むか（クラスごとに 1 回、1 tick の時間と、レース全体を計算し終わる時間を測る。各 1 分以内）。試乗の実時間の道の作り方。先読みを決まった秒数までにする方法（ワーカーが表示の tick を読む道。今は描く側から何も戻らない）。巻き戻し・早送り・速さの変更・一時停止・L が、上限とどう付き合うか。
    - 指示の記録: どこに置けば決定性と途中から再開が保てるか（session の入力として持ち、各 tick の頭で効かせる）。保存の項目の表（checkpoint_schema）への足し方。
