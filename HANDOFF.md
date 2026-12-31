@@ -1,6 +1,6 @@
 ## 走行ロジックのコース依存をなくす (2026-12-31)
 
-ブランチ `course-indep-20261231`（`build/wt-course-indep`、push 済み・CI 合格、master 未反映）。発進・譲り・隊列解除・復帰の判断からコース名と座標原点の前提を除き、コースのデータは `start_turn_exit_m` の 1 つ。青山はダイジェスト 7 種と判断の記録 28 本が一致。ハヤカゼの T4 は不合格（14 → 2 件）。残り: master への反映（KJ の指示待ち）。長い merge 確認は走らせない（KJ 2026-12-31: 変えた部分だけ）。サーキットより先に master へ入れる。詳細 [REPORT](docs/driving/2026-12-31/REPORT.md)、[引き継ぎ](docs/driving/2026-12-31/RETURN-TO-CIRCUITS.md)。
+ブランチ `course-indep-20261231`（`build/wt-course-indep`、2026-12-31 に master・GitHub へ、CI 合格（3f639e9c）、デスクトップ未反映）。発進・譲り・隊列解除・復帰の判断からコース名と座標原点の前提を除き、コースのデータは `start_turn_exit_m` の 1 つ。青山はダイジェスト 7 種と判断の記録 28 本が一致。ハヤカゼの T4 は不合格（14 → 2 件）。残り: ハヤカゼの T4（ミス中の横の余裕）、ハヤカゼの表の行と焼き込み（サーキット側）。長い merge 確認は走らせない（KJ 2026-12-31: 変えた部分だけ）。サーキットより先に master へ入れる。詳細 [REPORT](docs/driving/2026-12-31/REPORT.md)、[引き継ぎ](docs/driving/2026-12-31/RETURN-TO-CIRCUITS.md)。
 
 ## コースの地面のつぎはぎ (2026-12-30)
 
