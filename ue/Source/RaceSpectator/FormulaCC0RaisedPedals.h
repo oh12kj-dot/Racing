@@ -29,6 +29,7 @@ namespace FormulaCC0RaisedPedals
     {
         TArray<FTransform> Neutral;
         double ImportY=1.;
+        FVector FootOffset=FVector::ZeroVector;
         int32 Limb[2][3]{};
         TSet<int64> Exported;
         bool bScanned=false,bSingleChannel=false;
@@ -36,7 +37,7 @@ namespace FormulaCC0RaisedPedals
     };
     inline TMap<TWeakObjectPtr<UPoseableMeshComponent>,FState> Baselines;
     inline FVector Reflect(const FVector& P,double S){return FVector(P.X,S*P.Y,P.Z);}
-    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay,bool bSingleChannel=false,int32 TeamPreview=0)
+    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay,bool bSingleChannel=false,int32 TeamPreview=0,const FVector* ExtendedKnees=nullptr,FVector FootOffset=FVector::ZeroVector)
     {
         auto* C=Replay.Get();if(!C)return false;
         const auto* A=Cast<USkeletalMesh>(C->GetSkinnedAsset());
@@ -44,7 +45,7 @@ namespace FormulaCC0RaisedPedals
         const auto& Morphs=A->GetMorphTargets();if(Morphs.Num()!=4||C->MorphTargetWeights.Num()!=4||C->ActiveMorphTargets.Num()!=1)return false;
         for(int32 I=0;I<4;++I)
             if(!Morphs[I]||C->MorphTargetWeights[I]!=(Morphs[I]->GetFName()==FName(TEXT("FormulaRaisedNeutral"))?1.f:0.f))return false;
-        FState S;S.Neutral=C->GetComponentSpaceTransforms();S.ImportY=Replay.ImportY;S.bSingleChannel=bSingleChannel;
+        FState S;S.Neutral=C->GetComponentSpaceTransforms();S.ImportY=Replay.ImportY;S.bSingleChannel=bSingleChannel;S.FootOffset=FootOffset;
         const auto& R=A->GetRefSkeleton();
         for(int32 I=0;I<2;++I)
         {
@@ -52,7 +53,7 @@ namespace FormulaCC0RaisedPedals
             const TCHAR* Prefix[]={TEXT("thigh"),TEXT("shin"),TEXT("foot")};
             const FVector RBKnees[]={FVector(76.823038507,-14.722266737,48.40076119),FVector(76.822428785,14.722635614,48.401966576)};
             const FVector MCLKnees[]={FVector(76.823254331,-14.131010687,48.590205719),FVector(76.822646863,14.131322225,48.591423)};
-            const FVector P[]={Cal[I].Hip,TeamPreview==2?MCLKnees[I]:TeamPreview==1?RBKnees[I]:Cal[I].Knee,Cal[I].Ankle};
+            const FVector P[]={Cal[I].Hip,ExtendedKnees?ExtendedKnees[I]:TeamPreview==2?MCLKnees[I]:TeamPreview==1?RBKnees[I]:Cal[I].Knee,Cal[I].Ankle+FootOffset};
             for(int32 J=0;J<3;++J)
             {
                 const int32 Id=R.FindRawBoneIndex(FName(*FString::Printf(TEXT("%s_%s"),Prefix[J],Side)));
@@ -157,18 +158,19 @@ namespace FormulaCC0RaisedPedals
         {
             const double Theta=Inputs[I]*Cal[I].Stroke, Rad=FMath::DegreesToRadians(Theta);
             const FQuat Rot(FVector::RightVector,Rad);
-            const FVector Pivot=Reflect(Cal[I].Pivot,S->ImportY);
+            const FVector Pivot=Reflect(Cal[I].Pivot+S->FootOffset,S->ImportY);
+            const double HeelZ=22.+S->FootOffset.Z;
             const int32 HId=S->Limb[I][0],KId=S->Limb[I][1],AId=S->Limb[I][2];
             const FVector H=S->Neutral[HId].GetLocation(),K0=S->Neutral[KId].GetLocation(),A0=S->Neutral[AId].GetLocation();
             const FVector Axis=Rot.RotateVector(FVector(.8660254037844387,0.,.5));
-            const double MinZ=21.2-FMath::Sin(Rad)*Cal[I].SupportRelX+.8*FMath::Cos(Rad);
+            const double MinZ=21.2+S->FootOffset.Z-FMath::Sin(Rad)*Cal[I].SupportRelX+.8*FMath::Cos(Rad);
             if(Axis.Z<=.01)return false;
-            const double Slip=(22.-MinZ)/Axis.Z;
+            const double Slip=(HeelZ-MinZ)/Axis.Z;
             const FVector Ankle=Pivot+Rot.RotateVector(A0-Pivot)+Slip*Axis;
             const double L1=FVector::Dist(H,K0),L2=FVector::Dist(K0,A0),D=FVector::Dist(H,Ankle);
             if(Inputs[I]==0.)
             {
-                Result.Stroke[I]=0.;Result.Heel[I]=22.;
+                Result.Stroke[I]=0.;Result.Heel[I]=HeelZ;
                 Result.Knee[I]=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((H-K0).GetSafeNormal(),(A0-K0).GetSafeNormal()),-1.,1.)));
                 continue;
             }
@@ -185,7 +187,7 @@ namespace FormulaCC0RaisedPedals
             Result.LengthError=FMath::Max3(Result.LengthError,FMath::Abs(FVector::Dist(H,Knee)-L1),FMath::Abs(FVector::Dist(Knee,Ankle)-L2));
             Result.Knee[I]=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct((H-Knee).GetSafeNormal(),(Ankle-Knee).GetSafeNormal()),-1.,1.)));
             Result.Heel[I]=MinZ+Slip*Axis.Z;Result.Stroke[I]=Theta;
-            if(Result.Knee[I]<20.||Result.Knee[I]>160.||Result.LengthError>.001||FMath::Abs(Result.Heel[I]-22.)>.001)return false;
+            if(Result.Knee[I]<20.||Result.Knee[I]>160.||Result.LengthError>.001||FMath::Abs(Result.Heel[I]-HeelZ)>.001)return false;
         }
         for(int32 I=0;I<50;++I)
         {

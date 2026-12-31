@@ -437,14 +437,40 @@ namespace FormulaTeamRBProof
         81531,81588,81589,81594,81595,81652,81653,81654,81655,81657,81658,81718,81719,81720,
         81721,81782,81784,
     };
+    struct FExtended
+    {
+        int32 FirstSlot,Raw,Face0,Face1,Removed,RootCount;
+        uint64 GeometryHash,RootsFileHash,PoseHash,LiningHash;
+        const TCHAR* Stem;const TCHAR* PoseSHA;
+        FVector Wheel,Foot,KneeR,KneeL;
+    };
+    // Generated from exact per-team geometry and verified source pose bundles.
+    #include "FormulaTeamExtendedPreviewData.inl"
+    inline const FExtended* Extended(int32 Slot)
+    {
+        for(const auto& P:ExtendedSpecs)if(Slot==P.FirstSlot||Slot==P.FirstSlot+1)return &P;
+        return nullptr;
+    }
+    inline FString BundlePath(const FExtended& P,const TCHAR* Suffix)
+    {return FString(TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/"))+P.Stem+Suffix;}
+    inline bool LoadExtendedRoots(const FExtended& P,TArray<uint32>& Roots)
+    {
+        TArray<uint8> B;const FString Path=FPaths::ProjectDir()/TEXT("../target")/BundlePath(P,TEXT("-extended-roots.fcr"));
+        if(!FFileHelper::LoadFileToArray(B,*Path)||B.Num()!=8+4*P.RootCount)return false;
+        uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=P.RootsFileHash)return false;
+        uint32 Magic=0,N=0;FMemory::Memcpy(&Magic,B.GetData(),4);FMemory::Memcpy(&N,B.GetData()+4,4);
+        if(Magic!=0x31524346u||N!=uint32(P.RootCount))return false;
+        Roots.SetNumUninitialized(P.RootCount);FMemory::Memcpy(Roots.GetData(),B.GetData()+8,4*P.RootCount);return true;
+    }
     inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin,SpectatorBody::FMesh* Out=nullptr)
     {
+        const FExtended* E=Out?Extended(Slot):nullptr;
         const bool bMCL=(Slot==0||Slot==1)&&Out,bSF=(Slot==6||Slot==7)&&Out,bMAC=(Slot==20||Slot==21)&&Out;
-        const int32 ExpectedRaw=bSF?87864:bMAC?87896:bMCL?87840:87200;
-        const int32 ExpectedFace=bSF?(Slot==6?117751:118209):bMAC?(Slot==20?128963:129327):bMCL?(Slot==0?106513:106815):(Slot==4?115505:115651);
-        const uint64 ExpectedHash=bSF?0x1f366bd3bf53fc77ull:bMAC?0x5b5b8065221bf7baull:bMCL?0xd08ec99b3968d806ull:(Out?0x27333952cf921e6aull:0xcb09ce4409553d52ull);
-        const int32 ExpectedRemoved=bSF?2333:bMAC?2309:bMCL?2283:(Out?1222:656);
-        if((!bMCL&&!bSF&&!bMAC&&Slot!=4&&Slot!=5)||!Origin.bValid||Origin.Raw.Num()!=ExpectedRaw||Origin.Face.Num()!=ExpectedFace||Origin.Face.Num()*3!=M.I.Num()){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow origin slot=%d valid=%d raw=%d face=%d indices=%d"),Slot,Origin.bValid?1:0,Origin.Raw.Num(),Origin.Face.Num(),M.I.Num());return false;}
+        const int32 ExpectedRaw=E?E->Raw:bSF?87864:bMAC?87896:bMCL?87840:87200;
+        const int32 ExpectedFace=E?(Slot==E->FirstSlot?E->Face0:E->Face1):bSF?(Slot==6?117751:118209):bMAC?(Slot==20?128963:129327):bMCL?(Slot==0?106513:106815):(Slot==4?115505:115651);
+        const uint64 ExpectedHash=E?E->GeometryHash:bSF?0x1f366bd3bf53fc77ull:bMAC?0x5b5b8065221bf7baull:bMCL?0xd08ec99b3968d806ull:(Out?0x27333952cf921e6aull:0xcb09ce4409553d52ull);
+        const int32 ExpectedRemoved=E?E->Removed:bSF?2333:bMAC?2309:bMCL?2283:(Out?1222:656);
+        if((!E&&!bMCL&&!bSF&&!bMAC&&Slot!=4&&Slot!=5)||!Origin.bValid||Origin.Raw.Num()!=ExpectedRaw||Origin.Face.Num()!=ExpectedFace||Origin.Face.Num()*3!=M.I.Num()){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow origin slot=%d valid=%d raw=%d face=%d indices=%d"),Slot,Origin.bValid?1:0,Origin.Raw.Num(),Origin.Face.Num(),M.I.Num());return false;}
         TBitArray<> Remove(false,Origin.Raw.Num());uint64 H=0xcbf29ce484222325ull;
         const auto Admit=[&](uint32 Root)->bool
         {
@@ -455,7 +481,8 @@ namespace FormulaTeamRBProof
             for(const FVector& P:F.P){const FVector Local=P-D;const double V[]={Local.X,Local.Y,Local.Z};FormulaCC0RaisedOrigin::Mix(H,V,sizeof(V));}
             Remove[Root]=true;return true;
         };
-        if(bSF){for(uint32 Root:SFRemovable)if(!Admit(Root))return false;}
+        if(E){TArray<uint32> Roots;if(!LoadExtendedRoots(*E,Roots))return false;for(uint32 Root:Roots)if(!Admit(Root))return false;}
+        else if(bSF){for(uint32 Root:SFRemovable)if(!Admit(Root))return false;}
         else if(bMAC){for(uint32 Root:MACRemovable)if(!Admit(Root))return false;}
         else if(bMCL){for(uint32 Root:MCLRemovable)if(!Admit(Root))return false;}
         else {for(uint32 Root:Removable)if(!Admit(Root))return false;if(Out)for(uint32 Root:PreviewAdditional)if(!Admit(Root))return false;}
@@ -471,17 +498,17 @@ namespace FormulaTeamRBProof
             for(int32 J=0;J<3;++J)Shadow.Add(M.I[I*3+J]);
         }
         const bool OK=Removed==ExpectedRemoved&&Shadow.Num()==M.I.Num()-3*Removed;
-        UE_LOG(LogTemp,Display,TEXT("FormulaRBShadow slot=%d raw_roots=%d removed=%d retained=%d checksum=%016llx pass=%d; NOT installed"),Slot,bSF?UE_ARRAY_COUNT(SFRemovable):bMAC?UE_ARRAY_COUNT(MACRemovable):bMCL?UE_ARRAY_COUNT(MCLRemovable):UE_ARRAY_COUNT(Removable)+(Out?UE_ARRAY_COUNT(PreviewAdditional):0),Removed,Shadow.Num()/3,H,OK?1:0);
+        UE_LOG(LogTemp,Display,TEXT("FormulaRBShadow slot=%d raw_roots=%d removed=%d retained=%d checksum=%016llx pass=%d; NOT installed"),Slot,E?E->RootCount:bSF?UE_ARRAY_COUNT(SFRemovable):bMAC?UE_ARRAY_COUNT(MACRemovable):bMCL?UE_ARRAY_COUNT(MCLRemovable):UE_ARRAY_COUNT(Removable)+(Out?UE_ARRAY_COUNT(PreviewAdditional):0),Removed,Shadow.Num()/3,H,OK?1:0);
         if(OK&&Out){*Out=M;Out->I=MoveTemp(Shadow);}
         return OK;
     }
     // Only three verified reproductions of existing interior parts; same topology.
-    inline bool ApplyLining(TArray<CC0FormulaProof::FInteriorSection>& Sections,bool bMCL=false)
+    inline bool ApplyLining(TArray<CC0FormulaProof::FInteriorSection>& Sections,bool bMCL=false,const FExtended* E=nullptr)
     {
         if(Sections.Num()!=26)return false;
-        const FString P=FPaths::ProjectDir()/(bMCL?TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/mcl-lining-preview.fcl"):TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-lining-preview.fcl"));
+        const FString P=E?FPaths::ProjectDir()/TEXT("../target")/BundlePath(*E,TEXT("-extended-lining.fcl")):FPaths::ProjectDir()/(bMCL?TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/mcl-lining-preview.fcl"):TEXT("../target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-lining-preview.fcl"));
         TArray<uint8> B;if(!FFileHelper::LoadFileToArray(B,*P)||B.Num()!=435728)return false;
-        uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=(bMCL?0xca9b70291f452b51ull:0x0c6c5a39fa9faa1bull))return false;
+        uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,B.GetData(),B.Num());if(H!=(E?E->LiningHash:bMCL?0xca9b70291f452b51ull:0x0c6c5a39fa9faa1bull))return false;
         int64 At=0;auto Get=[&](void* D,int64 N){if(N>B.Num()-At)return false;FMemory::Memcpy(D,B.GetData()+At,N);At+=N;return true;};
         uint32 Magic=0,N=0;if(!Get(&Magic,4)||!Get(&N,4)||Magic!=0x314c4252u||N!=3)return false;
         const uint32 IDs[]={1,7,8};for(uint32 I:IDs)

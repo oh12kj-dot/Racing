@@ -35,7 +35,9 @@ def adjust(ids,xrange,zrange,ymin,margin):
    if len(ys) and abs(qv[k,1])>max(abs(ys))-.15:outside.append((j,int(k),float(abs(qv[k,1])-max(abs(ys)))))
   parts[j]=(name,qv,f);changes.append({'name':name,'changed_vertices':int((delta>1e-8).sum()),'max_shift_cm':float(max(delta,default=0.))})
  return changes,outside
-ra,ro=adjust([1],(-6,52),(23,66),9.,.2) if "--lower-liner" in sys.argv else adjust([1],(9,52),(39,66),9.,.2);foam0=parts[7][1].copy();shell0=parts[8][1].copy()
+rail_margin=float(sys.argv[sys.argv.index("--margin")+1]) if "--margin" in sys.argv else .2
+rail_xmax=70 if FootZ else 52
+ra,ro=adjust([1],(-6,rail_xmax),(23,66),9.,rail_margin) if "--lower-liner" in sys.argv else adjust([1],(9,52),(39,66),9.,.2);foam0=parts[7][1].copy();shell0=parts[8][1].copy()
 assert np.array_equal(parts[7][2],parts[8][2]) and np.array_equal(foam0[:,:2],shell0[:,:2])
 se,so=([],[]) if "--lining-only" in sys.argv else adjust([8],(3,20),(23,35),10.,.2)
 # Same lateral displacement on corresponding foam/shell vertices preserves
@@ -49,8 +51,11 @@ for deg,(T,W) in pose_data.items():
  row={'angle':deg,'parts':{}}
  for j in [1,7,8]:
   name,v,f=parts[j];P=v[f];lo=np.maximum(T.min((0,1)),P.min((0,1)));hi=np.minimum(T.max((0,1)),P.max((0,1)));ti=np.flatnonzero(np.all(T.max(1)>=lo,1)&np.all(T.min(1)<=hi,1));pi=np.flatnonzero(np.all(P.max(1)>=lo,1)&np.all(P.min(1)<=hi,1));pairs=TriangleHash(P[pi],3.).intersection_pairs(T[ti]);w=TriangleHash(P,3.).intersection_pairs(W);row['parts'][name]={'body':len(pairs),'wheel':len(w)}
+  if len(pairs) and name=='rail_inner':row['parts'][name]['hit_bounds_cm']=[T[ti[np.unique(pairs[:,0])]].min((0,1)).tolist(),T[ti[np.unique(pairs[:,0])]].max((0,1)).tolist()]
  result.append(row);print(row,flush=True)
 out={'scope':'RB source lining/seat proposal; actual body envelope, same exact topology; no exterior mutation, no release','changes':ra+se,'outer_limit_violations':len(ro+so),'outer_examples':(ro+so)[:20],'results':result,'seconds':time.monotonic()-start};stem='rb' if slot==4 else f'team{slot//2:02d}'
 if '--wheel-x' in sys.argv:stem+=f'-w{wx:.2f}-z{wz:.2f}-e{pole:.1f}-k{KneeInward:.1f}'
+if FootZ or FootX:stem+=f'-fx{FootX:.2f}-fz{FootZ:.2f}'
+if '--margin' in sys.argv:stem+=f'-margin{rail_margin:.2f}'
 if '--lower-liner' in sys.argv:stem+='-lower-liner'
 (q/(stem+'-lining-envelope-paired-seat.json')).write_text(json.dumps(out,indent=2));np.savez_compressed(q/(stem+'-lining-envelope-paired-seat.npz'),**{name:v for name,v,f in parts if name in ('rail_inner','seat_foam','seat_shell')})
