@@ -30,6 +30,7 @@ namespace
 #include "RoadOfficialAdultGripReference.inl"
 #include "RoadRevueltoRegrasp.inl"
 #include "RoadCalibratedKnob.inl"
+#include "RoadOfficialCivicKnob.inl"
 #include "RoadSupraPedalCalibration.inl"
 #include "RoadM2PedalCalibration.inl"
 #include "RoadMustangPedalCalibration.inl"
@@ -365,7 +366,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             for(int32 J=0;J<3;++J)RefGripJoints[13+J]=At(Thumb[Side][J]);
             RegraspPose=EvaluateRevueltoRegrasp(RevPhase,RefGripJoints);FixedGrip=&RegraspPose;
         }
-        const auto* FixedKnob=bAnatomicalHand&&!bOfficialAdult&&bManual&&Side==ReachSide?FindCalibratedKnob(Family,Side,Shift.RearColumnGrip):nullptr;
+        const FGripPose* FixedKnob=bAnatomicalHand&&!bOfficialAdult&&bManual&&Side==ReachSide?FindCalibratedKnob(Family,Side,Shift.RearColumnGrip):nullptr;
+        if(bOfficialAdult&&bManual&&Family==RoadSportRoster::Civic&&Side==ReachSide&&Side==CivicOfficialKnobPose.Side)FixedKnob=&CivicOfficialKnobPose;
         const FVector RefGrip=RefWheel+FVector(0.,Sign*12.18,0.);
         const FVector RefV=(At(Fingers[Side][3][0])-At(Fingers[Side][0][0])).GetSafeNormal();
         const FVector RefU=(At(Fingers[Side][2][0])-At(Hand)).GetSafeNormal();
@@ -694,11 +696,23 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const FQuat SQ=ShoulderRotation(BestPro);
         Set(Cl,FTransform(SQ*Body*Reference[Cl].GetRotation(),ClRoot));
         const FQuat Palm(Across,FMath::DegreesToRadians(BestPalm));
-        const FQuat HandDelta=(Palm*Delta).GetNormalized();
-        const auto PalmAt=[&](int32 Id){return Support+HandDelta.RotateVector(At(Id)-RefPad);};
+        FQuat HandDelta=(Palm*Delta).GetNormalized();
+
         const FVector Wrist=BestWrist;
         const auto Solve=RaceAnatomy::Arm(Shoulder,Wrist,FVector(-.42,Sign*BestPole,-1.),bOfficialAdult?FVector::Dist(At(U),At(L)):33.9,bOfficialAdult?FVector::Dist(At(L),At(Hand)):27.2);
-        const FVector Along=(Wrist-Solve.Joint).GetSafeNormal(),PalmAxis=Palm.RotateVector(U0);
+        const FVector Along=(Wrist-Solve.Joint).GetSafeNormal();
+        // The released hand carries the forearm direction, not an interpolation
+        // of two constrained grasp rotations. Keep both actual contact endpoints.
+        // This changes orientation only; the arm/wrist target and bone lengths
+        // remain unchanged. Fade into/out of the free interval continuously.
+        if(bOfficialAdult&&bManual&&Side==ReachSide)
+        {
+            const double Free=GR86TransferEase((Reach-.15)/.12)*GR86TransferEase((.85-Reach)/.14);
+            const FQuat Align=FQuat::FindBetweenNormals(HandDelta.RotateVector(RefU),Along);
+            HandDelta=(FQuat::Slerp(FQuat::Identity,Align,.85*Free)*HandDelta).GetNormalized();
+        }
+        const auto PalmAt=[&](int32 Id){return Wrist+HandDelta.RotateVector(At(Id)-At(Hand));};
+        const FVector PalmAxis=HandDelta.RotateVector(RefU),ActualAcross=HandDelta.RotateVector(RefV);
         const double RootError=FVector::Dist(Solve.Root,Shoulder);
         LastElbow[Side]=Angle(Solve.Root-Solve.Joint,Wrist-Solve.Joint);LastWrist[Side]=Angle(Along,PalmAxis);
 #if !UE_BUILD_SHIPPING
@@ -712,7 +726,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         FTransform UP=Aim(Reference[U],At(L),Solve.Root,Solve.Joint),LP=Aim(Reference[L],At(Hand),Solve.Joint,Wrist);
         const FQuat LD=(LP.GetRotation()*Reference[L].GetRotation().Inverse()).GetNormalized();
         const auto Project=[&](const FVector& P){return (P-Along*P.Dot(Along)).GetSafeNormal();};
-        const FVector V0=Project(LD.RotateVector(RefV)),V1=Project(Across);
+        const FVector V0=Project(LD.RotateVector(RefV)),V1=Project(ActualAcross);
         const double Twist=FMath::Clamp(FMath::Atan2(Along.Dot(V0.Cross(V1)),V0.Dot(V1)),-FMath::DegreesToRadians(70.),FMath::DegreesToRadians(70.));
         LP.SetRotation((FQuat(Along,Twist)*LP.GetRotation()).GetNormalized());
         const FVector HAxis=(Solve.Joint-Solve.Root).GetSafeNormal();
@@ -724,7 +738,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
 #if !UE_BUILD_SHIPPING
         Debug.Twist[Side]=FMath::RadiansToDegrees(Twist);
 #endif
-        Set(Hand,FTransform(Palm*Delta*Reference[Hand].GetRotation(),Wrist));
+        Set(Hand,FTransform(HandDelta*Reference[Hand].GetRotation(),Wrist));
         // Knob fingers are a separate grasp from the narrow steering rim.
         // Contact targets are outside the actual knob ellipsoid by the authored
         // V15 thin-glove digit radii; joints retain their real segment lengths.
