@@ -204,6 +204,9 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
     const auto* Seat=RoadFitV2::FindSeat(Family);
     if(!Root||!Seat||!ReadRig(Asset)||!ReadRim(Family,WheelVertices))return false;
     H=Seat->H;ReclineDeg=Seat->Recline;
+    // Official FL5 adult: match the existing backrest centreline (~18 deg),
+    // rather than the legacy upright body. Keep pelvis and pedal package fixed.
+    if(bOfficialAdult&&Family==RoadSportRoster::Civic)ReclineDeg=18.;
     // Move the adjustable seat, not the adult's legs or the actual pedal contact.
     // Derive the smallest forward adjustment from the mounted travel endpoints.
     if(bOfficialAdult&&(Family==RoadSportRoster::M2||Family==RoadSportRoster::Gr86||Family==RoadSportRoster::Cayman))
@@ -308,6 +311,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
     double CaymanLean=0.,UnusedPro=0.,UnusedPole=0.;
     if(LeanFamily==RoadSportRoster::Cayman)RoadArt::ApproxCaymanShiftArmPreference(1,Shift.Gate.X,Shift.Gate.Y,CaymanLean,UnusedPro,UnusedPole);
     const double ManualLean=LeanFamily==RoadSportRoster::Cayman?CaymanLean:LeanFamily==RoadSportRoster::Camaro?9.:LeanFamily==RoadSportRoster::Mustang?0.:
+        (LeanFamily==RoadSportRoster::Civic&&bOfficialAdult)?0.:
         (LeanFamily==RoadSportRoster::Civic||LeanFamily==RoadSportRoster::Z)?7.:
         (LeanFamily==RoadSportRoster::M2||LeanFamily==RoadSportRoster::Charger||LeanFamily==RoadSportRoster::Cayman)?5.:3.;
     // Acceleration is measured in car-local forward +X. UE positive pitch
