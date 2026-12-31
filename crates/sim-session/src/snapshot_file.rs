@@ -9,10 +9,41 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"RACESNAP";
-const VERSION: u32 = 2;
-const BODY_SCHEMA: u32 = 1;
+const VERSION: u32 = 4;
+// Schema 3 adds complete incident/stewards history, observation buffers and
+// effective incident mode identity. Schema 4 keeps the pit teams of every slower class of a mixed
+// race. Schema 5 keeps the distance to the first corner's end on the track.
+// Earlier bodies stay with their old executable.
+const BODY_SCHEMA: u32 = 5;
 const MAX_INFO: usize = 256 * 1024;
 const MAX_BODY: usize = 128 * 1024 * 1024;
+// Entire retained incident history is required. Keep the old OFF cap and
+// bound the explicitly ON identity separately (long races may still exceed it).
+const MAX_INCIDENT_BODY: usize = 256 * 1024 * 1024;
+
+fn check_body_length(identity: &SnapshotIdentity, length: usize) -> Result<(), FileError> {
+    if length == 0 || length > MAX_INCIDENT_BODY {
+        return Err(FileError::Format("snapshot body length exceeds hard limit"));
+    }
+    if length <= MAX_BODY {
+        return Ok(());
+    }
+    // Only a canonical settings record with incident logging explicitly ON
+    // can admit an extended body; never infer the mode from a case name.
+    let mode = (|| -> Result<(bool, bool), sim_snapshot::Error> {
+        let mut d = sim_snapshot::Decoder::new(&identity.settings);
+        let inputs = ResumeInputs::read(&mut d)?;
+        d.finish()?;
+        Ok(inputs.incident_mode())
+    })()
+    .map_err(|_| FileError::Format("invalid snapshot settings for extended body"))?;
+    if !mode.0 {
+        return Err(FileError::Format(
+            "snapshot body length exceeds 128 MiB OFF limit",
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Expected construction and build identity; only constructed from a real race.
@@ -326,7 +357,7 @@ fn lengths(file: &mut fs::File) -> Result<(usize, usize), FileError> {
     }
     let info = u32::from_le_bytes(take_array(file)?) as usize;
     let body = u32::from_le_bytes(take_array(file)?) as usize;
-    if info == 0 || info > MAX_INFO || body == 0 || body > MAX_BODY {
+    if info == 0 || info > MAX_INFO || body == 0 || body > MAX_INCIDENT_BODY {
         return Err(FileError::Format("snapshot length exceeds limit"));
     }
     if file.metadata()?.len() != (20 + info + body + 32) as u64 {
@@ -337,10 +368,12 @@ fn lengths(file: &mut fs::File) -> Result<(usize, usize), FileError> {
 
 pub fn snapshot_file_info(path: &Path) -> Result<SnapshotInfo, FileError> {
     let mut file = fs::File::open(path)?;
-    let (length, _) = lengths(&mut file)?;
+    let (length, body_length) = lengths(&mut file)?;
     let mut header = vec![0; length];
     file.read_exact(&mut header)?;
-    SnapshotInfo::parse(&header)
+    let info = SnapshotInfo::parse(&header)?;
+    check_body_length(&info.identity, body_length)?;
+    Ok(info)
 }
 
 pub fn load_snapshot_file(
@@ -350,14 +383,11 @@ pub fn load_snapshot_file(
 ) -> Result<(SessionState, SnapshotInfo, Vec<&'static str>), FileError> {
     let mut file = fs::File::open(path)?;
     let (info_length, body_length) = lengths(&mut file)?;
-    let mut contents = vec![0; info_length + body_length];
+    // Read the bounded header first. An incompatible or non-ON identity can
+    // never force a 256 MiB allocation merely by declaring a large length.
+    let mut contents = vec![0; info_length];
     file.read_exact(&mut contents)?;
-    let digest: [u8; 32] = take_array(&mut file)?;
-    if sha256(&contents) != digest {
-        return Err(FileError::Integrity);
-    }
-    let (header, body) = contents.split_at(info_length);
-    let mut info = SnapshotInfo::parse(header)?;
+    let mut info = SnapshotInfo::parse(&contents)?;
     let differences = info.identity.differences(expected);
     if !carry_over && (info.carry_over || !differences.is_empty()) {
         let mut reasons = differences;
@@ -375,6 +405,17 @@ pub fn load_snapshot_file(
     {
         return Err(FileError::Incompatible(differences));
     }
+    check_body_length(expected, body_length)?;
+    contents
+        .try_reserve_exact(body_length)
+        .map_err(|_| FileError::Format("snapshot body allocation failed"))?;
+    contents.resize(info_length + body_length, 0);
+    file.read_exact(&mut contents[info_length..])?;
+    let digest: [u8; 32] = take_array(&mut file)?;
+    if sha256(&contents) != digest {
+        return Err(FileError::Integrity);
+    }
+    let body = &contents[info_length..];
     if sha256(body) != info.body_sha256 {
         return Err(FileError::Integrity);
     }
@@ -427,9 +468,13 @@ fn write_envelope(path: &Path, info: &SnapshotInfo, body: &[u8]) -> Result<(), F
     let mut bytes = info.json().into_bytes();
     let info_length = bytes.len();
     let body_length = body.len();
-    if info_length == 0 || info_length > MAX_INFO || body_length == 0 || body_length > MAX_BODY {
-        return Err(FileError::Format("snapshot length exceeds limit"));
+    if info_length == 0 || info_length > MAX_INFO {
+        return Err(FileError::Format("snapshot header length exceeds limit"));
     }
+    check_body_length(&info.identity, body_length)?;
+    bytes
+        .try_reserve_exact(body_length)
+        .map_err(|_| FileError::Format("snapshot body allocation failed"))?;
     bytes.extend_from_slice(body);
     let digest = sha256(&bytes);
     let suffix = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);

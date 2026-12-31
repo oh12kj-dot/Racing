@@ -1,0 +1,5 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,racingbulls/side.jpg,1,29874,236mm/36mmx6903->3840,9,11
+s2,racingbulls/s2.jpg,1,56326,335mm/36mmx5197->3840,21,14
+f2,racingbulls/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,racingbulls/f4.jpg,1,91022,400mm/36mmx8192,80,4

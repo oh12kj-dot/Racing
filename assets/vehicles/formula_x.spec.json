@@ -9,7 +9,7 @@
     "ride_height_front": 0.047, "ride_height_rear": 0.065
   },
   "collision": {
-    "center_x": 0.366
+    "center_x": 0.366, "height": 1.02
   },
   "mass": {
     "total_kg": 788.0, "distribution_front": 0.46, "cg_height": 0.295,

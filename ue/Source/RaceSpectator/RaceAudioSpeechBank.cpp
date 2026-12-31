@@ -4,6 +4,7 @@
 #include "RaceAudioCues.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
+#include "FormulaRoster.h"
 #include "DriverBios.h"
 
 #include "Misc/ConfigCacheIni.h"
@@ -68,6 +69,10 @@ namespace
         // 190-201: the series.
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{2,false,-1},{2,false,-1},
         {2,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        // 202-206: recorded stewards, neutral flag (no speculative winner).
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        // 207-210: strategy v2 factual choices.
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
     };
 }
 
@@ -140,6 +145,12 @@ bool FRaceAudio::CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int
     return Tenths/600>=1 && Tenths/600<=3;
 }
 
+int32 FRaceAudio::CastTeamSlot(int32 Car) const
+{
+    if(Car<0 || Car>=24) return INDEX_NONE;
+    return RaceLineup::ClassOf(Car,bSingleSeater ? ERaceClass::Formula : ERaceClass::GT3)==ERaceClass::Formula && FormulaRoster::Find(Car) ? CastFirstRealTeam+Car/2 : CastFirstTeam+Car;
+}
+
 FString FRaceAudio::CastSlotName(int32 Slot)
 {
     // File names mirror cast_pieces() in render_race_speech.py.
@@ -155,6 +166,7 @@ FString FRaceAudio::CastSlotName(int32 Slot)
     if(Slot<CastFirstTurnIn) return FString::Printf(TEXT("k%d"),Slot-CastFirstTeam+1);
     if(Slot<CastFirstTurnOut) return FString::Printf(TEXT("ti%d"),Slot-CastFirstTurnIn+1);
     if(Slot<CastSideInside) return FString::Printf(TEXT("to%d"),Slot-CastFirstTurnOut+1);
+    if(Slot>=CastFirstRealTeam) return FString::Printf(TEXT("kf%d"),Slot-CastFirstRealTeam+1);
     if(Slot>=CastFirstCatchLaps) return FString::Printf(TEXT("lc%d"),Slot-CastFirstCatchLaps+2);
     return Slot==CastSideInside ? FString(TEXT("sin")) : Slot==CastSideOutside ? FString(TEXT("sout")) : FString(TEXT("sst"));
 }
@@ -192,7 +204,7 @@ FRaceAudio::ECall FRaceAudio::Situational(ECall Wanted) const
     return static_cast<ECall>(Cue);
 }
 
-void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
+void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties)
 {
     // Independent streams: the announcer draw cannot affect the engineer
     // permutation, the sim RNG or exhaust, and seeking does not draw again.
@@ -204,8 +216,11 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
         return X^(X>>31);
     };
     VoiceSeed=RaceSeed;
+    StrategyV2Lines=0; bStrategyGridHeard=bStrategyOldHeard=false; StrategyV2HeardEvents.Reset(); StrategyV2PitHeard.Reset(); StrategyV2Pending={};
+    PenaltyTalk=RaceStewardSpeech::Ledger{};OfficialWinner={};StewardCamera={};OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
     ResetBroadcastHistory();
     VoiceTrace.Reset();
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_steward_config tick=0 enabled=%d hide=%d\n"),int32(bPenalties),int32(FSimAppOptions::Get().bNoPenalties));
     LoadHeardMemory();
     uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
     uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;
@@ -408,6 +423,8 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
     case ECall::CastGridBio:
     case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
+    case ECall::CastStewardReview: case ECall::CastStewardWarning: case ECall::CastStewardFive: case ECall::CastStewardTen:
+    case ECall::CastStrategySecondCompound: case ECall::CastStrategyOldTyres: case ECall::CastStrategyUndercutFailed:
         return true;
     default:
         return false;

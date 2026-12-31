@@ -1,0 +1,39 @@
+"""Cayman adjustable seat-track +1.2cm, fixed existing pedal package.
+Discriminating full-body and ROM check before any lengthy travel/padding proof.
+"""
+from road_cayman_mounted_pedals import *
+from road_sleeve_clearance import arm_pose
+def main():
+ p=Path('target/driver-redesign-20261229');m=load_v15(p/'driver-crest-v17-anatomical.glb');r=m.rest;f=load_fits(Path('ue/Source/RaceSpectator/RoadDriverFitV2.h'))[4];_,parts=load_export(p/'runtime-road-m2-cayman-seat-export/cockpit.txt.fit-export.04.bin');trim,_=make_pocket(parts[2]);hard=TriangleHash(np.concatenate([parts[1],parts[3],trim]),5.);fixedmesh=np.load(p/'road-cayman-mounted-pedal-brake-forward-meshes.npz');fixed=TriangleHash(np.concatenate([fixedmesh[f'Mount{k}']for k in(0,1,2)]),3.);proof=json.loads((p/'road-cayman-mounted-pedal-brake-forward-proof.json').read_text());pd=proof['pedals'];H=np.array([-22.8,-37.,49.2853]);seat=rot_y(-30.);ns=np.array(m.names);names=ns[m.joints];dom=ns[m.joints[np.arange(len(m.vertices)),np.argmax(m.weights,axis=1)]];wl=(parts[7]-f['wheel'])@rot_y(14.);knob=parts[8]-f['selector'];rf=p/'runtime-road-v2-fit-export-null';wp=json.loads((rf/'exact-glove-v17-cayman-batch.json').read_text())['hands'];kp=json.loads((rf/'exact-glove-v17-cayman-knob-reuse.json').read_text())['knob_local_joints'];park=np.array([54.,-54.5,24.03567349646038]);rows=[]
+ # Sliding seat's already-approved back/cushion/head, including support
+ # geometry. Treat stale seat contours as independent support gate below.
+ s=(Path('ue/Source/RaceSpectator')/'RoadCaymanMoldedSeat.inl').read_text();mount=(Path('ue/Source/RaceSpectator')/'RoadCaymanMoldedSeatMounts.inl').read_text();st=[]
+ for n in('Base','Cushion','Back','Head'):
+  pref='CaymanMolded'+n;g=read_grid(s,pref);th=float(re.search(pref+r'Thickness=('+NUM+')',s)[1]);D=[0,0,-1]if n in('Base','Cushion')else[-.866025404,0,-.5];v,i=closed_grid(g,D,th);st.append(v[i]+[1.2,0,0])
+ for n in('BaseRails','UpperBridge','HeadPosts'):
+  mo=re.search('CaymanMolded'+n+r'Triangles\[\]=\{(.*?)\};',mount,re.S)
+  if mo:st.append(np.array([list(map(float,x))for x in re.findall(r'FVector\(('+NUM+r'),('+NUM+r'),('+NUM+r')\)',mo[1])]).reshape(-1,3,3)+[1.2,0,0])
+ seatgeo=TriangleHash(np.concatenate(st),3.);print('shifted seat hard',len(hard.intersection_pairs(np.concatenate(st))),flush=True)
+ def op(k,t):
+  d=proof['layout'][str(k)];pv=np.array(d['pivot']);return(fixedmesh[f'Pedal{k}']-pv)@rot_y(d['travel']*t).T+pv
+ def ank(k,t):
+  rs=pd[str(k)];i=min(19,int(t*20));u=t*20-i;return np.array(rs[i]['ankle'])*(1-u)+np.array(rs[i+1]['ankle'])*u,rs[0]['pitch']
+ def leg(s,A,pitch):
+  hip,knee,foot=[x+'_'+s for x in('thigh','shin','foot')];h=H+r[hip];k,ang=chain(h,A,np.array([0.,-.12 if s=='R'else .12,1.]),43.5,43.);return {hip:(align(r[knee]-r[hip],k-h),h),knee:(align(r[foot]-r[knee],A-k),k),foot:(rot_y(-pitch),A)},ang
+ # Exact lower and upper joins. Opposite limb pairs exclude their shared
+ # pelvis/chest topology but include all mixed weight leg or arm triangles.
+ weights=lambda ns0:np.sum(np.isin(names,ns0)*m.weights,axis=1);lw=weights([x+'_L'for x in('thigh','shin','foot')]);rw=weights([x+'_R'for x in('thigh','shin','foot')]);uw=weights([n for n in m.names if n.startswith(('clavicle_','upperarm_','forearm_','hand_','finger_','thumb_'))]);lt=m.triangles[np.any(lw[m.triangles]>1e-6,axis=1)];rt=m.triangles[np.any(rw[m.triangles]>1e-6,axis=1)];lo=m.triangles[np.all(lw[m.triangles]>.9999,axis=1)];ro=m.triangles[np.all(rw[m.triangles]>.9999,axis=1)];ut=m.triangles[np.any(uw[m.triangles]>1e-6,axis=1)]
+ for label,k,t,cl,roll in [('brake-full',1,1.,0.,0.),('brake-full',1,1.,0.,-30.),('brake-full',1,1.,0.,30.),('gas-neutral',2,0.,0.,0.),('gas-neutral',2,0.,0.,-30.),('gas-neutral',2,0.,0.,30.),('gear-hold',2,.7075,1.,0.)]:
+  Q=rot_y(14.)@axis_rot([1,0,0],roll);B=rot_y(3.-30.)if cl else seat;hp=H+seat@r['spine_lower']-B@r['spine_lower'];upper=lambda n:hp+B@r[n];ps={n:(B,upper(n))for n in('spine_lower','spine_upper','chest')};ps['pelvis']=(np.eye(3),H+r['pelvis']);ps['neck']=(np.eye(3),upper('neck'));ps['head']=(np.eye(3),upper('neck')+r['head']-r['neck']);lp,la=leg('L',*ank(k,t));rp,ra=leg('R',*(ank(0,1.)if cl else(park,2.5)));ps.update(lp);ps.update(rp);arms={}
+  KQ=np.eye(3);KC=f['selector']
+  if cl:
+   base=np.array([1.1,0,-10.]);u=np.array([.281-1.1,-4.1,0]);u[2]=np.sqrt(max(0,np.dot(base,base)-np.dot(u,u)));KQ=align(-base,u);KC=f['selector']+base+u
+  for side in('R','L'):
+   j,q,c=(kp,KQ,KC)if cl and side=='L'else(wp[side]['wheel_local_joints'],Q,f['wheel']);grip={n:(q@np.asarray(v['rotation_from_reference']),c+q@np.asarray(v['position_cm']))for n,v in j.items()};wr,w=grip['hand_'+side];choices=[a for pro in(0.,5.)for pole in(-.45,-.2,.12)if(a:=arm_pose(r,side,hp,B,w,wr,pro,pole,-.42))is not None]
+   if not choices:break
+   a=min(choices,key=lambda x:x[1]);ps.update(a[0]);ps.update(grip);arms[side]=[a[2],a[3],a[4]]
+  if len(arms)!=2:rows.append(dict(label=label,roll=roll,failed='arm reach',arms=arms,knees=[ra,la]));print(rows[-1],flush=True);break
+  v=deform_skin(m,ps);tri=v[m.triangles];uh=TriangleHash(v[ut],3.);counts=dict(hard=len(hard.intersection_pairs(tri)),fixed=len(fixed.intersection_pairs(tri)),wheel=len(TriangleHash(wl@Q.T+f['wheel'],3.).intersection_pairs(tri)),knob=len(TriangleHash(knob@KQ.T+KC,3.).intersection_pairs(tri)),pedals=[len(TriangleHash(op(n,cl if n==0 else t if n==k else 0.),2.).intersection_pairs(tri))for n in(0,1,2)],arm_left_leg=len(uh.intersection_pairs(v[lt])),arm_right_leg=len(uh.intersection_pairs(v[rt])),legleg=len(TriangleHash(v[ro],3.).intersection_pairs(v[lo])),seat=len(seatgeo.intersection_pairs(tri)));row=dict(label=label,roll=roll,arms=arms,knees=[ra,la],counts=counts);rows.append(row);print(row,flush=True)
+  if max(ra,la)>160 or any(counts[x]for x in('hard','fixed','wheel','knob','arm_left_leg','arm_right_leg','legleg'))or any(counts['pedals']):break
+ (p/'road-cayman-seat-track-forward-proof.json').write_text(json.dumps(dict(H=H.tolist(),results=rows,shifted_seat_hard=len(hard.intersection_pairs(np.concatenate(st))),limits='One +1.2cm track correction within documented adjustable seat; current old seat contour translated including mount only as screening; static source FK with current mounted pedals and fixed wheel, no native proof. Stop at first hard/ROM failure.'),indent=2))
+if __name__=='__main__':main()

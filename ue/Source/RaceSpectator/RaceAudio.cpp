@@ -92,7 +92,7 @@ void FRaceAudio::GiveEngines(const TArray<int32>& Styles)
     }
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad)
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula,bool bRoad,bool bPenalties)
 {
     const FSimAppOptions& Options=FSimAppOptions::Get();
     bSingleSeater=bFormula;
@@ -104,7 +104,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     SeriesBefore=nullptr; SeriesNow=nullptr; bSeriesTraced=false;
     if(!Owner || !bEnabled)
     {
-        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed);
+        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed,bPenalties);
         return;
     }
     Geometry=Track.Stations.Num()>1 ? &Track : nullptr;
@@ -152,7 +152,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadSettings();
     bReferenceCabinContacts=Options.bAudioReferenceCabinContacts;
     CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
-    LoadVoiceCast(Assets,RaceSeed);
+    LoadVoiceCast(Assets,RaceSeed,bPenalties);
     LatestSpeechFrame=-1;
     ResetRadioFactHistory();
 
@@ -314,7 +314,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=Rec.PenaltyTimeline() || VenuePA.IsLoaded() || (Speech==ESpeech::Broadcast && HasCue(ECall::RaceFinish,BroadcastMask)) ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
@@ -387,16 +387,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // Real rewinds allow the old race fact again. Under-run pauses and
     // listener changes can reset the mixer without moving the replay back.
     const bool bReplayNow=ReplayVoice.bActive || bRecapShown;
-    if(!bReplayNow && I+SimFrameHz<LatestSpeechFrame)
-    {
-        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
-            VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
-        ResetRadioFactHistory();
-        ResetBroadcastHistory();
-        VenuePA.ResetHistory();
-        LatestSpeechFrame=I;
-    }
-    else if(!bReplayNow) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
+    UpdateSpeechHistory(Rec,I,bReplayNow);
     const int64 J=FMath::Min(I+1,Rec.NumPublished()-1);
     const auto& A=Rec.Get(I); const auto& B=Rec.Get(J);
     const auto& P=Rec.Get(FMath::Max<int64>(0,I-2));
@@ -422,6 +413,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
+        if(!bReplayNow) PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);
+        CancelStewardCamera();OfficialShotFrame=-1;
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
         {
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
@@ -441,6 +434,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // A legacy bank keeps its original preview and format cues verbatim.
     if(bGridPreview && !bGridPreviewPlayed && Mode==ESpeech::Broadcast && !HasOpeningDeck(RaceOpeningCue(SpokenLaps)))
         bGridPreviewPlayed=PlaySpeech(Wetness>.5f ? Situational(ECall::CastGridPreviewWet) : ECall::CastGridPreview,3,I,INDEX_NONE);
+    if(!bReplayNow) PenaltyTalk.Observe(Rec.Get(I).SimTick);
+    RetryOfficialWinner(Rec,I,Dt,Mode==ESpeech::Broadcast && !bReplayNow && I==LastFrame);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     const bool bReplayEnded=bPrevReplay && !bReplayNow;
     bPrevReplay=bReplayNow; bCarryLine=false;
@@ -705,7 +700,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     // old announcements; it waits while a commentary line covers the frame.
     if(bRunning && LastFrame>=0 && !bReplayNow)
         for(int64 F=FMath::Max<int64>(1,LastFrame+1);F<=I;++F)
-            VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F));
+            VenuePA.Dispatch(F,Rec.Get(F-1),Rec.Get(F),Finish,bVenuePAOneX && I-F<=SimFrameHz,CommentaryCovers(F),Rec.PenaltyTimeline()!=nullptr);
     {
         FString PATrace=VenuePA.TakeTrace();
         if(!PATrace.IsEmpty() && (!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())) VoiceTrace+=PATrace;
@@ -749,4 +744,19 @@ void FRaceAudio::Stop()
 {
     if(auto* A=Component.Get()) A->Stop();
     if(auto* W=Stream.Get()) W->ResetRaceAudio();
+}
+
+void FRaceAudio::UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bReplayNow)
+{
+    if(!bReplayNow && I+SimFrameHz<LatestSpeechFrame)
+    {
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+            VoiceTrace+=FString::Printf(TEXT("voice_history_reset tick=%lld latest=%lld reason=1\n"),I,LatestSpeechFrame);
+        PenaltyTalk.SkipThrough(Rec.Get(I).SimTick);CancelStewardCamera();OfficialShotFrame=-1;
+        ResetRadioFactHistory();
+        ResetBroadcastHistory();
+        VenuePA.ResetHistory();
+        LatestSpeechFrame=I;
+    }
+    else if(!bReplayNow) LatestSpeechFrame=FMath::Max(LatestSpeechFrame,I);
 }

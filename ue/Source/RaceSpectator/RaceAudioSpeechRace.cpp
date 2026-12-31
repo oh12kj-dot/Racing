@@ -67,6 +67,19 @@ bool FRaceAudio::CuePitComparison(const FPitComparison::FView& V,int64 Frame)
 {
     if(Speech!=ESpeech::Broadcast || Frame<0 || Busy(Frame) || !SameClass(V.A,V.B)) { return false; }
     const bool bResult=V.Stage==FPitComparison::EStage::Result;
+    // Strategy v2 has a stronger, recorded different-lap result predicate. Same-lap box churn
+    // is not narrated as an undercut. All strategy commentary shares the six-line budget.
+    if(V.bStrategy)
+    {
+        if(bResult && bStrategyTalk && StrategyV2Lines<6 && V.Undercut!=FPitComparison::EUndercut::None && !StrategyV2PitHeard.Contains(V.Id))
+        {
+            const bool bSuccess=V.Undercut==FPitComparison::EUndercut::Succeeded;
+            const ECall Cue=bSuccess?ECall::CastUndercut:ECall::CastStrategyUndercutFailed;
+            if(HasCue(Cue,BroadcastMask) && PlaySpeech(Cue,2,Frame,V.A,28,V.B))
+            { ++StrategyV2Lines;StrategyV2PitHeard.Add(V.Id);if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_strategy_v2 tick=%lld kind=4 cue=%d car=%d event=%lld before=%.3f after=%.3f verified=1 count=%d\n"),Frame,int32(Cue),V.A+1,V.Id,V.Before,V.After,StrategyV2Lines);return true; }
+        }
+        return false; // unverified or already heard strategy comparisons stay visual-only
+    }
     // Strategy: what the two stops did to the order. The order when the second car came back out must be the one timed
     // at the line, so a pass on the road in between is never credited to the stops.
     // Two cars in on the same lap are not a strategy: there the order changes with the work in the box.
@@ -319,6 +332,67 @@ void FRaceAudio::DispatchStopTime(int64 Frame,const FSimFrame& A,const FSimFrame
     else if(LastDropReason==1) P.bValid=false;
 }
 
+void FRaceAudio::DispatchStrategyV2(const FSimRecording& Rec,int64 I,const FSimFrame& A,const FSimFrame& B,uint32 RaceLaps,bool bGreen)
+{
+    const auto* Cur=Rec.GetStrategyFrame(I);
+    if(!Cur || !bStrategyTalk || StrategyV2Lines>=6) {StrategyV2Pending={};return;}
+    const auto* Prev=I>0?Rec.GetStrategyFrame(I-1):nullptr;
+    const auto Valid=[&B](int32 C){return C>=0 && C<int32(B.CarCount) && C<SimMaxCars;};
+    const auto Slick=[](uint32 Id){return Id==1 || (Id>=4 && Id<=8);};
+    const auto OnTrack=[](const SimCarStatus& S){return S.run_state==SIM_RUN_RUNNING && S.pit_phase==SIM_PIT_RACING;};
+    const auto HoldingOld=[&](int32 C){
+        if(!Valid(C)) return false;
+        const auto& S=B.Status[C];
+        if(RaceLaps<3 || S.laps<RaceLaps+FFieldFinish::GridLineCrossings-2 || !OnTrack(S)) return false;
+        if(I<SimFrameHz) return false;
+        const auto& Old=Rec.Get(I-SimFrameHz);
+        if(C>=int32(Old.CarCount) || Old.Status[C].position!=S.position || !OnTrack(Old.Status[C])) return false;
+        for(int32 D=0;D<int32(B.CarCount);++D)
+        {
+            const auto& R=B.Status[D];
+            if(D!=C && SameClass(C,D) && OnTrack(R) && R.laps==S.laps && R.position==S.position+1 && FMath::IsFinite(R.interval_s) && R.interval_s>0. && R.interval_s<=1. && int32(Cur->Cars[C].StintLaps)>=int32(Cur->Cars[D].StintLaps)+3) return true;
+        }
+        return false;
+    };
+    if(StrategyV2Pending.Cue!=ECall::Count && (I-StrategyV2Pending.Frame>12*SimFrameHz || I<StrategyV2Pending.Frame)) StrategyV2Pending={};
+    if(bGreen && !bStrategyGridHeard)
+    {
+        bool bSplit=false;
+        for(int32 C=0;C<int32(B.CarCount) && !bSplit;++C)
+            for(int32 D=C+1;D<int32(B.CarCount);++D)
+                if(SameClass(C,D) && Slick(Cur->Cars[C].Compound) && Slick(Cur->Cars[D].Compound) && Cur->Cars[C].Compound!=Cur->Cars[D].Compound) {bSplit=true;break;}
+        if(bSplit) StrategyV2Pending={ECall::CastStrategyGridChoice,INDEX_NONE,0,I};
+    }
+    if(Prev && StrategyV2Pending.Cue==ECall::Count)
+    {
+        // The event suffix is bounded by this frame's committed cursor, never by the worker's newest frame.
+        for(uint64 N=Prev->EventEnd;N<Cur->EventEnd;++N)
+        {
+            const auto* E=Rec.GetStrategyEvent(N,I);
+            if(!E || E->kind!=3 || E->tick<=A.SimTick || E->tick>B.SimTick || !Valid(int32(E->car)) || StrategyV2HeardEvents.Contains(N)) continue;
+            const int32 C=int32(E->car);
+            if(Slick(E->compound_id) && Slick(Prev->Cars[C].Compound) && Prev->Cars[C].Compound!=E->compound_id && Cur->Cars[C].Compound==E->compound_id)
+            { StrategyV2Pending={ECall::CastStrategySecondCompound,C,N,I};break; }
+        }
+    }
+    // Near the flag, an old set is a fact only if the car is still running ahead of a close same-class car
+    // with a newer set. The spoken line claims age and the held place, not a cause or a future result.
+    if(StrategyV2Pending.Cue==ECall::Count && !bStrategyOldHeard && HoldingOld(OnAir.Car))
+        StrategyV2Pending={ECall::CastStrategyOldTyres,OnAir.Car,0,I};
+    if(StrategyV2Pending.Cue==ECall::CastStrategyOldTyres && !HoldingOld(StrategyV2Pending.Car)) StrategyV2Pending={};
+    auto& P=StrategyV2Pending;
+    if(P.Cue==ECall::Count || Busy(I) || (P.Car!=INDEX_NONE && (!Valid(P.Car) || B.Status[P.Car].run_state!=SIM_RUN_RUNNING || !OnAir.Shows(P.Car)))) return;
+    if(!HasCue(P.Cue,BroadcastMask)) {P={};return;}
+    if(PlaySpeech(P.Cue,1,I,P.Car))
+    {
+        ++StrategyV2Lines;
+        if(P.Cue==ECall::CastStrategyGridChoice) bStrategyGridHeard=true;
+        else if(P.Cue==ECall::CastStrategyOldTyres) bStrategyOldHeard=true;
+        else StrategyV2HeardEvents.Add(P.Event);
+        if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty()) VoiceTrace+=FString::Printf(TEXT("voice_strategy_v2 tick=%lld kind=%d cue=%d car=%d event=%llu count=%d\n"),I,P.Cue==ECall::CastStrategyGridChoice?1:P.Cue==ECall::CastStrategySecondCompound?2:3,int32(P.Cue),P.Car+1,P.Event,StrategyV2Lines);
+        P={};
+    }
+}
 void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
     uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes)
 {
@@ -353,7 +427,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
         const auto& A=Rec.Get(I-1);
         const auto& B=Rec.Get(I);
         OnAir=ShotAt(I);
-        ON_SCOPE_EXIT { if(Speech==ESpeech::Broadcast) ResolveRequest(I); };
+        if(Rec.PenaltyTimeline()){PenaltyTalk.Observe(B.SimTick);TraceStewardFacts(Rec,I,B);}
+        ON_SCOPE_EXIT { if(Speech==ESpeech::Broadcast){RefreshStewardCamera(I,B);ResolveRequest(I);} };
         FLapNews News;
         if(I>HistoryTo) { News=TrackFrame(A,B,I); HistoryTo=I; }
         const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
@@ -389,23 +464,8 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             if(bGreen && !PlayRaceOpening(RaceOpeningCue(SpokenLaps),I))
                 PlaySpeech(bWet ? Situational(ECall::RaceGreenWet) : ECall::RaceGreen,4,I,INDEX_NONE);
-            if(I==Finish)
-            {
-                // Idea 3: a close finish when the second car is within a second of the line.
-                const double Margin=Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0.
-                    ? Behind(B.Status[Lead],B.Status[Second]) : TNumericLimits<double>::Max();
-                const ECall Plain=Margin<1. ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish;
-                if(PlaySpeech(HotOr(ECall::RaceFinishHot,Plain,Margin<.3,I),5,I,INDEX_NONE,0,Lead))
-                { bFinishHeard=true; WrapWinner=Lead; FinishTick=B.SimTick; }
-            }
-            if(Finish>=0 && I>=Finish)
-            {
-                DropPendingPass(I,TEXT("finish"));
-                PendingIncident.bValid=false; PitCar=INDEX_NONE; PendingFastest=INDEX_NONE;
-                PendingContact.bValid=PendingYellow.bValid=PendingStop.bValid=false; PendingRadio={};
-                if(I>Finish) DispatchWrapUp(I,A,B);
-                continue;
-            }
+            const double FinishMargin=I==Finish && Lead!=INDEX_NONE && Second!=INDEX_NONE && Length>0. ? Behind(B.Status[Lead],B.Status[Second]) : TNumericLimits<double>::Max();
+            if(HandleBroadcastFinish(Rec,I,Finish,A,B,Lead,FinishMargin)) continue;
             for(int32 C=0;C<Cars;++C)
             {
                 const auto& S=B.Status[C];
@@ -422,6 +482,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
             }
             TakeIncidentNotes(I,B);
             DispatchStopTime(I,A,B);
+            DispatchStrategyV2(Rec,I,A,B,RaceLaps,bGreen);
             if(Lead==INDEX_NONE) { CandidateLeader=INDEX_NONE; continue; }
             const auto& First=B.Status[Lead];
             const uint32 LapNow=Lap(First);
@@ -928,4 +989,92 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
                     Front,Rear,Window);
         }
     }
+}
+
+void FRaceAudio::SpeakStewardFlag(int64 I)
+{
+    // The recorded flag is not the winner; an old bank without the neutral line stays quiet.
+    if(HasCue(ECall::CastFinishPending,BroadcastMask)) PlaySpeech(ECall::CastFinishPending,5,I,INDEX_NONE);
+}
+
+void FRaceAudio::DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B)
+{
+    if(!Busy(I) && I-ClipEndedAt>=SimFrameHz*6/5){
+        const auto C=StewardCandidate(I,B);
+        if(C.Id) SpeakSteward(C,I,B);
+        else SpeakOfficialWinner(Rec,I,B,false);
+    }
+}
+
+void FRaceAudio::ClearFinishPending(int64 I)
+{
+    DropPendingPass(I,TEXT("finish"));
+    PendingIncident.bValid=false; PitCar=INDEX_NONE; PendingFastest=INDEX_NONE;
+    PendingContact.bValid=PendingYellow.bValid=PendingStop.bValid=false; PendingRadio={};
+}
+
+bool FRaceAudio::HandleBroadcastFinish(const FSimRecording& Rec,int64 I,int64 Finish,const FSimFrame& A,const FSimFrame& B,int32 Lead,double Margin)
+{
+    const bool bStewardRace=Rec.PenaltyTimeline()!=nullptr;
+    if(I==Finish && bStewardRace) SpeakStewardFlag(I);
+    else if(I==Finish)
+    {
+        // Idea 3: a close finish when the second car is within a second of the line.
+        const ECall Plain=Margin<1. ? Situational(ECall::RaceFinishClose) : ECall::RaceFinish;
+        if(PlaySpeech(HotOr(ECall::RaceFinishHot,Plain,Margin<.3,I),5,I,INDEX_NONE,0,Lead))
+        { bFinishHeard=true; WrapWinner=Lead; FinishTick=B.SimTick; }
+    }
+    if(Finish>=0 && I>=Finish)
+    {
+        ClearFinishPending(I);
+        if(I>Finish && !bStewardRace) DispatchWrapUp(I,A,B);
+        else if(bStewardRace) DispatchStewardFinish(Rec,I,B);
+        return true;
+    }
+    return false;
+}
+
+bool FRaceAudio::SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal)
+{
+    if(OfficialWinner.Said || ReplayVoice.bActive) return false;
+    const auto* Timeline=Rec.PenaltyTimeline();const auto* Cursor=Rec.GetPenaltyCursor(I);
+    const auto* State=Timeline&&Cursor?Timeline->Read(*Cursor,B.SimTick):nullptr;
+    if(!RacePenalty::CanSealOfficial(State,Rec.IsOfficialSealed(),I,Rec.NumPublished()) || !State->CarCount ||
+       State->OfficialRows[0].checker_tick==RacePenalty::Missing) return false;
+    const int32 Winner=int32(State->OfficialRows[0].car);
+    FParts Parts;Parts.bForceCallout=true;
+    Parts.bTerminalOfficial=bTerminal && I==LastFrame &&
+        OfficialWinner.PresentationReady(true,Speech==ESpeech::Broadcast,OnAir.Shows(Winner),Clip<0 && !QueuedVoice);
+    if(!OnAir.Shows(Winner)||!PlayComposed(ECall::CastWinner,3,I,Winner,Parts))return false;
+    OfficialWinner.Said=true;
+    if(!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()){
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_seal tick=%lld sim_tick=%llu car=%d\n"),I,B.SimTick,Winner+1);
+        VoiceTrace+=FString::Printf(TEXT("voice_steward_result tick=%lld sim_tick=%llu car=%d sealed=1 terminal=%d wait_ms=%d\n"),
+            I,B.SimTick,Winner+1,int32(bTerminal),bTerminal?1200:0);
+    }
+    return true;
+}
+
+void FRaceAudio::RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive)
+{
+    const auto* Timeline=Rec.PenaltyTimeline();
+    if(!Timeline || OfficialWinner.Said) return;
+    const auto& B=Rec.Get(I);const auto* Cursor=Rec.GetPenaltyCursor(I);
+    const auto* State=Cursor?Timeline->Read(*Cursor,B.SimTick):nullptr;
+    const bool bSealed=RacePenalty::CanSealOfficial(State,Rec.IsOfficialSealed(),I,Rec.NumPublished()) &&
+        State->CarCount && State->OfficialRows[0].checker_tick!=RacePenalty::Missing;
+    const bool bVisible=bSealed && OnAir.Shows(int32(State->OfficialRows[0].car));
+    const bool bHadOfficialShot=OfficialShotFrame==I && OfficialShotCar!=INDEX_NONE;
+    OfficialShotFrame=-1;OfficialShotCar=INDEX_NONE;
+    if(bSealed && bLive && !bVisible &&
+       Clip<0 && !QueuedVoice && HasCue(ECall::CastWinner,BroadcastMask)){
+        OfficialShotFrame=I;OfficialShotCar=int32(State->OfficialRows[0].car);
+        if(!bHadOfficialShot && (!VoiceReportPath.IsEmpty()||!CapturePath.IsEmpty()))
+            VoiceTrace+=FString::Printf(TEXT("voice_steward_seal tick=%lld sim_tick=%llu car=%d\n"),I,B.SimTick,OfficialShotCar+1);
+    }
+    if(!OfficialWinner.Ready(bSealed,bLive,bVisible,Clip<0 && !QueuedVoice,Dt))return;
+    // The sim clock is stopped. Only a completed physical mixer and elapsed quiet time
+    // release its stale recording-clock end; never advance the displayed evidence tick.
+    ClipEndFrame=FMath::Min(ClipEndFrame,I);
+    SpeakOfficialWinner(Rec,I,B,true);
 }

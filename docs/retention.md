@@ -24,11 +24,21 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
 - **Session start**: run `check`. It FAILs on over-broad keep substrings
   (matching ≥2 dist dirs), non-keep dist dirs older than 6h, `build/` over
   40 GB, or ≥15 clean worktrees pending removal. Fix FAILs before coding.
-- **`build_dist.ps1`** ends with `prune-dist --apply --grace-hours 6`:
-  stale hand-mirrored dist dirs are deleted (manifest first); the 6h grace
-  protects same-day QA candidates. Prune failure warns, never fails a build.
-- **`package_app.ps1`** deletes its own UAT staging dir (`$Archive.stage`)
-  on success paths; the verified archive is the retained artifact.
+- **`build_dist.ps1`** no longer prunes unrelated dist trees implicitly.
+  Review the inventory at session end and remove only verified redundant
+  owned outputs using the existing manifest/shortcut/rollback protections.
+  A separate approved prune still uses the 6h grace; never remove another
+  session's live or unverified candidates.
+- **`package_app.ps1`** deletes only the unique, newly created Shipping UAT
+  stage (`$Archive.stage`) after success (no links, no existing reused stage).
+  The verified archive, including its matching symbols, is retained.
+- **Useful incremental caches stay:** `build/shared/ue-ddc` is the common
+  project-local filesystem DDC, counted against the build budget; never
+  purge it just to make a validation clean. Worktree-local Cargo target and
+  UBA are retained until that worktree is safely removed. Do not automatically
+  migrate/delete the previous global UE cache. Only unavoidable small UE standard logs/traces/markers are the
+  standing exception; no per-build approval. Controlled outputs stay inside
+  Racing. See [worktrees.md](worktrees.md) for bounded growth monitoring.
 - **Debug symbols stay in the archive** (`package_Shipping_*/Symbols`, since 2026-12-24); `dist/` ships
   without the `.pdb`. Keep the archive whose `Symbols/SOURCE_COMMIT.txt` matches the deployed build: a
   crash of that build cannot be read without it, and a rebuild does not give the same file.

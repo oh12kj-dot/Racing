@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
 #include "RaceDisplayPresets.h"
@@ -344,6 +345,12 @@ void FRaceMenuFlow::OpenSetupScreen()
 	Actions.Rename = [this](int32 Slot, const FString& Name) { Host.Setup.Rename(Slot, Name); };
 	Actions.Forget = [this](int32 Slot) { Host.Setup.Forget(Slot); };
 	Actions.Notice = [this]() { return Host.Setup.Notice(); };
+	Actions.FeatureRequested = [this](bool bPersonality) { return Host.Setup.FeatureRequested(bPersonality); };
+	Actions.SetFeature = [this](bool bPersonality, bool bOn) { if (!PendingMenuLaps) Host.Setup.SetFeature(bPersonality,bOn); };
+	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
+	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
+	Actions.Start = [this]() { StartChosen(); };
+	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.Close = [this]() { CloseSetupScreen(true); };
 	SAssignNew(Host.Screen.SetupScreen, SRaceSetupScreen, MoveTemp(Actions));
 	Viewport->AddViewportWidgetContent(Host.Screen.SetupScreen.ToSharedRef(), 60);
@@ -363,12 +370,13 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 {
 	FRaceStartActions Actions;
 	Actions.Setup = &Host.Setup.Chosen;
-	Actions.Start = [this]() { StartChosen(); };
 	Actions.Garage = [this]()
 	{
 		if (PendingMenuLaps) return;
 		Host.Run.bGarage = true;
-		TakeChosen();
+		// Garage is a separate mode; it must not consume or modify the race setup.
+		Host.Run.bFormulaRace = Host.Run.bRoadRace = false;
+		Host.Run.bRaceRain = Host.Run.bRaceContactDamage = false;
 		Host.Setup.Use(false);
 		PendingMenuLaps = 5;
 	};
@@ -376,9 +384,6 @@ FRaceStartActions FRaceMenuFlow::StartMenuActions()
 	Actions.Notice = [this]() { return Host.Setup.Notice(); };
 	Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
 	Actions.Settings = [this]() { ToggleSettings(); };
-	Actions.NewSeries = [this]() { if (!PendingMenuLaps) Host.SeriesDesk.RestartSeries(); };
-	Actions.SeriesProgress = [this](FString& Text) { return Host.SeriesDesk.SeriesProgress(Text); };
-	Actions.SeriesNeedsRestart = [this]() { return Host.SeriesDesk.NeedsRestart(Host.Setup.Chosen); };
 	Actions.CycleResolution = [this]() { Host.Display.CycleDisplayResolution(); bRefocusStartMenu = true; };
 	Actions.CycleWindowMode = [this]() { Host.Display.ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 	Actions.DisplayStatus = [this]()
@@ -412,6 +417,7 @@ void FRaceMenuFlow::HideLoading()
 
 void FRaceMenuFlow::RemoveStartMenu()
 {
+	CloseSetupScreen(false);
 	if (Host.Screen.StartMenu && GetWorld() && GetWorld()->GetGameViewport())
 	{
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Host.Screen.StartMenu.ToSharedRef());
@@ -434,10 +440,10 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 		Cars = RaceSetupRules::CarsTitle(Host.Setup.Chosen.Cars);
 		Rules = RaceSetupRules::PitTitle(Host.Setup.Chosen);
 	}
-	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("FORMULA AX-26   +   GT3"), TEXT("FORMULA AX-26   +   ROAD SPORT")};
+	static const TCHAR* const Pairs[] = {TEXT("GT3   +   ROAD SPORT"), TEXT("F1   +   GT3"), TEXT("F1   +   ROAD SPORT"), TEXT("F1   +   GT3   +   ROAD SPORT")};
 	const bool bPair = Host.Setup.InUse() && Host.Setup.Chosen.Class == FRaceSetup::Mixed;
-	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("FORMULA   /   AX-26") : TEXT("GT3 SPRINT");
-	const FString Tyres = bPair ? TEXT("TWO CLASSES") : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
+	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("F1") : TEXT("GT3 SPRINT");
+	const FString Tyres = bPair ? (Host.Setup.Chosen.Mix == FRaceSetup::FormulaGT3Road ? TEXT("THREE CLASSES") : TEXT("TWO CLASSES")) : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
 	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Title, Tyres)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(Host.Screen.BroadcastIntro.ToSharedRef(), 30);
@@ -549,7 +555,15 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 			{
 				// Grid introduction (immersion idea 6): the first five on the grid by name, team and nation.
 				for (int32 P = 0; P < FMath::Min<int32>(5, GridFrame.ClassCount); ++P)
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(int32(GridFrame.Classification[P])));
+				{
+					const int32 Car = int32(GridFrame.Classification[P]);
+					const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
+				}
+			}
+			if (Host.Qualifying.Ran())
+			{
+				Line = FString::Printf(TEXT("GRID SET BY QUALIFYING   /   POLE  %s\n"), *RaceRoster::Label(int32(GridFrame.Classification[0]))) + Line;
 			}
 			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
 			bGridPreviewShown = true;

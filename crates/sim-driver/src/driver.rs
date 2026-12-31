@@ -414,6 +414,7 @@ pub struct Driver {
     look: crate::look::Look,
     /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`). Off by default: nothing runs.
     racecraft: crate::racecraft::Racecraft,
+    persona_battle: bool,
     /// The chequered flag has been shown to this driver ([`Driver::note_race_over`]).
     race_over: bool,
     /// APP1 fix S4: the start, from the first update with the switch on.
@@ -627,6 +628,7 @@ impl Driver {
             start_lanes: false,
             look: crate::look::Look::default(),
             racecraft,
+            persona_battle: false,
             race_over: false,
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
@@ -908,7 +910,6 @@ impl Driver {
             && !self.start_yield_over
             && !self.centre_grid
             && !self.road_grid
-            && obs.track.name() == "Aoyama Ring"
             && self.engagement.clear_road_release
             && self
                 .planner
@@ -1804,6 +1805,9 @@ impl Driver {
                     self.model.overtaking_skill,
                     self.model.racecraft,
                 ),
+                pass_change_cost: self
+                    .persona_battle
+                    .then(|| crate::racecraft::passing_cost(self.model.overtaking_skill)),
                 lateral: self.planner.lateral_path().map(|(_, p)| p),
                 opening: obs
                     .laps_completed
@@ -2080,13 +2084,9 @@ impl Driver {
                 .start_distance(obs.track, perceived.s)
                 .is_some_and(|x| x >= START_YIELD_RANGE_M);
         } else if self.start_lanes {
-            // The paired corridor is authored for Aoyama's start; do not
-            // substitute its geometry on other circuits or legacy presets.
             let grid = if self.centre_grid {
                 GridLane::CentrePaired
-            } else if (self.green_prep.enabled || self.road_grid)
-                && obs.track.name() == "Aoyama Ring"
-            {
+            } else if self.green_prep.enabled || self.road_grid {
                 GridLane::Paired
             } else {
                 GridLane::Reference
@@ -2390,7 +2390,7 @@ impl Driver {
                         let open_ahead = !view
                             .relative_cars(obs.track)
                             .any(|c| c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length);
-                        let isolated = (280.0..=345.0).contains(&perceived.s) && open_ahead;
+                        let isolated = after_first_corner(obs.track, perceived.s) && open_ahead;
                         isolated
                             || (view_fresh
                                 && view.is_complete()
@@ -3395,6 +3395,32 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+
+    /// Optional persona policy: the driver's own passing initiative is distinct from generic lane changes.
+    pub fn set_persona_battle(&mut self, on: bool) {
+        self.persona_battle = on;
+    }
+
+    /// Effective policy used for legal pass candidates.
+    pub fn persona_battle_enabled(&self) -> bool {
+        self.persona_battle
+    }
+
+    /// Only the tactical values are replaced, leaving perception history, RNG, physical
+    /// state, strategy, pace, mistakes and tyres unchanged at the comparison tick.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn replace_battle_traits_for_tests(&mut self, traits: [f64; 5]) {
+        assert!(traits.iter().all(|v| (0.0..=1.0).contains(v)));
+        [
+            self.model.aggression,
+            self.model.risk_tolerance,
+            self.model.overtaking_skill,
+            self.model.defending_skill,
+            self.model.racecraft,
+        ] = traits;
+        self.risk = risk_appetite(self.model.risk_tolerance, self.model.aggression);
     }
 
     /// A strategist's pace mode (Phase 6C): the model's `pace` becomes the driver's own plus
@@ -4814,7 +4840,7 @@ pub(crate) fn start_merge_clear(
     })
 }
 
-/// Aoyama's paired launch handover: a leading axle beside us is not yet
+/// The paired launch handover: a leading axle beside us is not yet
 /// a car cutting in. Only permit lifting for this one legacy yield when
 /// observed speeds keep the two body envelopes apart. All ordinary caps
 /// and any actual crossing can still demand braking.
@@ -4946,6 +4972,16 @@ const START_V_YIELD_MPS: f64 = 30.0;
 /// yield range from the grid slot [m].
 pub(crate) const START_T_LAG_S: f64 = 0.2;
 const START_YIELD_RANGE_M: f64 = 1000.0;
+/// After the first corner a car with nobody ahead does not yield for this distance [m].
+const ISOLATED_EXIT_M: f64 = 65.0;
+
+/// Whether station `s` is on that stretch, measured from the start/finish line.
+fn after_first_corner(track: &Track, s: f64) -> bool {
+    let from_line =
+        sim_track::distance_from_start_finish(s, track.start_finish_s(), track.length());
+    let exit = track.start_turn_exit_m();
+    (exit..=exit + ISOLATED_EXIT_M).contains(&from_line)
+}
 const START_H_HOLD_S: f64 = 3.0;
 /// APP1 fix Y1 (Opus 2026-12-09, pre-registered, not tuned): the lateral closing speed [m/s] and
 /// the time to reach the ego [s] for the start yield.
@@ -4965,6 +5001,33 @@ impl StartPhase {
     fn h_scale(&self, tick: u64) -> f64 {
         let age = tick.saturating_sub(self.t0) as f64 * SIM_DT;
         ((age - START_H_HOLD_S) / START_H_RAMP_S).clamp(0.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod after_first_corner_tests {
+    use super::*;
+
+    #[test]
+    fn the_stretch_is_measured_from_the_line() {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .unwrap();
+        for start_finish in [0.0, 0.3, 0.95] {
+            def.start_finish = start_finish;
+            let mut track = Track::build(&def).unwrap();
+            track.set_start_turn_exit_m(280.0);
+            for (metres, expected) in [(279.9, false), (280.1, true), (344.9, true), (345.1, false)]
+            {
+                let s = track.wrap_s(track.start_finish_s() + metres);
+                assert_eq!(
+                    after_first_corner(&track, s),
+                    expected,
+                    "start/finish {start_finish}, {metres} m after the line"
+                );
+            }
+        }
     }
 }
 

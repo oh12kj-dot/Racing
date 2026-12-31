@@ -5,12 +5,44 @@
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Runnable.h"
+#include "HAL/PlatformProcess.h"
 #include "SimRecording.h"
 #include "FieldFinish.h"
+#include "RacePersonaPolicy.h"
+#include "RacePenaltyAbi.h"
+#include "RaceStrategyAbi.h"
 #include <atomic>
 #include <string>
 
 class FRunnableThread;
+
+/** Optional ABI-8 personality exports. Resolve the whole group before choosing the simulation mode. */
+struct FSimPersonaApi
+{
+    decltype(&sim_persona_count) Count = nullptr;
+    decltype(&sim_persona_lineup) Lineup = nullptr;
+    decltype(&sim_persona_lineup_from_setup) LineupFromSetup = nullptr;
+    decltype(&sim_race_create_with_personas) Create = nullptr;
+    decltype(&sim_race_create_from_setup_with_personas) CreateFromSetup = nullptr;
+
+    static FSimPersonaApi Resolve(void* Handle)
+    {
+        if (!Handle || sim_ffi_abi_version() < 8 || !RacePersonaPolicy::AcceptAbi(sim_ffi_abi_version(),SIM_FFI_ABI_VERSION)) { return {}; }
+        static const FSimPersonaApi Api = {
+            reinterpret_cast<decltype(Count)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_count"))),
+            reinterpret_cast<decltype(Lineup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_lineup"))),
+            reinterpret_cast<decltype(LineupFromSetup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_persona_lineup_from_setup"))),
+            reinterpret_cast<decltype(Create)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_race_create_with_personas"))),
+            reinterpret_cast<decltype(CreateFromSetup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_race_create_from_setup_with_personas")))
+        };
+        return Api;
+    }
+    bool Ready() const
+    {
+        return Count && RacePersonaPolicy::Available(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION,
+            Count != nullptr, Lineup != nullptr, LineupFromSetup != nullptr, Create != nullptr, CreateFromSetup != nullptr);
+    }
+};
 
 /** Race inputs, copied into the worker so it owns everything it touches. */
 struct FSimRaceInputs
@@ -25,11 +57,20 @@ struct FSimRaceInputs
 	bool bFromSetup = false;
 	SimRaceSetupV2 Chosen{};
 	SimRaceConditions Conditions{};
+	// Driver personalities: the drawn people drive with their own abilities (-SimAppPersona).
+	bool bPersona = false;
+	FSimPersonaApi PersonaApi;
+    RacePenalty::Api PenaltyApi;
+    bool bPenaltyRecording=false;
+    RaceStrategy::Api StrategyApi;
+    bool bStrategy=false;
+	uint64 RosterSeed = 0;
 	bool bWet = false;
 	double RecordSeconds = 0.0; // room for the whole race; 0: by the old rule
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
     // Borrowed function pointers; the game thread keeps sim_ffi loaded for the process.
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_steering) ReadSteering=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
     bool bStopAtFieldFinish = false;
     // Test drive (garage): car `PlayerCar` is driven by the human, solo on the track, and the
@@ -57,7 +98,9 @@ public:
 	void StopAndJoin();
 
 	bool HasFailed() const { return bFailed.load(std::memory_order_acquire); }
-	bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
+	bool IsOfficialComplete() const { return Recording.IsOfficialSealed(); }
+    bool IsPenaltyCapacityPending() const { return bPenaltyCapacityPending.load(std::memory_order_acquire); }
+    bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
 	/** Valid once HasFailed() or IsFinished() is true. */
 	FString GetError() const;
 	/** Wall seconds the worker spent from first step to the last frame (valid once finished). */
@@ -77,9 +120,13 @@ public:
 
 private:
 	int32 CreateRace(SimRace*& Race);
-	bool RecordFrame(SimRace* Race);
-	bool ReadPasses(SimRace* Race);
+	bool RecordFrame(SimRace* Race, RacePenalty::Readback* Penalty=nullptr);
+    bool PreparePenaltyFrame(SimRace* Race,RacePenalty::Readback& Penalty);
+	bool ReadPasses(SimRace* Race,uint64 ThroughTick=0);
+    int32 PublishedPassCountLocked() const;
+    uint32 StrategyPassEnd=0; // writer-private exact prefix for next frame
     bool RecordTyres(SimRace* Race, FSimFrame& F);
+    bool RecordStrategy(SimRace* Race,const FSimFrame& F);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
@@ -102,6 +149,7 @@ private:
 	std::atomic<bool> bStopRequested{false};
 	std::atomic<bool> bFailed{false};
 	std::atomic<bool> bFinished{false};
+    std::atomic<bool> bPenaltyCapacityPending{false};
 	FString Error; // written by the worker before bFailed/bFinished is released
 	double ComputeSeconds = 0.0;
 	uint32 Abi = 0;

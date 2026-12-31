@@ -1,0 +1,5 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,cadillac/side.jpg,1,29517,side,9,11
+s2,cadillac/s2.jpg,1,58001,s2,25,14
+f2,cadillac/f2.jpg,1,91022,400mm/36mmx8192,62,6
+f4,cadillac/f4.jpg,1,91022,400mm/36mmx8192,80,4

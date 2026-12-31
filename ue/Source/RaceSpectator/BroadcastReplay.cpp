@@ -80,7 +80,7 @@ void FBroadcastReplay::Step(double RaceSeconds, double Dt, double GreenSeconds, 
 			if (E.ReadyT < 0. || E.T <= IncidentFloor || RaceSeconds < FMath::Max(E.ReadyT, E.T + IncidentSide)
 				|| RaceSeconds - E.T > MaxAge || E.T - IncidentSide < GreenSeconds || E.Car < 0) continue;
 			if (Pending.IsSet() && Pending->Kind != FReplayIncident::Pass && Pending->Pass.SwapT >= E.T) continue;
-			Pending = FClip{{E.T, E.T, E.Car, E.Car2}, E.T - IncidentSide, E.T + IncidentSide, E.T - IncidentSide, E.Kind};
+			Pending = FClip{{E.T, E.T, E.Car, E.Car2}, E.T - IncidentSide, E.T + IncidentSide, E.T - IncidentSide, E.Kind,E.IncidentId};
 			bCountedDeferral = false;
 			QuietSince = -1.;
 		}

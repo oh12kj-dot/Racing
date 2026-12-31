@@ -18,6 +18,9 @@ public:
 	bool InUse() const { return bInUse; }
 	/** The viewer has started Chosen: it is what the menu shows next time. */
 	void Remember();
+	/** Save just the explicitly changed feature immediately; leave other choices and slots intact. */
+	void SetFeature(bool bPersonality, bool bOn);
+	bool FeatureRequested(bool bPersonality) const;
 	/** This race counts for the series in Saved/Series.txt. */
 	bool WantsSeries() const { return Chosen.Series != 0 && (Launch == ERaceLaunch::Menu || bGivenSeries); }
 	/** False for the races made from the command line alone: Chosen says nothing about them. */
@@ -43,4 +46,5 @@ private:
 	bool bInUse = false;
 	// Given on the command line: for this run only, so the saved value stays.
 	bool bGivenRain = false, bGivenDamage = false, bGivenSeed = false, bGivenTime = false, bGivenLineUp = false, bGivenSeries = false;
+	bool bGivenQualifying = false, bGivenMixedGrid = false;
 };

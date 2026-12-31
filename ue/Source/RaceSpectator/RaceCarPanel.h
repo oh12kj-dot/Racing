@@ -33,8 +33,9 @@ struct FCarPanelData
 {
 	FLinearColor Color = FLinearColor::Transparent;
 	int32 Class = INDEX_NONE; // with two classes: ERaceClass
-	FCarPanelText Position, ClassPlace, Model, Driver, Gap, Interval, Last, Best, Current;
-	FCarPanelText Speed, Gear, Rpm, Compound, Sectors, Fuel;
+	FCarPanelText Position, ClassPlace, Model, Driver, Persona, Gap, Interval, Last, Best, Current;
+	FCarPanelText Speed, Gear, Rpm, Compound, Sectors, Fuel, Pace;
+	bool bStrategy = false;
 	float RpmFraction = 0.f, Throttle = 0.f, Brake = 0.f;
 	FCarPanelTyre Tyres[4]; // FL, FR, RL, RR
 };
@@ -48,11 +49,12 @@ struct FCarPanelInput
 	int32 Index = INDEX_NONE;           // its index in the frames
 	uint32 Lap = 0, TotalLaps = 0;
 	int32 Class = INDEX_NONE, ClassPos = 0; // with two classes
-	FString Model, Driver, Gap, Interval, Sectors;
+	FString Model, Driver, Persona, Gap, Interval, Sectors;
 	double LastLap = 0.0, BestLap = 0.0, CurrentLap = 0.0;
 	float LimiterRpm = 0.f;
 	FLinearColor Color = FLinearColor::Transparent;
 	SimTyreWindow Window = {};
+	const FSimStrategyCar* Strategy = nullptr;
 };
 
 namespace RaceCarPanel
@@ -67,5 +69,8 @@ namespace RaceCarPanel
 	/** engine.limiter_rpm of a specification under assets/vehicles; 0 when it cannot be read. */
 	float ReadLimiterRpm(const TCHAR* SpecFile);
 
+	const TCHAR* CompoundName(uint32 Id);
+	const TCHAR* CompoundMark(uint32 Id);
+	FLinearColor CompoundColor(uint32 Id);
 	void Fill(FCarPanelData& Out, const FCarPanelInput& In);
 }

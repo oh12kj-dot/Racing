@@ -162,12 +162,20 @@ class Run:
     def cmd(self, name, *a, ok=(0,), cwd=REPO, env=None):
         """Runs one command; its output goes to a file of the check. True when the exit code is a good one."""
         d = self.out / name
+        tmp = d / "tmp"
+        if not tmp.resolve().is_relative_to(MAIN.resolve()):
+            raise ValueError("check output is outside Racing")
         d.mkdir(parents=True, exist_ok=True)
+        tmp.mkdir(exist_ok=True)
+        scoped = {
+            "PYTHONIOENCODING": "utf-8", "TEMP": str(tmp), "TMP": str(tmp),
+            "CARGO_TARGET_DIR": str(REPO / "target"),
+        }
         with open(d / "log.txt", "a", encoding="utf-8") as f:
             f.write("$ " + " ".join(map(str, a)) + "\n")
             f.flush()
             return subprocess.run([str(x) for x in a], cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                  env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}).returncode in ok
+                                  env={**os.environ, **scoped, **(env or {})}).returncode in ok
 
     def py(self, name, *a, **k):
         return self.cmd(name, sys.executable, "-X", "utf8", *a, **k)
@@ -325,7 +333,17 @@ def speed(r):
 
 def package(r):
     pak = Path(r.o.engine) / "Engine/Binaries/Win64/UnrealPak.exe"
-    return r.py("package", "tools/ue_build/distribution.py", "package", "--archive", r.ship, "--unrealpak", pak), ""
+    # Use the same process-local environment/monitor as actual builds.
+    def quote(path):
+        return "'" + str(path).replace("'", "''") + "'"
+    command = (
+        f". {quote(REPO / 'tools/ue_build/build_environment.ps1')}; "
+        f"Invoke-RacingScopedCommand {quote(REPO)} {{ param($Paths) "
+        f"& {quote(sys.executable)} -I -B {quote(REPO / 'tools/ue_build/distribution.py')} "
+        f"package --archive {quote(r.ship)} --unrealpak {quote(pak)}; "
+        "if ($LASTEXITCODE -ne 0) {throw 'UnrealPak package gate failed'} }"
+    )
+    return r.cmd("package", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command), ""
 
 
 def sound(r):
@@ -366,13 +384,14 @@ def build(r):
     now = cooked_inputs()
     if differ := [k for k in now if now[k] != cooked.get(k)]:
         return False, f"{', '.join(differ)} changed since the last full package: make one with package_app.ps1 and pass --package"
-    if not r.cmd("build", "cargo", "build", "--release", "-p", "sim-ffi", env={"CARGO_TARGET_DIR": str(REPO / "target")}):
+    if not r.cmd("build", "cargo", "build", "--release", "--locked", "--offline", "-p", "sim-ffi", env={"CARGO_TARGET_DIR": str(REPO / "target")}):
         return False, f"sim-ffi does not build: {r.out / 'build/log.txt'}"
-    bat = Path(r.o.engine) / "Engine/Build/BatchFiles/Build.bat"
+    wrapper = REPO / "tools/ue_build/build_app.ps1"
     pair = REPO / "target/checks/package"
     for kind, config, exe in (("dev", "Development", "RaceSpectator.exe"), ("ship", "Shipping", "RaceSpectator-Win64-Shipping.exe")):
-        if not r.cmd("build", bat, "RaceSpectator", "Win64", config, f"-Project={REPO / 'ue/RaceSpectator.uproject'}", "-WaitMutex", "-NoHotReloadFromIDE",
-                     "-CompilerVersion=14.44.35227"):
+        if not r.cmd("build", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", wrapper,
+                     "-Target", "RaceSpectator", "-Config", config, "-EngineDir", r.o.engine,
+                     "-ExtraArgs", "-CompilerVersion=14.44.35227", "-AllowStandardUeExternalFiles"):
             return False, f"{config} does not build: {r.out / 'build/log.txt'}"
         shutil.rmtree(pair / kind, ignore_errors=True)
         shutil.copytree(base / kind, pair / kind, copy_function=os.link)
@@ -464,6 +483,8 @@ def main():
     ap.add_argument("--dev", default="")
     ap.add_argument("--ship", default="")
     ap.add_argument("--engine", default=r"C:\Program Files\Epic Games\UE_5.8")
+    ap.add_argument("--allow-standard-ue-external-files", action="store_true",
+                    help="Compatibility option; unavoidable standard UE files are permitted by default")
     o = ap.parse_args()
     if o.mode == "base":
         return base(o)
@@ -493,6 +514,9 @@ def main():
         for name, why in left:
             print(f"skip  {name:16} {why}")
         return 0
+    if not REPO.resolve().is_relative_to(MAIN.resolve()):
+        print("STOP: use a worktree inside the main Racing checkout (docs/worktrees.md)")
+        return 2
     r = Run(o)
     r.out.mkdir(parents=True)
     res, t = [], time.time()

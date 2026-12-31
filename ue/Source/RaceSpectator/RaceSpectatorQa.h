@@ -21,6 +21,9 @@ public:
 	void TickSettingsTest(double MenuAge);
 	/** Values, files and screens of the race setup (-SimAppRaceSetupTest=). */
 	void TickRaceSetupTest(double MenuAge);
+	void TickGarageCatalogMenuTest(double MenuAge);
+	void TickGarageCatalogTest();
+	bool AppendGarageCatalogReport(const FString& Text);
 	FString SettingsReport() const;
 	void ReportStartMenuTest();
 	void RunScript(float DeltaSeconds);
@@ -37,6 +40,9 @@ public:
 	FString SettingsTestReport, SettingsTestCapture;
 	double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
 	int32 SettingsTestExit=0;
+	FString GarageCatalogReport;
+	int32 GarageCatalogStep = 0;
+	double GarageCatalogAt = 0.;
 	int32 RaceSetupStep = 0;
 	double RaceSetupStepAt = 0.;
 	FString RaceSetupReport, RaceSetupWrong;
@@ -57,4 +63,5 @@ public:
 	double ScriptWaitUntil = 0.0;
 	FKey PendingRelease;
 	bool bShiftHeld = false;
+	int32 BurstLeft = 0, BurstOf = 0;
 };

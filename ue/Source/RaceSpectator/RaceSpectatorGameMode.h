@@ -29,6 +29,7 @@
 #include "RaceRunSummary.h"
 #include "RaceSpectatorQa.h"
 #include "RaceStartup.h"
+#include "RaceQualifying.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -97,6 +98,7 @@ public:
 	FRaceDisplayControl Display{*this};
 	FRaceSeriesDesk SeriesDesk{*this};
 	FRaceHudDesk HudDesk{*this};
+	FRaceQualifying Qualifying{*this};
 	FRaceMenuFlow Menu{*this};
 	FRaceControls Controls{*this};
 	FRaceRunSummary Summary{*this};

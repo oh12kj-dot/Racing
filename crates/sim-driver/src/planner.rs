@@ -1225,7 +1225,12 @@ impl Planner {
                 }
                 let x = lp.x(track, s);
                 let lap1_end = self.start_s0.map_or(f64::INFINITY, |s0| {
-                    let d1 = track.length() - s0;
+                    let from_line = sim_track::distance_from_start_finish(
+                        s0,
+                        track.start_finish_s(),
+                        track.length(),
+                    );
+                    let d1 = track.length() - from_line;
                     if d1 < 0.5 * track.length() {
                         d1 + track.length()
                     } else {
@@ -2765,14 +2770,27 @@ mod start_lane_tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json");
         let track = load_track(path).expect("bundled circuit loads");
+        run_on(&track, 50.0, owner, request, v, metres, clear).0
+    }
+
+    /// The planner and the station where the lane was handed over at the end of lap 1.
+    fn run_on(
+        track: &Track,
+        s0: f64,
+        owner: PathOwner,
+        request: f64,
+        v: f64,
+        metres: f64,
+        clear: bool,
+    ) -> (Planner, Option<f64>) {
         let params = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
         ))
         .expect("gt_proto_a loads");
-        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
-        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let corridor = Corridor::from_track(track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, track, 2.0);
         let envelope = PerformanceEnvelope::from_params(&params);
-        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let speed_profile = SpeedProfile::generate(&trajectory, track, &envelope, 2.0);
         let intent = DriverIntent {
             mode: DriverMode::FreeAir,
             target_gap: 0.6,
@@ -2782,12 +2800,12 @@ mod start_lane_tests {
         pl.set_start_lane(true);
         pl.set_target_owner(owner);
         pl.set_lane_release(clear.then_some(0.0));
-        let s0 = 50.0;
+        let mut handed = None;
         let t0 = trajectory.t_at(s0) + 3.0;
         let mut s = s0;
         while s < s0 + metres {
             let perceived = PerceivedSelf {
-                s,
+                s: track.wrap_s(s),
                 t: t0,
                 speed: v,
                 within_limits: true,
@@ -2799,7 +2817,7 @@ mod start_lane_tests {
                 &trajectory,
                 &corridor,
                 &speed_profile,
-                &track,
+                track,
                 &envelope,
                 &DriverModel::balanced(),
                 0.7,
@@ -2807,9 +2825,12 @@ mod start_lane_tests {
                 &GapLaw { h: 0.6 },
                 request,
             );
+            if handed.is_none() && pl.lane_debug().0.map(|d| d.2) == Some(3) {
+                handed = Some(track.wrap_s(s));
+            }
             s += 1.0;
         }
-        pl
+        (pl, handed)
     }
 
     /// APP1 S6: the merge eases onto the line (never the request of that tick) and hands over
@@ -2856,6 +2877,28 @@ mod start_lane_tests {
         let pl = run_gap(false, 4800.0);
         assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(3));
         assert!(!matches!(pl.lateral, Some(LateralPath::Lane(_))));
+    }
+
+    /// Test b3: the end of lap 1 is the start/finish line, not the zero of the arc length.
+    #[test]
+    fn the_lane_ends_at_the_line_after_lap_1_for_any_arc_length_origin() {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .expect("bundled circuit loads");
+        def.start_finish = 0.3;
+        let track = Track::build(&def).expect("builds");
+        let line = track.start_finish_s();
+        // A slot just after the line and one before it, as on a real grid.
+        for from_line in [50.0, -50.0] {
+            let s0 = track.wrap_s(line + from_line);
+            let (_, handed) = run_on(&track, s0, PathOwner::Scenario, 0.0, 45.0, 4800.0, false);
+            let past = track.signed_delta_s(line, handed.expect("handed over"));
+            assert!(
+                past.abs() <= 5.0,
+                "slot {from_line} m: handed over {past} m past the line"
+            );
+        }
     }
 
     /// APP1 S10b: past 400 m a merge is wanted only at v >= 30; below it, never.

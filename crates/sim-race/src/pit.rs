@@ -165,6 +165,7 @@ struct Car {
     max_zone_speed: f64,
     zone_entered: Option<u64>,
     entry_lap: Option<u32>,
+    first_entry_lap: Option<u32>,
     outcome: Option<StopOutcome>,
     forced: bool,
     progress_s: f64,
@@ -270,6 +271,7 @@ impl PitControl {
                     max_zone_speed: 0.0,
                     zone_entered: None,
                     entry_lap: None,
+                    first_entry_lap: None,
                     outcome: None,
                     forced: false,
                     progress_s: 0.0,
@@ -327,6 +329,11 @@ impl PitControl {
 
     /// Active racing lap when the car first reached the actual pit lane.
     pub fn entry_lap(&self, i: usize) -> Option<u32> {
+        self.cars[i].first_entry_lap.or(self.cars[i].entry_lap)
+    }
+
+    /// Entry of the current cycle, distinct from the first mandatory entry.
+    pub fn current_entry_lap(&self, i: usize) -> Option<u32> {
         self.cars[i].entry_lap
     }
 
@@ -370,6 +377,58 @@ impl PitControl {
         {
             return false;
         }
+        self.plan.stop_lap[i] = lap;
+        true
+    }
+
+    /// Begin a further optional cycle only at a legal gate after the previous served stop.
+    /// The caller owns the race-length and benefit checks. No old caller invokes this.
+    pub fn begin_extra_cycle(&mut self, i: usize, lap: u32, race_laps: u32, s: f64) -> bool {
+        if race_laps < 10 || lap >= race_laps || !self.at_call_gate(s) {
+            return false;
+        }
+        let Some(car) = self.cars.get_mut(i) else {
+            return false;
+        };
+        if car.state != PitState::Done
+            || car.wants_retire
+            || car.stops == 0
+            || car.stops >= 3
+            || car.entry_lap.is_none_or(|previous| previous >= lap)
+        {
+            return false;
+        }
+        let stops = car.stops;
+        let first_entry_lap = car.first_entry_lap.or(car.entry_lap);
+        let max_zone_speed = car.max_zone_speed;
+        *car = Car {
+            state: PitState::Out,
+            called_tick: None,
+            stationary_from: None,
+            stationary_ticks: 0,
+            released_tick: None,
+            services_at_call: 0,
+            stopped_outside_ticks: 0,
+            stops,
+            max_zone_speed,
+            zone_entered: None,
+            entry_lap: None,
+            first_entry_lap,
+            outcome: None,
+            forced: false,
+            progress_s: 0.0,
+            progress_tick: 0,
+            wants_retire: false,
+            paused_at_call: 0,
+            paused_at_zone: 0,
+            paused_at_progress: 0,
+            unsafe_reported: false,
+        };
+        // Only the first cycle was the mandatory window. Further calls remain optional.
+        self.policy[i] = PitCallPolicy::Optional {
+            first: lap,
+            last: lap,
+        };
         self.plan.stop_lap[i] = lap;
         true
     }
@@ -505,6 +564,9 @@ impl PitControl {
                             || c.t > self.def.entry_join_t + self.def.lane_half_width * 0.5)
                     {
                         self.cars[i].entry_lap = Some(c.laps);
+                        if self.cars[i].first_entry_lap.is_none() {
+                            self.cars[i].first_entry_lap = Some(c.laps);
+                        }
                     }
                     if matches!(policy, PitCallPolicy::Laps { last, .. } if c.laps > last)
                         && self.cars[i].entry_lap.is_none()

@@ -690,7 +690,20 @@ struct FCoach
     // the inside turns back into the light or tailpipe aperture.
     void Face(bool Front);
 
-    void Cabin()
+    void AppendLegacySeatedLegs(FMesh* LegacyLegs)
+{
+        // Legs rest in the footwell; RoadSuit joins them to each
+        // family-specific upper body at the seated pelvis.
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
+        for(double S:{-1.,1.})
+        {
+            Legs.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
+            Legs.Rod({5.,-37.+S*10.,53.},{47.,-37.+S*9.,24.},6.3,Fabric,10);
+            Legs.Oval({49.,-37.+S*9.,24.},{11.,5.,5.},Black,10);
+        }
+}
+
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* DriverSeat=nullptr,FMesh* OriginalToeBoard=nullptr)
     {
         const FColor Seat=Id==1 ? FColor(45,79,123,190) : Id==2 ? FColor(104,42,47,183) : Hide;
         const FColor Upholstery=Id==0?FColor(57,59,63,222):Id==1?FColor(33,44,65,218):FColor(76,40,46,214);
@@ -704,7 +717,9 @@ struct FCoach
                 {33.,5.,17.,81.,S*73.},{77.,6.,17.,77.,S*69.}},Hide,.38,12);
             M.Rod({-48.,S*70.,59.},{20.,S*70.,62.},2.5,Seat,10);
             M.Rod({1.,S*69.,72.},{14.,S*69.,75.},.9,Steel,10);
-            M.Loft({{-63.,18.,20.,39.,Y0},{-42.,23.,22.,40.,Y0},{-5.,23.,26.,41.,Y0},
+            FMesh& Bottom=(S<0.&&DriverSeat)?DriverSeat[0]:M;
+            FMesh& Back=(S<0.&&DriverSeat)?DriverSeat[1]:M;
+            Bottom.Loft({{-63.,18.,20.,39.,Y0},{-42.,23.,22.,40.,Y0},{-5.,23.,26.,41.,Y0},
                 {0.,19.,32.,39.,Y0}},Seat,.43,20);
             const auto SeatBack=[&](double T,double U)
             {
@@ -715,35 +730,35 @@ struct FCoach
                 return FVector(-48.-16.2*T+Cushion+1.3*Bell((T-.37)/.184),
                     Y0+W*U,38.3+T*(Id==2?50.8:48.7)-1.64*Sq(Sq(R)));
             };
-            M.Patch(23,27,[&](int J,int K){return SeatBack(J/22.,1.-K/13.);},Upholstery);
-            M.Patch(23,27,[&](int J,int K){return SeatBack(J/22.,K/13.-1.)-X*(8.+1.7*(1.-Sq(K/13.-1.)));},Hide);
+            Back.Patch(23,27,[&](int J,int K){return SeatBack(J/22.,1.-K/13.);},Upholstery);
+            Back.Patch(23,27,[&](int J,int K){return SeatBack(J/22.,K/13.-1.)-X*(8.+1.7*(1.-Sq(K/13.-1.)));},Hide);
             for(double Edge:{-1.,1.})
             {
-                M.Patch(23,9,[&](int J,int K){
+                Back.Patch(23,9,[&](int J,int K){
                     const double U=K/8.;
                     return SeatBack(J/22.,Edge*(.66+.34*U))+X*(.23+1.55*FMath::Sin(U*UE_DOUBLE_PI));
                 },Seat);
-                M.Patch(23,9,[&](int J,int K){
+                Back.Patch(23,9,[&](int J,int K){
                     return SeatBack(J/22.,Edge*(1.-K/8.))-X*(8.*FMath::Sin(UE_DOUBLE_PI*.5*K/8.));
                 },Hide);
                 for(int J=0;J<22;++J)
-                    M.Rod(SeatBack(J/22.,Edge*.66)+.25*X,
+                    Back.Rod(SeatBack(J/22.,Edge*.66)+.25*X,
                           SeatBack((J+1)/22.,Edge*.66)+.25*X,.116,Fabric,5);
-                M.Rod({-64.,Y0+Edge*5.7,85.},{-66.,Y0+Edge*5.7,102.},.70,Steel,8);
+                Back.Rod({-64.,Y0+Edge*5.7,85.},{-66.,Y0+Edge*5.7,102.},.70,Steel,8);
             }
             for(int Band=0;Band<3;++Band) {
                 const double T=.215+Band*(Id==2?.228:.207);
-                M.Patch(3,22,[&](int J,int K){
+                Back.Patch(3,22,[&](int J,int K){
                     const double U=1.17*(K/21.-.5);
                     return SeatBack(T+.024*Sq(U)+J*.007,U)+X*(J==1?.084:.205);
                 },Id==2?FColor(67,40,43,178):Hide);
             }
             for(double T:{0.,1.})
-                M.Patch(6,27,[&](int J,int K){return SeatBack(T,K/13.-1.)-X*(J*1.5);},Seat);
+                Back.Patch(6,27,[&](int J,int K){return SeatBack(T,K/13.-1.)-X*(J*1.5);},Seat);
             const double Head=Id==2?99.:Id==1?97.3:99.;
-            M.Loft({{-71.6,10.2,Head-7.,Head+7.1,Y0},{-69.5,13.2,Head-8.2,Head+8.2,Y0},
+            Back.Loft({{-71.6,10.2,Head-7.,Head+7.1,Y0},{-69.5,13.2,Head-8.2,Head+8.2,Y0},
                 {-62.1,12.,Head-8.0,Head+7.7,Y0},{-60.37,10.4,Head-6.9,Head+6.6,Y0}},Seat,.44,24);
-            M.Loft({{-60.3,9.65,Head-6.1,Head+6.1,Y0},{-59.87,8.9,Head-5.26,Head+5.31,Y0}},Upholstery,.54,20);
+            Back.Loft({{-60.3,9.65,Head-6.1,Head+6.1,Y0},{-59.87,8.9,Head-5.26,Head+5.31,Y0}},Upholstery,.54,20);
         }
         // A road fastback has a rear bench; the two-seaters instead
         // have a storage finish immediately behind the seat backs.
@@ -758,7 +773,7 @@ struct FCoach
             }
         }
         // Firewall and kick panels keep the footwells closed at full freelook.
-        M.Loft({{55.,71.,15.,64.},{73.,60.,15.,67.}},Fabric,.25,20);
+        (OriginalToeBoard?*OriginalToeBoard:M).Loft({{55.,71.,15.,64.},{73.,60.,15.,67.}},Fabric,.25,20);
         DashboardPad(M,Id,Hide,[&](double U){return Skin(D.Cowl,U*Opening);});
         for(double S:{-1.,1.})
             M.Loft({{-75.,8.,15.,24.,S*65.},{10.,8.,15.,24.,S*67.},
@@ -1005,13 +1020,6 @@ struct FCoach
             AirRegister(M,{Id==2?22.5:23.02,U,A},W,Id==2?2.9:2.53,
                 Id==2?U*.007:0.,Id==2?Steel:Hide);
         }
-        // Legs rest in the footwell; RoadSuit joins them to each
-        // family-specific upper body at the seated pelvis.
-        for(double S:{-1.,1.})
-        {
-            M.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
-            M.Rod({5.,-37.+S*10.,53.},{47.,-37.+S*9.,24.},6.3,Fabric,10);
-            M.Oval({49.,-37.+S*9.,24.},{11.,5.,5.},Black,10);
-        }
+        AppendLegacySeatedLegs(LegacyLegs);
     }
 };

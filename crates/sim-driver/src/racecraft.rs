@@ -604,6 +604,12 @@ pub struct RacecraftTrace {
     /// until it is beside, seconds gained on going on, side of the car, lowest share of the own
     /// speed on the line. All zero: none was dropped.
     pub unpaid: (f64, f64, f64, f64),
+    /// Diagnostic: 0 eligible; other values denote the existing cover gate.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    pub cover_gate: u8,
+    /// Best attempted cover option's score, or NaN when not evaluated / refused.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    pub cover_score: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -649,6 +655,8 @@ pub(crate) struct RacecraftInput<'a> {
     /// Weight of the time spent close to a car, and the cost of a change [s].
     pub risk_weight: f64,
     pub change_cost: f64,
+    /// Discretionary cost of a legal move around a real rival. None preserves the old comparison.
+    pub pass_change_cost: Option<f64>,
     /// `defending_skill`.
     pub defending: f64,
     pub lateral: Option<LateralPath>,
@@ -1448,19 +1456,26 @@ impl Racecraft {
     /// Covering the inside (contract 3.6): the widths that put the ego in front of the car behind,
     /// a little further inside, before the next heavy braking zone. The share of the road then
     /// brings it to the apex and leaves the outside of the exit free.
-    fn cover(
+    fn cover_probe(
         &self,
         i: &RacecraftInput<'_>,
         road: &Road,
         cars: &[Sim],
-    ) -> Option<(Widths, f64, f64)> {
-        if !self.on(part::DEFEND)
-            || i.opening
-            || self.covered.is_some()
-            || !self.latched.is_empty()
-            || self.commit.is_some_and(|c| c.rival.is_some())
-        {
-            return None;
+    ) -> Result<(Widths, f64, f64), u8> {
+        if !self.on(part::DEFEND) {
+            return Err(1);
+        }
+        if i.opening {
+            return Err(2);
+        }
+        if self.covered.is_some() {
+            return Err(3);
+        }
+        if !self.latched.is_empty() {
+            return Err(4);
+        }
+        if self.commit.is_some_and(|c| c.rival.is_some()) {
+            return Err(5);
         }
         let ahead = |s: f64| i.track.signed_delta_s(i.track.wrap_s(i.s), s);
         let (to, apex) = self
@@ -1469,23 +1484,25 @@ impl Racecraft {
             .flatten()
             .map(|&(start, apex)| (ahead(start), apex))
             .filter(|&(to, _)| to > 0.0 && to <= DEFEND_FROM_S * i.v)
-            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .ok_or(6)?;
         // Still on the way to the apex of a zone before that one.
         let zones = self.zones.iter().flatten();
         if zones
             .map(|z| ahead(z.1))
             .any(|x| x > 0.0 && x < ahead(apex))
         {
-            return None;
+            return Err(7);
         }
         let behind = cars
             .iter()
             .filter(|c| c.x < 0.0)
-            .max_by(|a, b| a.x.total_cmp(&b.x))?;
+            .max_by(|a, b| a.x.total_cmp(&b.x))
+            .ok_or(8)?;
         let gap = -behind.x - behind.hl - i.half_length;
         let sees = DEFEND_SEES_S * (1.0 + i.defending.clamp(0.0, 1.0));
         if gap <= 0.0 || gap > sees * i.v || behind.v <= i.v {
-            return None;
+            return Err(9);
         }
         let inside = i.trajectory.curvature_at(apex).signum();
         let u = Road::at(&road.u, to);
@@ -1495,14 +1512,24 @@ impl Racecraft {
         let q = behind.at(road, to) + inside * COVER_M;
         let step = inside * (q - own);
         if step < COVER_MOVE_M.0 || step > COVER_MOVE_M.1 {
-            return None;
+            return Err(10);
         }
         let widths = if q > 0.0 {
             (q / (1.0 - u).max(0.05), 0.0)
         } else {
             (0.0, -q / u.max(0.05))
         };
-        Some((widths, to, apex))
+        Ok((widths, to, apex))
+    }
+
+    #[cfg(test)]
+    fn cover(
+        &self,
+        i: &RacecraftInput<'_>,
+        road: &Road,
+        cars: &[Sim],
+    ) -> Option<(Widths, f64, f64)> {
+        self.cover_probe(i, road, cars).ok()
     }
 
     /// Compare the options and change the commitment if one is worth it.
@@ -1636,7 +1663,13 @@ impl Racecraft {
             let now = share_state(&g, i.lateral.as_ref());
             options.push(((now.r.0, now.l.0), Option_::Beside, None));
         }
-        let cover = self.cover(i, &road, &cars);
+        let cover_probe = self.cover_probe(i, &road, &cars);
+        #[cfg(feature = "persona-battle-diagnostics")]
+        {
+            self.trace.cover_gate = cover_probe.as_ref().err().copied().unwrap_or(0);
+            self.trace.cover_score = f64::NAN;
+        }
+        let cover = cover_probe.ok();
         if let Some((to, _, _)) = cover {
             options.push((to, Option_::Cover, None));
         }
@@ -1693,9 +1726,13 @@ impl Racecraft {
             } else if kind == Option_::Cover {
                 i.change_cost - COVER_WORTH_S * (1.0 + i.defending.clamp(0.0, 1.0))
             } else {
-                i.change_cost
+                maneuver_cost(kind, rival.is_some(), i.change_cost, i.pass_change_cost)
             };
             let score = -o.time + place(&o) - i.risk_weight * o.risk - cost;
+            #[cfg(feature = "persona-battle-diagnostics")]
+            if kind == Option_::Cover {
+                self.trace.cover_score = score;
+            }
             if best.is_none_or(|(b, ..)| score > b) {
                 best = Some((score, to, kind, rival));
             }
@@ -1747,7 +1784,8 @@ impl Racecraft {
         let gain = score - keep_score;
         let take = if holding {
             // Twice the cost, three comparisons in a row.
-            let losing = gain > i.change_cost;
+            let losing =
+                gain > maneuver_cost(kind, rival.is_some(), i.change_cost, i.pass_change_cost);
             let c = self.commit.as_mut().expect("holding");
             c.losing = if losing { c.losing + 1 } else { 0 };
             c.losing >= LOSE_EVALS || (losing && pressed)
@@ -1818,6 +1856,20 @@ pub(crate) fn change_cost(overtaking: f64, racecraft: f64) -> f64 {
     0.30 - 0.20 * (0.5 * (overtaking + racecraft)).clamp(0.0, 1.0)
 }
 
+/// A driver skilled at overtaking is not penalized for also having a different general
+/// racecraft score. Same discretionary time-cost range, without changing physical refusals.
+pub(crate) fn passing_cost(overtaking: f64) -> f64 {
+    0.30 - 0.20 * overtaking.clamp(0.0, 1.0)
+}
+
+fn maneuver_cost(kind: Option_, has_rival: bool, ordinary: f64, passing: Option<f64>) -> f64 {
+    if has_rival && matches!(kind, Option_::Beside | Option_::BesideNext) {
+        passing.unwrap_or(ordinary)
+    } else {
+        ordinary
+    }
+}
+
 /// The weight of a second spent close to another car.
 pub(crate) fn risk_weight(aggression: f64, risk_tolerance: f64) -> f64 {
     0.60 - 0.40 * (0.5 * (aggression + risk_tolerance)).clamp(0.0, 1.0)
@@ -1828,6 +1880,33 @@ mod tests {
     use super::*;
     use sim_vehicle::VehicleParams;
 
+    #[test]
+    fn passing_skill_does_not_change_other_maneuver_costs() {
+        let ordinary = 0.155;
+        let passing = passing_cost(0.95);
+        assert!(passing < passing_cost(0.80)); // attacker vs tactician
+        assert_eq!(
+            maneuver_cost(Option_::Beside, true, ordinary, None),
+            ordinary
+        );
+        assert_eq!(
+            maneuver_cost(Option_::BesideNext, true, ordinary, Some(passing)),
+            passing
+        );
+        assert_eq!(
+            maneuver_cost(Option_::Beside, false, ordinary, Some(passing)),
+            ordinary
+        );
+        assert_eq!(
+            maneuver_cost(Option_::Line, true, ordinary, Some(passing)),
+            ordinary
+        );
+        assert_eq!(
+            maneuver_cost(Option_::Cover, true, ordinary, Some(passing)),
+            ordinary
+        );
+    }
+
     struct Bench {
         track: Track,
         corridor: Corridor,
@@ -1837,11 +1916,13 @@ mod tests {
     }
 
     fn bench() -> Bench {
-        let track = sim_track::load_track(
+        let mut track = sim_track::load_track(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../assets/tracks/aoyama_ring.track.json"),
         )
         .unwrap();
+        // The bench has no World to give the course its value.
+        track.set_start_turn_exit_m(280.0);
         let params = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
         ))
@@ -1887,6 +1968,7 @@ mod tests {
                 own_scale: 0.97,
                 risk_weight: 0.4,
                 change_cost: 0.2,
+                pass_change_cost: None,
                 defending: 0.5,
                 lateral: None,
                 cars,

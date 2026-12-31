@@ -15,8 +15,8 @@ class FPitCrewPlayback
 {
 public:
     bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson,bool bFormula,bool bFormulaPitStops,bool bRoad=false,const FString& AssetsRoot=FString());
-    /** Before Build: crews for these cars only, and the people who stand about only with the first of two. The cars of the
-     *  other class have their own crews in Partner, which this one draws and asks along with its own. */
+    /** Before Build: crews for these cars only, and the people who stand about only with the first of two. The cars of
+     *  every other class have their own crews in Partner (and its Partner), which this one draws and asks along with its own. */
     void ServeOnly(uint32 Slots,bool bWithPeople) { Served=Slots; bPeople=bWithPeople; }
     TUniquePtr<FPitCrewPlayback> Partner;
     void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
@@ -39,7 +39,9 @@ private:
         TWeakObjectPtr<UProceduralMeshComponent> Prop[16];
         int32 Car=INDEX_NONE;
         uint32 RoadWheelKey[4]={};
+        int32 BuiltPeople=0;
         bool bBuilt=false;
+        int64 PosedAt=-1; // recorded frame of the last pose; -1: none for this car yet
     };
     bool bSingleSeater=false, bFixedProbe=false, bRoadSport=false, bPeople=true;
     uint32 Served=MAX_uint32; // cars by bit; for the car of a box see RaceLineup::CarOfBox
@@ -55,7 +57,7 @@ private:
     void RememberProbe(int32 Car,int32 Role,const RacePitCrew::FPose& P);
     void FormulaService(FSlot& Crew,int32 Car,int32 Bay,int32 Ready,double Age,bool bOccupied,
         const FSimFrame& A,const FSimFrame& B,double Alpha,double Staging);
-    static constexpr int32 Cars=24, Pool=8;
+    static constexpr int32 Cars=24;
     TArray<FStop> Stops[Cars];
     // Per-entry visual data is allocated for Road8 only. Keeping these arrays inline
     // would push the owning reflected GameMode's AppCam past UE's 16-bit offset.
@@ -67,7 +69,14 @@ private:
     };
     TArray<FRoadBayLift> RoadLifts;
     void SetRoadLift(int32 Bay,FVector Origin,FVector Forward,FVector Left,double Deploy,double Lift);
-    FSlot Slot[Pool];
+    // One place per car: from the lead to the walk home up to 15 crews of an 8-lap race are out at once, and a
+    // smaller pool left cars to stop without one. A place gets its people and tools when a car first needs it.
+    // On the heap for the same reason as RoadDimensions.
+    TArray<FSlot> Slot;
+    /** Makes the next person of a crew, or its tools after the last one; all that is missing with bWhole. */
+    void BuildCrew(FSlot& Crew,int32 Bay,bool bWhole);
+    /** Whether the crew of a box is large enough in the picture to be posed for every frame. */
+    bool InPicture(double BoxS) const;
     // Fixed Formula pit-box furniture is never owned by a reusable crew slot.
     struct FFormulaSignal
     {
@@ -84,7 +93,7 @@ private:
     int64 Scanned=-1;
     double BoxFirst=0.,BoxSpacing=0.,BoxT=0.,LaneOuter=0.,Garage=0.,BayHalf=0.;
     int32 BoxCount=0;
-    int32 Samples=0,ObservedCars=0,ActiveNow=0,PeakCrew=0,Blocked=0,NoLaneRoom=0,MovingRejected=0;
+    int32 Samples=0,ObservedCars=0,ActiveNow=0,PeakCrew=0,PeakCrews=0,WithoutCrew=0,Blocked=0,NoLaneRoom=0,MovingRejected=0;
     uint32 CarsSeen=0, StageMask=0;
     int64 FirstShown=INDEX_NONE;
     int32 FirstCar=INDEX_NONE, FirstBay=INDEX_NONE;

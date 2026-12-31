@@ -54,6 +54,7 @@ struct FDirectorCall
 	double Score = 0.0;
 	bool bUrgent = false;
 	int32 Id = 0;
+	bool bOfficialFinal = false; // exact sealed terminal recording frame; no advancing sim clock
 };
 
 /** A sentence about these cars/spectators is being spoken: until UntilT no cut may lose them.

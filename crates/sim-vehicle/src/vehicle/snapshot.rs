@@ -1,6 +1,6 @@
 use super::{ServiceProgress, TyreMemory, Vehicle};
 use crate::{
-    CombinedSlip, ConsumableState, ControlInput, GroundHit, TyreThermalState, VehicleState,
+    CombinedSlip, ConsumableState, ControlInput, GroundHit, TyreCompoundParams, TyreThermalState, VehicleState,
     WheelState,
 };
 use sim_math::{Quat, Vec3};
@@ -40,7 +40,7 @@ impl Vehicle {
             powertrain,
             contact_power_loss,
             applied_power_loss,
-            compound: _,
+            compound,
             tyre_size: _,
             slip_energy_split_j,
             initialized,
@@ -69,7 +69,8 @@ impl Vehicle {
             });
             Ok(())
         })?;
-        write_field(&mut record, 13, snapshot_applied_chassis_constraint)
+        write_field(&mut record, 13, snapshot_applied_chassis_constraint)?;
+        write_field(&mut record, 14, compound)
     }
 }
 
@@ -172,5 +173,6 @@ record_value!(TyreThermalState;
     1 => temp_c, 2 => wear, 3 => grip_factor, 4 => slip_energy_j,
 );
 record_value!(TyreMemory; 1 => slip_ratio, 2 => slip_angle, 3 => stick_long, 4 => stick_lat);
-record_value!(ServiceProgress; 1 => tyre_left_s, 2 => fuel_left_kg, 3 => fit_temp_c);
+record_value!(TyreCompoundParams; 1 => mu_scale, 2 => c_th_j_per_k, 3 => h0_w_per_k, 4 => h1_w_per_k_per_mps, 5 => c_flex, 6 => eta_heat, 7 => t_env_c, 8 => t_opt_c, 9 => d_t_cold_c, 10 => d_t_hot_c, 11 => k_t, 12 => f_t_min, 13 => k_wear_per_j, 14 => k_hot_per_c, 15 => d_w, 16 => w_cliff, 17 => d_cliff);
+record_value!(ServiceProgress; 1 => tyre_left_s, 2 => fuel_left_kg, 3 => fit_temp_c, 4 => compound);
 record_value!(GroundHit; 1 => point, 2 => normal, 3 => grip, 4 => rolling_resistance, 5 => roughness);

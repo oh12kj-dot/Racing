@@ -1,0 +1,37 @@
+photo_id,x0,y0,x1,y1,why
+f1_side,1020,95,1290,145,white line behind the halo
+f1_side,1700,75,1835,115,white line behind the cover
+f1_side,2370,50,2570,160,open rear wing
+f1_side,370,405,500,475,dark far tyre behind
+f1_side,860,420,1010,580,"shadow, stays"
+f1_side,180,560,230,600,shadow
+f1_side,2470,355,2520,420,shadow edge
+f1_side,700,130,800,250,antenna
+f1_side,2085,130,2110,160,tyre behind
+f1_side,2535,150,2560,175,white line
+f1_side,460,560,490,590,shadow
+f1_side,30,415,45,435,glare on the tip
+f1_side,1480,20,1580,60,camera spikes
+f1_side,1530,70,1555,90,white line
+f1_side,1380,95,1425,115,white line
+f1_side,2150,60,2200,200,"white line, tyre"
+f1_x11,960,130,1140,250,signs behind the halo
+f1_x11,890,430,960,560,letters
+f1_x11,400,460,440,535,dark far tyre
+f1_x11,2320,480,2420,590,"yellow marks, shadow"
+f1_x11,2500,200,2560,350,yellow marks
+f1_x11,1470,30,1520,70,camera spikes
+f1_x11,70,460,115,495,gap between nose and wing
+f1_x11,700,150,760,300,antenna
+f1_x11,790,420,870,460,stay
+f1_x01,810,420,980,540,letters
+f1_x01,350,440,410,510,far tyre
+f1_x01,2470,120,2520,160,white line
+f1_x01,500,240,530,280,tyre
+f1_x01,1440,40,1560,90,white line behind the camera
+f1_x01,600,180,640,220,antenna
+f1_x01,95,500,120,540,shadow
+f1_x01,960,200,1000,240,road mark
+f1_x01,100,425,130,445,gap between nose and wing
+f1_x01,440,275,460,295,tyre
+f1_x11,1525,55,1560,80,white line behind the camera

@@ -263,6 +263,9 @@ void FRaceControls::BindKeys()
 			Move(EKeys::MouseWheelAxis, [this](float Value) { FreeMouseWheel(Value); });
 			return;
 		}
+		Press(EKeys::One, [this]() { Host.Garage.GarageChooseClass(FRaceSetup::GT3); });
+		Press(EKeys::Two, [this]() { Host.Garage.GarageChooseClass(FRaceSetup::Formula); });
+		Press(EKeys::Three, [this]() { Host.Garage.GarageChooseClass(FRaceSetup::Road); });
 		Press(EKeys::Enter, [this]() { Host.Garage.GarageReload(true); });
 		Press(EKeys::Left, [this]() { Host.Garage.GarageStep(-1); });
 		Press(EKeys::A, [this]() { Host.Garage.GarageStep(-1); });

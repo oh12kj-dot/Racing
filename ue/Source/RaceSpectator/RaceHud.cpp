@@ -48,6 +48,17 @@ namespace
 	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
 	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 72.f, 57.f};
 	constexpr float LastLapGutter = 14.f;
+    constexpr float PenaltyW=100.f;
+    constexpr float StrategyTyreW=26.f, StrategyStopsW=26.f;
+    TSharedRef<SWidget> MakeStrategyTowerCells(TSharedPtr<FHudModel> Model, TSharedRef<SWidget> Tyre, TSharedRef<SWidget> Stops)
+    {
+        return SNew(SBox).Visibility_Lambda([M=Model]() { return M->bShowStrategy ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth()[Tyre]
+            + SHorizontalBox::Slot().AutoWidth()[Stops]
+        ];
+    }
 	constexpr float ClassW = 30.f; // the place in the class, only in a race of two classes
 	constexpr float NameW = 122.f; // flag chip + surname (immersion idea 6); 0 with -SimAppNoRoster
 
@@ -251,65 +262,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         // At small windows the rail scales down rather than covering the bottom controls.
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0.f, 95.f, 24.f, 78.f)
         [
-            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-            .HAlign(HAlign_Right).VAlign(VAlign_Top)
-            [
-                SNew(SVerticalBox)
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-                [
-                    SAssignNew(MapCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 6.f))
-                    .Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bMapVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                    [
-                        SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
-                        [
-                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(DimColor)
-                            .Text(FText::FromString(TEXT("TRACK MAP")))
-                        ]
-                        + SVerticalBox::Slot().AutoHeight()
-                        [
-                            SNew(SBox).WidthOverride(280.f).HeightOverride(180.f)
-                            [
-                                MakeShared<SMapCanvas>(Model)
-                            ]
-                        ]
-                    ]
-                ]
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-                .Padding(TAttribute<FMargin>::CreateLambda([M=Model]()
-                { return FMargin(0.f, M->bShowBoard && M->bMapVisible && M->bPipVisible ? 12.f : 0.f, 0.f, 0.f); }))
-                [
-                    SAssignNew(PipCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(6.f, 6.f))
-                    .Visibility_Lambda([M=Model]() { return M->bPipVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-                    [
-                        SNew(SVerticalBox)
-                        + SVerticalBox::Slot().AutoHeight()
-                        [
-                            SNew(SBox).WidthOverride(288.f).HeightOverride(162.f)
-                            [
-                                SNew(SImage)
-                                .Image_Lambda([this, M=Model]() -> const FSlateBrush*
-                                {
-                                    if (PipBrushTarget != M->PipTarget)
-                                    {
-                                        PipBrushTarget = M->PipTarget;
-                                        PipBrush.SetResourceObject(M->PipTarget.Get());
-                                        PipBrush.SetImageSize(FVector2D(288.f, 162.f));
-                                    }
-                                    return &PipBrush;
-                                })
-                            ]
-                        ]
-                        + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
-                        [
-                            SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor)
-                            .Text_Lambda([M=Model]() { return FText::FromString(M->PipLabel); })
-                        ]
-                    ]
-                ]
-                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 12.f, 0.f, 0.f)
-                [MakeStandings()]
-            ]
+            MakeRightRail()
         ]
         // Incident ticker: just above the playback bar, centred.
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)
@@ -359,6 +312,12 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                 ]
             ]
         ]
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f,136.f,0.f,0.f)
+        [
+            SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                return M->bShowRaceHud ? M->PenaltyBanner : FRaceSubtitleText{};
+            })
+        ]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(TAttribute<FMargin>::CreateLambda([M=Model](){return FMargin(0.f,0.f,28.f,M->bShowControls ? 119.f : 27.f);}))
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(14.f,8.f))
@@ -384,9 +343,19 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f,0.f,0.f,115.f)
         [
-            SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
-                return M->bShowRaceHud ? M->Subtitle : FRaceSubtitleText{};
-            })
+            SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                    return M->bShowRaceHud ? M->PenaltyReplaySubtitle : FRaceSubtitleText{};
+                })
+            ]
+            + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+            [
+                SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                    return M->bShowRaceHud ? M->Subtitle : FRaceSubtitleText{};
+                })
+            ]
         ]
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 20.f)
 		[
@@ -418,6 +387,69 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 			MakeHelp()
 		]
 	];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeRightRail()
+{
+    return SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+    .HAlign(HAlign_Right).VAlign(VAlign_Top)
+    [
+        SNew(SVerticalBox)
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+        [
+            SAssignNew(MapCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bMapVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(DimColor)
+                    .Text(FText::FromString(TEXT("TRACK MAP")))
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(280.f).HeightOverride(180.f)
+                    [
+                        MakeShared<SMapCanvas>(Model)
+                    ]
+                ]
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
+        .Padding(TAttribute<FMargin>::CreateLambda([M=Model]()
+        { return FMargin(0.f, M->bShowBoard && M->bMapVisible && M->bPipVisible ? 12.f : 0.f, 0.f, 0.f); }))
+        [
+            SAssignNew(PipCard, SBorder).BorderImage(&PanelBrush()).Padding(FMargin(6.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bPipVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(288.f).HeightOverride(162.f)
+                    [
+                        SNew(SImage)
+                        .Image_Lambda([this, M=Model]() -> const FSlateBrush*
+                        {
+                            if (PipBrushTarget != M->PipTarget)
+                            {
+                                PipBrushTarget = M->PipTarget;
+                                PipBrush.SetResourceObject(M->PipTarget.Get());
+                                PipBrush.SetImageSize(FVector2D(288.f, 162.f));
+                            }
+                            return &PipBrush;
+                        })
+                    ]
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor).Justification(ETextJustify::Center)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->PipLabel); })
+                ]
+            ]
+        ]
+        + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.f, 12.f, 0.f, 0.f)
+        [MakeStandings()]
+    ];
 }
 
 TAttribute<EVisibility> SRaceHud::TwoClasses() const
@@ -455,14 +487,13 @@ TSharedRef<SWidget> SRaceHud::MakeClassBar()
 		[
 			SNew(STextBlock).Font(Font(12, true))
 			.ColorAndOpacity_Lambda([M = Model]() { return FSlateColor(M->OnlyClass == INDEX_NONE ? TextColor : RaceCarPanel::ClassColor(M->OnlyClass)); })
-			.Text_Lambda([M = Model]() { return FText::FromString(M->OnlyClass == INDEX_NONE ? FString(TEXT("BOTH CLASSES  [G]"))
+			.Text_Lambda([M = Model]() { return FText::FromString(M->OnlyClass == INDEX_NONE ? FString(M->NumClasses > 2 ? TEXT("ALL CLASSES  [G]") : TEXT("BOTH CLASSES  [G]"))
 				: FString::Printf(TEXT("%s ONLY  [G]"), RaceCarPanel::ClassName(M->OnlyClass))); })
 		];
 }
 
-TSharedRef<SWidget> SRaceHud::MakeTower()
+void SRaceHud::AddTowerHeading(TSharedRef<SVerticalBox> Box)
 {
-	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
 	Box->AddSlot().AutoHeight()
 	[
 		SNew(SBorder).BorderImage(&HeaderBrush()).Padding(FMargin(8.f, 4.f))
@@ -472,7 +503,21 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		]
 	];
 
-	// Local yellow (immersion idea 8): the marshal posts waving yellow for a car stopped off the road.
+	// Each class uses the leader's published window, never worker lookahead.
+    for(int32 Class=0;Class<3;++Class)
+    {
+        Box->AddSlot().AutoHeight()
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f,2.f))
+            .Visibility_Lambda([M=Model,Class]() { return M->bShowStrategy && !M->PitWindows[Class].IsEmpty() && (M->OnlyClass==INDEX_NONE || M->OnlyClass==Class) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(STextBlock).Font(Font(14,true)).ColorAndOpacity(FocusColor)
+                .Text_Lambda([M=Model,Class]() { return FText::FromString(M->PitWindows[Class]); })
+            ]
+        ];
+    }
+
+    // Local yellow (immersion idea 8): the marshal posts waving yellow for a car stopped off the road.
 	// Display only, decided from the recording; there is no full-course yellow.
 	Box->AddSlot().AutoHeight()
 	[
@@ -487,6 +532,12 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			.Text_Lambda([M = Model]() { return FText::FromString(M->Yellow); })
 		]
 	];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeTower()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	AddTowerHeading(Box);
 
 	// Columns only the full tower has room for.
 	const TAttribute<EVisibility> FullOnly = TAttribute<EVisibility>::CreateLambda([M = Model]()
@@ -511,7 +562,14 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 11)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 11)]
+            + SHorizontalBox::Slot().AutoWidth()
+            [
+                SNew(SBox).WidthOverride(PenaltyW)
+                .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+                [SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Dim).Text_Lambda([M=Model](){return FText::FromString(M->PenaltyColumnTitle);})]
+            ]
+			+ SHorizontalBox::Slot().AutoWidth()[MakeStrategyTowerCells(Model,Cell(StrategyTyreW,FText::FromString(TEXT("T")),Dim,true,14),Cell(StrategyStopsW,FText::FromString(TEXT("P")),Dim,true,14))]
+            + SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[Cell(ColW[6], FText::FromString(G), Dim, true, 11)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 11)];
 	};
@@ -628,7 +686,22 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 					]
 				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+            [
+                SNew(SBox).WidthOverride(PenaltyW)
+                .Visibility_Lambda([M=Model](){return M->bShowPenaltyColumn?EVisibility::HitTestInvisible:EVisibility::Collapsed;})
+                [
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight()
+                    [SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(FLinearColor(1.f,.73f,.25f)).Text(Field(&FTowerRow::Penalty)).WrapTextAt(PenaltyW)]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [SNew(STextBlock).Font(Font(10)).ColorAndOpacity(TextColor).Text(Field(&FTowerRow::OriginalResult))
+                        .Visibility_Lambda([M=Model,I](){return M->Rows[I].OriginalResult.IsEmpty()?EVisibility::Collapsed:EVisibility::HitTestInvisible;})]
+                ]
+            ]
+			+ SHorizontalBox::Slot().AutoWidth()[MakeStrategyTowerCells(Model,Cell(StrategyTyreW,Field(&FTowerRow::CompoundMark),
+                TAttribute<FSlateColor>::CreateLambda([M=Model,I]() { return FSlateColor(M->Rows[I].CompoundColor); }),true,14),Cell(StrategyStopsW,Field(&FTowerRow::StopCount),Color,true,14))]
+            + SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(LastLapGutter, 0.f, 0.f, 0.f)[SNew(SBox).Visibility(FullOnly)[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility(FullOnly)[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 13)]]
 			]

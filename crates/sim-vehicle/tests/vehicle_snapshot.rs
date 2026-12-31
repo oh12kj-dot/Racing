@@ -144,6 +144,7 @@ fn checkpoint_preserves_partly_completed_pit_service() {
         tyre_time_s: Some(0.45),
         refuel_kg: 1.25,
         fit_temp_c: 70.0,
+        compound: None,
     });
     for _ in 0..60 {
         step(&mut vehicle, &held, &ground);
@@ -156,4 +157,54 @@ fn checkpoint_preserves_partly_completed_pit_service() {
     assert!(!restored.service_active());
     assert_eq!(restored.services_done(), 1);
     assert_eq!(restored.tyre_fits(), 1);
+}
+
+#[test]
+fn strategy_compound_fit_checkpoint_and_rollback() {
+    use sim_vehicle::AeroWake;
+    use sim_vehicle::contact::{ChassisConstraint, ChassisMotion, ChassisResolution};
+    struct FailPose;
+    impl ChassisConstraint for FailPose {
+        fn resolve(&self, motion: ChassisMotion) -> Option<ChassisResolution> {
+            Some(ChassisResolution { position: Vec3::new(f64::NAN, 0.0, 0.0), orientation: motion.orientation, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO })
+        }
+    }
+    let mut v = loaded_vehicle();
+    let ground = FlatGround::default();
+    let held = ControlInput { brake: 1.0, clutch: 1.0, ..ControlInput::default() };
+    let released = ControlInput { brake: 0.0, clutch: 1.0, ..ControlInput::default() };
+    let old = *v.compound().unwrap();
+    let next = TyreCompoundParams { mu_scale: 0.98, ..old };
+    let req = ServiceRequest { tyre_time_s: Some(PHYSICS_DT), refuel_kg: 0.0, fit_temp_c: 65.0, compound: Some(next) };
+    // Fuel-only and invalid replacements are ignored rather than switching the physical recipe.
+    v.request_service(ServiceRequest { tyre_time_s: None, ..req });
+    assert!(!v.service_active());
+    v.request_service(ServiceRequest { compound: Some(TyreCompoundParams { mu_scale: f64::NAN, ..next }), ..req });
+    assert!(!v.service_active());
+    v.request_service(req);
+    step(&mut v, &released, &ground);
+    assert_eq!(v.tyre_fits(), 0);
+    assert_eq!(v.compound(), Some(&old));
+    // The step reaches tyre completion, then the invalid pose causes invariant rollback.
+    let before = v.state().consumables;
+    let rec = v.state().recovered_steps;
+    v.step_with_constraint(&held, &ground, &[], AeroWake::NEUTRAL, PHYSICS_DT, Some(&FailPose));
+    assert_eq!(v.state().recovered_steps, rec+1);
+    assert_eq!(v.state().consumables, before);
+    assert_eq!(v.compound(), Some(&old));
+    assert_eq!(v.tyre_fits(), 0);
+    assert_eq!(v.services_done(), 0);
+    assert!(v.service_active());
+    // Warm snapshot must carry the exact pending recipe through successful completion.
+    let saved = v.save_snapshot();
+    let mut restored = Vehicle::from_snapshot(&saved);
+    for _ in 0..240 {
+        step(&mut v, &held, &ground);
+        step(&mut restored, &held, &ground);
+        assert_eq!(continuation(&v), continuation(&restored));
+    }
+    assert_eq!(v.compound(), Some(&next));
+    assert_eq!(v.tyre_fits(), 1);
+    assert_eq!(v.services_done(), 1);
+    assert!(!v.service_active());
 }

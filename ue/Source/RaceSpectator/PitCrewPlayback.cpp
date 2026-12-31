@@ -162,14 +162,18 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     Scan(Recording,Frame+FMath::CeilToInt64(CrewLead*SimFrameHz));
     const FSimFrame& A=Recording.Get(Frame);
     const FSimFrame& B=Recording.Get(Next);
-    bool Used[Pool]={};
-    bool ActiveRoadLift[Cars]={};
+    if(Slot.Num()!=Cars) Slot.SetNum(Cars);
+    int32 CrewsOut=0;
+    bool Used[Cars]={}, ActiveRoadLift[Cars]={}, bMayBuild=true;
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
     for(auto& W:ProbeWorkers) W.bShown=false;
     SelectedGearCue=0; SelectedCuePhase=INDEX_NONE; SelectedCrewRoute=1.; SelectedController=false;
     SelectedProbeTick=Frame+Alpha; SelectedBox=INDEX_NONE;
+    // What a crew that keeps its pose for this frame goes on saying about its car.
+    struct FSaid { bool bCamera,bWide; uint8 Off; double Lift; int32 Shown; } Said[Cars];
+    for(int32 Car=0;Car<Cars;++Car) Said[Car]={bCamera[Car],bWideCamera[Car],WheelOffByCar[Car],BodyLift[Car],LastVisible[Car]};
     for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; Gt3LegGap[Car]=1000.; Gt3WheelRoom[Car]=0.; }
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
@@ -251,7 +255,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     }
     for(auto& Existing:Slot)
     {
-        if(!Existing.bBuilt || Existing.Car==INDEX_NONE) continue;
+        if(Existing.Car==INDEX_NONE) continue;
         if(BayByCar[Existing.Car]==INDEX_NONE)
         {
             for(auto& Rig:Existing.Rig) Rig.SetVisible(false);
@@ -270,45 +274,40 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         const double Staging=StageByCar[Car];
         if(Bay==INDEX_NONE || bReady!=(Pass!=0) || BayOwner[Bay]!=INDEX_NONE) continue;
         int32 I=INDEX_NONE;
-        for(int32 K=0;K<Pool;++K) if(Slot[K].Car==Car && !Used[K]) { I=K;break; }
+        for(int32 K=0;K<Slot.Num();++K) if(Slot[K].Car==Car && !Used[K]) { I=K;break; }
         if(I==INDEX_NONE)
         {
-            for(int32 K=0;K<Pool;++K) if(!Used[K] && Slot[K].Car==INDEX_NONE) { I=K;break; }
+            for(int32 K=0;K<Slot.Num();++K) if(!Used[K] && Slot[K].Car==INDEX_NONE) { I=K;break; }
         }
-        if(I==INDEX_NONE) continue;
+        if(I==INDEX_NONE) { ++WithoutCrew; continue; }
         auto& Crew=Slot[I];
         Used[I]=true; BayOwner[Bay]=Car;
+        PeakCrews=FMath::Max(PeakCrews,++CrewsOut);
         if(!Crew.bBuilt)
         {
-            UMaterialInterface* Mat=LoadObject<UMaterialInterface>(nullptr,
-                TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
-            if(!Mat) continue;
-            if (bSingleSeater)
-            {
-                // Two handlers per corner, two jack operators. The existing
-                // GT3 three-person choreography is never time-compressed.
-                for (int32 R=0;R<10;++R)
-                    Crew.Rig[R].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,R>=8 ? 2 : R%2);
-                for (int32 J=0;J<16;++J)
-                    Crew.Prop[J]=J<8 ? FFormulaGrid::CreatePitWheel(Actor,J<4)
-                                    : BuildProp(Actor,Mat,J<12 ? 4 : J<14 ? 9 : 17);
-            }
-            else
-            {
-                for(int32 Role=0;Role<4;++Role) Crew.Rig[Role].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,
-                    Role==3 ? 2 : Role);
-                for(int32 K=13;K<16;++K) Crew.Prop[K]=BuildProp(Actor,Mat,K);
-                for(int32 Type=2;Type<13;++Type)
-                    if(!bRoadSport || (Type!=3 && (Type<6 || Type>8)))
-                        Crew.Prop[Type]=BuildProp(Actor,Mat,bRoadSport && Type==2 ? 20 : Type<9 ? Type : Type<11 ? 0 : 1);
-            }
-            Crew.bBuilt=true;
+            // Ahead of the car the people are still in the garage: make one person for a frame. At a seek, all at once.
+            const bool bWhole=Ready!=1 || Staging>.25;
+            if(bWhole || bMayBuild) BuildCrew(Crew,Bay,bWhole);
+            bMayBuild=false;
         }
         if(Crew.Car!=Car)
         {
             Crew.Car=Car;
+            Crew.PosedAt=-1;
             for(auto& Rig:Crew.Rig) Rig.SetTeam(Bay%6);
         }
+        // Up to 15 crews of 10 are out at once. One that is far off or out of the picture moves in every fourth
+        // recorded frame only, never more than 8 behind; the others would cost more than the rest of the field.
+        const int64 Behind=Crew.PosedAt<0 ? -1 : Frame-Crew.PosedAt;
+        if(Crew.bBuilt && Car!=ProbeCar && Behind>=0 && Behind<8 && (Frame+Car)%4!=0 && !InPicture(BoxFirst+Bay*BoxSpacing))
+        {
+            bCamera[Car]=Said[Car].bCamera; bWideCamera[Car]=Said[Car].bWide;
+            WheelOffByCar[Car]=Said[Car].Off; BodyLift[Car]=Said[Car].Lift; LastVisible[Car]=Said[Car].Shown;
+            ActiveNow+=LastVisible[Car];
+            if(bRoadSport) ActiveRoadLift[Bay]=RoadLifts[Bay].bActive;
+            continue;
+        }
+        Crew.PosedAt=Frame;
         // The GT3 prop mask is built from this recorded frame; do not hide
         // then re-show an unchanged tool, since each transition dirties its
         // render state. Formula owns its separate reconciliation.
@@ -1072,10 +1071,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 const auto& Road=RoadDimensions[RaceLineup::CarOfBox(Bay)];
                 SetRoadLift(Bay,Center-Forward*((Road.FrontFraction-.5)*Road.Wheelbase),Forward,Left,0.,0.);
             }
-    for(int32 I=0;I<Pool;++I)
+    for(int32 I=0;I<Slot.Num();++I)
     {
         if(Used[I]) continue;
-        if(Slot[I].Car!=INDEX_NONE && Slot[I].bBuilt)
+        if(Slot[I].Car!=INDEX_NONE)
         {
             for(auto& Rig:Slot[I].Rig) Rig.SetVisible(false);
             for(auto& Prop:Slot[I].Prop) if(Prop.IsValid()) Prop->SetVisibility(false);

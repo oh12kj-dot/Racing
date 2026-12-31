@@ -56,12 +56,45 @@ void FSimWorker::SetError(const FString& What, int32 Code)
 	bFailed.store(true, std::memory_order_release);
 }
 
-bool FSimWorker::RecordFrame(SimRace* Race)
+bool FSimWorker::PreparePenaltyFrame(SimRace* Race,RacePenalty::Readback& Penalty)
+{
+    while (!bStopRequested.load(std::memory_order_acquire))
+    {
+        RacePenalty::Reservation Bound{};
+        const auto Result=Penalty.Prepare(Race,Bound);
+        if (Result==RacePenalty::Readback::Result::Invalid)
+        {
+            SetError(TEXT("penalty pre-step evidence invalid"),SIM_ERR_INCIDENT);
+            return false;
+        }
+        if (Result==RacePenalty::Readback::Result::Ready)
+        {
+            if (Recording.ReservePenaltyFrame(Bound))
+            {
+                bPenaltyCapacityPending.store(false,std::memory_order_release);
+                return true;
+            }
+            Penalty.Cancel();
+            if (Recording.PenaltyRecordingFailed())
+            {
+                SetError(TEXT("penalty recording invalid"),SIM_ERR_INCIDENT);
+                return false;
+            }
+        }
+        // Do not advance/drop records under allocation pressure. Old frames remain available.
+        bPenaltyCapacityPending.store(true,std::memory_order_release);
+        FPlatformProcess::SleepNoStats(1.f);
+    }
+    return false;
+}
+
+bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
 {
 	FSimFrame* F = Recording.BeginAppend();
 	if (!F)
 	{
-		return false; // recording full: normal end
+		if(Penalty) SetError(TEXT("reserved penalty frame unavailable"), SIM_ERR_INCIDENT);
+        return false; // legacy recording full remains a normal end
 	}
 	SimRaceClock Clock{};
 	int32 Rc = sim_race_clock(Race, &Clock);
@@ -79,6 +112,17 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
 	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
+    // A missing or invalid display-only steering sample is never interpreted
+    // as a real zero, and does not stop or alter the simulation.
+    if (Inputs.ReadSteering)
+    {
+        uint32 SteeringWritten=0;
+        F->bSteeringValid=Inputs.ReadSteering(Race,F->Steering,SimMaxCars,&SteeringWritten)==SIM_OK
+            && SteeringWritten==F->CarCount;
+        for (uint32 C=0; F->bSteeringValid && C<F->CarCount; ++C)
+            F->bSteeringValid=FMath::IsFinite(F->Steering[C]) && FMath::Abs(F->Steering[C])<=1.f;
+    }
+
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_classification"), Rc); return false; }
 	F->ClassCount = Written;
@@ -87,6 +131,7 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	Rc = sim_race_gears(Race, F->Gear, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_gears"), Rc); return false; }
 	if (!RecordTyres(Race, *F)) { return false; }
+    if (Inputs.bStrategy && (!ReadPasses(Race,F->SimTick) || !RecordStrategy(Race,*F))) { return false; }
 	for (uint32 C=0; C<F->CarCount; ++C)
 	{
 		const bool bRacing=F->SimTick>=F->GreenTick && F->Status[C].run_state==SIM_RUN_RUNNING;
@@ -95,8 +140,24 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	}
 
     RecordGrime(Race,*F);
-	Recording.Publish();
-	return ReadPasses(Race) && (!Inputs.bStopAtFieldFinish || !FieldFinish.Add(*F));
+    RacePenalty::Readback::Batch Batch{};
+    if (Penalty && (!Penalty->ReadAfter(Race,Batch)
+        || !Recording.RecordPenaltyFrame(*F,Batch.Views,Batch.NumViews,Batch.Penalties,Batch.NumPenalties,Batch.Status,Batch.Official,Batch.NumOfficial)
+        || !Penalty->Commit()))
+    {
+        SetError(TEXT("penalty post-step evidence invalid; recording stopped at last complete frame"),SIM_ERR_INCIDENT);
+        return false;
+    }
+    if (!Recording.Publish())
+    {
+        SetError(TEXT("penalty publication failed"),SIM_ERR_INCIDENT);
+        return false;
+    }
+    const bool bFieldDone=Inputs.bStopAtFieldFinish && FieldFinish.Add(*F);
+    const bool bPassesOk=Inputs.bStrategy || ReadPasses(Race);
+    if (bPassesOk && bFieldDone && Penalty && Batch.Status.status==RacePenalty::Final)
+        Recording.SealOfficial();
+    return bPassesOk && (!bFieldDone || (Penalty && Batch.Status.status!=RacePenalty::Final));
 }
 
 /** The four tyres of every car, rounded to what the screen shows; the compound windows once a race. */
@@ -120,6 +181,55 @@ bool FSimWorker::RecordTyres(SimRace* Race, FSimFrame& F)
 			? static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(100.0 * (1.0 - T.wear)), 0, 100)) : SimNoTyreRemain;
 	}
 	return true;
+}
+
+bool FSimWorker::RecordStrategy(SimRace* Race,const FSimFrame& F)
+{
+    FSimStrategyFrame Frame{};
+    SimStrategyCarStatus Cars[SimMaxCars]{};
+    uint32 Written=0;
+    const int32 Rc=Inputs.StrategyApi.Status(Race,Cars,SimMaxCars,&Written);
+    auto Fail=[this](){SetError(TEXT("invalid strategy readback; recording stopped at last complete frame"),SIM_ERR_INVALID_ARGUMENT);return false;};
+    if(Rc!=SIM_OK||Written!=F.CarCount)return Fail();
+    bool bNewWindow=false;
+    uint32 Seen=0;
+    for(uint32 I=0;I<Written;++I)
+    {
+        const auto& S=Cars[I];
+        if(S.size!=sizeof(S)||S.version!=1||S.tick!=F.SimTick||S.car>=F.CarCount||(Seen&(1u<<S.car))
+            ||S.compound_id<1||S.compound_id>8||S.stint_laps>255||S.stops>3||S.pace_mode>2
+            ||S.first>30||S.last>30||S.window_state>3||S.extra_stop_possible>1
+            ||S.compound_id!=F.Status[S.car].compound_id)return Fail();
+        Seen|=1u<<S.car;
+        Frame.Cars[S.car]={uint8(S.compound_id),uint8(S.stint_laps),uint8(S.stops),uint8(S.pace_mode),
+            uint8(S.first),uint8(S.last),uint8(S.window_state),uint8(S.extra_stop_possible)};
+        bNewWindow|=!Recording.HasStrategyTyreWindow(S.compound_id);
+    }
+    if(bNewWindow)
+    {
+        SimTyreWindow Windows[SimMaxCars]{};
+        if(sim_race_tyre_windows(Race,Windows,SimMaxCars,&Written)!=SIM_OK||Written!=F.CarCount)return Fail();
+        for(uint32 I=0;I<Written;++I)
+            if(!Recording.SetStrategyTyreWindow(Frame.Cars[I].Compound,Windows[I]))return Fail();
+    }
+    // The event export is a committed-prefix cursor, not a tick. Read suffix only.
+    SimStrategyEvent Events[256];
+    do
+    {
+        if(Inputs.StrategyApi.Events(Race,Recording.StrategyEventCount(),Events,UE_ARRAY_COUNT(Events),&Written)!=SIM_OK
+            ||Written>UE_ARRAY_COUNT(Events))return Fail();
+        for(uint32 I=0;I<Written;++I)
+        {
+            const auto& E=Events[I];
+            if(E.size!=sizeof(E)||E.version!=1||E.tick>F.SimTick||E.car>=F.CarCount||E.kind<1||E.kind>8
+                ||E.compound_id>8||E.stop_count>3||E.reserved!=0||!Recording.RecordStrategyEvent(E))return Fail();
+        }
+    }while(Written==UE_ARRAY_COUNT(Events));
+    Frame.EventEnd=Recording.StrategyEventCount();
+    Frame.PassEnd=StrategyPassEnd;
+    Frame.PassThroughTick=F.SimTick;
+    Frame.bIncidentCoverage=Inputs.bPenaltyRecording; // publish only after incident ReadAfter+Commit
+    return Recording.RecordStrategyFrame(Frame)?true:Fail();
 }
 
 void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
@@ -248,7 +358,7 @@ void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
     }
 }
 
-bool FSimWorker::ReadPasses(SimRace* Race)
+bool FSimWorker::ReadPasses(SimRace* Race,uint64 ThroughTick)
 {
 	if (PassScratch.Num() == 0)
 	{
@@ -259,13 +369,43 @@ bool FSimWorker::ReadPasses(SimRace* Race)
 	{
 		const int32 Rc = sim_race_passes(Race, PassScratch.GetData(), static_cast<uint32>(PassScratch.Num()), &Written);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_passes"), Rc); return false; }
+        if (Inputs.bStrategy && Written>static_cast<uint32>(PassScratch.Num()))
+        {
+            SetError(TEXT("invalid strategy pass prefix length"),SIM_ERR_INVALID_ARGUMENT);return false;
+        }
 		if (Written < static_cast<uint32>(PassScratch.Num()))
 		{
 			break;
 		}
 		PassScratch.SetNumZeroed(PassScratch.Num() * 2); // full: there may be more, read again
 	}
-	FScopeLock Lock(&PassLock);
+    FScopeLock Lock(&PassLock);
+    if (Inputs.bStrategy)
+    {
+        if (Written<static_cast<uint32>(Passes.Num()))
+        {
+            SetError(TEXT("strategy pass prefix shrank"),SIM_ERR_INVALID_ARGUMENT);return false;
+        }
+        if (Passes.Num())
+        {
+            const auto& Old=Passes.Last(); const auto& Read=PassScratch[Passes.Num()-1];
+            if (Old.tick!=Read.tick||Old.car!=Read.car||Old.opponent!=Read.opponent)
+            {
+                SetError(TEXT("strategy pass prefix changed"),SIM_ERR_INVALID_ARGUMENT);return false;
+            }
+        }
+        uint64 Previous=Passes.Num()?Passes.Last().tick:0;
+        for (int32 I=Passes.Num();I<static_cast<int32>(Written);++I)
+        {
+            const auto& P=PassScratch[I];
+            if (P.tick<Previous||P.tick>ThroughTick||P.car>=SimMaxCars||P.opponent<-1||P.opponent>=SimMaxCars)
+            {
+                SetError(TEXT("invalid strategy pass timestamp or participant"),SIM_ERR_INVALID_ARGUMENT);return false;
+            }
+            Previous=P.tick;
+        }
+        StrategyPassEnd=Written;
+    }
 	for (int32 I = Passes.Num(); I < static_cast<int32>(Written); ++I)
 	{
 		Passes.Add(PassScratch[I]);
@@ -276,16 +416,24 @@ bool FSimWorker::ReadPasses(SimRace* Race)
 void FSimWorker::CopyPasses(int32 From, TArray<SimPassEvent>& Out) const
 {
 	FScopeLock Lock(&PassLock);
-	for (int32 I = FMath::Max(0, From); I < Passes.Num(); ++I)
+	const int32 Limit=PublishedPassCountLocked();
+	for (int32 I = FMath::Max(0, From); I < Limit; ++I)
 	{
 		Out.Add(Passes[I]);
 	}
 }
 
+int32 FSimWorker::PublishedPassCountLocked() const
+{
+    if (!Inputs.bStrategy) return Passes.Num();
+    const auto* Frame=Recording.GetStrategyFrame(Recording.NumPublished()-1);
+    return Frame?FMath::Min(Passes.Num(),static_cast<int32>(Frame->PassEnd)):0;
+}
+
 int32 FSimWorker::NumPasses() const
 {
-	FScopeLock Lock(&PassLock);
-	return Passes.Num();
+    FScopeLock Lock(&PassLock);
+    return PublishedPassCountLocked();
 }
 
 int32 FSimWorker::CreateRace(SimRace*& Race)
@@ -296,8 +444,20 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	if (Inputs.bFromSetup)
 	{
 		Inputs.Chosen.conditions = &Inputs.Conditions; // the inputs were moved here
-		const int32 Rc = sim_race_create_from_setup(Track, Spec, Pit, &Inputs.Chosen, &Race);
+		const int32 Rc = Inputs.bStrategy
+            ? Inputs.StrategyApi.Create(Track,Spec,Pit,&Inputs.Chosen,Inputs.bPersona?1:0,Inputs.RosterSeed,Inputs.bPenaltyRecording?1:0,Inputs.bPenaltyRecording?1:0,1,&Race)
+            : Inputs.bPenaltyRecording
+            ? Inputs.PenaltyApi.Create(Track,Spec,Pit,&Inputs.Chosen,Inputs.bPersona?1:0,Inputs.RosterSeed,1,1,&Race)
+            : Inputs.bPersona
+			? Inputs.PersonaApi.CreateFromSetup(Track, Spec, Pit, &Inputs.Chosen, Inputs.RosterSeed, &Race)
+			: sim_race_create_from_setup(Track, Spec, Pit, &Inputs.Chosen, &Race);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_from_setup"), Rc); }
+		return Rc;
+	}
+	if (Inputs.bPersona)
+	{
+		const int32 Rc = Inputs.PersonaApi.Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
+		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_with_personas"), Rc); }
 		return Rc;
 	}
 	const int32 Rc = Inputs.CreateWetRace ? Inputs.CreateWetRace(Track, Spec, Pit, &Inputs.Setup, 1, &Race)
@@ -309,7 +469,17 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
-	SimRace* Race = nullptr;
+    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>11)))
+    {
+        SetError(TEXT("invalid penalty mode/ABI"),SIM_ERR_INCIDENT);
+        return 1;
+    }
+    if (Inputs.bStrategy && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.StrategyApi.Complete() || Abi<10))
+    {
+        SetError(TEXT("invalid strategy mode/ABI"),SIM_ERR_INVALID_ARGUMENT);
+        return 1;
+    }
+    SimRace* Race = nullptr;
 	if (CreateRace(Race) != SIM_OK) { return 1; }
     if (Inputs.EnableContactDamage)
     {
@@ -354,9 +524,23 @@ uint32 FSimWorker::Run()
 			return 1;
 		}
 	}
-	const double T0 = FPlatformTime::Seconds();
-	double NextTickAt = 0.0;
-	bool bOk = RecordFrame(Race); // frame 0: state right after creation
+	RacePenalty::Readback Readback(Inputs.PenaltyApi,sim_race_vehicle_count(Race));
+    RacePenalty::Readback* Penalty=Inputs.bPenaltyRecording?&Readback:nullptr;
+    if (Penalty && !Recording.EnablePenaltyRecording(sim_race_vehicle_count(Race)))
+    {
+        SetError(TEXT("penalty recording initialization failed"),SIM_ERR_INCIDENT);
+        sim_race_destroy(Race);
+        return 1;
+    }
+    if (Inputs.bStrategy && !Recording.EnableStrategyRecording())
+    {
+        SetError(TEXT("strategy recording initialization failed"),SIM_ERR_INVALID_ARGUMENT);
+        sim_race_destroy(Race);
+        return 1;
+    }
+    const double T0 = FPlatformTime::Seconds();
+    double NextTickAt = 0.0;
+    bool bOk = (!Penalty || PreparePenaltyFrame(Race,*Penalty)) && RecordFrame(Race,Penalty); // frame 0: state right after creation
 	while (bOk && !bStopRequested.load(std::memory_order_acquire))
 	{
 		if (Inputs.bPlayerDrive)
@@ -378,15 +562,24 @@ uint32 FSimWorker::Run()
 			}
 			sim_race_set_player_input(Race, &In);
 		}
+        if (Penalty && !PreparePenaltyFrame(Race,*Penalty)) { break; }
 		const int32 StepRc = sim_race_step(Race, 1);
 		if (StepRc != SIM_OK)
 		{
-			SetError(TEXT("sim_race_step"), StepRc);
+			if (Penalty) { Penalty->Cancel(); Recording.CancelPenaltyFrame(); }
+            SetError(TEXT("sim_race_step"), StepRc);
 			break;
 		}
-		bOk = RecordFrame(Race);
+		bOk = RecordFrame(Race,Penalty);
 	}
-	ComputeSeconds = FPlatformTime::Seconds() - T0;
+	if (Penalty && bStopRequested.load(std::memory_order_acquire))
+    {
+        // An interrupted/blocked simulation is not an official final result.
+        if (Recording.NumPublished()==0 || bPenaltyCapacityPending.load(std::memory_order_acquire))
+            SetError(TEXT("penalty recording stopped while pending"),SIM_ERR_INCIDENT);
+        bPenaltyCapacityPending.store(false,std::memory_order_release);
+    }
+    ComputeSeconds = FPlatformTime::Seconds() - T0;
     ReadSurfaces=nullptr;
     ReadBrakeSlip=nullptr;
 

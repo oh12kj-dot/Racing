@@ -125,18 +125,8 @@ struct FCivicGr86Coach
     // from the centre to the wing. Z and every return depth are in cm.
     double JoinX() const { return D.Axle+D.FrontR+(Civic?4.24:4.02); }
 
-    void Cabin()
-    {
-        const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
-        const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
-        const FColor Insert=Civic?FColor(142,17,22,234):FColor(68,67,70,215);
-        const FColor Accent(Civic?126:141,22,27,148);
-        // The wheel tub closes at |Y| = 43. Keep the footwell carpet
-        // and the outboard cushion bolsters inboard of the tub; otherwise
-        // on the Civic a red strip shows between the tyre and the arch.
-        const double TubEnd=-D.Axle+D.RearR+7.;
-        M.Loft({{-155.,41.4,14.,23.},{TubEnd,41.8,14.,21.},{-79.,69.,14.,21.},
-                {0.,78.,15.,20.},{75.,64.,15.,21.}},Civic?Seat:Fabric,.35,20);
+    void SeatsAndDoors(FMesh* DriverSeat,const FColor& Seat,const FColor& Insert,const FColor& Accent,const FColor& Alc)
+{
         // Rear cushion, two folding backs, cargo shelf beneath the hatch.
         const double Rear=Civic?-121.:-100.;
         M.Loft({{Rear-29.,40.7,21.,57.},{Rear-22.,41.5,23.,69.},{Rear-11.,41.6,24.,64.},
@@ -145,9 +135,11 @@ struct FCivicGr86Coach
         {
             M.Loft({{Rear-24.,13.4,66.,87.,Side*35.},{Rear-12.,13.1,66.,84.,Side*35.}},Hide,.66,20);
             const double Y0=Side*37.;
-            M.Loft({{-67.,17.,24.,43.01,Y0},{-54.,24.,25.,44.9,Y0},{-23.,22.67,22.,42.9,Y0},
+            FMesh& Bottom=(Side>0.&&DriverSeat)?DriverSeat[0]:M;
+            FMesh& BackSeat=(Side>0.&&DriverSeat)?DriverSeat[1]:M;
+            Bottom.Loft({{-67.,17.,24.,43.01,Y0},{-54.,24.,25.,44.9,Y0},{-23.,22.67,22.,42.9,Y0},
                    {-6.,20.38,23.,40.8,Y0},{-1.8,18.6,26.,37.85,Y0}},Seat,.42,24);
-            M.Patch(14,23,[&](int J,int K) {
+            Bottom.Patch(14,23,[&](int J,int K) {
                 const double P=J/13.,R=K/11.-1.;
                 return FVector(-56.+49.*P,Y0+14.82*R,40.4+1.52*FMath::Sin(P*UE_DOUBLE_PI)+.83*Sq(R));
             },Insert);
@@ -159,30 +151,30 @@ struct FCivicGr86Coach
                     4.8*Bell((H-.715)/.21)-1.84*Bell((H-.29)/.17));
                 return FVector(-50.-17.25*H+4.42*Sq(R)+2.19*Bell((R-.85)/.14),Y0+U*SeatShape,Z0);
             };
-            M.Patch(25,25,[&](int J,int K) {
+            BackSeat.Patch(25,25,[&](int J,int K) {
                 return Back(J/24.,1.-K/12.);
             },Seat);
-            M.Patch(25,25,[&](int J,int K) {
+            BackSeat.Patch(25,25,[&](int J,int K) {
                 const double H=J/24.,U=K/12.-1.;
                 return Back(H,U)-X*((7.47+1.2*(1.-Sq(U)))*(1.-.39*Sq(H)));
             },Civic?FColor(51,37,43,129):Hide);
             for(double S:{-1.,1.})
-                M.Patch(24,7,[&](int J,int K) {
+                BackSeat.Patch(24,7,[&](int J,int K) {
                     const double H=J/23.,T=K/6.;
                     return Back(H,S)+S*Y*.64*FMath::Sin(T*UE_DOUBLE_PI*.5)-X*(T*7.47*(1.-.39*Sq(H)));
                 },Seat);
             for(double H:{0.,1.})
-                M.Patch(6,25,[&](int J,int K) {
+                BackSeat.Patch(6,25,[&](int J,int K) {
                     const double V=K/12.-1.;
                     return Back(H,V)-X*(J/5.*(7.47+1.2*(1.-Sq(V)))*(1.-.39*Sq(H)));
                 },Seat);
-            M.Patch(23,19,[&](int J,int K) {
+            BackSeat.Patch(23,19,[&](int J,int K) {
                 return Back(.126+J/22.*.727,1.42*(.5-K/18.))+X*.22;
             },Insert);
             for(double S:{-1.,1.}) for(int J=0;J<18;++J)
             {
                 const double H=.13+.716*J/18.;
-                M.Rod(Back(H,S*.753)+X*.35,Back(H+.024,S*.753)+X*.35,.107,Accent,6);
+                BackSeat.Rod(Back(H,S*.753)+X*.35,Back(H+.024,S*.753)+X*.35,.107,Accent,6);
             }
             const auto Door=[&](double Q,double H) {
                 return Skin(Q,Side*.875,.214+.776*H)-Side*Y*(1.42+2.48*(1.-H));
@@ -214,6 +206,21 @@ struct FCivicGr86Coach
         }
         M.Loft({{-D.Hatch+1.,54.,28.,77.},{Rear-31.,66.,26.,76.},{Rear-25.,64.,26.,68.}},Fabric,.3,24);
 
+}
+
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
+    {
+        const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
+        const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
+        const FColor Insert=Civic?FColor(142,17,22,234):FColor(68,67,70,215);
+        const FColor Accent(Civic?126:141,22,27,148);
+        // The wheel tub closes at |Y| = 43. Keep the footwell carpet
+        // and the outboard cushion bolsters inboard of the tub; otherwise
+        // on the Civic a red strip shows between the tyre and the arch.
+        const double TubEnd=-D.Axle+D.RearR+7.;
+        M.Loft({{-155.,41.4,14.,23.},{TubEnd,41.8,14.,21.},{-79.,69.,14.,21.},
+                {0.,78.,15.,20.},{75.,64.,15.,21.}},Civic?Seat:Fabric,.35,20);
+        SeatsAndDoors(DriverSeat,Seat,Insert,Accent,Alc);
         const FColor DashSkin(38,39,42,187), DashLower(31,32,35,211);
         const FColor Inset(17,18,21,204), Satin(90,93,98,153);
         const auto Fascia=[&](double U,double H) {
@@ -221,10 +228,23 @@ struct FCivicGr86Coach
             return FVector(22.9+5.17*Sq(E)+7.35*Sq(H-.56)+7.42*Sq(Sq(E)),
                 U*(D.Width-10.9),49.83+33.89*H-2.96*Sq(E));
         };
+        // GR86 v2's measured shin envelope occupies the original lower
+        // driver fascia (180 actual crossings) and upper-dash loft (287).
+        // Recess only this positive-Y knee bolster. Its zero-displacement
+        // edges retain the centre controls, passenger, instruments, cowl and
+        // outer shell. Keep the original vent aperture above Z72 untouched.
+        const auto KneeBolster=[&](FVector P) {
+            if(DriverSeat && !Civic)
+                P.X+=12.*Ease(FMath::Clamp((P.Y-10.)/7.,0.,1.))*
+                    Ease(FMath::Clamp((68.-P.Y)/11.,0.,1.))*
+                    Ease(FMath::Clamp((72.-P.Z)/4.,0.,1.))*
+                    Ease(FMath::Clamp((42.-P.X)/10.,0.,1.));
+            return P;
+        };
         if(Civic)
             M.Patch(27,63,[&](int J,int K){return Fascia(1.-K/31.,J/26.);},DashSkin);
         else
-            M.Patch(27,43,[&](int J,int K){return Fascia((21.-K)/31.,J/26.);},DashSkin);
+            M.Patch(27,43,[&](int J,int K){return KneeBolster(Fascia((21.-K)/31.,J/26.));},DashSkin);
         const auto Pad=[&](double T,double U) {
             return FMath::Lerp(Fascia(U,1.),Skin(D.Cowl,U*.889)-Z*.34,T)+
                 Z*(1.28*4.*T*(1.-T)-.982*Bell((T-.657)/.19)*Ease((FMath::Abs(U)-.52)/.37));
@@ -246,8 +266,51 @@ struct FCivicGr86Coach
             };
             M.Line(Seam(J/58.),Seam((J+.697)/58.),-X,.102,Accent);
         }
-        M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,39.2,58.4},
-            {60.,D.Width-13.4,18.7,65.98}},DashLower,.48,31);
+        if(DriverSeat)
+        {
+            // A full solid lower-dash loft occupied the actual RHD pedal and
+            // shoe space (X38..60, Z18.7..39.2). Keep the upper dash and close
+            // the toe board ahead of the original controls instead. This is a
+            // visual interior-only v2 footwell; exterior and legacy unchanged.
+            if(Civic)
+                M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,43.,58.4},
+                    {60.,D.Width-13.4,45.,65.98}},DashLower,.48,31);
+            else
+            {
+                constexpr int32 Sides=31;
+                const FSection Sections[]={{25.3,D.Width-11.2,47.1,53.2},
+                    {38.,D.Width-12.7,43.,58.4},{60.,D.Width-13.4,45.,65.98}};
+                const auto Ring=[&](int32 J,double A) {
+                    const auto& S=Sections[J];
+                    return FVector(S.XPos,S.Centre+S.HalfWidth*FMesh::Round(FMath::Cos(A),.48),
+                        .5*(S.Top+S.Base+(S.Top-S.Base)*FMesh::Round(FMath::Sin(A),.48)));
+                };
+                M.Skin(3,Sides,[&](int32 J,double A){return KneeBolster(Ring(J,A));},DashLower,false);
+                // Subdivide the broad front cap radially: the original
+                // centre fan bridged the recessed leg space even after its
+                // outside ring was displaced. The original section outline
+                // remains the rim; the local forward recess follows all
+                // 16 radial strips. Rear cap at X60 has zero displacement.
+                for(int32 End:{0,2})
+                {
+                    FVector C=FVector::ZeroVector;
+                    for(int32 K=0;K<Sides;++K)C+=Ring(End,2.*PI*K/Sides)/double(Sides);
+                    const int32 Steps=End==0?16:1;
+                    M.Patch(Steps+1,Sides,[&](int32 J,int32 K){
+                        const double A=(End==0?2.:-2.)*PI*K/Sides;
+                        return KneeBolster(FMath::Lerp(C,Ring(End,A),J/double(Steps)));
+                    },DashLower,true);
+                }
+            }
+            // Passenger lower kick panel retains its visual closure. The right
+            // driver-side lower area is open to the carpet/forward toe board.
+            M.Loft({{38.,(D.Width-12.7)*.48,39.2,47.,-(D.Width-12.7)*.50},
+                {60.,(D.Width-13.4)*.48,18.7,50.,-(D.Width-13.4)*.50}},DashLower,.40,24);
+            M.Loft({{62.,D.Width-13.4,17.6,48.},{64.,D.Width-13.4,17.6,48.}},DashLower,.22,24);
+        }
+        else
+            M.Loft({{25.3,D.Width-11.2,47.1,53.2},{38.,D.Width-12.7,39.2,58.4},
+                {60.,D.Width-13.4,18.7,65.98}},DashLower,.48,31);
         for(double Side:{-1.,1.})
         {
             // Soft cabin return closes the angled opening below the cowl and
@@ -366,8 +429,8 @@ struct FCivicGr86Coach
                     const double U=UCenter+T.X/Half;
                     const double H=(A.Z+T.Y-49.83+2.96*Sq(U))/33.89;
                     const double F=J/double(Shoulder);
-                    return Fascia(FMath::Lerp(B.X,U,F),FMath::Lerp(B.Y,H,F))
-                        + X*(Ease(F)*(Rim(K,5.8,0.).X-Fascia(U,H).X));
+                    return KneeBolster(Fascia(FMath::Lerp(B.X,U,F),FMath::Lerp(B.Y,H,F))
+                        + X*(Ease(F)*(Rim(K,5.8,0.).X-Fascia(U,H).X)));
                 },DashSkin,true);
                 const FColor Bead(62,65,69,172), Vane(49,51,55,190);
                 M.Patch(4,Segments,[&](int J,int K) {
@@ -436,13 +499,19 @@ struct FCivicGr86Coach
             M.Rod({Q,0.,44.8},{Q,0.,46.28},4.68,Hide,22);
             M.Rod({Q,0.,46.25},{Q,0.,46.42},3.98,Black,22);
         }
+        // Optional v2 components use the physical RHD pedal order.
+        // The null path retains the original geometry (including its pedal shape).
+        int32 PedalIndex=0;
         for(double U:{25.7,36.8,47.7})
         {
-            const double PedalZ=U<30.?25.1:29.36;
-            M.Rod({59.,U,PedalZ-3.},{56.2,U,PedalZ+5.},.82,Hide,10);
-            M.Oval({55.8,U,PedalZ},{.81,2.79,U<30.?5.76:3.38},Steel,20);
+            FMesh& Pedal=Pedals?Pedals[PedalIndex]:M;
+            const bool Throttle=Pedals?PedalIndex==2:U<30.;
+            const double PedalZ=Throttle?25.1:29.36;
+            Pedal.Rod({59.,U,PedalZ-3.},{56.2,U,PedalZ+5.},.82,Hide,10);
+            Pedal.Oval({55.8,U,PedalZ},{.81,2.79,Throttle?5.76:3.38},Steel,20);
             for(int I=-2;I<=2;++I)
-                M.Line({55.1,U-2.02,PedalZ+I*1.14},{55.1,U+2.02,PedalZ+I*1.14},-X,.26,Hide);
+                Pedal.Line({55.1,U-2.02,PedalZ+I*1.14},{55.1,U+2.02,PedalZ+I*1.14},-X,.26,Hide);
+            ++PedalIndex;
         }
         const FVector S0=Roof(.877,0.);
         M.Rod(S0-Z*.57,S0+FVector(6.26,0.,-9.5),1.17,Black,10);
@@ -451,15 +520,16 @@ struct FCivicGr86Coach
             Black,.40,22);
         M.Loft({{A.X-1.94,10.86,A.Z-2.67,A.Z+2.58},{A.X-1.66,10.8,A.Z-2.67,A.Z+2.58}},
             FColor(80,105,119,124),.38,22);
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
         for(double Side:{-1.,1.})
         {
-            M.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
-            M.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
-            M.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
+            Legs.Rod({-39.,37.+Side*8.,44.},{5.,37.+Side*10.,53.},7.8,Fabric,13);
+            Legs.Rod({5.,37.+Side*10.,53.},{46.,37.+Side*9.,24.},6.2,Fabric,12);
+            Legs.Oval({48.,37.+Side*9.,24.},{10.,5.,5.},Black,14);
         }
     }
 
-    int32 Build()
+    int32 Build(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         FSculptedShell Form;
         const FSculptBody& Body=Civic?RoadSculptData::Civic:RoadSculptData::Gr86;
@@ -467,8 +537,14 @@ struct FCivicGr86Coach
         PlatePos=Body.Plate;
         CabinMirror(M,Glazing(true,.952,0.)-Z*2.4,Civic?7:8);
         const int32 CabinStart=M.P.Num();
-        Cabin();
+        const int32 LegStart=LegacyLegs?LegacyLegs->P.Num():0;
+        const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
+        const int32 SeatStart[2]={DriverSeat?DriverSeat[0].P.Num():0,DriverSeat?DriverSeat[1].P.Num():0};
+        Cabin(LegacyLegs,Pedals,DriverSeat);
         Form.Tuck(M,CabinStart,Civic?17.6:0.);
+        if(LegacyLegs) Form.Tuck(*LegacyLegs,LegStart,Civic?17.6:0.);
+        if(Pedals) for(int32 K=0;K<3;++K) Form.Tuck(Pedals[K],PedalStart[K],Civic?17.6:0.);
+        if(DriverSeat) for(int32 K=0;K<2;++K) Form.Tuck(DriverSeat[K],SeatStart[K],Civic?17.6:0.);
         return CabinStart;
     }
 };

@@ -54,10 +54,25 @@ use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
 use std::ops::Range;
 use std::sync::Arc;
 
+mod incidents;
 pub mod mixed;
+pub mod stewards;
+pub use incidents::{
+    ContactFeatures, IncidentCarFeatures, IncidentEvent, IncidentKind, IncidentView, ViewPhase,
+};
+pub use stewards::{
+    OfficialClassification, OfficialRow, OfficialStatus, Outcome, PenaltyEvent, PenaltyKind, Rule,
+    Ruling,
+};
 mod pass_watch;
+pub mod personas;
 pub mod player;
+pub mod qualifying;
 pub mod race_setup;
+mod strategy_planner;
+pub mod strategy_tyres;
+mod team_strategy_v2;
+pub use team_strategy_v2::{StrategyCarStatus, StrategyEvent};
 mod team_pit;
 pub use player::{
     PlayerAssist, PlayerRaw, PLAYER_AUTO_GEAR, PLAYER_DIGITAL_PEDALS, PLAYER_DIGITAL_STEER,
@@ -324,19 +339,120 @@ fn seeded_field(race: &Rng, models: Vec<DriverModel>) -> Vec<DriverModel> {
     let mut g = race.derive("field");
     let mut scored: Vec<(f64, DriverModel)> = models
         .into_iter()
-        .map(|mut m| {
-            let mut jit = |v: f64, sd: f64, lo: f64, hi: f64| (v + g.normal(0.0, sd)).clamp(lo, hi);
-            m.pace = jit(m.pace, 0.03, 0.4, 0.9);
-            m.aggression = jit(m.aggression, 0.06, 0.1, 0.9);
-            m.risk_tolerance = jit(m.risk_tolerance, 0.06, 0.1, 0.9);
-            m.consistency = jit(m.consistency, 0.04, 0.5, 1.0);
-            m.error_rate = jit(m.error_rate, 0.02, 0.0, 0.2);
-            let quali = m.pace + g.normal(0.0, QUALI_NOISE);
+        .map(|m| {
+            let (m, quali) = day_form(&mut g, m);
             (quali, m)
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().map(|(_, m)| m).collect()
+}
+
+/// One driver's form of the day, and the qualifying score it gives.
+fn day_form(g: &mut Rng, mut m: DriverModel) -> (DriverModel, f64) {
+    let mut jit = |v: f64, sd: f64, lo: f64, hi: f64| (v + g.normal(0.0, sd)).clamp(lo, hi);
+    m.pace = jit(m.pace, 0.03, 0.4, 0.9);
+    m.aggression = jit(m.aggression, 0.06, 0.1, 0.9);
+    m.risk_tolerance = jit(m.risk_tolerance, 0.06, 0.1, 0.9);
+    m.consistency = jit(m.consistency, 0.04, 0.5, 1.0);
+    m.error_rate = jit(m.error_rate, 0.02, 0.0, 0.2);
+    let quali = m.pace + g.normal(0.0, QUALI_NOISE);
+    (m, quali)
+}
+
+/// Nobody: the pool index of a car of a race without personas.
+const NO_PERSON: usize = usize::MAX;
+
+/// The drivers of a race in grid order, as `(pool index or [`NO_PERSON`], abilities)`: what the
+/// cars are spawned with, apart from a measurement's fixed `skill`. `mixed` is the resolved race
+/// of two classes.
+fn race_drivers(
+    config: &Pb2Config,
+    seed: u64,
+    n: usize,
+    mixed: Option<&Resolved>,
+) -> Vec<(usize, DriverModel)> {
+    let race_rng = Rng::from_seed(seed);
+    let seeded = config.seeded_field || mixed.is_some();
+    let mut drivers: Vec<(usize, DriverModel)> = match config.personas {
+        Some(roster_seed) => personas::seated(n, seed, roster_seed, seeded),
+        None => {
+            let mut models = abilities();
+            models.truncate(n);
+            if seeded {
+                models = seeded_field(&race_rng, models);
+            }
+            models.into_iter().map(|m| (NO_PERSON, m)).collect()
+        }
+    };
+    // Who sits where is drawn with the race, or with the roster when people keep their seats.
+    let seats = Rng::from_seed(config.personas.unwrap_or(seed));
+    match mixed {
+        Some(race) => {
+            let sizes: Vec<usize> = race.parts.iter().map(|p| p.cars.len()).collect();
+            drivers = mixed::share_drivers(&drivers, &sizes);
+            for p in race.parts.iter().filter(|p| p.class == RaceClass::Road) {
+                let part = &mut drivers[p.cars.clone()];
+                road_seats(&seats, part);
+                road_manners(part);
+            }
+        }
+        None if config.spectator_road => {
+            if config.seeded_field {
+                road_seats(&seats, &mut drivers);
+            }
+            road_manners(&mut drivers);
+        }
+        None => {}
+    }
+    drivers
+}
+
+/// The road grid is set by car pace, not driver qualifying: seats are drawn independently,
+/// preserving every driver's actual attributes.
+fn road_seats(race: &Rng, drivers: &mut [(usize, DriverModel)]) {
+    let mut seating = race.derive("road_seats");
+    for i in (1..drivers.len()).rev() {
+        drivers.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
+    }
+}
+
+/// Nobody drives a road car at the limit.
+fn road_manners(drivers: &mut [(usize, DriverModel)]) {
+    for (_, driver) in drivers {
+        driver.aggression *= 0.80;
+        driver.risk_tolerance *= 0.75;
+        driver.error_rate *= 0.30;
+    }
+}
+
+/// The driver a car gets in a race with personas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seat {
+    /// Index of the person in the name pool.
+    pub pool: usize,
+    /// The person's type, an index of [`personas::TYPES`].
+    pub persona: usize,
+    /// The abilities the car is spawned with.
+    pub model: DriverModel,
+}
+
+/// Who sits in each car (index = car id) of the race `config` describes, without building it.
+/// `race` is the resolved setup, for races built by [`RaceSession::new_from_resolved`]. `None`
+/// when the configuration has personas off.
+pub fn persona_lineup(config: &Pb2Config, race: Option<&Resolved>, seed: u64) -> Option<Vec<Seat>> {
+    config.personas?;
+    let n = race.map_or(CARS, |r| r.field.len());
+    let mixed = race.filter(|r| r.class == RaceClass::Mixed);
+    let seats = race_drivers(config, seed, n, mixed)
+        .into_iter()
+        .map(|(pool, model)| Seat {
+            pool,
+            persona: usize::from(personas::ASSIGNMENT[pool]),
+            model,
+        })
+        .collect();
+    Some(seats)
 }
 
 /// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
@@ -500,8 +616,9 @@ struct PitWiring {
     ctl: PitControl,
     call_policy: PitCallPolicy,
     team_strategy: Option<team_pit::TeamPit>,
-    /// The teams of the slower class in a race of two: they have their own window and service.
-    second_class: Option<team_pit::TeamPit>,
+    /// The teams of the slower classes of a mixed race: each class has its own window and service.
+    other_classes: Vec<team_pit::TeamPit>,
+    strategy_v2: Option<team_strategy_v2::TeamStrategyV2>,
     /// Temperature of the fresh set, per car [deg C].
     fit_temp_c: Vec<f64>,
     refuel_kg: f64,
@@ -524,7 +641,8 @@ impl PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
             call_policy: PitCallPolicy::Legacy,
             team_strategy: None,
-            second_class: None,
+            other_classes: Vec::new(),
+            strategy_v2: None,
             fit_temp_c: vec![60.0; n],
             refuel_kg: 0.0,
             refuel: None,
@@ -542,6 +660,8 @@ impl PitWiring {
         green: Option<u64>,
         retired: &dyn Fn(usize) -> bool,
         cross: &[Vec<u64>],
+        global_green: bool,
+        hazards: &[bool],
     ) {
         let tick = world.sim_tick();
         let inputs: Vec<PitCarInput> = world
@@ -557,11 +677,21 @@ impl PitWiring {
                 retired: retired(i),
             })
             .collect();
-        if green.is_some() && self.race_running {
+        if let Some(mode) = self.strategy_v2.as_mut() {
+            mode.update(
+                world,
+                &mut self.ctl,
+                &inputs,
+                cross,
+                green.is_some() && self.race_running,
+                global_green,
+                hazards,
+            );
+        } else if green.is_some() && self.race_running {
             if let Some(strategy) = self.team_strategy.as_mut() {
                 strategy.update(&mut self.ctl, world, &inputs, cross);
-                if let Some(second) = self.second_class.as_mut() {
-                    second.update(&mut self.ctl, world, &inputs, cross);
+                for other in &mut self.other_classes {
+                    other.update(&mut self.ctl, world, &inputs, cross);
                 }
             } else if let PitCallPolicy::Laps { first, last } = self.call_policy {
                 // One extra early stop per lap, only for a team with a
@@ -631,19 +761,27 @@ impl PitWiring {
                             race_setup::refuel_kg(per_lap, to_go.max(0.0), fuel)
                         }
                     };
-                    world.request_service(
-                        id,
-                        ServiceRequest {
-                            tyre_time_s: Some(
-                                self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i] * refuel_kg,
-                            ),
-                            refuel_kg,
-                            fit_temp_c: self.fit_temp_c[i],
-                        },
-                    );
+                    let req = ServiceRequest {
+                        tyre_time_s: Some(
+                            self.ctl.tyre_time_s(i) + self.refuel_s_per_kg[i] * refuel_kg,
+                        ),
+                        refuel_kg,
+                        fit_temp_c: self.fit_temp_c[i],
+                        compound: None,
+                    };
+                    if let Some(mode) = self.strategy_v2.as_mut() {
+                        if !mode.request(world, i, req) {
+                            self.requested[i] = false;
+                        }
+                    } else {
+                        world.request_service(id, req);
+                    }
                 }
             } else if self.held_call[i] {
                 world.set_pit_call(id, None);
+                if self.strategy_v2.is_some() {
+                    self.requested[i] = false;
+                }
             }
             self.held_call[i] = called;
         }
@@ -760,6 +898,9 @@ pub enum SessionError {
     WeatherNotSupported,
     /// The given vehicle spec is not the one of the class of the race setup.
     ClassMismatch,
+    IncidentCapture(IncidentCaptureError),
+    /// Invalid initial strategy compound recipe.
+    StrategyTyre(String),
 }
 
 impl core::fmt::Display for SessionError {
@@ -776,6 +917,8 @@ impl core::fmt::Display for SessionError {
                 f,
                 "rain requires a GT3, Formula AX-26 or Road Sport spectator field"
             ),
+            SessionError::IncidentCapture(e) => write!(f, "incident observation: {e:?}"),
+            SessionError::StrategyTyre(e) => write!(f, "strategy tyre: {e}"),
             SessionError::ClassMismatch => {
                 write!(
                     f,
@@ -917,6 +1060,10 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
+    /// Observe incidents without changing physics or the driving policy.
+    pub incident_log: bool,
+    /// Incident adjudication is a later stage; product presets keep this off.
+    pub stewards: bool,
     /// Racecraft v2 (`docs/driving/DESIGN-CONTRACT.md`), `World::set_racecraft_v2`. On in the
     /// product presets since 2026-12-27; off gives the old driving bit for bit (except the return
     /// from a wall, `rejoin.rs`). The old driving may be removed when the user has watched races
@@ -937,6 +1084,11 @@ pub struct Pb2Config {
     /// How the rules written for 5 and 8 laps read the race length. The presets keep
     /// [`LengthRules::Product58`]; only [`race_setup::resolve`] chooses the other.
     pub length_rules: LengthRules,
+    /// Drivers with personalities (ADR-0019): the seed that draws who starts and where they sit
+    /// (the app's roster seed). `None`: the drivers of the cars, as before.
+    pub personas: Option<u64>,
+    /// Opt-in strategy compound/pace/pit rules; product defaults remain off.
+    pub strategy_v2: bool,
 }
 
 impl Default for Pb2Config {
@@ -967,6 +1119,8 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            incident_log: false,
+            stewards: false,
             racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
@@ -977,6 +1131,8 @@ impl Default for Pb2Config {
             brisk_pit: true,
             team_pits: true,
             length_rules: LengthRules::Product58,
+            personas: None,
+            strategy_v2: false,
         }
     }
 }
@@ -1014,6 +1170,8 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            incident_log: false,
+            stewards: false,
             racecraft_v2: false,
             tow_look: 0,
             seeded_field: false,
@@ -1024,6 +1182,8 @@ impl Pb2Config {
             brisk_pit: true,
             team_pits: true,
             length_rules: LengthRules::Product58,
+            personas: None,
+            strategy_v2: false,
         }
     }
 
@@ -1202,6 +1362,7 @@ pub struct PassEvent {
 /// `pb2_scratch` race (`docs/phase-6d-viewer-wiring.md`).
 pub struct RaceSession {
     world: World,
+    incident_capture: Option<IncidentCapture>,
     rc: RaceControl,
     wiring: StageCWiring,
     pit: PitWiring,
@@ -1225,6 +1386,7 @@ pub struct RaceSession {
     /// Race result only. These never feed RaceControl, driver signals, or the physics.
     results: CheckerResults,
     compound_id: u32,
+    strategy_v2: bool,
     /// Inspection only (Engineering View `?retire=`): `(car, sim tick)` race-control retirements
     /// scheduled from outside, e.g. to look at the DNF display. Empty in every accepted race.
     scheduled_retire: Vec<(usize, u64)>,
@@ -1254,6 +1416,105 @@ pub struct RaceSession {
     snapshot_carry_over: bool,
     #[cfg(feature = "snapshot-tools")]
     snapshot_inputs: Option<ResumeInputs>,
+}
+
+/// Observation failure; results must remain pending after an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IncidentCaptureError {
+    /// Observation is not enabled.
+    Disabled,
+    /// Insufficient capacity, or overflow while calculating required capacity.
+    Capacity,
+    /// Captured data disagreed with physical forces or was invalid.
+    InvalidEvidence,
+    /// Capture must be enabled before the first simulation tick.
+    AlreadyStarted,
+    /// No explicit first-corner definition exists for this track.
+    UnsupportedTrack,
+    /// Existing capture configuration cannot be changed after initialization.
+    AlreadyConfigured,
+    /// Stewards require the common incident log.
+    StewardsNeedLog,
+}
+
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
+struct IncidentCapture {
+    log: incidents::IncidentLog,
+    contacts: Vec<incidents::ContactSample>,
+    vehicles: Vec<incidents::VehicleObservation>,
+    ranks: Vec<VehicleId>,
+    first_corner: Vec<incidents::FirstCorner>,
+    failure: Option<IncidentCaptureError>,
+    book: Option<stewards::StewardBook>,
+}
+
+impl IncidentCapture {
+    fn supported_layout(track: &Track) -> bool {
+        // Name is not identity. Compare the full evaluated centerline/frame
+        // layout against the explicitly supported, bundled venue geometry.
+        // Done once only when enabling observation; the off path is unchanged.
+        let Ok(def) = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        )) else {
+            return false;
+        };
+        let Ok(reference) = Track::build(&def) else {
+            return false;
+        };
+        if track.name() != reference.name()
+            || track.is_closed() != reference.is_closed()
+            || track.start_finish_s() != reference.start_finish_s()
+            || track.length().to_bits() != reference.length().to_bits()
+            || track.frame_count() != reference.frame_count()
+        {
+            return false;
+        }
+        (0..track.frame_count()).all(|i| {
+            let s = (i as f64 * Track::FRAME_SPACING_M).min(track.length());
+            let a = track.frame_at(s);
+            let b = reference.frame_at(s);
+            a.position == b.position
+                && a.tangent == b.tangent
+                && a.lateral == b.lateral
+                && a.width_left == b.width_left
+                && a.width_right == b.width_right
+                && a.curvature == b.curvature
+                && a.banking == b.banking
+                && a.camber == b.camber
+        })
+    }
+    fn new(world: &World, enabled: bool) -> Result<Self, IncidentCaptureError> {
+        let track = world.track();
+        // Aoyama Ring is the contract's explicitly defined track region.
+        // A different layout must supply its own contract before capture starts.
+        if !Self::supported_layout(track) {
+            return Err(IncidentCaptureError::UnsupportedTrack);
+        }
+        let n = world.vehicles().len();
+        let mut log = incidents::IncidentLog::new(n).map_err(|_| IncidentCaptureError::Capacity)?;
+        log.set_track_length(track.length());
+        let mut first_corner = Vec::new();
+        first_corner
+            .try_reserve_exact(n)
+            .map_err(|_| IncidentCaptureError::Capacity)?;
+        first_corner.resize(n, incidents::FirstCorner::default());
+        Ok(Self {
+            log,
+            contacts: Vec::new(),
+            vehicles: Vec::new(),
+            ranks: Vec::new(),
+            first_corner,
+            failure: None,
+            book: if enabled {
+                Some(stewards::StewardBook::new(
+                    n,
+                    stewards::Thresholds::default(),
+                )?)
+            } else {
+                None
+            },
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1403,6 +1664,9 @@ impl RaceSession {
                 follow_gap_geom: config.follow_gap_geom,
                 surface_condition: config.surface_condition,
                 racecraft_v2: config.racecraft_v2,
+                incident_log: config.incident_log,
+                stewards: config.stewards,
+                personas: config.personas,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -1413,7 +1677,10 @@ impl RaceSession {
         } else {
             arm
         };
-        let session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        let mut session = Self::build(track_json, spec_json, pit_json, seed, arm, config, None)?;
+        if config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,
@@ -1437,7 +1704,7 @@ impl RaceSession {
         seed: u64,
         race: &Resolved,
     ) -> Result<RaceSession, SessionError> {
-        let session = Self::build(
+        let mut session = Self::build(
             track_json,
             spec_json,
             pit_json,
@@ -1446,6 +1713,9 @@ impl RaceSession {
             &race.config,
             Some(race),
         )?;
+        if race.config.personas.is_some() {
+            session.world.enable_persona_battle_for_grid();
+        }
         #[cfg(feature = "snapshot-tools")]
         let session = session.with_snapshot_inputs(ResumeInputs::capture(
             track_json,
@@ -1469,6 +1739,19 @@ impl RaceSession {
         config: &Pb2Config,
         race: Option<&Resolved>,
     ) -> Result<RaceSession, SessionError> {
+        if let Some(race) = race {
+            race.check_initial_compounds()
+                .map_err(SessionError::StrategyTyre)?;
+        } else if config.strategy_v2 {
+            return Err(SessionError::StrategyTyre(
+                "strategy_v2 requires resolved setup".into(),
+            ));
+        }
+        if config.stewards && !config.incident_log {
+            return Err(SessionError::IncidentCapture(
+                IncidentCaptureError::StewardsNeedLog,
+            ));
+        }
         if let Some(race) = race.filter(|r| r.class == RaceClass::Mixed) {
             return Self::build_mixed(track_json, pit_json, seed, race);
         }
@@ -1507,6 +1790,8 @@ impl RaceSession {
         });
         let formula = foundation
             && !config.spectator_gt3
+            // A road car qualifying beside Formula cars is handed the Formula spec.
+            && !config.spectator_road
             && !config.mixed
             && spec_json
                 .lines()
@@ -1524,18 +1809,20 @@ impl RaceSession {
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula
-            && world.track().name() == "Aoyama Ring"
-            && config.real_grid
-            && config.start_lanes
-            && length.paired_grid;
+        let formula_grid = formula && config.real_grid && config.start_lanes && length.paired_grid;
         let road_grid = config.spectator_road
-            && world.track().name() == "Aoyama Ring"
             && config.real_grid
             && config.start_lanes
             && length.paired_grid
             && config.surface_condition == sim_track::surface::SurfaceCondition::Dry;
-        if let Some(ref specs) = road_specs {
+        // A qualifying attack is one car: only its own model needs a racing line.
+        let lone = race
+            .filter(|r| r.attack_driver.is_some())
+            .map(|r| r.field[0].model);
+        fn lines(specs: &[VehicleParams], lone: Option<usize>) -> &[VehicleParams] {
+            lone.map_or(specs, |m| &specs[m..=m])
+        }
+        if let Some(specs) = road_specs.as_ref().map(|s| lines(s, lone)) {
             world.enable_overtaking_foundation();
             if road_grid {
                 world.attach_road_grid_lines(specs, RacingLine::DEFAULT_STEP_M)
@@ -1543,7 +1830,7 @@ impl RaceSession {
                 world.attach_spectator_road_lines(specs, RacingLine::DEFAULT_STEP_M)
             }
             .map_err(SessionError::OvertakingLine)?;
-        } else if let Some(ref specs) = gt3_specs {
+        } else if let Some(specs) = gt3_specs.as_ref().map(|s| lines(s, lone)) {
             if foundation {
                 world.enable_overtaking_foundation();
             }
@@ -1662,34 +1949,25 @@ impl RaceSession {
                 .map_err(SessionError::Grid)?
             }
         };
-        let mut models = abilities();
-        models.truncate(n);
         let race_rng = Rng::from_seed(seed);
-        if config.seeded_field {
-            models = seeded_field(&race_rng, models);
-        }
-        if config.spectator_road && config.seeded_field {
-            // The road grid is set by car pace, not driver qualifying. Draw
-            // seats independently, preserving every driver's actual attributes.
-            let mut seating = race_rng.derive("road_seats");
-            for i in (1..models.len()).rev() {
-                models.swap(i, seating.range_i64(0, i as i64 + 1) as usize);
-            }
-        }
-        if config.spectator_road {
-            for driver in &mut models {
-                driver.aggression *= 0.80;
-                driver.risk_tolerance *= 0.75;
-                driver.error_rate *= 0.30;
-            }
-        }
+        let mut models: Vec<DriverModel> = match race.and_then(|r| r.attack_driver.as_ref()) {
+            Some(&(_, m)) => vec![m],
+            None => race_drivers(config, seed, n, None)
+                .into_iter()
+                .map(|(_, m)| m)
+                .collect(),
+        };
         if let Some(skill) = race.and_then(|r| r.skill) {
             for m in &mut models {
                 (m.braking_skill, m.cornering_skill) = (skill, skill);
             }
         }
+        let position = |i: usize| {
+            race.and_then(|r| r.grid.as_ref())
+                .map_or(i, |g| g[i] as usize)
+        };
         for i in 0..coords.len() {
-            let coord = &coords[i];
+            let coord = &coords[position(i)];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race_rng, vid);
             let model = race.map(|r| r.field[i].model);
@@ -1705,8 +1983,16 @@ impl RaceSession {
             } else {
                 params.clone()
             };
+            let mut ratio = 1.0;
             if let Some(r) = race {
-                let mut compound = consumables.compound;
+                let (base, r_k) = if config.strategy_v2 {
+                    r.initial_tyre(i, consumables)
+                        .map_err(SessionError::StrategyTyre)?
+                } else {
+                    (consumables, 1.0)
+                };
+                ratio = r_k;
+                let mut compound = base.compound;
                 if let (Some(w), Some(c)) = (&r.wear, compound.as_mut()) {
                     c.k_wear_per_j *= w.tyre_scale[i];
                     car_params.fuel.thermal_efficiency /= w.burn_scale[i];
@@ -1716,7 +2002,7 @@ impl RaceSession {
                     compound,
                     start_fuel_kg: Some(r.start_fuel_kg[i]),
                     start_tyre_wear: r.start_tyre_wear,
-                    ..consumables
+                    ..base
                 }));
             }
             let got = world
@@ -1726,7 +2012,12 @@ impl RaceSession {
                 got, vid,
                 "spawn_with_driver must assign VehicleId in call order"
             );
-            if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
+            if config.strategy_v2 {
+                let extra = race
+                    .and_then(|r| r.wear.as_ref())
+                    .map_or(0.0, |w| w.brief_extra[i]);
+                world.set_initial_compound_brief(vid, ratio, extra);
+            } else if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
                 world.set_brief_extra_wear(vid, w.brief_extra[i]);
             }
         }
@@ -1793,7 +2084,7 @@ impl RaceSession {
             PitCallPolicy::Disabled | PitCallPolicy::Optional { .. } => {
                 plan.stop_lap.fill(u32::MAX)
             }
-            PitCallPolicy::Laps { last, .. } if team_strategy => {
+            PitCallPolicy::Laps { last, .. } if team_strategy || config.strategy_v2 => {
                 // Race control keeps only the mandatory fallback, not a rival's plan.
                 plan.stop_lap.fill(last);
                 if let Some(w) = race.and_then(|r| r.wear.as_ref()) {
@@ -1806,7 +2097,7 @@ impl RaceSession {
                 let span = last - first + 1;
                 let phase = (seed % u64::from(span)) as u32;
                 for i in 0..n {
-                    plan.stop_lap[i] = first + (i as u32 + phase) % span;
+                    plan.stop_lap[i] = first + (position(i) as u32 + phase) % span;
                 }
             }
         }
@@ -1829,6 +2120,12 @@ impl RaceSession {
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
+        if config.strategy_v2 {
+            pit.strategy_v2 = Some(team_strategy_v2::TeamStrategyV2::new(
+                race.expect("validated setup"),
+                seed,
+            ));
+        }
         // Fit a fresh set of the same compound: road tyres remain treaded in either weather.
         if rain || road_stop {
             pit.fit_temp_c.fill(consumables.start_tyre_temp_c);
@@ -1871,22 +2168,32 @@ impl RaceSession {
         pit.ctl
             .set_swept_release_forecast(brisk_pits || formula_stop);
         pit.ctl.set_accelerating_pit_traffic(formula_stop);
-        let strategy = (arm != StrategyArm::None && window.is_none()).then(|| {
-            let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
-            StrategyWiring::new(
-                StrategyAi::new(
-                    StrategyConfig::race_default(),
-                    rules,
-                    rules.call_s / world.track().length(),
-                    &Rng::from_seed(seed).derive("strategy"),
-                    &active,
-                ),
-                n,
-            )
-        });
+        let strategy =
+            (!config.strategy_v2 && arm != StrategyArm::None && window.is_none()).then(|| {
+                let active: Vec<bool> = (0..n).map(|i| arm.has(i)).collect();
+                StrategyWiring::new(
+                    StrategyAi::new(
+                        StrategyConfig::race_default(),
+                        rules,
+                        rules.call_s / world.track().length(),
+                        &Rng::from_seed(seed).derive("strategy"),
+                        &active,
+                    ),
+                    n,
+                )
+            });
 
+        let incident_capture = if config.incident_log {
+            Some(
+                IncidentCapture::new(&world, config.stewards)
+                    .map_err(SessionError::IncidentCapture)?,
+            )
+        } else {
+            None
+        };
         Ok(RaceSession {
             world,
+            incident_capture,
             rc,
             wiring,
             pit,
@@ -1903,6 +2210,7 @@ impl RaceSession {
             cross: vec![Vec::new(); n],
             results: CheckerResults::new(config.total_laps, config.pit_call_policy),
             compound_id: consumables.compound_id,
+            strategy_v2: config.strategy_v2,
             scheduled_retire: Vec::new(),
             hazard_decided: vec![false; n],
             hazard_latched: vec![false; n],
@@ -1979,11 +2287,311 @@ impl RaceSession {
     pub fn step(&mut self, n: u32) {
         for _ in 0..n {
             self.step_one();
+            if self
+                .incident_capture
+                .as_ref()
+                .is_some_and(|c| c.failure.is_some())
+            {
+                break;
+            }
         }
+    }
+
+    /// Enable raw contact observation before the first tick. Product presets remain off.
+    pub fn enable_contact_observation(&mut self) -> Result<(), IncidentCaptureError> {
+        self.enable_incident_logging(false)
+    }
+
+    /// Enable the common log and optionally stewards, only before the first tick.
+    pub fn enable_incident_logging(&mut self, stewards: bool) -> Result<(), IncidentCaptureError> {
+        if self.world.sim_tick() != 0 {
+            return Err(IncidentCaptureError::AlreadyStarted);
+        }
+        if let Some(c) = &self.incident_capture {
+            if c.book.is_some() != stewards {
+                return Err(IncidentCaptureError::AlreadyConfigured);
+            }
+        } else {
+            self.incident_capture = Some(IncidentCapture::new(&self.world, stewards)?);
+        }
+        #[cfg(feature = "snapshot-tools")]
+        if let Some(inputs) = &mut self.snapshot_inputs {
+            inputs.set_incident_mode(true, stewards);
+        }
+        Ok(())
+    }
+
+    /// Advance ticks or return the persistent observation failure.
+    pub fn try_step_with_contact_observation(
+        &mut self,
+        n: u32,
+    ) -> Result<(), IncidentCaptureError> {
+        if self.incident_capture.is_none() {
+            return Err(IncidentCaptureError::Disabled);
+        }
+        self.step(n);
+        match self.incident_capture.as_ref().and_then(|c| c.failure) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// Return the persistent capture status; failed captures remain incomplete.
+    pub fn contact_observation_status(&self) -> Result<(), IncidentCaptureError> {
+        match self.incident_capture.as_ref() {
+            None => Err(IncidentCaptureError::Disabled),
+            Some(capture) => capture.failure.map_or(Ok(()), Err),
+        }
+    }
+
+    /// Export available raw samples, including those saved before a failure.
+    /// Check `contact_observation_status` to determine whether they are complete.
+    pub fn write_contact_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_contacts(out, &capture.log)
+    }
+
+    /// Export available raw vehicle samples; check status for completeness.
+    pub fn write_vehicle_observations(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_vehicles(out, &capture.log)
+    }
+
+    /// Export vehicle-event start candidates, including ambiguous starts.
+    /// Candidates are not final incidents or stewards' decisions.
+    pub fn write_vehicle_event_candidates(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let capture = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_vehicle_event_candidates(out, &capture.log)
+    }
+
+    /// Final records, published in detection order. Check observation status
+    /// and all pending counts before treating a race's list as complete.
+    pub fn incidents(&self) -> &[IncidentEvent] {
+        self.incident_capture
+            .as_ref()
+            .map_or(&[], |c| c.log.incidents())
+    }
+    /// Append-only observed-time updates, even for open and blocked incidents.
+    pub fn incident_views(&self) -> &[IncidentView] {
+        self.incident_capture
+            .as_ref()
+            .map_or(&[], |c| c.log.incident_views())
+    }
+    /// All active non-contact intervals, including terminal conditions that may persist.
+    pub fn pending_vehicle_incident_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_vehicle_incident_count())
+    }
+    /// Completed incidents waiting for an earlier unresolved record.
+    pub fn pending_ordered_incident_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_ordered_incident_count())
+    }
+    /// Contact episodes still awaiting closure or the outcome window.
+    pub fn pending_contact_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .map_or(0, |c| c.log.pending_contact_count())
+    }
+    pub fn write_incidents(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let c = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incidents(out, &c.log)
+    }
+
+    pub fn write_incident_views(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        let c = self
+            .incident_capture
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("contact observation disabled"))?;
+        incidents::incident_csv::write_incident_views(out, &c.log)
+    }
+
+    /// All completed contact rulings, in decision time order (including weaker/unassigned episodes).
+    pub fn rulings(&self) -> &[Ruling] {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(&[], |b| b.rulings())
+    }
+    /// Time additions and warnings, never applied to driving controls.
+    pub fn penalties(&self) -> &[PenaltyEvent] {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(&[], |b| b.penalties())
+    }
+    /// Cumulative warnings not yet consumed by a three-warning addition.
+    pub fn penalty_warnings(&self, car: usize) -> Option<u8> {
+        let c = self.incident_capture.as_ref()?;
+        let b = c.book.as_ref()?;
+        (car < self.cars()).then(|| b.warnings(car))
+    }
+    /// Determine result availability without sorting, allocating, or materializing rows.
+    pub fn official_status(&self) -> OfficialStatus {
+        let capture = self.incident_capture.as_ref();
+        let book = capture.and_then(|c| c.book.as_ref());
+        match book {
+            None => OfficialStatus::Disabled,
+            Some(_)
+                if self.results.started
+                    && capture.is_some_and(|c| {
+                        c.failure.is_none() && c.log.pending_contact_count() == 0
+                    })
+                    && (0..self.cars()).all(|i| {
+                        self.results.seen[i] || self.physical_dnf_reason(i) != DNF_NONE
+                    }) =>
+            {
+                OfficialStatus::Final
+            }
+            _ => OfficialStatus::Pending,
+        }
+    }
+    /// The separate official classification. Before completion rows are provisional and retain raw order.
+    pub fn official_classification(&self) -> OfficialClassification {
+        let capture = self.incident_capture.as_ref();
+        let book = capture.and_then(|c| c.book.as_ref());
+        let original = self.classification();
+        let status = self.official_status();
+        let mut rows: Vec<_> = original
+            .into_iter()
+            .enumerate()
+            .map(|(rank, car)| {
+                let result = self.results.order[car];
+                let seconds = book.map_or(0, |b| b.seconds(car));
+                OfficialRow {
+                    car,
+                    original_position: rank as u32 + 1,
+                    position: rank as u32 + 1,
+                    laps: result.map_or(self.world.vehicles()[car].laps_completed, |f| f.laps),
+                    checker_tick: result.map(|f| f.tick),
+                    within_tick: result.map(|f| f.within_tick),
+                    penalty_seconds: seconds,
+                    remaining_warnings: book.map_or(0, |b| b.warnings(car)),
+                }
+            })
+            .collect();
+        if status == OfficialStatus::Final {
+            stewards::sort_official(&mut rows);
+        }
+        OfficialClassification { status, rows }
+    }
+    /// Same official rows as the allocating API, using only caller-owned buffers.
+    /// Stability of the live/retired partition and results.compare ties is preserved.
+    pub fn official_classification_into(
+        &self,
+        ids: &mut [VehicleId],
+        rows: &mut [OfficialRow],
+    ) -> Option<OfficialStatus> {
+        let n = self.cars();
+        let ids = ids.get_mut(..n)?;
+        let rows = rows.get_mut(..n)?;
+        if !self.world.standings_slice(ids) {
+            return None;
+        }
+        // Stable insertion sort (small fixed grid): retired last, then the result ordering.
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 && self.rc.is_retired(ids[j - 1].0) && !self.rc.is_retired(ids[j].0) {
+                ids.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        if self.results.started {
+            for i in 1..n {
+                let mut j = i;
+                while j > 0 && self.results.compare(ids[j - 1].0, ids[j].0).is_gt() {
+                    ids.swap(j - 1, j);
+                    j -= 1;
+                }
+            }
+        }
+        let book = self.incident_capture.as_ref().and_then(|c| c.book.as_ref());
+        for (rank, id) in ids.iter().enumerate() {
+            let car = id.0;
+            let result = self.results.order[car];
+            rows[rank] = OfficialRow {
+                car,
+                original_position: rank as u32 + 1,
+                position: rank as u32 + 1,
+                laps: result.map_or(self.world.vehicles()[car].laps_completed, |f| f.laps),
+                checker_tick: result.map(|f| f.tick),
+                within_tick: result.map(|f| f.within_tick),
+                penalty_seconds: book.map_or(0, |b| b.seconds(car)),
+                remaining_warnings: book.map_or(0, |b| b.warnings(car)),
+            };
+        }
+        let status = self.official_status();
+        if status == OfficialStatus::Final {
+            stewards::sort_official(rows);
+        }
+        Some(status)
+    }
+    /// Whether stewards are enabled for this session.
+    pub fn stewards_enabled(&self) -> bool {
+        self.incident_capture
+            .as_ref()
+            .is_some_and(|c| c.book.is_some())
+    }
+    /// Number of entered investigations not yet completed.
+    pub fn pending_investigation_count(&self) -> usize {
+        self.incident_capture
+            .as_ref()
+            .and_then(|c| c.book.as_ref())
+            .map_or(0, |b| b.pending_investigations())
+    }
+    /// Stable ruling CSV for offline comparison.
+    pub fn write_rulings(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        stewards::write_rulings(out, self.rulings())
+    }
+    /// Stable sanction CSV for offline comparison.
+    pub fn write_penalties(&self, out: impl std::io::Write) -> std::io::Result<()> {
+        stewards::write_penalties(out, self.penalties())
     }
 
     fn step_one(&mut self) {
         let tick = self.world.sim_tick();
+        if let Some(c) = self.incident_capture.as_mut() {
+            if c.failure.is_some() {
+                return;
+            }
+            let n = self.world.vehicles().len();
+            let capacity = n
+                .checked_mul(n.saturating_sub(1))
+                .and_then(|v| v.checked_div(2))
+                .and_then(|v| v.checked_mul(4));
+            let ok = capacity.is_some_and(|max| {
+                c.log.prepare_vehicle_tick(tick).is_ok()
+                    && self.world.prepare_contact_capture().is_ok()
+                    && c.contacts
+                        .try_reserve(max.saturating_sub(c.contacts.len()))
+                        .is_ok()
+                    && c.vehicles
+                        .try_reserve(n.saturating_sub(c.vehicles.len()))
+                        .is_ok()
+                    && c.ranks.try_reserve(n.saturating_sub(c.ranks.len())).is_ok()
+                    && c.book
+                        .as_mut()
+                        .is_none_or(|b| b.reserve(c.log.pending_contact_count()).is_ok())
+            });
+            if !ok {
+                c.failure = Some(IncidentCaptureError::Capacity);
+                return;
+            }
+        }
         // Race control, authority, delivery (production orchestration).
         let snapshots: Vec<CarSnapshot> = self
             .world
@@ -2055,6 +2663,8 @@ impl RaceSession {
             self.green_tick,
             &|i| retired[i],
             &self.cross,
+            self.rc.state() == RaceState::Green,
+            &self.last_hazards,
         );
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
 
@@ -2121,8 +2731,179 @@ impl RaceSession {
                     })
             })
             .collect();
-        self.world.step_sim_tick_with_overrides(&overrides);
+        if let Some(capture) = self.incident_capture.as_mut() {
+            if !self.world.standings_into(&mut capture.ranks) {
+                capture.failure = Some(IncidentCaptureError::Capacity);
+                return;
+            }
+            // Stable in-place insertion passes reproduce `classification` without
+            // allocating after the tick's preflight.
+            for i in 1..capture.ranks.len() {
+                let mut j = i;
+                while j > 0
+                    && self.rc.is_retired(capture.ranks[j - 1].0)
+                    && !self.rc.is_retired(capture.ranks[j].0)
+                {
+                    capture.ranks.swap(j - 1, j);
+                    j -= 1;
+                }
+            }
+            if self.results.started {
+                for i in 1..capture.ranks.len() {
+                    let mut j = i;
+                    while j > 0
+                        && self
+                            .results
+                            .compare(capture.ranks[j].0, capture.ranks[j - 1].0)
+                            .is_lt()
+                    {
+                        capture.ranks.swap(j - 1, j);
+                        j -= 1;
+                    }
+                }
+            }
+            capture.vehicles.clear();
+            for (car, entry) in self.world.vehicles().iter().enumerate() {
+                let state = entry.vehicle.state();
+                let track = self.world.track();
+                let (center, center_valid, _) =
+                    track.world_to_track_checked(state.position, Some(entry.coord.s));
+                let frame = track.frame_at(center.s);
+                let heading = (state.yaw() - (-frame.tangent.z).datan2(frame.tangent.x)
+                    + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                let mut wheel_inside = [None; 4];
+                for wheel in sim_vehicle::WheelIndex::ALL {
+                    if let Some(hit) = entry.vehicle.last_wheel_ground(wheel) {
+                        let (coord, valid, _) =
+                            track.world_to_track_checked(hit.point, Some(entry.coord.s));
+                        if valid {
+                            let road = track.frame_at(coord.s);
+                            wheel_inside[wheel as usize] =
+                                Some(coord.t >= -road.width_right && coord.t <= road.width_left);
+                        }
+                    }
+                }
+                let center_on_track = center_valid.then(|| {
+                    let road = track.frame_at(center.s);
+                    center.t >= -road.width_right && center.t <= road.width_left
+                });
+                let blue_yield = self.world.driver(VehicleId(car)).map_or(
+                    incidents::BlueYieldObservation::Unknown,
+                    |driver| {
+                        let status = driver.blue_flag_status().yielding;
+                        match status.state {
+                            sim_core::YieldState::Outward
+                            | sim_core::YieldState::Hold
+                            | sim_core::YieldState::Return
+                            | sim_core::YieldState::Interrupted
+                            | sim_core::YieldState::Settling => {
+                                match status.passer.map(|id| id as usize) {
+                                    Some(id) if id < self.world.vehicles().len() && id != car => {
+                                        incidents::BlueYieldObservation::YieldingTo(id)
+                                    }
+                                    _ => incidents::BlueYieldObservation::Unknown,
+                                }
+                            }
+                            sim_core::YieldState::Idle
+                            | sim_core::YieldState::Pending(_)
+                            | sim_core::YieldState::Deferred(_) => {
+                                incidents::BlueYieldObservation::NotYielding
+                            }
+                        }
+                    },
+                );
+                capture.vehicles.push(incidents::VehicleObservation {
+                    tick,
+                    car,
+                    s: center_valid.then_some(center.s),
+                    t: center_valid.then_some(center.t),
+                    lap: entry.laps_completed,
+                    speed_mps: Some(state.velocity.length()),
+                    forward_speed_mps: Some(state.forward_speed()),
+                    heading_error: center_valid.then_some(heading),
+                    yaw_rate: Some(state.angular_velocity.y),
+                    wheel_inside,
+                    center_on_track,
+                    rejoin_active: self
+                        .world
+                        .driver(VehicleId(car))
+                        .map(|d| d.rejoin_status().0),
+                    blue_yield,
+                    rank: capture
+                        .ranks
+                        .iter()
+                        .position(|id| id.0 == car)
+                        .map(|rank| rank as u32 + 1),
+                    first_corner: capture.first_corner[car]
+                        .update(center_valid.then_some(center.s), track.length()),
+                    contact_this_tick: None,
+                    retired: Some(self.rc.is_retired(car)),
+                });
+            }
+            if let Err(error) = self
+                .world
+                .try_step_sim_tick_with_contact_capture(&overrides)
+            {
+                capture.failure = Some(match error {
+                    sim_core::PairObservationError::Capacity => IncidentCaptureError::Capacity,
+                    sim_core::PairObservationError::WrenchMismatch => {
+                        IncidentCaptureError::InvalidEvidence
+                    }
+                });
+                return;
+            }
+            capture.contacts.clear();
+            for item in self.world.last_contact_substeps() {
+                let p = item.pair;
+                capture.contacts.push(incidents::ContactSample {
+                    a: p.a,
+                    b: p.b,
+                    substep: item.substep,
+                    force_n: p.force_n,
+                    closing_mps: p.closing_mps,
+                    depth_m: p.depth_m,
+                    point: [p.point.x, p.point.y, p.point.z],
+                    normal: [p.normal.x, p.normal.y, p.normal.z],
+                    force_a: [p.wrench_a.force.x, p.wrench_a.force.y, p.wrench_a.force.z],
+                    force_b: [p.wrench_b.force.x, p.wrench_b.force.y, p.wrench_b.force.z],
+                    local_x_a: p.local_x_a,
+                    local_x_b: p.local_x_b,
+                    length_a: p.length_a,
+                    length_b: p.length_b,
+                    signed_delta_s: p.signed_delta_s,
+                });
+            }
+            capture
+                .contacts
+                .sort_unstable_by_key(|s| (s.a, s.b, s.substep));
+            for observation in &mut capture.vehicles {
+                observation.contact_this_tick = Some(
+                    capture
+                        .contacts
+                        .iter()
+                        .any(|s| s.a == observation.car || s.b == observation.car),
+                );
+            }
+            if capture
+                .log
+                .observe_with_vehicles(tick, &capture.contacts, &capture.vehicles)
+                .is_err()
+            {
+                capture.failure = Some(IncidentCaptureError::InvalidEvidence);
+                return;
+            }
+            if let Some(book) = capture.book.as_mut() {
+                book.observe(capture.log.incident_views());
+            }
+        } else {
+            self.world.step_sim_tick_with_overrides(&overrides);
+        }
 
+        if let Some(mode) = self.pit.strategy_v2.as_mut() {
+            mode.record_fits(&self.world, &self.pit.ctl);
+        }
         // Read-only observation: S/F crossings (for gaps and lap times).
         let now = self.world.sim_tick();
         let mut results = [None; CARS];
@@ -2165,6 +2946,19 @@ impl RaceSession {
                                 .is_some_and(|lap| (first..=last).contains(&lap))
                     })
             });
+            if let Some(mode) = self.pit.strategy_v2.as_mut() {
+                for (i, &seen) in self
+                    .results
+                    .seen
+                    .iter()
+                    .enumerate()
+                    .take(self.world.vehicles().len())
+                {
+                    if seen {
+                        mode.record_checker(&self.world, &self.pit.ctl, i);
+                    }
+                }
+            }
             for (i, done) in self.results.order.iter().enumerate() {
                 if done.is_some() {
                     self.world.note_race_over(VehicleId(i));
@@ -2382,6 +3176,31 @@ impl RaceSession {
         &self.world
     }
 
+    /// Real-race tactical counterfactual, available only in the diagnostic build.
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn replace_battle_traits_for_tests(&mut self, id: usize, traits: [f64; 5]) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .replace_battle_traits_for_tests(traits);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn set_battle_policy_for_tests(&mut self, id: usize, on: bool) {
+        self.world
+            .driver_mut_for_tests(VehicleId(id))
+            .expect("driver")
+            .set_persona_battle(on);
+    }
+
+    #[cfg(feature = "persona-battle-diagnostics")]
+    #[doc(hidden)]
+    pub fn capture_battle_contacts_for_tests(&mut self) {
+        self.world.capture_battle_contacts_for_tests();
+    }
+
     /// Test hook: only some parts of racecraft v2 (`World::set_racecraft_parts`).
     #[doc(hidden)]
     pub fn set_racecraft_parts(&mut self, parts: u32) {
@@ -2524,16 +3343,39 @@ impl RaceSession {
     /// Diagnostics: per car, the lap and the reason of its team's last decision about a stop.
     #[doc(hidden)]
     pub fn team_pit_decisions(&self) -> Vec<Option<(u32, String)>> {
+        if let Some(mode) = &self.pit.strategy_v2 {
+            return mode.decisions();
+        }
         (0..self.cars())
             .map(|i| {
                 let own = |t: &team_pit::TeamPit| t.decisions[i];
                 let d = (self.pit.team_strategy.as_ref().and_then(own))
-                    .or_else(|| self.pit.second_class.as_ref().and_then(own))?;
+                    .or_else(|| self.pit.other_classes.iter().find_map(own))?;
                 Some((d.lap, format!("{:?}", d.reason)))
             })
             .collect()
     }
 
+    /// Strategy-only scores with exact decision reason.
+    pub fn strategy_scores(&self) -> Option<Vec<Option<(u32, String, f64, f64)>>> {
+        self.pit.strategy_v2.as_ref().map(|m| m.scores())
+    }
+    /// Additive strategy state; None is the existing OFF product.
+    pub fn strategy_status(&self) -> Option<Vec<StrategyCarStatus>> {
+        self.pit
+            .strategy_v2
+            .as_ref()
+            .map(|m| m.status(&self.world, &self.pit.ctl))
+    }
+    /// Recorded strategy facts in chronological order.
+    pub fn strategy_events(&self) -> Option<&[StrategyEvent]> {
+        self.pit.strategy_v2.as_ref().map(|m| m.events())
+    }
+
+    /// Read-only existing pit-rule events for verification.
+    pub fn pit_violations(&self) -> &[(u64, usize, sim_race::PitViolation)] {
+        self.pit.ctl.violations()
+    }
     /// Diagnostics: seconds the car has stood in its box.
     #[doc(hidden)]
     pub fn pit_stationary_s(&self, car: usize) -> f64 {
@@ -2542,6 +3384,7 @@ impl RaceSession {
 
     /// Status of every car, indexed by `VehicleId`.
     pub fn car_status(&self) -> Vec<CarStatus> {
+        let strategy_status = self.strategy_status();
         let order = self.classification();
         let mut position = [0u32; CARS];
         for (rank, &i) in order.iter().enumerate() {
@@ -2573,13 +3416,17 @@ impl RaceSession {
                 } else {
                     f64::NAN
                 };
-                let pace_mode = match self.strategy.as_ref() {
-                    Some(w) if self.arm.has(i) => match w.mode[i] {
-                        PaceMode::Normal => PACE_NORMAL,
-                        PaceMode::Push => PACE_PUSH,
-                        PaceMode::Save => PACE_SAVE,
-                    },
-                    _ => PACE_NONE,
+                let pace_mode = if let Some(status) = &strategy_status {
+                    status[i].pace_mode
+                } else {
+                    match self.strategy.as_ref() {
+                        Some(w) if self.arm.has(i) => match w.mode[i] {
+                            PaceMode::Normal => PACE_NORMAL,
+                            PaceMode::Push => PACE_PUSH,
+                            PaceMode::Save => PACE_SAVE,
+                        },
+                        _ => PACE_NONE,
+                    }
                 };
                 CarStatus {
                     car: i as u32,
@@ -2590,7 +3437,11 @@ impl RaceSession {
                     speed_mps: e.vehicle.state().forward_speed(),
                     pit_phase: self.pit_phase(i),
                     stops: self.pit.ctl.stops(i),
-                    compound_id: dash.map_or(self.compound_id, |d| d.compound_id),
+                    compound_id: if self.strategy_v2 {
+                        self.world.car_compound_id(VehicleId(i)).unwrap_or(0)
+                    } else {
+                        dash.map_or(self.compound_id, |d| d.compound_id)
+                    },
                     stint_laps: dash.map_or(0, |d| d.stint_laps),
                     fuel_kg: dash.map_or(f64::NAN, |d| d.fuel_kg),
                     tyre_temp_front_c: dash.map_or(f64::NAN, |d| d.tyre_temp_c[0]),
@@ -2699,6 +3550,96 @@ mod tests {
             st.position.z.to_bits(),
             st.velocity.x.to_bits(),
         ]
+    }
+
+    #[test]
+    fn incident_layout_rejects_same_name_different_geometry() {
+        let mut def = sim_track::track_from_json_str(AOYAMA).unwrap();
+        let original = Track::build(&def).unwrap();
+        assert!(IncidentCapture::supported_layout(&original));
+        for p in &mut def.centerline {
+            p.x += 20.0;
+        }
+        let different = Track::build(&def).unwrap();
+        assert_eq!(different.name(), original.name());
+        assert!(!IncidentCapture::supported_layout(&different));
+    }
+
+    #[test]
+    fn contact_capture_is_opt_in_and_records_each_tick() {
+        let mut off = session(StrategyArm::None);
+        let mut on = session(StrategyArm::None);
+        assert_eq!(
+            off.try_step_with_contact_observation(1),
+            Err(IncidentCaptureError::Disabled)
+        );
+        assert_eq!(off.world.sim_tick(), 0);
+        assert!(off.write_contact_observations(Vec::new()).is_err());
+        assert!(off.write_vehicle_event_candidates(Vec::new()).is_err());
+        on.enable_contact_observation().unwrap();
+        let initial_order = off.classification();
+        off.step(3);
+        on.try_step_with_contact_observation(3).unwrap();
+        assert_eq!(on.world.sim_tick(), off.world.sim_tick());
+        let log = &on.incident_capture.as_ref().unwrap().log;
+        assert_eq!(log.vehicle_evidence().len(), on.cars() * 3);
+        assert!(log.samples().iter().all(|s| s.sample.substep < 4));
+        assert!(log
+            .vehicle_evidence()
+            .iter()
+            .all(|e| e.observation.contact_this_tick.is_some()));
+        assert!(log
+            .vehicle_evidence()
+            .iter()
+            .all(|e| e.observation.heading_error.is_some() && e.observation.yaw_rate.is_some()));
+        assert!(log.vehicle_evidence()[..on.cars()]
+            .iter()
+            .all(|e| e.observation.wheel_inside == [None; 4]));
+        for (rank, &car) in initial_order.iter().enumerate() {
+            assert_eq!(
+                log.vehicle_evidence()[car].observation.rank,
+                Some(rank as u32 + 1)
+            );
+        }
+        let mut csv = Vec::new();
+        on.write_vehicle_observations(&mut csv).unwrap();
+        assert_eq!(
+            String::from_utf8(csv).unwrap().lines().count(),
+            on.cars() * 3 + 1
+        );
+        for (a, b) in off.world.vehicles().iter().zip(on.world.vehicles()) {
+            assert_eq!(
+                a.vehicle.state().position.x.to_bits(),
+                b.vehicle.state().position.x.to_bits()
+            );
+            assert_eq!(
+                a.vehicle.state().velocity.x.to_bits(),
+                b.vehicle.state().velocity.x.to_bits()
+            );
+        }
+        assert_eq!(
+            off.enable_contact_observation(),
+            Err(IncidentCaptureError::AlreadyStarted)
+        );
+        on.incident_capture.as_mut().unwrap().failure = Some(IncidentCaptureError::InvalidEvidence);
+        assert_eq!(
+            on.contact_observation_status(),
+            Err(IncidentCaptureError::InvalidEvidence)
+        );
+        assert!(on.write_contact_observations(Vec::new()).is_ok());
+        assert!(on.write_vehicle_event_candidates(Vec::new()).is_ok());
+        let mut saved = Vec::new();
+        on.write_vehicle_observations(&mut saved).unwrap();
+        assert_eq!(
+            String::from_utf8(saved).unwrap().lines().count(),
+            on.cars() * 3 + 1
+        );
+        let tick = on.world.sim_tick();
+        assert_eq!(
+            on.try_step_with_contact_observation(1),
+            Err(IncidentCaptureError::InvalidEvidence)
+        );
+        assert_eq!(on.world.sim_tick(), tick);
     }
 
     fn full_throttle() -> PlayerRaw {
@@ -3210,9 +4151,61 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod persona_tests;
 /// Test-only: the ignored desktop pit-timing fixtures (`docs/gt3-pit-timing.md`).
 #[cfg(test)]
 mod pit_timing_tests;
+
+/// Personas off must stay what it was: these values were recorded before `Pb2Config::personas`
+/// existed (ADR-0019).
+#[cfg(test)]
+mod abilities_pin_tests {
+    use super::*;
+
+    fn fnv(models: &[DriverModel]) -> u64 {
+        let bits = models.iter().flat_map(|m| {
+            [
+                m.pace,
+                m.braking_skill,
+                m.cornering_skill,
+                m.racecraft,
+                m.aggression,
+                m.consistency,
+                m.overtaking_skill,
+                m.defending_skill,
+                m.wet_skill,
+                m.tyre_management,
+                m.risk_tolerance,
+                m.reaction_time,
+                m.spatial_awareness,
+                m.error_rate,
+            ]
+        });
+        bits.flat_map(|v| v.to_bits().to_le_bytes())
+            .fold(0xcbf2_9ce4_8422_2325, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    #[test]
+    fn the_fixed_abilities_and_their_seeded_order_are_unchanged() {
+        let got = [
+            fnv(&abilities()),
+            fnv(&seeded_field(&Rng::from_seed(7), abilities())),
+            fnv(&seeded_field(&Rng::from_seed(1_812_594_824), abilities())),
+        ];
+        assert_eq!(
+            got,
+            [
+                0xd9ab_ffe8_4fff_b403,
+                0xf963_3457_8166_376a,
+                0xa524_0214_95ef_feae
+            ],
+            "{got:#x?}"
+        );
+    }
+}
 
 #[cfg(feature = "snapshot-tools")]
 mod checkpoint_schema;

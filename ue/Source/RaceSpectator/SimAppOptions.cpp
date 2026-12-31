@@ -34,6 +34,7 @@ namespace
 	FSimAppOptions ReadCommandLine(const TCHAR* Cmd)
 	{
 		FSimAppOptions O;
+		ReadValue(Cmd, TEXT("UserDir="), O.DriverQaUserDir);
 		FString Line;
 #define SIMAPP_SWITCH(Member, Text, Class, Since, Until, What) O.Member = FParse::Param(Cmd, TEXT(Text));
 #define SIMAPP_VALUE(Member, Type, Text, Class, Default, Since, Until, What) ReadValue(Cmd, TEXT(Text), O.Member);
@@ -52,6 +53,7 @@ namespace
 		// Say so instead of ignoring them silently. Shipping has no log, so it is a file.
 		FString Ignored;
 		if (O.bDebugVenue) { Ignored += TEXT("SimAppDebugVenue"); Ignored += LINE_TERMINATOR; }
+		if (O.bSurfaceIdView) { Ignored += TEXT("SimAppSurfaceIdView"); Ignored += LINE_TERMINATOR; }
 		if (O.bRoadBounds) { Ignored += TEXT("SimAppRoadBounds"); Ignored += LINE_TERMINATOR; }
 		if (!Ignored.IsEmpty()) { FFileHelper::SaveStringToFile(Ignored, *(FPaths::ProjectSavedDir() / TEXT("IgnoredOptions.txt"))); }
 #endif

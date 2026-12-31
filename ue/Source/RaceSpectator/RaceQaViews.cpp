@@ -3,6 +3,7 @@
 #include "FormulaGrid.h"
 #include "GT3Cockpit.h"
 #include "RoadCarGrid.h"
+#include "RoadDriverFitV2.h"
 #include "TrackMesh.h"
 
 namespace RaceQaViews
@@ -72,6 +73,15 @@ static constexpr FArtView Views[] = {
     {TEXT("screenterrace"), 144.0,-36.0,4.0,194.0,-34.0,50.f},
     {TEXT("screenbank"), 1720.0,-45.0,4.5,1702.0,43.0,50.f},
     {TEXT("screenhairpin"), 3345.0,-48.0,4.5,3412.0,-37.0,50.f},
+    // Course ground (docs/course-ground): straight down for repeats and seams, and close to the asphalt.
+    {TEXT("topstraight"), 2540.0,0.0,240.0,2540.6,0.0,25.f},
+    {TEXT("topclose"), 2540.0,0.0,40.0,2540.2,0.0,25.f},
+    {TEXT("topfield"), 2540.0,-150.0,240.0,2540.6,-150.0,25.f},
+    {TEXT("topentry"), 3240.0,0.0,40.0,3240.2,0.0,25.f},
+    {TEXT("toprunoff"), 1206.0,-10.0,40.0,1206.2,-10.0,25.f},
+    {TEXT("nearroad"), 2540.0,-5.0,1.6,2556.0,0.0,35.f},
+    {TEXT("nearentry"), 3236.0,5.0,1.6,3252.0,0.0,35.f},
+    {TEXT("nearverge"), 1538.0,-3.0,2.2,1552.0,-12.0,35.f},
     {TEXT("screenback"), 3425.0,-20.0,4.0,3412.0,-37.0,30.f},
 };
 
@@ -91,6 +101,14 @@ void RoadCar(const FScene& S, FPose& P)
             Target=FVector(91.,-27.,63.);
         }
         P.Focal=S.Name==TEXT("roadcabin") ? 13.5f : 32.f;
+        if(const auto* Fit=RoadFitV2::Find(RoadSportRoster::FamilyBySlot(S.ShotCar)))
+        {
+            const double Side=FMath::Sign(Fit->Wheel.Y);
+            if(S.Name==TEXT("roadhuman")){Eye=FVector(Fit->PelvisCandidate.X+43.,-Side*25.,Fit->PelvisCandidate.Z+48.);Target=Fit->PelvisCandidate+FVector(17.,0.,35.);P.Focal=15.f;}
+            if(S.Name==TEXT("roadshift")){Eye=FVector(Fit->Selector.X-29.,-Side*34.,Fit->Wheel.Z+20.);Target=Fit->Selector+FVector(6.,Side*10.,5.);P.Focal=20.f;}
+            if(S.Name==TEXT("roadfeet")){Eye=FVector(Fit->Wheel.X+20.,Fit->Wheel.Y-Side*10.,Fit->FloorTopCm+22.);Target=FVector(Fit->Wheel.X+43.,Fit->Wheel.Y,Fit->FloorTopCm+9.);P.Focal=12.f;}
+        }
+
         // Script-only fixture for press photos. Match perspective by changing
         // the physical camera, never by squeezing or skewing a render.
         // roadphoto / roadphotorear, range cm, height cm, yaw deg, aim height, mm.
@@ -126,7 +144,7 @@ void Formula(const FScene& S, FPose& P)
         if (S.Name==TEXT("formulaside")) { From=FVector(25.,754.,110.); P.Focal=25.f; }
         if (S.Name==TEXT("formularear")) { From=FVector(-660.,-570.,160.); P.Focal=32.f; }
         if (S.Name==TEXT("formulapod")) { From=FVector(299.,355.,155.); At=FVector(-10.,0.,49.); P.Focal=38.f; }
-        if (S.Name==TEXT("formulaeye")) { FFormulaGrid::View(From,At); P.Focal=15.4f; }
+        if (S.Name==TEXT("formulaeye")) { FFormulaGrid::View(0,From,At); P.Focal=15.4f; }
         P.Loc=Body.TransformPosition(From);
         P.Rot=(Body.TransformPosition(At)-P.Loc).Rotation();
     }
@@ -154,14 +172,26 @@ void Gt3Feet(const FScene& S, FPose& P)
     {
         const int32 C=FCString::Atoi(*S.Name.Mid(7))-1;
         FVector Eye,Target;
-        if(S.Cars.IsValidIndex(C) && S.Cockpit.View(C,Eye,Target))
+        if(S.Cars.IsValidIndex(C) && S.Cockpit.FeetView(C,Eye,Target))
         {
             const auto& Body=S.Cars[C];
-            const FVector LocalEye(Eye.X+68.,-Eye.Y*1.52,Target.Z-13.0);
-            const FVector LocalTarget(Eye.X+95.,-Eye.Y*.94,Target.Z-22.);
-            P.Loc=Body.TransformPosition(LocalEye);
-            P.Rot=Body.TransformRotation((LocalTarget-LocalEye).Rotation().Quaternion()).Rotator();
+            P.Loc=Body.TransformPosition(Eye);
+            P.Rot=Body.TransformRotation((Target-Eye).Rotation().Quaternion()).Rotator();
             P.Focal=16.f;
+        }
+    }
+}
+
+void Gt3Human(const FScene& S, FPose& P)
+{
+    if(S.Name.StartsWith(TEXT("gt3human")))
+    {
+        const int32 C=FCString::Atoi(*S.Name.Mid(8))-1;
+        FVector Eye,Target;
+        if(S.Cars.IsValidIndex(C) && S.Cockpit.FigureInspectView(C,Eye,Target))
+        {
+            const auto& Body=S.Cars[C];P.Loc=Body.TransformPosition(Eye);
+            P.Rot=Body.TransformRotation((Target-Eye).Rotation().Quaternion()).Rotator();P.Focal=16.f;
         }
     }
 }
@@ -348,6 +378,18 @@ void Venue(const FScene& S, FPose& P)
         P.Rot=(S.Track.ToUe(AimS,Pit.Centre(AimS),0.)-P.Loc).Rotation();
         P.Focal=bDriver?28.f:30.f;
     }
+    if (S.bVenueReady && S.Name.StartsWith(TEXT("at_")))
+    {
+        // at_FROMS_FROMT_HEIGHT_TOS_TOT_LENS: any place of the course, for a look at the whole lap.
+        TArray<FString> F;
+        S.Name.ParseIntoArray(F, TEXT("_"));
+        if (F.Num() == 7)
+        {
+            P.Loc = S.Track.ToUe(FCString::Atod(*F[1]), FCString::Atod(*F[2]), FCString::Atod(*F[3]));
+            P.Rot = (S.Track.ToUe(FCString::Atod(*F[4]), FCString::Atod(*F[5]), 0.0) - P.Loc).Rotation();
+            P.Focal = FCString::Atof(*F[6]);
+        }
+    }
     if (S.bVenueReady)
     {
         for (const FArtView& View : Views)
@@ -367,6 +409,7 @@ void Cars(const FScene& S, FPose& P)
     Formula(S, P);
     Gt3Front(S, P);
     Gt3Feet(S, P);
+    Gt3Human(S, P);
     Gt3Parts(S, P);
     Reference(S, P);
     Gt3Side(S, P);

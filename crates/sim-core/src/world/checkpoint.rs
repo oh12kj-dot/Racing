@@ -50,6 +50,8 @@ impl World {
             wake_trail,
             last_aero_wakes,
             last_vehicle_contact,
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples,
             contact_consequence,
             traffic_avoidance_enabled,
             attack_options,
@@ -106,6 +108,8 @@ impl World {
             tick,
             sim_tick,
             step_pool: _,
+            contact_capture,
+            pending_compound_fits,
         } = self;
         Self {
             blue_flags: blue_flags.clone(),
@@ -130,6 +134,10 @@ impl World {
             wake_trail: *wake_trail,
             last_aero_wakes: last_aero_wakes.clone(),
             last_vehicle_contact: last_vehicle_contact.clone(),
+            contact_capture: contact_capture.clone(),
+            pending_compound_fits: pending_compound_fits.clone(),
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples: battle_contact_samples.clone(),
             contact_consequence: contact_consequence.clone(),
             traffic_avoidance_enabled: *traffic_avoidance_enabled,
             attack_options: *attack_options,

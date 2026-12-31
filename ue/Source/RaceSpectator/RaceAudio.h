@@ -1,4 +1,5 @@
 #pragma once
+#include "RaceStewardSpeech.h"
 #include "CoreMinimal.h"
 #include "CornerTable.h"
 #include "RoadSportRoster.h"
@@ -67,7 +68,7 @@ public:
     void DirectorAsks(int64 Frame,FDirectorCall& Request,FDirectorLock& Lock) const;
     void TraceShot(int64 Frame,int32 Car,int32 Car2,int32 ObjectId,int32 Kind,const FString& Story);
     void TraceHitch(int64 Frame,int32 Span);
-    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false);
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed,bool bFormula=false,bool bRoad=false,bool bPenalties=false);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview=false);
     void SetWetness(float Value); // selected environmental rain, 0..1; never modifies physics.
@@ -225,6 +226,8 @@ private:
         // 190-201 (docs/commentary/design-contract-2.md 8): the series, before, during and after a race.
         CastSeriesOpen, CastSeriesFinale, CastSeriesPole, CastSeriesGrid, CastSeriesTight, CastSeriesRivals,
         CastSeriesTraded, CastSeriesProvisional, CastSeriesWinLead, CastSeriesSameLead, CastSeriesNewLead, CastSeriesChampion,
+        CastStewardReview, CastStewardWarning, CastStewardFive, CastStewardTen, CastFinishPending,
+        CastStrategyGridChoice, CastStrategySecondCompound, CastStrategyOldTyres, CastStrategyUndercutFailed,
         Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
@@ -240,7 +243,7 @@ private:
     static bool CombinesLines(int32 Cue);
     int32 CrewFor(int32 Cue) const;
     bool HasCue(ECall Kind,uint8 Mask) const;
-    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
+    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed,bool bPenalties);
     uint8 RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const;
     uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
     FString VoiceCastReport() const;
@@ -327,7 +330,8 @@ private:
     // 3-9 s, 60-65 2-7 laps to go, then (common gaps) 66-96 10-40 s, 97-99 lap minutes, 100-159 lap seconds,
     // 160-169 lap tenths, 170-185 nations, 186-209 teams.
     // 233-238 (docs/commentary/design-contract.md): "about two laps." ... "about seven laps." (castnum-lc2 ... lc7).
-    static constexpr int32 CastSlotCount=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
+    // 239-249: the real Formula teams (castnum-kf1 ... kf11), in the order of FormulaRoster::ETeam.
+    static constexpr int32 CastSlotCount=250, CastFirstRealTeam=239, CastFirstCatchLaps=233, CastFirstTurnIn=210, CastFirstTurnOut=220, CastSideInside=230, CastSideOutside=231, CastDownStraight=232, CastFirstLapMinute=97, CastFirstLapSecond=100, CastFirstLapTenth=160,
         CastFirstNation=170, CastFirstTeam=186;
     static int32 CastPositionSlot(uint32 Position) { return Position>=1 && Position<=24 ? int32(Position)-1 : INDEX_NONE; }
     static int32 CastGapSlot(double Seconds);
@@ -336,7 +340,7 @@ private:
     static int32 CastSecondsSlot(int32 Seconds) { return Seconds>=3 && Seconds<=9 ? 53+Seconds-3 : Seconds>=10 && Seconds<=40 ? 66+Seconds-10 : INDEX_NONE; }
     static bool CastLapTimeSlots(double Seconds,int32& Minute,int32& Second,int32& Tenth);
     static int32 CastNationSlot(int32 Car);
-    static int32 CastTeamSlot(int32 Car) { return Car>=0 && Car<24 ? CastFirstTeam+Car : INDEX_NONE; }
+    int32 CastTeamSlot(int32 Car) const;
     static FString CastSlotName(int32 Slot);
     TArray<FCastClip> CastSlots; // [slot*2+female]
     // A call built from parts: [car callout] + cue + [number] or [car name]. A missing part refuses the call.
@@ -347,7 +351,7 @@ private:
         int32 BioWording=0; bool bNoCallout=false;
         bool bGridBio=false, bGridLead=false;   // before the race: the car's story without the analyst, with or without the lead-in
         bool bNameInTurn=false;   // no name when the line before this one opened with a name
-        bool bYield=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
+        bool bYield=false, bTerminalOfficial=false; int32 Topic=0; };   // BioWording 1-2: lead + the car's story + the analyst's note
     FParts PendingParts;
     // docs/commentary-phase456.md section 3: topic fills, which a pass, an incident or a contact may cut short.
     enum ETopic : int32 { TopicNone=0, TopicGapDown, TopicGapUp, TopicRecall, TopicTally, TopicCorner, TopicCraft, TopicTyres, TopicTrack, TopicCount };
@@ -466,7 +470,8 @@ private:
     FRaceAudioOnAir ShotAt(int64 Frame) const;
     static constexpr int32 SettleFrames=24, AskDelay=15;
     bool Settled(int64 Frame,int32 Car) const;
-    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third };
+    bool SpeechOffAir(ECall Kind,int64 Frame,int32 Car,int32 R1,int32 R2) const;
+    enum class EWant : uint8 { Pass, Lead, Fastest, Pit, Battle, Launch, Final, Winner, Second, Third, Steward };
     struct FWant { EWant Source=EWant::Pass; int32 Car=INDEX_NONE, Car2=INDEX_NONE, Score=0; bool bUrgent=false; int64 First=0, Expiry=0, Deadline=0; };
     TArray<FWant,TInlineAllocator<8>> Wants;
     void Want(EWant Source,int32 Car,int32 Car2,int32 Score,bool bUrgent,int64 Frame,int32 Hold,int64 Deadline);
@@ -532,7 +537,7 @@ private:
     enum ECandidate : int32 { CandAskBattle, CandGapChasing, CandGapTrend, CandProject, CandPredict, CandPredictSaid, CandAskLate,
         CandLeadingBy, CandLapsToGo, CandRecap, CandBigMover, CandStoryPayoff, CandStillToStop, CandWho, CandAskTyres, CandQuiet,
         CandRecall, CandTally, CandCorner, CandTalk, CandAside, CandBattle,
-        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandCount };
+        CandCompareCorner, CandCompareStraight, CandCompareBrake, CandFresher, CandPace, CandSeriesPair, CandSeriesLead, CandSteward, CandCount };
     int64 CandidateAt[CandCount]={};               // when each kind of topic was last spoken
     int64 LastScoredAt=-36000, HushFrames=0;
     // A topic that may be left out is left out when all its sentences were said in the last five minutes.
@@ -547,6 +552,7 @@ private:
     struct FVarietyMemory
     {
         RaceCommentary::FFactMemory Facts;
+        RaceStewardSpeech::Ledger Steward;
         RaceCommentary::FHeardMemory HeardBefore, HeardThisRace;
         RaceCommentary::FStoryLedger StoryLedger;
         RaceCommentary::FPrediction Prediction;
@@ -557,6 +563,25 @@ private:
     TUniquePtr<FVarietyMemory> Variety=MakeUnique<FVarietyMemory>();
     // Stage 1 B: what was said about which facts (gaps by pair, the lead, who talked about which pair).
     RaceCommentary::FFactMemory& Facts=Variety->Facts;
+    RaceStewardSpeech::Ledger& PenaltyTalk=Variety->Steward;
+    RaceStewardSpeech::FinalOffer OfficialWinner;
+    bool SpeakOfficialWinner(const FSimRecording& Rec,int64 I,const FSimFrame& B,bool bTerminal);
+    void RetryOfficialWinner(const FSimRecording& Rec,int64 I,double Dt,bool bLive);
+    RaceStewardSpeech::Candidate StewardCandidate(int64 Frame,const FSimFrame& B,bool bOnScreen=true,uint64_t OnlyId=0,uint32_t OnlyCue=0) const;
+    RaceStewardSpeech::CameraIntent StewardCamera;
+    int64 OfficialShotFrame=-1;
+    int32 OfficialShotCar=INDEX_NONE;
+    void RefreshStewardCamera(int64 Frame,const FSimFrame& B);
+    void CancelStewardCamera();
+    bool TryQuietSteward(int64 Frame,const FSimFrame& B);
+    bool SpeakSteward(const RaceStewardSpeech::Candidate& C,int64 Frame,const FSimFrame& B);
+    void TraceStewardFacts(const FSimRecording& Rec,int64 Frame,const FSimFrame& B);
+    void DispatchStewardFinish(const FSimRecording& Rec,int64 I,const FSimFrame& B);
+    void SpeakStewardFlag(int64 I);
+    bool HandleBroadcastFinish(const FSimRecording& Rec,int64 I,int64 Finish,const FSimFrame& A,const FSimFrame& B,int32 Lead,double Margin);
+    void ClearFinishPending(int64 I);
+    void UpdateSpeechHistory(const FSimRecording& Rec,int64 I,bool bReplayNow);
+    bool SpeakScoredTopic(ECall Cue,int32 T,int32 Car,FParts Parts,int32 Corner,double Value,int64 Frame,const FSimFrame& B,int32 Cars);
     // Stage 1 C: lines heard in earlier races (loaded per race, saved once after the flag), and the ones heard in this race.
     RaceCommentary::FHeardMemory& HeardBefore=Variety->HeardBefore;
     RaceCommentary::FHeardMemory& HeardThisRace=Variety->HeardThisRace;
@@ -574,6 +599,14 @@ private:
     static uint32 CompareKey(const RaceCompare::FZone& Z,int32 Kind,int32 Sign)
     { return RaceCommentary::FactKey(RaceCommentary::EFact::CornerCompare,Z.Corner*8+Z.Part,Kind*4+Sign+1); }
     int32 CompareCount=0;
+    // Strategy v2 commentary budget is race-owned, not seek-owned. Pending facts expire;
+    // heard event ids survive rewind, and no future events are read at the playhead.
+    int32 StrategyV2Lines=0;
+    bool bStrategyGridHeard=false,bStrategyOldHeard=false;
+    TSet<uint64> StrategyV2HeardEvents;
+    TSet<int64> StrategyV2PitHeard;
+    struct FStrategySpeechPending { ECall Cue=ECall::Count; int32 Car=INDEX_NONE; uint64 Event=0; int64 Frame=-1; } StrategyV2Pending;
+    void DispatchStrategyV2(const FSimRecording& Rec,int64 I,const FSimFrame& A,const FSimFrame& B,uint32 RaceLaps,bool bGreen);
     struct FPaceNews { int32 Car=INDEX_NONE; uint32 Mode=0; int64 Frame=0; } PaceNews;   // the car on screen changed pace
     void JudgePrediction(int64 Frame,const FSimFrame& B);
     // Stage 4 S: the series.

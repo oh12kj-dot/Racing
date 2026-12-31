@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,mclaren/side.jpg,1,53703,236mm/36mmx8192,10,11
+s2,mclaren/s2.jpg,1,76231,335mm/36mmx8192,20,15
+f2,mclaren/f2.jpg,1,91022,400mm/36mmx8192,55,6
+f4,mclaren/f4.jpg,1,91022,400mm/36mmx8192,75,4
+b1,mclaren/b1.jpg,1,53617,210mm/23.5mmx6000,-5,7

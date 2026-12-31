@@ -679,6 +679,8 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 	LockedB = bLockOn && Holds(In.Lock.Car2) ? In.Lock.Car2 : INDEX_NONE;
 	const bool bLocked = LockedA != INDEX_NONE || LockedB != INDEX_NONE;
 
+    if(TryOfficialFinalCut(In,Cands,bLocked))return true;
+
 	const FCandidate* OnAir = nullptr;
 	for (const FCandidate& C : Cands)
 	{
@@ -695,17 +697,7 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 	}
 
 	bool bCut = false;
-	if (bFresh)
-	{
-		if (Best)
-		{
-			const bool bHad = bHasShot;
-			Cut(In, *Best, BestScore, false, false, false);
-			bCut = bHad;
-		}
-		MarkServed(In);
-		return bCut;
-	}
+	if (bFresh) return StartFresh(In,Best,BestScore);
 	CarAirT.Add(Current.Car, T);
 	if (Current.Story != TEXT("leader") || T - StoryStartT >= LeaderHoldS) { ShownT.Add(Current.Car, T); }
 	if (Current.Car2 != INDEX_NONE) { ShownT.Add(Current.Car2, T); }
@@ -850,4 +842,29 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 	}
 	MarkServed(In);
 	return bCut;
+}
+
+bool FRaceDirectorV1::TryOfficialFinalCut(const FDirectorInput& In,const TArray<FCandidate>& Cands,bool bLocked)
+{
+    // Finished recording cannot age its current shot. Audio requests only
+    // after normal final seal, automatic live view and physical silence.
+    if(!In.Request.bOfficialFinal || bLocked || !In.CarS.IsValidIndex(In.Request.Car)
+       || Current.Car==In.Request.Car || Current.Car2==In.Request.Car)return false;
+    const auto* Ask=Cands.FindByPredicate([](const FCandidate& C){return C.Kind==EStory::Call;});
+    if(!Ask)return false;
+    Cut(In,*Ask,Scored(*Ask,In.T,false),false,false,false);
+    MarkServed(In);return true;
+}
+
+bool FRaceDirectorV1::StartFresh(const FDirectorInput& In,const FCandidate* Best,double BestScore)
+{
+    bool bCut=false;
+    if(Best)
+    {
+        const bool bHad=bHasShot;
+        Cut(In,*Best,BestScore,false,false,false);
+        bCut=bHad;
+    }
+    MarkServed(In);
+    return bCut;
 }

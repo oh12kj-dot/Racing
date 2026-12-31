@@ -114,6 +114,7 @@ impl PitWiring {
                             tyre_time_s: Some(self.ctl.tyre_time_s(i)),
                             refuel_kg: self.refuel_kg,
                             fit_temp_c: self.fit_temp_c,
+                            compound: None,
                         },
                     );
                 }

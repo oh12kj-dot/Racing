@@ -1,0 +1,27 @@
+{
+  "recline_deg": 20.0,
+  "drop_below_roof_fit_cm": 6.0,
+  "pelvis": [
+    -41.00000013411045,
+    28.495000302791595,
+    34.27180520089178
+  ],
+  "head": [
+    -65.1124202385701,
+    28.495000302791595,
+    100.52013496629831
+  ],
+  "cage_intersections": 0,
+  "roof_gap_cm": 9.0,
+  "pelvis_above_glb_floor_cm": 24.071805200891777,
+  "proposed_floor_above_glb_floor_cm": 1.0718052008917773,
+  "rotated_cage_intersections": 0,
+  "rotated_min_roof_gap_cm": 7.806164449644925,
+  "shoulder_mid": [
+    -57.587977085405385,
+    28.495000302791595,
+    79.84689730900834
+  ],
+  "source": "gt_grid_crest.glb",
+  "notes": "Selected from static and eight legacy-gaze extremum surface tests; full regenerated mesh/combined torso/actual runtime still unverified."
+}

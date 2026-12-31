@@ -22,6 +22,10 @@ struct FTowerRow
 	FString Lap;
 	FString LapTime; // last completed lap ("1:23.4") or "-"
 	FString SpeedKmh;
+	FString CompoundMark, StopCount; // strategy-only, from shown frame
+	FLinearColor CompoundColor = FLinearColor::White;
+    FString Penalty; // localized marks; independent of PIT/DNF/FIN
+    FString OriginalResult; // original finish place and seconds, official result only
 	int32 Car = INDEX_NONE;
 	bool bFocus = false;
 	int32 PosDelta = 0;  // places gained (+) or lost (-) in the last five seconds
@@ -34,12 +38,24 @@ struct FTowerRow
 /** One line of the series standings. */
 struct FSeriesRow { FString Pos, Name, Points, Won; };
 
+namespace RaceTower
+{
+	/** The class filter after `Now`: all of them (INDEX_NONE), then each of `Present`, then all again. */
+	inline int32 NextClass(TConstArrayView<int32> Present, int32 Now)
+	{
+		const int32 Next = Present.IndexOfByKey(Now) + 1;
+		return Present.IsValidIndex(Next) ? Present[Next] : INDEX_NONE;
+	}
+}
+
 /** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
 struct FHudModel
 {
 	static constexpr int32 MaxRows = 24;
 
 	FString Header;        // "LAP 3 / 5", "FINAL RESULT"
+	bool bShowStrategy = false;
+	FString PitWindows[3]; // one per class, shown class leader's published window state
 	FString Banner;        // centre-top replay notice, empty = hidden
     FString RacePhase;     // recorded grid/green/finish context, empty = hidden
     int32 RedLights = 0;
@@ -48,14 +64,18 @@ struct FHudModel
     FString StoryDrivers;
     FString StoryMetric;
     FRaceSubtitleText Subtitle;
+    FRaceSubtitleText PenaltyBanner, PenaltyReplaySubtitle;
+    bool bShowPenaltyColumn=false;
+    FString PenaltyColumnTitle;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
 	// The compact tower shows the top ten and the cars around the one on screen.
 	bool bTowerExpanded = false;
 	int32 ShownRow = INDEX_NONE;
 	static constexpr int32 TopRows = 10;
-	// Two classes in the race: every row carries its class, and the tower can show one of them alone.
+	// Mixed classes in the race: every row carries its class, and the tower can show one of them alone.
 	bool bTwoClasses = false;
+	int32 NumClasses = 0; // of a mixed race
 	int32 OnlyClass = INDEX_NONE;
 	bool RowListed(int32 I) const { return I >= 0 && I < NumRows && (OnlyClass == INDEX_NONE || Rows[I].Class == OnlyClass); }
 	// The row's place among the listed ones, from 0.
@@ -197,6 +217,8 @@ public:
 
 private:
 	TSharedRef<SWidget> MakeTower();
+	TSharedRef<SWidget> MakeRightRail();
+	void AddTowerHeading(TSharedRef<class SVerticalBox> Box);
 	TAttribute<EVisibility> TwoClasses() const;
 	TSharedRef<SWidget> MakeClassChip(int32 Row);
 	TSharedRef<SWidget> MakeClassBar();

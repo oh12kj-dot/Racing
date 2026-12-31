@@ -138,7 +138,7 @@ void FRaceFacts::ResetFacts()
 
 void FRaceFacts::UpdatePitCompare()
 {
-	PitCompareView = Host.Run.IsPitComparisonRace() ? PitComparison.Update(*Host.Playback.Recording,Host.Playback.ShownFrame(),Host.Venue.Track.Length)
+	PitCompareView = (Host.Run.IsPitComparisonRace() || Host.Run.bRaceStrategy) ? PitComparison.Update(*Host.Playback.Recording,Host.Playback.ShownFrame(),Host.Venue.Track.Length,Host.Playback.PassCache,true)
 		: FPitComparison::FView{};
 }
 

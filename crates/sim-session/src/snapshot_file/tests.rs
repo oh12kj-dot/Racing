@@ -516,3 +516,60 @@ fn strict_file_negatives() -> Result<()> {
     fs::remove_dir(&dir)?;
     Ok(())
 }
+
+#[test]
+fn incident_snapshot_capacity_identity_boundaries() -> Result<()> {
+    let mut off = race("gt3_5")?;
+    let off_id = SnapshotIdentity::from_race("gt3_5", &off)?;
+    assert!(check_body_length(&off_id, MAX_BODY).is_ok());
+    assert!(check_body_length(&off_id, MAX_BODY + 1).is_err());
+    off.enable_contact_observation().unwrap();
+    let observed = SnapshotIdentity::from_race("gt3_5-observed", &off)?;
+    assert!(check_body_length(&observed, MAX_BODY + 1).is_ok());
+    assert!(check_body_length(&observed, MAX_INCIDENT_BODY).is_ok());
+    assert!(check_body_length(&observed, MAX_INCIDENT_BODY + 1).is_err());
+    let mut on = race("gt3_5")?;
+    on.enable_incident_logging(true).unwrap();
+    let stewards = SnapshotIdentity::from_race("gt3_5-stewards", &on)?;
+    assert!(check_body_length(&stewards, MAX_INCIDENT_BODY).is_ok());
+    assert!(check_body_length(&stewards, 0).is_err());
+    let mut wrong = stewards.clone();
+    wrong.settings = off_id.settings.clone();
+    assert!(check_body_length(&wrong, MAX_BODY + 1).is_err());
+    wrong.settings.clear();
+    assert!(check_body_length(&wrong, MAX_BODY + 1).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "qualify previously observed actual scene bodies after validator-only changes"]
+fn incident_snapshot_prior_body_qualification() -> Result<()> {
+    // Old files deliberately do not strict-load under this newer executable.
+    // Check original checksummed bodies against the current (same schema)
+    // structural validators and exact raw re-encoding without racing again.
+    for (name, tick) in [
+        ("threshold_pending", 2390),
+        ("closed_pending", 2459),
+        ("ruling_observed", 2990),
+    ] {
+        let path = project()
+            .join("target/incident-snapshot-20261228")
+            .join(format!("{name}.racesnap"));
+        let mut f = fs::File::open(&path)?;
+        let (header_length, body_length) = lengths(&mut f)?;
+        let mut contents = vec![0; header_length + body_length];
+        f.read_exact(&mut contents)?;
+        let checksum: [u8; 32] = take_array(&mut f)?;
+        assert_eq!(sha256(&contents), checksum);
+        let info = SnapshotInfo::parse(&contents[..header_length])?;
+        let body = &contents[header_length..];
+        assert_eq!(sha256(body), info.body_sha256);
+        assert_eq!(info.tick, tick);
+        let state = SessionState::from_canonical_bytes(body)?;
+        state.validate_file_structure().map_err(FileError::Format)?;
+        assert_eq!(state.tick(), tick);
+        assert!(state.canonical_bytes()? == body);
+        println!("qualified retained {name} tick={tick} body_bytes={body_length}; old executable identity retained");
+    }
+    Ok(())
+}

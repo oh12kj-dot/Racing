@@ -226,7 +226,7 @@ void SRaceSettings::Construct(const FArguments&, FRaceSettingsActions InActions)
 		[
 			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
 			[
-				SNew(SBox).WidthOverride(665)
+				SNew(SBox).WidthOverride(740)
 				[
 					SNew(SBorder).BorderImage(&Card).Padding(FMargin(22, 17))
 					[

@@ -17,6 +17,11 @@ class FRaceStartup : public FRacePart
 public:
 	explicit FRaceStartup(ARaceSpectatorGameMode& InHost) : FRacePart(InHost) {}
 
+	/** Every frame: the start held for qualifying. True while the race cannot start yet. */
+	bool TickQualifying();
+	/** The rest of StartRace: the worker, the venue, the audio. */
+	void FinishStart(const FRacePlan& Plan, FSimRaceInputs&& Inputs);
+
 	/** Prepares the race and starts its worker: the steps below, in this order. */
 	void StartRace(uint32 MenuLaps = 0);
 	bool DecideRace(uint32 MenuLaps, FRacePlan& Plan);
@@ -31,7 +36,7 @@ public:
 	bool ReadRaceFiles(FSimRaceInputs& Inputs);
 	bool PrepareCars(const std::string& SpecJson, uint32 Mixed);
 	void ResetViews();
-	void DrawNames();
+	bool DrawNames(FSimRaceInputs& Inputs);
 	void StartRaceAudio();
 	bool StartWorker(FSimRaceInputs&& Inputs);
 	void SaveLastRaceSetup(const FRacePlan& Plan) const;
@@ -48,4 +53,5 @@ public:
 	bool bCmdRaceReport = false;
 	bool bCmdSeconds = false;
 	double CmdSecondsValue = 0.0;
+	FRacePlan HeldPlan; // the race that waits for its grid
 };

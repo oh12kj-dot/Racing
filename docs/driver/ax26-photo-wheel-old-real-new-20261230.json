@@ -1,0 +1,92 @@
+{
+  "photo_direct_dark_mask_threshold": 155,
+  "photo_threshold_limit": "coarse front silhouette, not photogrammetry; shadows, projection and rear mechanisms confound",
+  "same_actual_axis_px": [
+    500,
+    600
+  ],
+  "current_native_iou_dark_photo": 0.4598555477500821,
+  "new_candidate_iou_dark_photo": 0.836490177891988,
+  "current_native_iou_manual_shell_mask": 0.42334834482242784,
+  "new_candidate_iou_manual_shell_mask": 0.8361707700366684,
+  "exact_source_old_full_bbox_cm": [
+    6.811865226697602,
+    31.61944007873535,
+    15.326377538636093
+  ],
+  "candidate_full_bbox_cm": [
+    6.58,
+    28.0,
+    16.13304721030043
+  ],
+  "table": {
+    "overall_width_cm": [
+      31.61944,
+      28.0,
+      28.0
+    ],
+    "overall_height_cm": [
+      15.32638,
+      16.13305,
+      16.13305
+    ],
+    "depth_cm": [
+      6.811865,
+      "approx 4.5-6.0 plus mounting interface, \u00b11\u20131.5",
+      6.58
+    ],
+    "front_bezel_cm": [
+      [
+        14.64,
+        9.4
+      ],
+      [
+        12.01717,
+        7.48069
+      ],
+      [
+        12.01717,
+        7.48069
+      ]
+    ],
+    "active_display_cm": [
+      [
+        13.64,
+        8.54
+      ],
+      "4.3in diagonal; observed lit9.15\u00d74.49 and nominal9.81\u00d74.81",
+      [
+        9.7,
+        4.8
+      ]
+    ],
+    "upper_open_aperture_cm": [
+      "old nominal 0.93, latest local recess 2.13 width",
+      "photo near 2.76\u00d73.58 envelope",
+      "contour from photo, rear actuator partly covers"
+    ],
+    "front_buttons": [
+      8,
+      12,
+      12
+    ],
+    "rear_buttons": [
+      0,
+      2,
+      2
+    ],
+    "rotary_total": [
+      5,
+      9,
+      9
+    ],
+    "grip_outer_width_cm": [
+      "3.44 constant round",
+      "approx2.34\u20133.18 measured varying section; oblique depth2.5\u20133.5",
+      "measured contour, candidate depth3.6cm"
+    ],
+    "lower_grip": "closed original -> open-ended downward horn, photo matched",
+    "rear_shift_architecture": "separate old blade pair vs genuine mono-style rocker + clutch linkage, new shape only / unverified travel"
+  },
+  "scope": "Geometric photo-derived approximation only, old grip/hub fail, no runtime."
+}

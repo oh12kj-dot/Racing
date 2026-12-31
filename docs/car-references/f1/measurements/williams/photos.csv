@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,williams/side.jpg,1,28652,225mm/36mmx6862->3840,10,9
+s2,williams/s2.jpg,1,55885,335mm/36mmx5238->3840,20,12
+f2,williams/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,williams/f4.jpg,1,91022,400mm/36mmx8192,78,5
+b1f,williams/b1f.jpg,1,61277,"240mm/23.5mmx6000,mirrored",55,4

@@ -78,6 +78,8 @@ struct FTrackGeometry
 	FTrackStation At(double S) const;
 	/** UE location (cm) of track coordinate (s, t), `Up` metres along the road normal. */
 	FVector ToUe(double S, double T, double Up = 0.0) const;
+	/** Foot of the venue wall at `S` on one side, sim world metres; false where there is no wall. */
+	bool WallFoot(bool bLeft, double S, FVector3d& Out) const;
 	/** Signed shortest arc distance from A to B in (-L/2, L/2]. */
 	double Delta(double A, double B) const;
 	/** The app's own course (4139.087 m, line at 0): only it has the hand-placed buildings, banks and grid show. */

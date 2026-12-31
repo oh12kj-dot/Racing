@@ -77,6 +77,7 @@ namespace
     }
 #include "VenueLandscape.inl"
 #include "VenueBackdropWoods.inl"
+#include "VenueInfield.inl"
 }
 
 void FVenueScene::BuildSight(const FTrackGeometry& Track)
@@ -284,7 +285,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
             const int32 K=J*NX+I;
             Turf.Tri.Append({K,K+NX+1,K+1,K,K+NX,K+NX+1});
         }
-
+    AddHairpinInfield(Track,*this,{Origin,TerrainStep,NX,NY},Turf);
     int32 Trees=0, GroveTrees=0;
     constexpr int32 ForestStemBudget=3400;
     if(bPolish)

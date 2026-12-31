@@ -36,6 +36,7 @@
 #include "VenueCrowdAnimation.h"
 #include "RoadSportRoster.h"
 #include "GT3Roster.h"
+#include "FormulaRoster.h"
 #include "GT3Lineup.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
@@ -225,7 +226,7 @@ bool FRaceField::BindCarModels()
         }
         if(!RaceLineup::IsChosen() && RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
         { Host.Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return false; }
-        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain))
+        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain,Host.Run.bDriverFigureV2))
         {
             Host.Fail(TEXT("Could not assemble the Road Sport grid"),3);
             return false;
@@ -258,7 +259,7 @@ void FRaceField::BindCarEffects()
 	}
 	LensDrops.Bind(&Host, Host.Run.bRaceRain);
     const bool bGT3=Host.Run.Has(ERaceClass::GT3);
-    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track);
+    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track,Host.Run.bDriverFigureV2);
     if (Host.Run.bRaceRain) WetVisuals.Bind(&Host,CarActors,bGT3,Host.Run.Has(ERaceClass::Road)?&RoadGrid:nullptr);
 }
 
@@ -427,7 +428,8 @@ void FRaceField::ApplyLiveries()
 		const FLivery& L = Liveries[Car % UE_ARRAY_COUNT(Liveries)];
 		const FLinearColor Body = FLinearColor::FromSRGBColor(L.Body);
 		const FLinearColor Accent = FLinearColor::FromSRGBColor(L.Accent);
-		Host.Screen.HudModel->CarColors[Car] = Body;
+		const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
+		Host.Screen.HudModel->CarColors[Car] = Team ? FLinearColor(Team->Colour) : Body;
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[Car])
 		{
 			const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
@@ -487,6 +489,8 @@ void FRaceField::ApplyLiveries()
 void FRaceField::UpdateEffects(const FPictureMoment& P)
 {
 	const FVector Eye = P.View->GetActorLocation();
+    RoadGrid.UpdateDriverLODCamera(Eye,P.Cabin,P.bCloseUp);
+    GT3Cockpit.UpdateOfficialDriverLODCamera(Eye,P.Cabin,P.bCloseUp);
     if (Host.Run.Has(ERaceClass::GT3) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Host.Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
     RaceDust.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
     CourseSmoke.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
@@ -782,14 +786,16 @@ bool FRaceField::PreparePitCrew(const FString& PitJson)
     PitCrew.ServeOnly(RaceLineup::SlotsOf(First,First),true);
     if (!BuildPitCrew(PitCrew,First,PitJson)) return false;
     if (!Host.Run.bPitStops) return true; // the people beside the track are the first class's
-    for (const ERaceClass Class : RaceLineup::Classes)
+    // Every other class in the race has crews of its own, chained behind the first's, the faster first.
+    FPitCrewPlayback* Last=&PitCrew;
+    for (const ERaceClass Class : {ERaceClass::Formula, ERaceClass::GT3, ERaceClass::Road})
     {
-        if (Class==First) continue;
-        auto Second=MakeUnique<FPitCrewPlayback>();
-        Second->ServeOnly(RaceLineup::SlotsOf(Class,First),false);
-        if (!BuildPitCrew(*Second,Class,PitJson)) return false;
-        PitCrew.Partner=MoveTemp(Second);
-        break;
+        if (Class==First || !RaceLineup::Classes.Contains(Class)) continue;
+        auto Other=MakeUnique<FPitCrewPlayback>();
+        Other->ServeOnly(RaceLineup::SlotsOf(Class,First),false);
+        if (!BuildPitCrew(*Other,Class,PitJson)) return false;
+        Last->Partner=MoveTemp(Other);
+        Last=Last->Partner.Get();
     }
 	return true;
 }

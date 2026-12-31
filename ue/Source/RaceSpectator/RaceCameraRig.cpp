@@ -1,4 +1,5 @@
 #include "RaceCameraRig.h"
+#include "DriverQaOptions.h"
 #include "RaceSpectatorGameMode.h"
 #include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -724,7 +725,7 @@ bool FRaceCameraRig::AimFromCabin(const FShot& Shot, const FTransform& Car)
         FVector Eye,Target;
         const ERaceClass Class=Host.Run.ClassOf(Shot.Car);
         if (Class==ERaceClass::Road ? FRoadCarGrid::View(Shot.Car,true,Eye,Target) :
-            Class==ERaceClass::Formula ? FFormulaGrid::View(Eye,Target) : Host.Field.GT3Cockpit.View(Shot.Car,Eye,Target))
+            Class==ERaceClass::Formula ? FFormulaGrid::View(Shot.Car,Eye,Target) : Host.Field.GT3Cockpit.View(Shot.Car,Eye,Target))
         {
             bMirror=Class==ERaceClass::GT3 && !bInspect && !Host.Screen.SettingsPanel && Host.Run.VenueOverview.IsEmpty();
             Host.Cabin.FollowCabinMotion(Shot.Car);
@@ -771,6 +772,14 @@ void FRaceCameraRig::GradePicture(UCineCameraComponent& Cine, const FVector& Aim
 {
     Cine.bOverride_CustomNearClippingPlane=CabinCameraCar!=INDEX_NONE;
     if(Cine.bOverride_CustomNearClippingPlane) Cine.SetCustomNearClippingPlane(3.f);
+    #if !UE_BUILD_SHIPPING
+    if(CabinCameraCar!=INDEX_NONE && Host.Run.ClassOf(CabinCameraCar)==ERaceClass::GT3 &&
+        DriverQaOptions::GT3CockpitReport().IsSet() && Cine.CurrentFocalLength>0.)
+    {
+        Host.Field.GT3Cockpit.RememberHumanQACamera(CabinCameraCar,Cine.GetComponentLocation(),Cine.GetComponentQuat(),
+            Cine.Filmback.SensorWidth/(2.*Cine.CurrentFocalLength),Cine.Filmback.SensorHeight/(2.*Cine.CurrentFocalLength),3.);
+    }
+    #endif
     // A fixed camera shadow curve preserves definition in black trim without
     // adding a cabin light or pumping exposure when the driver looks outside.
     auto& Grade=Cine.PostProcessSettings;

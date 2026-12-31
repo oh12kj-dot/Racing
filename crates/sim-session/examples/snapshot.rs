@@ -101,6 +101,19 @@ struct Case {
 
 impl Case {
     fn parse(name: &str) -> Result<Self> {
+        if let Some((base, stewards)) = name
+            .strip_suffix("-stewards")
+            .map(|b| (b, true))
+            .or_else(|| name.strip_suffix("-observed").map(|b| (b, false)))
+        {
+            let mut case = Self::parse(base)?;
+            if case.config.incident_log {
+                return Err("incident suffix must be supplied once".into());
+            }
+            case.config.incident_log = true;
+            case.config.stewards = stewards;
+            return Ok(case);
+        }
         if let Some(name) = name.strip_prefix("collision-") {
             let (class, v2) = name
                 .strip_suffix("-v2")
@@ -295,6 +308,25 @@ fn leading_laps(race: &RaceSession) -> u32 {
         .unwrap_or(0)
 }
 
+fn advance(race: &mut RaceSession, n: u32) -> Result<()> {
+    let target = race
+        .sim_tick()
+        .checked_add(u64::from(n))
+        .ok_or("tick overflow")?;
+    race.step(n);
+    if race.sim_tick() != target {
+        return Err(format!(
+            "simulation stopped before requested boundary: {:?}",
+            race.contact_observation_status()
+        )
+        .into());
+    }
+    match race.contact_observation_status() {
+        Ok(()) | Err(sim_session::IncidentCaptureError::Disabled) => Ok(()),
+        Err(error) => Err(format!("incident capture incomplete: {error:?}").into()),
+    }
+}
+
 fn at(race: &mut RaceSession, target: Target, prior: u64) -> Result<SessionState> {
     if let Target::Tick(tick) = target {
         let tick = tick
@@ -303,7 +335,7 @@ fn at(race: &mut RaceSession, target: Target, prior: u64) -> Result<SessionState
         if tick > SEARCH_LIMIT {
             return Err("checkpoint exceeds search budget".into());
         }
-        race.step(tick.try_into()?);
+        advance(race, tick.try_into()?)?;
         return Ok(race.save_state()?);
     }
     if let Target::Lap(_, Some(car)) = target {
@@ -344,7 +376,7 @@ fn at(race: &mut RaceSession, target: Target, prior: u64) -> Result<SessionState
             return Err("location not found before all car results fixed".into());
         }
         remember(race, &mut history, prior)?;
-        race.step(1);
+        advance(race, 1)?;
     }
 }
 
@@ -373,7 +405,7 @@ fn recover_at(
         .find(|state| state.tick() <= tick)
         .ok_or("checkpoint lookback not retained")?;
     let mut replay = RaceSession::resume(&race.resume_inputs()?, anchor)?;
-    replay.step((tick - anchor.tick()).try_into()?);
+    advance(&mut replay, (tick - anchor.tick()).try_into()?)?;
     Ok(replay.save_state()?)
 }
 
@@ -464,10 +496,10 @@ fn compare_resume(
         }
         if offset < duration {
             let start = Instant::now();
-            race.step(1);
+            advance(race, 1)?;
             uninterrupted_time += start.elapsed();
             let start = Instant::now();
-            resumed.step(1);
+            advance(&mut resumed, 1)?;
             restored_time += start.elapsed();
         }
     }
@@ -636,7 +668,7 @@ fn run(path: &Path, opts: Options) -> Result<()> {
             log_row(out, &race, saved.tick())?;
         }
         if offset < duration {
-            race.step(1);
+            advance(&mut race, 1)?;
             interval_contact_samples += (0..race.world().vehicles().len())
                 .filter(|&car| {
                     race.world()
@@ -683,7 +715,7 @@ fn verify_file(path: &Path, opts: Options) -> Result<()> {
     let b = RaceSession::resume(&inputs, &saved)?;
     let resumed_time = build_time + setup_start.elapsed();
     let start = Instant::now();
-    a.step(saved.tick().try_into()?);
+    advance(&mut a, saved.tick().try_into()?)?;
     let prefix_time = build_time + start.elapsed();
     compare_resume(
         &mut a,
@@ -734,7 +766,7 @@ fn checkpoints(name: &str, opts: Options) -> Result<()> {
             return Ok(());
         }
         last_laps = laps;
-        race.step(1);
+        advance(&mut race, 1)?;
     }
     Err("checker not recorded before the checkpoint search limit".into())
 }
@@ -899,7 +931,7 @@ fn scenario(kind: &str, name: &str, opts: Options) -> Result<()> {
                     let mut end = event;
                     let mut completed = false;
                     while end < event + 180 * HZ {
-                        race.step(1);
+                        advance(&mut race, 1)?;
                         end = race.sim_tick();
                         let car_status = race.car_status()[car];
                         if car_status.run_state != RUN_RUNNING {
@@ -931,7 +963,7 @@ fn scenario(kind: &str, name: &str, opts: Options) -> Result<()> {
             }
             seen += events.len();
             remember(&race, &mut history, prior)?;
-            race.step(1);
+            advance(&mut race, 1)?;
         }
     };
     let seconds = duration_ticks as f64 / HZ as f64;
@@ -1021,7 +1053,7 @@ fn execute(args: &[String]) -> Result<()> {
                 if race.sim_tick() != saved.tick() {
                     let start = Instant::now();
                     race = case.build(seed)?;
-                    race.step(saved.tick().try_into()?);
+                    advance(&mut race, saved.tick().try_into()?)?;
                     prefix_time = start.elapsed();
                 }
                 verify(

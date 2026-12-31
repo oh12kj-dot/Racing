@@ -1,0 +1,6 @@
+photo_id,file,solve,focal_px,focal_note,yaw0_deg,pitch0_deg
+side,haas/side.jpg,1,30115,side,9,11
+s2,haas/s2.jpg,1,60650,s2,20,14
+f2,haas/f2.jpg,1,91022,400mm/36mmx8192,60,6
+f4,haas/f4.jpg,1,91022,400mm/36mmx8192,80,4
+b1,haas/b1.jpg,1,35745,140mm/23.5mmx6000,-6,7

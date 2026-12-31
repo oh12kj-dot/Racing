@@ -167,6 +167,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 		Startup.StartRace(Laps);
 		if (Screen.BroadcastIntro && Playback.Worker) Menu.TraceBroadcastIntro(TEXT("worker"));
 	}
+	if (Startup.TickQualifying()) return;
 	if (Playback.Phase == ERacePhase::Done || !Playback.Worker) return;
 	if (Playback.Worker->HasFailed())
 	{
@@ -235,11 +236,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 /** Waits until enough of the race is computed, with the opening card up, then starts playback. */
 void ARaceSpectatorGameMode::TickPreroll()
 {
+	if (Qualifying.HoldsStart()) return;
 	const int64 Published = Playback.Recording->NumPublished();
 	const int64 Needed = static_cast<int64>(Run.PrerollSeconds * SimFrameHz) + 1;
 	const int64 Target = FMath::Min(Needed, Playback.Recording->MaxFrames());
 	if (Screen.BroadcastIntro) Menu.ShowPreroll(Published, Target);
-	if (Screen.BroadcastIntro && !Menu.GridWasRead()) return;
+	if (Screen.BroadcastIntro && !Menu.GridWasRead() && !Qualifying.Skipped()) return;
 	if (Published >= Target || (Playback.Worker->IsFinished() && Published > 0)) BeginPlayback(Published, Target);
 }
 
@@ -256,7 +258,7 @@ void ARaceSpectatorGameMode::BeginPlayback(int64 Published, int64 Target)
 	static const IConsoleVariable* ScreenPct = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 		Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
-	if (Run.bGarage) Garage.GarageBegin();
+	if (Run.bGarage) Garage.GarageBegin([this](){ Menu.AskReturnToStart(); },[this](){ Menu.ToggleSettings(); });
 	if (Run.bGarage && Run.bTestDrive && Desk.Director) Desk.Director->SetManual(Run.DriveSlot, ECamKind::Chase, 0.);
     if (Run.bGarage && !Run.bTestDrive) Playback.ShowAt(Garage.GarageRestSeconds(Published));
 	Desk.IsolatePhotoCar();
@@ -394,6 +396,7 @@ void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Saved results first, then what draws or plays, the widgets, and last the worker with its recording.
+	Qualifying.Stop();
 	SeriesDesk.LeaveSeries();
 	Garage.EndStudio();
 	Field.GT3RearView.Stop(GetWorld());

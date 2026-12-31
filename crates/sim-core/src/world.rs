@@ -245,6 +245,26 @@ pub enum BlueFlagInputError {
     Tick(usize),
 }
 
+#[derive(Default)]
+#[cfg_attr(feature = "snapshot-tools", derive(Clone))]
+struct ContactCapture {
+    scratch: Vec<crate::ContactPair>,
+    samples: Vec<crate::ContactSubstep>,
+    armed: bool,
+    substep: u8,
+    mismatch: bool,
+}
+
+/// A compound selection bound to exactly one future successful tyre fit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PendingCompoundFit {
+    id: u32,
+    expected_fit: u32,
+    params: sim_vehicle::TyreCompoundParams,
+    ratio: f64,
+    extra_per_lap: f64,
+}
+
 /// 固定タイムステップのシミュレーション世界。
 ///
 /// トラックを所有し、複数の車両を [`sim_vehicle::PHYSICS_DT`] で進める。
@@ -296,6 +316,9 @@ pub struct World {
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     last_vehicle_contact: Vec<Option<sim_vehicle::ContactWrench>>,
+    contact_capture: Option<ContactCapture>,
+    #[cfg(feature = "test-hooks")]
+    battle_contact_samples: Option<Vec<(u64, usize, usize, f64)>>,
     // None keeps the unmodified contact/drive path; Some stores reused per-tick scratch.
     contact_consequence: Option<Vec<f64>>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
@@ -386,6 +409,7 @@ pub struct World {
     dash_held: Vec<Option<DashReading>>,
     /// The compound every car was spawned on, for its dash.
     car_compound: Vec<u32>,
+    pending_compound_fits: Option<Vec<Option<PendingCompoundFit>>>,
     /// Per-spec `ProfileFamily` cache (keyed by `VehicleParams::name`, like `spec_lines`).
     /// Built lazily at spawn, only when consumables are on.
     families: ProofConstruction<Vec<(String, ProfileFamily)>>,
@@ -424,6 +448,53 @@ pub struct World {
 }
 
 impl World {
+    /// Reserve contact-observation storage before advancing any race state.
+    pub fn prepare_contact_capture(&mut self) -> Result<(), crate::PairObservationError> {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return Err(crate::PairObservationError::WrenchMismatch);
+        }
+        let pairs = crate::contact::maximum_pairs(self.vehicles.len())?;
+        let total = pairs
+            .checked_mul(PHYSICS_TICKS_PER_SIM_TICK)
+            .ok_or(crate::PairObservationError::Capacity)?;
+        let capture = self
+            .contact_capture
+            .get_or_insert_with(ContactCapture::default);
+        crate::contact::prepare_pair_storage(&mut capture.scratch, self.vehicles.len())?;
+        capture
+            .samples
+            .try_reserve(total.saturating_sub(capture.samples.len()))
+            .map_err(|_| crate::PairObservationError::Capacity)?;
+        Ok(())
+    }
+
+    /// The contacts captured by the most recent observed simulation tick.
+    pub fn last_contact_substeps(&self) -> &[crate::ContactSubstep] {
+        self.contact_capture
+            .as_ref()
+            .map_or(&[], |c| c.samples.as_slice())
+    }
+
+    /// Advance one simulation tick and capture all four physics substeps.
+    /// Capacity failure leaves the world and the previous capture unchanged.
+    pub fn try_step_sim_tick_with_contact_capture(
+        &mut self,
+        overrides: &[Option<ControlInput>],
+    ) -> Result<(), crate::PairObservationError> {
+        self.prepare_contact_capture()?;
+        let capture = self.contact_capture.as_mut().expect("capture prepared");
+        capture.samples.clear();
+        capture.substep = 0;
+        capture.armed = true;
+        self.step_sim_tick_with_overrides(overrides);
+        let capture = self.contact_capture.as_mut().expect("capture retained");
+        capture.armed = false;
+        if capture.mismatch {
+            Err(crate::PairObservationError::WrenchMismatch)
+        } else {
+            Ok(())
+        }
+    }
     /// Inputs actually held during the most recently completed simulation tick.
     /// Includes starting-grid and race-control overrides. Empty before tick 1.
     /// Observer only; no control or physics state is changed.
@@ -431,6 +502,18 @@ impl World {
         &self.input_buf
     }
     /// Strongest observed car-to-car solver contact for the last physics tick.
+    #[cfg(feature = "test-hooks")]
+    pub fn capture_battle_contacts_for_tests(&mut self) {
+        self.battle_contact_samples = Some(Vec::new());
+    }
+
+    /// Actual pair forces at each of the preceding four physics ticks (diagnostics only).
+    #[cfg(feature = "test-hooks")]
+    pub fn battle_contacts_for_tests(&self) -> &[(u64, usize, usize, f64)] {
+        self.battle_contact_samples.as_deref().unwrap_or(&[])
+    }
+
+    /// Largest contact force on this car in the last physics tick (not all four).
     pub fn last_vehicle_contact(&self, id: VehicleId) -> Option<sim_vehicle::ContactWrench> {
         self.last_vehicle_contact.get(id.0).copied().flatten()
     }
@@ -472,7 +555,8 @@ impl World {
     }
 
     /// Immutable for a session: wheel contacts, forecasts and loaded profiles share the same weather.
-    pub fn with_surface_condition(track: Track, surface_condition: SurfaceCondition) -> Self {
+    pub fn with_surface_condition(mut track: Track, surface_condition: SurfaceCondition) -> Self {
+        crate::start_turn::attach(&mut track);
         World {
             blue_flags: Vec::new(),
             track: proof_construction(track),
@@ -493,6 +577,9 @@ impl World {
             wake_trail: false,
             last_aero_wakes: Vec::new(),
             last_vehicle_contact: Vec::new(),
+            contact_capture: None,
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples: None,
             contact_consequence: None,
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
@@ -535,6 +622,7 @@ impl World {
             consumables: None,
             dash_held: Vec::new(),
             car_compound: Vec::new(),
+            pending_compound_fits: None,
             families: proof_construction(Vec::new()),
             car_family: Vec::new(),
             pit_lines: proof_construction(Vec::new()),
@@ -835,6 +923,32 @@ impl World {
         }
     }
 
+    /// The opt-in strategy recipe's published wear estimate at initial spawn.
+    /// The tyre is already fitted by the existing per-car consumables spawn path.
+    pub fn set_initial_compound_brief(&mut self, id: VehicleId, ratio: f64, extra_per_lap: f64) {
+        let Some(p) = self
+            .vehicles
+            .get(id.0)
+            .and_then(|e| e.vehicle.compound())
+            .copied()
+        else {
+            return;
+        };
+        if let Some(Some(driver)) = self.drivers.get_mut(id.0) {
+            let m = driver.model();
+            let caution = 1.0 + 3.5 * (1.0 - 0.5 * (m.braking_skill + m.cornering_skill));
+            let mut brief = CompoundBrief::from_series(&p);
+            brief.deg_per_lap_nominal =
+                brief.deg_per_lap_nominal * ratio + extra_per_lap * ratio / caution;
+            driver.set_compound_brief(Some(brief));
+        }
+    }
+
+    /// The fitted compound's identifier, including before the first dash sample.
+    pub fn car_compound_id(&self, id: VehicleId) -> Option<u32> {
+        self.car_compound.get(id.0).copied()
+    }
+
     /// The car's dash reading as the World currently holds it (1 Hz sample-and-hold of the
     /// sensor model; before the Driver's perception delay). `None` while consumables are off
     /// or before the first sample. Read-only telemetry.
@@ -965,8 +1079,93 @@ impl World {
 
     /// Requests a pit service for car `id`. It runs inside `Vehicle::step` (invariant 8).
     pub fn request_service(&mut self, id: VehicleId, req: ServiceRequest) {
+        // A replacement must be bound to an explicit compound ID and exact requested params.
+        if req.compound.is_some() {
+            return;
+        }
+        if let Some(pending) = self
+            .pending_compound_fits
+            .as_mut()
+            .and_then(|p| p.get_mut(id.0))
+        {
+            *pending = None;
+        }
         if let Some(entry) = self.vehicles.get_mut(id.0) {
             entry.vehicle.request_service(req);
+        }
+    }
+
+    /// Requests a compound-changing service and binds the displayed identity to the successful fit.
+    /// Returns false without touching the service or ID if any part of the recipe is invalid.
+    pub fn request_strategy_service(
+        &mut self,
+        id: VehicleId,
+        req: ServiceRequest,
+        compound_id: u32,
+        ratio: f64,
+        extra_per_lap: f64,
+    ) -> bool {
+        let Some(p) = req.compound else {
+            return false;
+        };
+        let n = self.vehicles.len();
+        let Some(entry) = self.vehicles.get_mut(id.0) else {
+            return false;
+        };
+        if compound_id == 0
+            || !ratio.is_finite()
+            || ratio <= 0.0
+            || !extra_per_lap.is_finite()
+            || extra_per_lap < 0.0
+            || p.validate().is_err()
+            || !req.tyre_time_s.is_some_and(|t| t.is_finite() && t > 0.0)
+            || !req.fit_temp_c.is_finite()
+            || entry.vehicle.compound().is_none()
+            || entry.vehicle.service_active()
+        {
+            return false;
+        }
+        let Some(expected_fit) = entry.vehicle.tyre_fits().checked_add(1) else {
+            return false;
+        };
+        entry.vehicle.request_service(req);
+        if !entry.vehicle.service_active() {
+            return false;
+        }
+        let pending = self
+            .pending_compound_fits
+            .get_or_insert_with(|| vec![None; n]);
+        pending[id.0] = Some(PendingCompoundFit {
+            id: compound_id,
+            expected_fit,
+            params: p,
+            ratio,
+            extra_per_lap,
+        });
+        true
+    }
+
+    fn commit_compound_fits(&mut self) {
+        let Some(mut pending) = self.pending_compound_fits.take() else {
+            return;
+        };
+        for (i, fit) in pending.iter_mut().enumerate() {
+            let Some(p) = *fit else {
+                continue;
+            };
+            let entry = &self.vehicles[i];
+            let count = entry.vehicle.tyre_fits();
+            if count == p.expected_fit && entry.vehicle.compound() == Some(&p.params) {
+                self.car_compound[i] = p.id;
+                self.set_initial_compound_brief(VehicleId(i), p.ratio, p.extra_per_lap);
+                *fit = None;
+            } else if count >= p.expected_fit || !entry.vehicle.service_active() {
+                // A stale/cancelled request cannot publish an unrelated identity.
+                *fit = None;
+            }
+        }
+        if pending.iter().any(Option::is_some) {
+            self.pending_compound_fits = Some(pending);
         }
     }
 
@@ -1410,6 +1609,14 @@ impl World {
     /// and later drivers.
     pub fn set_racecraft_v2(&mut self, on: bool) {
         self.set_racecraft_parts(if on { u32::MAX } else { 0 });
+    }
+
+    /// Enable the personalized battle policy for the completed grid. Called by the session
+    /// only after all drivers are spawned; it changes neither their models nor the physical state.
+    pub fn enable_persona_battle_for_grid(&mut self) {
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.set_persona_battle(true);
+        }
     }
 
     /// Car `id` has taken the chequered flag. Only racecraft v2 reads it (it stops racing).
@@ -1909,6 +2116,9 @@ impl World {
     where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         // track と vehicles を分離して借りる（TrackGround が &track を持つ間に
         // vehicles を可変で回すため）。
         let World {
@@ -1919,6 +2129,9 @@ impl World {
             wake_trail,
             last_aero_wakes,
             last_vehicle_contact,
+            contact_capture,
+            #[cfg(feature = "test-hooks")]
+            battle_contact_samples,
             contact_consequence,
             tick,
             withdrawn,
@@ -1936,16 +2149,37 @@ impl World {
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
+        let observe_pair = |a, b, force| {
+            #[cfg(feature = "test-hooks")]
+            if let Some(samples) = battle_contact_samples.as_mut() {
+                samples.push((*tick, a, b, force));
+            }
+            #[cfg(not(feature = "test-hooks"))]
+            let _ = (a, b, force);
+        };
         let external_forces = crate::prof::time(crate::prof::Slot::Contact, || {
             if let Some(loss) = contact_consequence.as_mut() {
                 loss.resize(vehicles.len(), 0.0);
                 loss.fill(0.0);
-                let forces = crate::contact::compute_external_forces_observed(
-                    track,
-                    vehicles,
-                    withdrawn,
-                    Some(loss),
-                );
+                let forces = if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+                    crate::contact::compute_external_forces_with_pairs_observed(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        Some(loss),
+                        &mut capture.scratch,
+                        observe_pair,
+                    )
+                    .expect("contact capacity reserved before simulation tick")
+                } else {
+                    crate::contact::compute_external_forces_pairs(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        Some(loss),
+                        observe_pair,
+                    )
+                };
                 for (entry, &target) in vehicles.iter_mut().zip(loss.iter()) {
                     if target > 0.0 {
                         entry.vehicle.record_contact_power_loss(target);
@@ -1953,7 +2187,25 @@ impl World {
                 }
                 forces
             } else {
-                crate::contact::compute_external_forces(track, vehicles, withdrawn)
+                if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+                    crate::contact::compute_external_forces_with_pairs_observed(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        None,
+                        &mut capture.scratch,
+                        observe_pair,
+                    )
+                    .expect("contact capacity reserved before simulation tick")
+                } else {
+                    crate::contact::compute_external_forces_pairs(
+                        track,
+                        vehicles,
+                        withdrawn,
+                        None,
+                        observe_pair,
+                    )
+                }
             }
         });
         last_vehicle_contact.resize(vehicles.len(), None);
@@ -1963,6 +2215,63 @@ impl World {
                     .length_squared()
                     .total_cmp(&b.force.length_squared())
             });
+        }
+        if let Some(capture) = contact_capture.as_mut().filter(|c| c.armed) {
+            if capture.scratch.iter().any(|p| {
+                p.force_n.to_bits() != p.wrench_a.force.length().to_bits()
+                    || p.force_n.to_bits() != p.wrench_b.force.length().to_bits()
+            }) {
+                capture.mismatch = true;
+                return;
+            }
+            for (car, actual) in last_vehicle_contact.iter().enumerate() {
+                let recorded = capture
+                    .scratch
+                    .iter()
+                    .filter_map(|p| {
+                        if p.a == car {
+                            Some(p.wrench_a)
+                        } else if p.b == car {
+                            Some(p.wrench_b)
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by(|a, b| {
+                        a.force
+                            .length_squared()
+                            .total_cmp(&b.force.length_squared())
+                    });
+                let equal = match (*actual, recorded) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => [
+                        a.force.x, a.force.y, a.force.z, a.point.x, a.point.y, a.point.z,
+                    ]
+                    .into_iter()
+                    .zip([
+                        b.force.x, b.force.y, b.force.z, b.point.x, b.point.y, b.point.z,
+                    ])
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
+                    _ => false,
+                };
+                if !equal {
+                    capture.mismatch = true;
+                    return;
+                }
+            }
+            capture
+                .samples
+                .extend(
+                    capture
+                        .scratch
+                        .iter()
+                        .copied()
+                        .map(|pair| crate::ContactSubstep {
+                            substep: capture.substep,
+                            pair,
+                        }),
+                );
+            capture.substep += 1;
         }
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
@@ -2119,6 +2428,9 @@ impl World {
     ) where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         // 入力バッファをいったん取り出す（Driver フェーズで &mut drivers と
         // &vehicles / &track を同時に借りるため、self からフィールドを分けて借りる）。
         let mut inputs = std::mem::take(&mut self.input_buf);
@@ -2390,12 +2702,30 @@ impl World {
             }
         }
 
+        #[cfg(feature = "test-hooks")]
+        if let Some(samples) = self.battle_contact_samples.as_mut() {
+            samples.clear();
+        }
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
             self.step_observed(&inputs, observer);
+            if self
+                .contact_capture
+                .as_ref()
+                .is_some_and(|c| c.armed && c.mismatch)
+            {
+                break;
+            }
         }
 
-        self.sim_tick += 1;
+        if !self
+            .contact_capture
+            .as_ref()
+            .is_some_and(|c| c.armed && c.mismatch)
+        {
+            self.commit_compound_fits();
+            self.sim_tick += 1;
+        }
         self.input_buf = inputs;
         self.neighbour_scratch = neighbours;
         self.laps_scratch = laps_scratch;
@@ -2414,6 +2744,9 @@ impl World {
     where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
     {
+        if self.contact_capture.as_ref().is_some_and(|c| c.mismatch) {
+            return;
+        }
         let mut overrides = std::mem::take(&mut self.override_scratch);
         overrides.clear();
         overrides.reserve(self.vehicles.len());
@@ -2449,6 +2782,43 @@ impl World {
             })
         });
         ids
+    }
+
+    /// Fill a pre-reserved buffer with the same live order as `standings`.
+    /// Returns false without changing the buffer when its capacity is too small.
+    pub fn standings_into(&self, ids: &mut Vec<VehicleId>) -> bool {
+        if ids.capacity() < self.vehicles.len() {
+            return false;
+        }
+        ids.clear();
+        ids.extend((0..self.vehicles.len()).map(VehicleId));
+        self.standings_slice(ids)
+    }
+
+    /// Allocation-free standings for caller-owned fixed buffers.
+    pub fn standings_slice(&self, ids: &mut [VehicleId]) -> bool {
+        if ids.len() != self.vehicles.len() {
+            return false;
+        }
+        for (i, id) in ids.iter_mut().enumerate() {
+            *id = VehicleId(i);
+        }
+        let (sf, length) = (self.track.start_finish_s(), self.track.length());
+        ids.sort_unstable_by(|&VehicleId(a), &VehicleId(b)| {
+            let ea = &self.vehicles[a];
+            let eb = &self.vehicles[b];
+            eb.laps_completed
+                .cmp(&ea.laps_completed)
+                .then_with(|| {
+                    let sa = distance_from_start_finish(ea.coord.s, sf, length);
+                    let sb = distance_from_start_finish(eb.coord.s, sf, length);
+                    crate::contact::nan_last(sa, sb, || {
+                        sb.partial_cmp(&sa).unwrap_or(core::cmp::Ordering::Equal)
+                    })
+                })
+                .then(a.cmp(&b))
+        });
+        true
     }
 }
 
@@ -2488,6 +2858,186 @@ fn box_centred(
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    #[test]
+    fn contact_capture_records_four_substeps_without_changing_world() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
+        for consequence in [false, true] {
+            let make = || {
+                let mut w = World::new(sim_track::load_track(&path).unwrap());
+                w.set_contact_consequence(consequence);
+                w.spawn(params.clone(), 100.0, 0.0).unwrap();
+                w.spawn(params.clone(), 100.1, 0.0).unwrap();
+                w
+            };
+            let mut off = make();
+            let mut on = make();
+            off.capture_battle_contacts_for_tests();
+            on.capture_battle_contacts_for_tests();
+            let mut too_small = Vec::new();
+            assert!(!on.standings_into(&mut too_small));
+            let mut order = Vec::with_capacity(2);
+            assert!(on.standings_into(&mut order));
+            assert_eq!(order, on.standings());
+            off.step_sim_tick_with_overrides(&[]);
+            on.try_step_sim_tick_with_contact_capture(&[]).unwrap();
+            let samples = on.last_contact_substeps();
+            assert_eq!(
+                off.battle_contacts_for_tests(),
+                on.battle_contacts_for_tests()
+            );
+            assert_eq!(samples.len(), on.battle_contacts_for_tests().len());
+            for (sample, battle) in samples.iter().zip(on.battle_contacts_for_tests()) {
+                assert_eq!((sample.pair.a, sample.pair.b), (battle.1, battle.2));
+                assert_eq!(sample.pair.force_n.to_bits(), battle.3.to_bits());
+            }
+            assert!(!samples.is_empty());
+            assert!(samples
+                .iter()
+                .all(|s| s.substep < 4 && s.pair.a == 0 && s.pair.b == 1));
+            assert!(samples.windows(2).all(|s| s[0].substep < s[1].substep));
+            let mut reference = make();
+            for substep in 0..4 {
+                reference.step(&[]);
+                let recorded = samples.iter().find(|sample| sample.substep == substep);
+                for car in 0..2 {
+                    let expected = reference.last_vehicle_contact(VehicleId(car));
+                    let observed = recorded.map(|sample| {
+                        if car == 0 {
+                            sample.pair.wrench_a
+                        } else {
+                            sample.pair.wrench_b
+                        }
+                    });
+                    assert_eq!(expected.is_some(), observed.is_some());
+                    if let (Some(a), Some(b)) = (expected, observed) {
+                        for (x, y) in [
+                            (a.force.x, b.force.x),
+                            (a.force.y, b.force.y),
+                            (a.force.z, b.force.z),
+                            (a.point.x, b.point.x),
+                            (a.point.y, b.point.y),
+                            (a.point.z, b.point.z),
+                        ] {
+                            assert_eq!(x.to_bits(), y.to_bits());
+                        }
+                    }
+                }
+            }
+            for id in 0..2 {
+                let a = off.vehicles[id].vehicle.state();
+                let b = on.vehicles[id].vehicle.state();
+                for (x, y) in [
+                    (a.position.x, b.position.x),
+                    (a.position.y, b.position.y),
+                    (a.position.z, b.position.z),
+                    (a.velocity.x, b.velocity.x),
+                    (a.velocity.y, b.velocity.y),
+                    (a.velocity.z, b.velocity.z),
+                ] {
+                    assert_eq!(x.to_bits(), y.to_bits());
+                }
+                let x = off.last_vehicle_contact(VehicleId(id));
+                let y = on.last_vehicle_contact(VehicleId(id));
+                assert_eq!(x.is_some(), y.is_some());
+                if let (Some(x), Some(y)) = (x, y) {
+                    for (a, b) in [
+                        (x.force.x, y.force.x),
+                        (x.force.y, y.force.y),
+                        (x.force.z, y.force.z),
+                        (x.point.x, y.point.x),
+                        (x.point.y, y.point.y),
+                        (x.point.z, y.point.z),
+                    ] {
+                        assert_eq!(a.to_bits(), b.to_bits());
+                    }
+                }
+            }
+            #[cfg(feature = "snapshot-tools")]
+            {
+                assert!(on.snapshot_contact_capture_completed());
+                on.snapshot_validate_contact_capture().unwrap();
+                let mut incomplete = on.copy_for_snapshot();
+                let capture = incomplete.contact_capture.as_mut().unwrap();
+                capture.substep = 0;
+                capture.scratch.clear();
+                capture.samples.clear();
+                assert!(!incomplete.snapshot_contact_capture_completed());
+                assert!(incomplete.snapshot_validate_contact_capture().is_err());
+
+                let mut bad = on.copy_for_snapshot();
+                let capture = bad.contact_capture.as_mut().unwrap();
+                if let Some(p) = capture.scratch.first_mut() {
+                    p.force_n *= 1.01;
+                } else {
+                    capture.scratch.push(capture.samples[0].pair);
+                }
+                assert!(bad.snapshot_validate_contact_capture().is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn wrench_mismatch_latches_and_prevents_further_world_steps() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
+        let mut w = World::new(sim_track::load_track(path).unwrap());
+        w.spawn(params, 100.0, 0.0).unwrap();
+        w.prepare_contact_capture().unwrap();
+        w.contact_capture.as_mut().unwrap().mismatch = true;
+        let before = (
+            w.tick(),
+            w.sim_tick(),
+            w.vehicles[0].vehicle.state().position,
+        );
+        assert_eq!(
+            w.try_step_sim_tick_with_contact_capture(&[]),
+            Err(crate::PairObservationError::WrenchMismatch)
+        );
+        w.step(&[]);
+        w.step_sim_tick_with_overrides(&[]);
+        assert_eq!(
+            (
+                w.tick(),
+                w.sim_tick(),
+                w.vehicles[0].vehicle.state().position
+            ),
+            before
+        );
+    }
+
+    #[test]
+    fn standings_into_matches_existing_order_for_ties_and_nan() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
+        let mut w = World::new(sim_track::load_track(path).unwrap());
+        for _ in 0..4 {
+            w.spawn(params.clone(), 100.0, 0.0).unwrap();
+        }
+        w.vehicles[1].coord.s = f64::NAN;
+        w.vehicles[2].coord.s = f64::NAN;
+        w.vehicles[3].laps_completed = 1;
+        let mut ids = Vec::with_capacity(4);
+        assert!(w.standings_into(&mut ids));
+        assert_eq!(ids, w.standings());
+        w.vehicles[1].coord.s = 100.0;
+        w.vehicles[2].coord.s = 100.0;
+        assert!(w.standings_into(&mut ids));
+        assert_eq!(ids, w.standings());
+    }
 
     /// Stage 2 V3: what a driver computes from the list (distance minus the half lengths) is the
     /// clear gap between the two bodies, for every ordered pair of different cars.
@@ -2712,3 +3262,62 @@ mod checkpoint_schema;
 #[cfg(feature = "snapshot-tools")]
 #[doc(hidden)]
 pub use checkpoint_schema::{WorldCheckpointCodec, WorldProofCodec};
+
+#[cfg(test)]
+mod strategy_fit_tests {
+    use super::*;
+    #[test]
+    fn strategy_compound_id_only_after_completed_fit() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt3_crest.spec.json"
+        ))
+        .unwrap();
+        let mut w = World::new(sim_track::load_track(&path).unwrap());
+        let c = ConsumablesConfig::race_default();
+        w.set_consumables(Some(c));
+        let id = w.spawn(params, 100.0, 0.0).unwrap();
+        let held = ControlInput {
+            brake: 1.0,
+            clutch: 1.0,
+            ..ControlInput::default()
+        };
+        let old = *w.vehicles()[0].vehicle.compound().unwrap();
+        let next = sim_vehicle::TyreCompoundParams {
+            mu_scale: 0.98,
+            ..old
+        };
+        let req = ServiceRequest {
+            tyre_time_s: Some(0.2),
+            refuel_kg: 0.0,
+            fit_temp_c: 65.0,
+            compound: Some(next),
+        };
+        assert!(!w.request_strategy_service(
+            id,
+            ServiceRequest {
+                tyre_time_s: None,
+                ..req
+            },
+            5,
+            1.0,
+            0.0
+        ));
+        assert!(w.request_strategy_service(id, req, 5, 1.0, 0.0));
+        assert_eq!(w.car_compound_id(id), Some(1));
+        assert!(!w.request_strategy_service(id, req, 4, 1.0, 0.0));
+        for _ in 0..120 {
+            w.step_sim_tick_with(&[held]);
+            if w.vehicles()[0].vehicle.tyre_fits() == 0 {
+                assert_eq!(w.car_compound_id(id), Some(1));
+            } else {
+                assert_eq!(w.car_compound_id(id), Some(5));
+                break;
+            }
+        }
+        assert_eq!(w.vehicles()[0].vehicle.compound(), Some(&next));
+        assert_eq!(w.vehicles()[0].vehicle.tyre_fits(), 1);
+        assert_eq!(w.car_compound_id(id), Some(5));
+    }
+}

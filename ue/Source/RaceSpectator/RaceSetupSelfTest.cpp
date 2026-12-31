@@ -1,5 +1,6 @@
 #include "RaceSetupSelfTest.h"
 #include "RaceSetup.h"
+#include "RaceHud.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -59,12 +60,70 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 	Two.RoadCounts[RoadSportRoster::Zr1] = 1;
 	Expect(RaceSetupRules::Reason(Two) == 0 && Two.RestCars() == 3 && Two.FirstClass() == ERaceClass::Formula
 		&& RaceSetupRules::Grid(Two, 1).Last() == RaceSetupRules::FCar{ERaceClass::Road, RoadSportRoster::Zr1}, TEXT("Formula and one road car"));
+	FRaceSetup Three;
+	Three.Class = FRaceSetup::Mixed;
+	Three.Mix = FRaceSetup::FormulaGT3Road;
+	const auto All = RaceSetupRules::Grid(Three, 1);
+	Expect(RaceSetupRules::Reason(Three) == 0 && RaceSetupRules::Summary(Three) == TEXT("F1 + GT3 + ROAD SPORT  /  5 LAPS  /  CLEAR")
+		&& All.Num() == 24 && All[0].Class == ERaceClass::Formula && All[7].Class == ERaceClass::Formula && All[8].Class == ERaceClass::GT3
+		&& All[15].Class == ERaceClass::GT3 && All[16].Class == ERaceClass::Road, TEXT("three classes"));
+	Three.Cars = 2;
+	Three.FitToClass();
+	Expect(Three.Cars == 3, TEXT("three classes need three cars"));
 	FRaceSetup InSeries = Two;
 	InSeries.Series = 1;
 	Expect(RaceSetupRules::Reason(InSeries) == 2, TEXT("no series for two classes"));
 
 	FRaceSetupFile File;
 	Expect(File.Read(Path, true) == ERead::Missing && File.Last == Usual, TEXT("no file"));
+	Expect(Usual.PersonaRequested(true) && Usual.PenaltiesRequested(true) && !Usual.PersonaRequested(false) && !Usual.PenaltiesRequested(false), TEXT("old setup uses launch defaults"));
+	for (int32 Bits=0; Bits<8; ++Bits)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.DriverPersonality=(Bits&1)!=0; Flags.Penalties=(Bits&2)!=0; Flags.Strategy=(Bits&4)!=0;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags
+			&& Read.PersonaRequested(true)==((Bits&1)!=0) && Read.PenaltiesRequested(true)==((Bits&2)!=0)
+			&& Read.PersonaRequested(false)==((Bits&1)!=0) && Read.PenaltiesRequested(false)==((Bits&2)!=0), TEXT("independent explicit flags over launch defaults"));
+	}
+	for (int32 Bits=0; Bits<4; ++Bits)
+	{
+		FRaceSetup Flags=Usual, Read;
+		Flags.Qualifying=Bits&1; Flags.MixedGrid=(Bits>>1)&1;
+		Expect(FRaceSetup::FromJson(Flags.ToJson(), Read) && Read==Flags && Read.Qualifying==Flags.Qualifying && Read.MixedGrid==Flags.MixedGrid, TEXT("qualifying on and off"));
+	}
+	{
+		auto Old=Usual.ToJson(); Old->RemoveField(TEXT("qualifying")); Old->RemoveField(TEXT("mixed_grid"));
+		FRaceSetup Read;
+		Expect(FRaceSetup::FromJson(Old, Read) && Read.Qualifying==0 && Read.MixedGrid==0, TEXT("old setup qualifying off"));
+	}
+	// The names in the file are fixed: a saved race must stay the same race.
+	const TCHAR* const Names[] = {TEXT("gt3_road"), TEXT("formula_gt3"), TEXT("formula_road"), TEXT("formula_gt3_road")};
+	for (uint32 Mix=0; Mix<4; ++Mix)
+	{
+		FRaceSetup Mixed, Read;
+		Mixed.Class=FRaceSetup::Mixed; Mixed.Mix=Mix;
+		const auto Json=Mixed.ToJson();
+		Expect(Json->GetStringField(TEXT("mix"))==Names[Mix] && FRaceSetup::FromJson(Json, Read) && Read.Mix==Mix, TEXT("mix names"));
+		Json->RemoveField(TEXT("mix"));
+		FRaceSetup Bare;
+		Expect(FRaceSetup::FromJson(Json, Bare) && Bare.Mix==FRaceSetup::GT3Road, TEXT("no mix is GT3 and road"));
+	}
+	{
+		// G: all, F1, GT3, road, all.
+		const TArray<int32> Present={1, 0, 2};
+		int32 Only=INDEX_NONE;
+		TArray<int32> Seen;
+		for (int32 I=0; I<4; ++I) { Only=RaceTower::NextClass(Present, Only); Seen.Add(Only); }
+		Expect(Seen==TArray<int32>{1, 0, 2, INDEX_NONE}, TEXT("class filter goes round"));
+	}
+	auto Invalid=Usual.ToJson(); Invalid->SetStringField(TEXT("penalties"),TEXT("false"));
+	FRaceSetup Unusable;
+	Expect(!FRaceSetup::FromJson(Invalid,Unusable),TEXT("invalid optional flag"));
+    auto Legacy=Usual.ToJson(); Legacy->RemoveField(TEXT("strategy_v2"));
+    Expect(FRaceSetup::FromJson(Legacy,Unusable)&&Unusable.Strategy==0,TEXT("old setup strategy off"));
+    Legacy->SetStringField(TEXT("strategy_v2"),TEXT("true"));
+    Expect(!FRaceSetup::FromJson(Legacy,Unusable),TEXT("invalid strategy setting"));
+	Own.DriverPersonality=false; Own.Penalties=true;
 	File.Last = Own;
 	File.Slots[1] = FRaceSetupFile::FSlot{TEXT("Two"), Two};
 	File.Slots[2] = FRaceSetupFile::FSlot{TEXT("Évening 夜"), Usual};

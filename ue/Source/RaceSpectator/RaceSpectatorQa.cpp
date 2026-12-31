@@ -50,6 +50,7 @@
 #include "VenueRoadDetail.h"
 #include "RaceRoster.h"
 #include "RaceGarageStudio.h"
+#include "RaceQaSurfaceId.h"
 #include "RaceQaViews.h"
 #include "RaceSpectator.h"
 #include "SimCoords.h"
@@ -164,6 +165,9 @@ bool FRaceSpectatorQa::ReadMenuTests()
 {
     FSimAppOptions::Get().SettingsTest.Read(Host.Run.SettingsTest);
     FSimAppOptions::Get().RaceSetupTest.Read(RaceSetupReport);
+    FSimAppOptions::Get().QualifyingCapture.Read(Host.Qualifying.CapturePath);
+    FSimAppOptions::Get().QualifyingEnter.Read(Host.Qualifying.AsIfEnter);
+    if (bCmdGarageMenuTest) FSimAppOptions::Get().RaceMenuReport.Read(GarageCatalogReport);
     FSimAppOptions::Get().SettingsReport.Read(SettingsTestReport);
     FSimAppOptions::Get().SettingsCapture.Read(SettingsTestCapture);
 	FString TestChoice;
@@ -171,6 +175,7 @@ bool FRaceSpectatorQa::ReadMenuTests()
 	{
 		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) Host.Run.StartMenuTestLaps = 5;
 		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) Host.Run.StartMenuTestLaps = 8;
+		if (TestChoice == TEXT("12-key") || TestChoice == TEXT("12-click")) Host.Run.StartMenuTestLaps = 12;
 		if (TestChoice == TEXT("formula8-click") || TestChoice == TEXT("formula8-key"))
         {
             Host.Run.StartMenuTestLaps = 8;
@@ -189,7 +194,7 @@ bool FRaceSpectatorQa::ReadMenuTests()
         }
         if (!Host.Run.StartMenuTestLaps)
         {
-			Host.Fail(TEXT("Race menu test expects 5, 8, formula, formula8, road or road8 followed by -key or -click"), 4);
+			Host.Fail(TEXT("Race menu test expects 5, 8, 12, formula, formula8, road or road8 followed by -key or -click"), 4);
 			return false;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
@@ -282,8 +287,21 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		if (!Host.Screen.SetupScreen) Wrong(TEXT("C does not open the setup screen"));
 		break;
 	}
-	case 3: Picture(TEXT("setup")); break;
-	case 4:
+	case 3:
+		if (!Host.Screen.SetupScreen || !Host.Screen.SetupScreen->RunFeatureInputCheck()) Wrong(TEXT("independent feature controls"));
+		{
+			FRaceSetupFile Saved;
+			if (Saved.Read(Report+TEXT(".json"),false)!=FRaceSetupFile::ERead::Whole
+				|| Saved.Last.DriverPersonality!=Setup.DriverPersonality || Saved.Last.Penalties!=Setup.Penalties
+				|| !Saved.Last.DriverPersonality.IsSet() || !Saved.Last.Penalties.IsSet()
+				|| Saved.Last.PersonaRequested(true) || !Saved.Last.PenaltiesRequested(false)) Wrong(TEXT("feature choices persist immediately"));
+		}
+		Picture(TEXT("setup")); break;
+    case 4:
+        if (!Host.Screen.SetupScreen || !Host.Screen.SetupScreen->RunShowRulesCheck()) Wrong(TEXT("find simulation rules"));
+        break;
+    case 5: Picture(TEXT("rules")); break;
+	case 6:
 		if (Host.Screen.SetupScreen) Wrong(Host.Screen.SetupScreen->RunCheck());
 		Setup = FRaceSetup();
 		Setup.Class = FRaceSetup::Road;
@@ -291,21 +309,126 @@ void FRaceSpectatorQa::TickRaceSetupTest(double MenuAge)
 		Setup.Laps = 12;
 		Setup.Time = 3;
 		RaceSetupRules::FillCounts(Setup);
+        if (Host.Screen.SetupScreen) Host.Screen.SetupScreen->OnKeyDown(Host.Screen.SetupScreen->GetCachedGeometry(),
+            FKeyEvent(EKeys::Home,FModifierKeysState(),0,false,0,0));
 		break;
-	case 5: Picture(TEXT("models")); break;
-	case 6: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
-	case 7: Picture(TEXT("wrong_total")); break;
-	case 8:
-		Host.Menu.CloseSetupScreen(true);
-		Press(EKeys::Enter);
-		if (Host.Menu.PendingMenuLaps) Wrong(TEXT("a race that cannot be run was started"));
+	case 7: Picture(TEXT("models")); break;
+	case 8: Setup.RoadCounts[0] += 2; Setup.Seed = 12345; break;
+	case 9: Picture(TEXT("wrong_total")); break;
+	case 10:
+        if (Host.Screen.SetupScreen)
+        {
+            if (!Host.Screen.SetupScreen->RunInvalidStartCheck() || Host.Menu.PendingMenuLaps)
+                Wrong(TEXT("invalid setup start must be blocked by button and Enter"));
+        }
+        else Wrong(TEXT("setup screen absent for invalid start check"));
+        Host.Menu.CloseSetupScreen(true);
 		break;
-	case 9: Picture(TEXT("menu_dark")); break;
+	case 11: Picture(TEXT("menu_dark")); break;
+	case 12:
+		// The two rows of qualifying, on the setup they can be chosen for.
+		Setup = FRaceSetup();
+		Setup.Class = FRaceSetup::Mixed;
+		Setup.Mix = FRaceSetup::FormulaGT3Road;
+		Setup.Qualifying = 1;
+		Press(EKeys::C);
+		if (!Host.Screen.SetupScreen) Wrong(TEXT("setup screen for the qualifying rows"));
+		break;
+	case 13: Picture(TEXT("qualifying")); break;
+	case 14: Host.Menu.CloseSetupScreen(true); break;
 	default:
 		FFileHelper::SaveStringToFile(RaceSetupWrong.IsEmpty() ? FString(TEXT("race_setup=pass\n")) : TEXT("race_setup=fail\n") + RaceSetupWrong, *Report);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP setup test %s"), RaceSetupWrong.IsEmpty() ? TEXT("pass") : *RaceSetupWrong);
 		FPlatformMisc::RequestExitWithStatus(false, RaceSetupWrong.IsEmpty() ? 0 : 4);
 	}
+}
+
+bool FRaceSpectatorQa::AppendGarageCatalogReport(const FString& Text)
+{
+    FString Existing;
+    FFileHelper::LoadFileToString(Existing,*GarageCatalogReport);
+    return FFileHelper::SaveStringToFile(Existing+Text+TEXT("\n"),*GarageCatalogReport);
+}
+
+/** Report-backed state survives ordinary garage level travel during this opt-in QA. */
+void FRaceSpectatorQa::TickGarageCatalogMenuTest(double MenuAge)
+{
+    if (MenuAge<1. || Host.Menu.bStartMenuTestInputSent) return;
+    Host.Menu.bStartMenuTestInputSent=true;
+    FString Prior;
+    FFileHelper::LoadFileToString(Prior,*GarageCatalogReport);
+    if (!Prior.IsEmpty())
+    {
+        // The old race setup's last explicit feature choices must not have been overwritten by the garage.
+        FRaceSetupFile Saved;
+        const bool bPass=Prior.Contains(TEXT("back=pass")) && Prior.Contains(TEXT("drive=pass"))
+            && Saved.Read(GarageCatalogReport+TEXT(".json"),false)==FRaceSetupFile::ERead::Whole
+            && Saved.Last.DriverPersonality.IsSet() && !Saved.Last.PersonaRequested(true)
+            && Saved.Last.Penalties.IsSet() && Saved.Last.PenaltiesRequested(false)
+            && AppendGarageCatalogReport(TEXT("menu_return=pass garage_catalog=pass"));
+        if (!bPass) { Host.Fail(TEXT("Garage did not return to the menu with race settings saved"),4); return; }
+        FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
+    // Set a different next-race class and toggle choices in Race Setup, then enter the independent catalog.
+    if (!Host.Screen.StartMenu->RunOpenSetupCheck(true) || !Host.Screen.SetupScreen ||
+        !Host.Screen.SetupScreen->RunFeatureInputCheck())
+    { Host.Fail(TEXT("Cannot set race choices before garage test"),4); return; }
+    Host.Setup.Chosen.Class=FRaceSetup::Road;
+    Host.Setup.Chosen.Laps=12;
+    Host.Menu.CloseSetupScreen(true);
+    if (!Host.Screen.StartMenu->RunOpenGarageCheck() || !Host.Run.bGarage || Host.Run.bRoadRace ||
+        Host.Run.bFormulaRace || !Host.Menu.PendingMenuLaps || !AppendGarageCatalogReport(TEXT("entry=pass independent_from_road=pass")))
+    { Host.Fail(TEXT("Garage did not open as an independent class"),4); }
+}
+
+void FRaceSpectatorQa::TickGarageCatalogTest()
+{
+    const double Now=FPlatformTime::Seconds();
+    if (GarageCatalogAt==0.) { GarageCatalogAt=Now; return; }
+    if (Now-GarageCatalogAt<.85) return;
+    GarageCatalogAt=Now;
+    FString Prior;
+    FFileHelper::LoadFileToString(Prior,*GarageCatalogReport);
+    const uint32 Class=Host.Run.bRoadRace ? FRaceSetup::Road : Host.Run.bFormulaRace ? FRaceSetup::Formula : FRaceSetup::GT3;
+    const TCHAR* Name=Class==FRaceSetup::Road ? TEXT("road") : Class==FRaceSetup::Formula ? TEXT("formula") : TEXT("gt3");
+    const int32 Count=Host.Garage.GarageSlots.Num();
+    const int32 Expected=Class==FRaceSetup::Road ? RoadSportRoster::FamilyCount : SimMaxCars;
+    const int32 Pick=Class==FRaceSetup::Road ? Expected-1 : Class==FRaceSetup::Formula ? 8 : 3;
+    if (Count!=Expected) { Host.Fail(TEXT("Garage catalog incomplete"),4); return; }
+    if (Host.Run.bTestDrive)
+    {
+        if (Class!=FRaceSetup::Road || Host.Garage.GarageIndex!=Pick || Host.Run.DriveSlot!=Host.Garage.GarageSlots[Pick] ||
+            !AppendGarageCatalogReport(TEXT("drive=pass")))
+        { Host.Fail(TEXT("Garage selection not retained in test drive"),4); return; }
+        Host.Controls.HandleEscape();
+        if (Host.Garage.GarageReloadOptions.IsEmpty()) Host.Fail(TEXT("Test drive must return to garage"),4);
+        return;
+    }
+    if (Class==FRaceSetup::Road && Prior.Contains(TEXT("drive=pass")))
+    {
+        if (Host.Garage.GarageIndex!=Pick || !Host.Screen.GarageOverlay->RunBackCheck() ||
+            !Host.Menu.bReturnToStartPending || !AppendGarageCatalogReport(TEXT("back=pass")))
+        { Host.Fail(TEXT("Back did not return from the garage"),4); }
+        return;
+    }
+    if (GarageCatalogStep==0)
+    {
+        ++GarageCatalogStep;
+        if (!Host.Screen.GarageOverlay->RunSelectCheck(Pick) || Host.Garage.GarageTitle().IsEmpty())
+            Host.Fail(TEXT("Vehicle catalog selection failed"),4);
+        return;
+    }
+    if (GarageCatalogStep==1)
+    {
+        ++GarageCatalogStep;
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s.%s.png"),*GarageCatalogReport,Name),true,false);
+        return;
+    }
+    if (!AppendGarageCatalogReport(FString::Printf(TEXT("%s=pass count=%d selected=%d"),Name,Count,Pick)))
+    { Host.Fail(TEXT("Cannot save garage test report"),4); return; }
+    const bool bNext=Class==FRaceSetup::Road ? Host.Screen.GarageOverlay->RunDriveCheck() : Host.Screen.GarageOverlay->RunClassCheck(Class+1);
+    if (!bNext || Host.Garage.GarageReloadOptions.IsEmpty()) Host.Fail(TEXT("Garage navigation did not schedule class/drive reload"),4);
 }
 
 /** Verification: presses what a user would press, once the menu has been open for a moment. */
@@ -314,6 +437,7 @@ void FRaceSpectatorQa::TickMenuTests()
 	const double MenuAge = FPlatformTime::Seconds() - Host.Menu.StartMenuShownAt;
     if(!Host.Run.SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
 	if (!RaceSetupReport.IsEmpty()) { TickRaceSetupTest(MenuAge); return; }
+	if (!GarageCatalogReport.IsEmpty()) { TickGarageCatalogMenuTest(MenuAge); return; }
 	if (!Host.Menu.bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
 	{
 		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
@@ -330,7 +454,9 @@ void FRaceSpectatorQa::TickMenuTests()
 	{
 		Host.Menu.bStartMenuTestInputSent = true;
 		if (Host.Playback.Worker || Host.Playback.Recording || Host.Menu.PendingMenuLaps ||
-			!Host.Screen.StartMenu->RunInputCheck(Host.Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage, bStartMenuTestFormula, bStartMenuTestRoad)
+			!Host.Screen.StartMenu->RunOpenSetupCheck(bStartMenuTestMouse) || Host.Menu.PendingMenuLaps || !Host.Screen.SetupScreen ||
+			!Host.Screen.SetupScreen->RunStartInputCheck(Host.Run.StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage,
+                bStartMenuTestRoad ? FRaceSetup::Road : bStartMenuTestFormula ? FRaceSetup::Formula : FRaceSetup::GT3)
             || Host.Run.bRoadRace != bStartMenuTestRoad || Host.Run.bFormulaRace != bStartMenuTestFormula || Host.Menu.PendingMenuLaps != Host.Run.StartMenuTestLaps || Host.Run.bRaceRain != bStartMenuTestRain || Host.Run.bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Host.Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
@@ -362,7 +488,7 @@ void FRaceSpectatorQa::ReportStartMenuTest()
             RoadOrder += FString::FromInt(Family);
         }
     }
-    const bool bPass = Host.Run.TotalLaps == Host.Run.StartMenuTestLaps && Host.Screen.Hud && !Host.Screen.StartMenu && Host.Playback.Worker && Host.Playback.Recording
+    const bool bPass = Host.Run.TotalLaps == Host.Run.StartMenuTestLaps && Host.Screen.Hud && !Host.Screen.StartMenu && !Host.Screen.SetupScreen && Host.Playback.Worker && Host.Playback.Recording
         && Host.Run.bFormulaRace == bStartMenuTestFormula && (!Host.Run.bFormulaRace || Host.Field.FormulaGrid.Num() == SimMaxCars)
         && Host.Run.bRoadRace == bStartMenuTestRoad && (!Host.Run.bRoadRace || (Host.Field.RoadGrid.Num() == SimMaxCars && RoadMask==((1u<<RoadSportRoster::FamilyCount)-1)
             && Zr1Count==1 && RoadSportRoster::FamilyBySlot(SimMaxCars-1)==RoadSportRoster::Zr1))
@@ -476,6 +602,10 @@ bool FRaceSpectatorQa::RunSelfTests()
 
 bool FRaceSpectatorQa::TickMenuTestReport()
 {
+    if (!GarageCatalogReport.IsEmpty() && Host.Run.bGarage && Host.Screen.GarageOverlay && !Host.Screen.LoadingOverlay && Host.Garage.GarageReloadOptions.IsEmpty())
+    {
+        TickGarageCatalogTest();
+    }
 	if (!(Host.Run.StartMenuTestLaps && StartMenuHudCaptureAt > 0. && FPlatformTime::Seconds() - StartMenuHudCaptureAt > .5)) return false;
 	ReportStartMenuTest();
 	return true;
@@ -503,6 +633,7 @@ void FRaceSpectatorQa::RunScript(float DeltaSeconds)
 	{
 		return;
 	}
+	if (FSimAppOptions::Get().bSurfaceIdView) { RaceQaSurfaceId::Paint(GetWorld()); }
 	if (PendingRelease.IsValid())
 	{
 		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
@@ -878,6 +1009,143 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunHudReportStep(const FString& 
 /** Goes to the first recorded exhaust burst or hard braking. */
 FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, const FString& Arg)
 {
+#if !UE_BUILD_SHIPPING
+    if(Op==TEXT("gt3motionmode"))
+    {
+        Host.Field.GT3Cockpit.SetHumanMotionBaseline(Arg==TEXT("baseline"));
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionseek")||Op==TEXT("roadmotionseek"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        if(Fields.Num()!=3)return EScriptStep::Done;
+        const auto& R=*Host.Playback.Recording;
+        const int32 Car=FMath::Clamp(FCString::Atoi(*Fields[0])-1,0,SimMaxCars-1);
+        const FString& Kind=Fields[1];const int32 Offset=FMath::Clamp(FCString::Atoi(*Fields[2]),-30,30);
+        int64 Target=INDEX_NONE;double Peak=0.;
+        const bool bNearPaddle=Kind==TEXT("paddleupnear")||Kind==TEXT("paddledownnear");
+        int32 BestNearPrefix=0,BestNearTotal=0;
+        for(int64 I=1;I<R.NumPublished();++I)
+        {
+            const auto& F=R.Get(I);if(Car>=int32(F.CarCount) || F.SimTick<F.GreenTick || F.Status[Car].speed_mps<8.)continue;
+            if(bNearPaddle)
+            {
+                const int32 GearBefore=R.Get(I-1).Gear[Car],GearAfter=F.Gear[Car];
+                if(GearBefore<1||GearBefore>9||GearAfter<1||GearAfter>9||GearBefore==GearAfter)continue;
+                if((GearAfter>GearBefore)!=(Kind==TEXT("paddleupnear")))continue;
+                // QA selection only: longest actual confirmed gear-event prefix
+                // with the near-neutral wheel in the proved domain. Check both
+                // neighbouring recorded endpoints to include interpolation.
+                int32 NearPrefix=0,NearTotal=0;double EventMaxAngle=0.;bool bPrefix=true;
+                for(int32 J=0;J<10&&I+J+1<R.NumPublished();++J)
+                {
+                    const auto& P0=R.Get(I+J);const auto& P1=R.Get(I+J+1);
+                    const double D0=FMath::Abs(double(P0.Steering[Car])*.5*415.),D1=FMath::Abs(double(P1.Steering[Car])*.5*415.);
+                    const bool bValid=P0.bSteeringValid&&P1.bSteeringValid&&FMath::IsFinite(D0)&&FMath::IsFinite(D1)&&D0<=.2&&D1<=.2;
+                    EventMaxAngle=FMath::Max(EventMaxAngle,FMath::Max(D0,D1));
+                    if(bValid){++NearTotal;if(bPrefix)++NearPrefix;}else bPrefix=false;
+                }
+                if(NearPrefix>BestNearPrefix||(NearPrefix==BestNearPrefix&&NearPrefix>0&&NearTotal>BestNearTotal))
+                {BestNearPrefix=NearPrefix;BestNearTotal=NearTotal;Target=I;Peak=EventMaxAngle;}
+                continue;
+            }
+            if(Kind==TEXT("up") || Kind==TEXT("down"))
+            {
+                const int32 From=R.Get(I-1).Gear[Car],To=F.Gear[Car];
+                if(From>=1 && To>=1 && (((To>From) && Kind==TEXT("up")) || ((To<From) && Kind==TEXT("down")))){Target=I;break;}
+            }
+            double Value=0.;
+            if(Kind==TEXT("brake"))Value=F.Pedals[Car].brake;
+            else if(Kind==TEXT("turn") && F.bSteeringValid)Value=FMath::Abs(F.Steering[Car]);
+            else if(Kind==TEXT("turnpos") && F.bSteeringValid)Value=F.Steering[Car];
+            else if(Kind==TEXT("turnneg") && F.bSteeringValid)Value=-F.Steering[Car];
+            else if(Kind==TEXT("gas"))Value=F.Pedals[Car].throttle;
+            else if(Kind==TEXT("kerb") && F.bWheelAudio)
+                for(int32 W=0;W<4;++W){const uint16 Code=F.WheelAudio[Car][W];if((Code&7u)==2u)Value+=double((Code>>3)&63u);}
+            if(Value>Peak){Peak=Value;Target=I;}
+        }
+        if(bNearPaddle)UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP paddle near-domain car=%d kind=%s event=%lld prefix=%d/10 total=%d/10 max_abs_deg=%.6f"),Car+1,*Kind,Target,BestNearPrefix,BestNearTotal,Peak);
+        if(Target==INDEX_NONE)
+        {
+            UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP driver motion event absent car=%d kind=%s"),Car+1,*Kind);
+            return EScriptStep::Done;
+        }
+        const int64 Frame=FMath::Clamp<int64>(Target+Offset,0,R.NumPublished()-1);
+        Host.Desk.SelectCar(Car);Host.Controls.SeekSeconds(double(Frame)/SimFrameHz);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP driver motion event car=%d kind=%s event=%lld frame=%lld peak=%.5f"),Car+1,*Kind,Target,Frame,Peak);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("roaddriveraudit"))
+    {
+        // Explicit isolated diagnostic. Immutable worker-complete recording
+        // only, no simulation advance, no render or per-frame disk files.
+        if(Arg!=TEXT("all")||!GUsingNullRHI||!Host.Run.bRoadRace||RaceLineup::IsMixed()||!Host.Run.bDriverFigureV2||
+            !Host.Playback.bPaused||!Host.Playback.Recording||!Host.Playback.Worker||!Host.Playback.Worker->IsFinished()||Host.Playback.Worker->HasFailed()||
+            !Host.Field.Wheels||Host.Field.OnlyCar!=INDEX_NONE||!Host.Run.VenueOverview.IsEmpty())
+        {Host.Fail(TEXT("RoadDriverAudit refused: require paused completed pure Road v2 NullRHI recording"),3);return EScriptStep::Done;}
+        const auto& R=*Host.Playback.Recording;
+        const int64 N=R.NumPublished();
+        if(N<1||N>2400){Host.Fail(TEXT("RoadDriverAudit refused: recording outside 1..2400 frames"),3);return EScriptStep::Done;}
+        const int32 Count=int32(R.Get(0).CarCount);
+        if(Count<1||Count>SimMaxCars||Host.Field.RoadGrid.Num()!=Count||Host.Field.CarTransforms.Num()<Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent car count"),3);return EScriptStep::Done;}
+        for(int64 I=0;I<N;++I)if(R.Get(I).CarCount!=Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent recording car count"),3);return EScriptStep::Done;}
+        const double Before=Host.Playback.PlaySeconds*SimFrameHz;
+        const int64 OldA=FMath::Clamp<int64>(FMath::FloorToInt64(Before),0,N-1),OldB=FMath::Min<int64>(OldA+1,N-1);
+        const double OldAlpha=FMath::Clamp(Before-double(OldA),0.,1.);
+        const auto Apply=[&](int64 Frame,int64 Next,double Alpha,bool Sample)
+        {
+            const auto& A=R.Get(Frame);const auto& B=R.Get(Next);
+            Host.Field.PitCrew.Apply(R,Frame,Next,Alpha);
+            for(int32 C=0;C<Count;++C)
+            {
+                Host.Field.PlaceCar(C,A,B,Alpha);
+                Host.Field.RoadGrid.Apply(C,Host.Field.CarTransforms[C],R,Frame,Next,Alpha,Host.Field.PitCrew);
+                if(Sample)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-sample"),C,Frame,(A.bSteeringValid&&B.bSteeringValid)?double(A.Steering[C]):TNumericLimits<double>::Max());
+            }
+        };
+        const double Start=FPlatformTime::Seconds();
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-reset"),C,0,0.);
+        int64 Done=0;
+        for(;Done<N;++Done)
+        {
+            if(FPlatformTime::Seconds()-Start>480.)break;
+            Apply(Done,FMath::Min<int64>(Done+1,N-1),0.,true);
+        }
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-final"),C,N,0.);
+        Apply(OldA,OldB,OldAlpha,false); // restore shown pose; script quits next
+        const bool Complete=Done==N&&R.NumPublished()==N;
+        UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditEnd frames=%lld expected=%lld cars=%d samples=%lld elapsed_s=%.3f coverage_complete=%d geometry_scan=0"),
+            Done,N,Count,Done*Count,FPlatformTime::Seconds()-Start,Complete?1:0);
+        if(!Complete)Host.Fail(TEXT("RoadDriverAudit incomplete: frame or wall limit"),3);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("roadmotionreport"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        FString Base;FSimAppOptions::Get().GT3CockpitReport.Read(Base);
+        if(Fields.Num()==2&&!Base.IsEmpty()&&Fields[0].IsNumeric())
+        {
+            bool Safe=!Fields[1].IsEmpty()&&Fields[1].Len()<=30;for(TCHAR C:Fields[1])Safe &= FChar::IsAlnum(C)||C==TEXT('-')||C==TEXT('_');
+            if(Safe)Host.Field.RoadGrid.WriteDriverReport(Base+TEXT(".")+Fields[1],FCString::Atoi(*Fields[0])-1,Host.Playback.ShownFrame(),0.);
+        }
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionreport"))
+    {
+        FString Path; FSimAppOptions::Get().GT3CockpitReport.Read(Path);
+        bool bSafe=!Arg.IsEmpty() && Arg.Len()<=30;for(TCHAR C:Arg)bSafe &= FChar::IsAlnum(C) || C==TEXT('-') || C==TEXT('_');
+        if(!Path.IsEmpty() && bSafe)
+        {
+            const FString Output=Path+TEXT(".")+Arg;
+            FString Groups;FFileHelper::LoadFileToString(Groups,*(Path+TEXT(".cabin-groups.csv")));
+            FFileHelper::SaveStringToFile(Groups,*(Output+TEXT(".cabin-groups.csv")));
+            Host.Field.GT3Cockpit.WriteReport(Output);
+        }
+        return EScriptStep::Done;
+    }
+#endif
 	if (Op == TEXT("gt3fire"))
 	{
         // Inspection only. Seek relative to the first actual recorded burst, never synthesize a flame.
@@ -953,6 +1221,18 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunCaptureStep(const FString& Op
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, Host.Playback.PlaySeconds, Host.Playback.ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
+	}
+	else if (Op == TEXT("burst"))
+	{
+		// burst:NAME,N - every one of the next N frames. With -benchmark -fps=30 they are 1/30 s apart.
+		FString Name, Count;
+		if (!Arg.Split(TEXT(","), &Name, &Count)) { return EScriptStep::Done; }
+		if (BurstLeft == 0) { BurstLeft = BurstOf = FMath::Clamp(FCString::Atoi(*Count), 1, 600); }
+		const FString Path = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("b_%s_%03d.png"), *Name, BurstOf - BurstLeft)));
+		FScreenshotRequest::RequestScreenshot(Path, true, false);
+		if (BurstLeft == BurstOf) { UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op burst=%s play_s=%.3f"), *Name, Host.Playback.PlaySeconds); }
+		if (--BurstLeft > 0) { return EScriptStep::Repeat; }
 	}
 	else return EScriptStep::Unknown;
 	return EScriptStep::Done;

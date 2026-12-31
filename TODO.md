@@ -3,6 +3,16 @@
 更新: 2026-12-21（監査: 既知の失敗テストを登録）／2026-12-13（push 状態の訂正）／2026-12-09。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
 現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済）→ M2（済）→ M3（済）→ M4（済）→ M5（済）。
 
+## 接触とペナルティ — 残作業（2026-12-28）
+
+- [x] ペナルティONのsnapshot owner状態を保存/完全復元（別担当 d9ef273c 独立重点確認、専用枝0de68d15へ統合済、masterは承認待ち）。
+- [x] 専用Shipping packageで実際の審議・seek・英日字幕・正常seal正式順位/シリーズ点保存（KJ今回のみUE標準log/cache許可、アルファベットworktree。UE自動生成SecurityToken 1行のため-dirty検証限定）。
+- [ ] 公式勝者発話の修正後実機肯定例、審議・5/10秒専用音声の実機正例（警告Said1確認済）、NoPenalties/旧DLL/OFF実起動、容量待機の実機表示（fixtureはPass）。
+- [x] 旧3500+新Kokoro30の完全音声bank組立・Shipping同梱・全参照確認。
+- [ ] 新Chatterboxの重み準備と発声、実機裁定発話の聴取（警告の実音声は確認済、その他専用cue未確認）。
+- [ ] 短交互3ペア実測約+2%（契約+1%未達）/HUD p95+0.1ms（未確認）、実製品FPS、必要な全seed/最新OFF7・WASM/nativeの検証範囲はKJ判断。
+- [ ] 製品既定ON・desktop配布はKJの承認後。公式ON7は全一致済、詳細 [RESULTS](docs/penalty/2026-12-28/RESULTS.md)。
+
 # NEXT SONNET TASK — なし（APP1 は M5 まで合格。次のフェーズはユーザーが決める）
 
 APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`、2026-12-13 に push 済み）。パッケージは `tools/ue_build/package_app.ps1` で作る。
@@ -29,7 +39,7 @@ APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブ�
 
 CI では `tools/known-failing-tests.txt` に載せたテストを走らせて表示するが、その失敗だけでは赤にしない（KJ 決定 2026-12-26「CIだけ既知の失敗にする」。`tools/test-fast.py --known-failures`）。ほかの失敗、一覧のテストの合格、一覧の古い行は CI を赤にする。直したら、この節の行と一覧の行を同じコミットで消す。手元の `cargo test --release` は変えていない。
 
-監査（2026-12-21）で登録。`CLAUDE.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、CLAUDE.md §4）。
+監査（2026-12-21）で登録。`AGENTS.md` の「`cargo test --release` — all tests must pass」は合格条件として変えない。下の失敗は**合格扱いにしていない未解決の課題**で、直すか期待値を見直すまでは「この 1 件を除き全合格」と結果に明記する（基準を黙って緩めない、AGENTS.md §4）。
 
 - [x] （2026-12-27 に閉じた: 走行の刷新を製品で入れて合格。期待値は変えていない）`crates/sim-session/tests/launch_shoulder.rs` の `paired_handover_keeps_a_real_shoulder_open`（`#[cfg_attr(debug_assertions, ignore = ...)]` のため release でだけ走る。テストの追加は 2026-12-16 の `61e1e63c`、最終変更 `1dcc7db8`）。
   - 失敗の内容（HANDOFF 2026-12-19 の記録）: `hard contact while releasing car 6 at 1245`。

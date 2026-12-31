@@ -349,6 +349,8 @@ pub struct ServiceRequest {
     pub refuel_kg: f64,
     /// Temperature of the fitted tyres [degC].
     pub fit_temp_c: f64,
+    /// Optional replacement compound; None fits the current compound unchanged.
+    pub compound: Option<TyreCompoundParams>,
 }
 
 /// Refuelling rate [kg/s].

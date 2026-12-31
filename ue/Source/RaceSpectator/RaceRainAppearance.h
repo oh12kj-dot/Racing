@@ -26,6 +26,9 @@ namespace RaceRain
      *  a limit on single bright rays), which has no outline to leave behind.
      *  The short-range occlusion took anything up to 30 % of the distance nearer as touching: a dark grain round a car
      *  seen through a long lens.
+     *  Without any history the light of posts, spectators and wet road flickered. Now (not with -SimAppLegacyGroundSeams) the pixels keep
+     *  theirs, except where a moving car changes the light: there it is dropped and held to the brightness around it, so no
+     *  car-shaped step is left either (docs/course-ground/2026-12-29).
      *  Console variables outlive a race, so a dry one puts them back. */
     inline void SetTrailFix(bool bRain)
     {
@@ -35,18 +38,29 @@ namespace RaceRain
             {TEXT("r.Lumen.ScreenProbeGather.SpatialFilterNumPasses"),8.f},
             {TEXT("r.Lumen.ScreenProbeGather.MaxRayIntensity"),4.f},
             {TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.ForegroundSampleRejectDistanceFraction"),.015f}};
-        static float Dry[UE_ARRAY_COUNT(Tight)];
+        static const TPair<const TCHAR*,float> Steady[]={{TEXT("r.Lumen.ScreenProbeGather.Temporal"),1.f},
+            {TEXT("r.Lumen.ScreenProbeGather.Temporal.FastUpdateModeUseNeighborhoodClamp"),1.f},
+            {TEXT("r.Lumen.ScreenProbeGather.Temporal.FractionOfLightingMovingForFastUpdateMode"),.03f},
+            {TEXT("r.Lumen.ScreenProbeGather.Temporal.MaxFastUpdateModeAmount"),1.f}};
+        static float Dry[UE_ARRAY_COUNT(Tight)], DrySteady[UE_ARRAY_COUNT(Steady)];
         static bool bNow=false;
         const bool bOn=bRain && CourseLook::RainTrailFix();
         if(bNow==bOn) return;
         bNow=bOn;
-        for(int32 I=0;I<UE_ARRAY_COUNT(Tight);++I)
-            if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(Tight[I].Key))
-            {
-                if(bOn) Dry[I]=C->GetFloat();
-                C->Set(bOn ? Tight[I].Value : Dry[I],ECVF_SetByCode);
-                UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx rain_trail %s=%g"),Tight[I].Key,C->GetFloat());
-            }
+        const auto Put=[bOn](TConstArrayView<TPair<const TCHAR*,float>> Set,float* Former)
+        {
+            for(int32 I=0;I<Set.Num();++I)
+                if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(Set[I].Key))
+                {
+                    if(bOn) Former[I]=C->GetFloat();
+                    C->Set(bOn ? Set[I].Value : Former[I],ECVF_SetByCode);
+                    UE_LOG(LogTemp,Display,TEXT("SIMAPP course_vfx rain_trail %s=%g"),Set[I].Key,C->GetFloat());
+                }
+        };
+        // Both name the history itself: the second goes on last and comes off first.
+        if(!bOn && CourseLook::GroundSeams()) Put(Steady,DrySteady);
+        Put(Tight,Dry);
+        if(bOn && CourseLook::GroundSeams()) Put(Steady,DrySteady);
     }
 
     inline ULineBatchComponent* Configure(AActor* Owner)

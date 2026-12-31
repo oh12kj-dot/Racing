@@ -55,6 +55,9 @@ void FRaceSetupDesk::ApplyOptions()
 	bGivenSeed = Options.Seed.Read(Chosen.Seed);
 	if ((bGivenSeries = Options.Series.IsSet())) { Chosen.Series = 1; }
 	if (Launch == ERaceLaunch::MenuTest) { return; }
+	FString Word;
+	if ((bGivenQualifying = Options.Qualifying.Read(Word) && (Word == TEXT("on") || Word == TEXT("off")))) { Chosen.Qualifying = Word == TEXT("on"); }
+	if ((bGivenMixedGrid = Options.MixedGrid.Read(Word) && (Word == TEXT("qualifying") || Word == TEXT("slow_first")))) { Chosen.MixedGrid = Word == TEXT("slow_first"); }
 	if ((bGivenRain = Options.bLightRain)) { Chosen.Weather = 1; }
 	if ((bGivenDamage = Options.bContactDamage)) { Chosen.Damage = 1; }
 	uint32 Mixed = 0;
@@ -81,6 +84,8 @@ void FRaceSetupDesk::Remember()
 	if (bGivenDamage) { Kept.Damage = File.Last.Damage; }
 	if (bGivenSeed) { Kept.Seed = File.Last.Seed; }
 	if (bGivenSeries) { Kept.Series = File.Last.Series; }
+	if (bGivenQualifying) { Kept.Qualifying = File.Last.Qualifying; }
+	if (bGivenMixedGrid) { Kept.MixedGrid = File.Last.MixedGrid; }
 	if (bGivenTime) { Kept.Time = File.Last.Time; }
 	if (bGivenLineUp && File.Last.Class == Kept.Class)
 	{
@@ -90,6 +95,19 @@ void FRaceSetupDesk::Remember()
 		if (RaceSetupRules::Reason(Before) == 0) { Kept = Before; }
 	}
 	File.Last = Kept;
+	Save();
+}
+
+bool FRaceSetupDesk::FeatureRequested(bool bPersonality) const
+{
+	const FSimAppOptions& Options = FSimAppOptions::Get();
+	return bPersonality ? Chosen.PersonaRequested(Options.bPersona) : Chosen.PenaltiesRequested(Options.bPenalties);
+}
+
+void FRaceSetupDesk::SetFeature(bool bPersonality, bool bOn)
+{
+	if (bPersonality) { Chosen.DriverPersonality = File.Last.DriverPersonality = bOn; }
+	else { Chosen.Penalties = File.Last.Penalties = bOn; }
 	Save();
 }
 
@@ -107,7 +125,13 @@ void FRaceSetupDesk::KeepAs(int32 Slot, const FString& Name)
 
 void FRaceSetupDesk::TakeFrom(int32 Slot)
 {
-	if (File.Slots[Slot]) { Chosen = File.Slots[Slot]->Setup; }
+	if (File.Slots[Slot])
+	{
+		const auto Persona = Chosen.DriverPersonality, Penalty = Chosen.Penalties;
+		Chosen = File.Slots[Slot]->Setup;
+		if (!Chosen.DriverPersonality.IsSet()) { Chosen.DriverPersonality = Persona; }
+		if (!Chosen.Penalties.IsSet()) { Chosen.Penalties = Penalty; }
+	}
 }
 
 void FRaceSetupDesk::Rename(int32 Slot, const FString& Name)

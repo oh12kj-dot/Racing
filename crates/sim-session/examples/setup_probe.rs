@@ -3,7 +3,7 @@
 //!
 //! `cargo run --release -p sim-session --example setup_probe -- OUT_DIR key=value ...`
 //!
-//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
+//! class=gt3|formula|road|gt3+road|formula+gt3|formula+road|formula+gt3+road laps=N pit=auto|none|optional|mandatory rain=0|1 n=CARS seed=N
 //! gt3=a,b,.. road=a,b,.. (cars per model) shuffled=0|1 three=0|1
 //! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
 //! until_leader=N (stops when the first car has finished racing lap N) log=1 (log.csv, 10 Hz, every car)
@@ -11,6 +11,7 @@
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
 //! stay=1 (nobody stops, on the tyres of the chosen pit rule)
 //! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
+//! qualify=1 (the grid is set by a qualifying session; writes qualifying.csv) slow_first=1
 //! aside=1 (the blue flag of a faster class reaches the driver) race_all=1 (the classes race each other)
 //! unscaled=1 (the race without the tyre and fuel scale) fuel=KG (start fuel of all)
 //!
@@ -58,7 +59,9 @@ fn main() {
         class: match get("class").as_deref() {
             Some("formula") => RaceClass::Formula,
             Some("road") => RaceClass::Road,
-            Some("gt3+road" | "formula+gt3" | "formula+road") => RaceClass::Mixed,
+            Some("gt3+road" | "formula+gt3" | "formula+road" | "formula+gt3+road") => {
+                RaceClass::Mixed
+            }
             _ => RaceClass::Gt3,
         },
         laps: num("laps").unwrap_or(5.0) as u32,
@@ -74,6 +77,7 @@ fn main() {
     setup.mix = match get("class").as_deref() {
         Some("formula+gt3") => MixPair::FormulaGt3,
         Some("formula+road") => MixPair::FormulaRoad,
+        Some("formula+gt3+road") => MixPair::FormulaGt3Road,
         _ => MixPair::Gt3Road,
     };
     setup.conditions.rain = on("rain");
@@ -105,6 +109,52 @@ fn main() {
     }
     if let Some(kg) = num("fuel") {
         race.start_fuel_kg.fill(kg);
+    }
+    if on("qualify") {
+        use sim_session::qualifying;
+        setup.qualifying = true;
+        if on("slow_first") {
+            setup.mixed_grid = MixedGrid::SlowFirst;
+        }
+        let spec = if race.parts[0].class == RaceClass::Formula {
+            FORMULA
+        } else {
+            GT
+        };
+        let course = qualifying::Course {
+            track: TRACK,
+            spec,
+            pit: PIT,
+            venue: Some(VENUE),
+            contact_damage: false,
+        };
+        let threads = num("threads").map_or_else(
+            || std::thread::available_parallelism().map_or(1, |p| p.get().saturating_sub(2)),
+            |v| v as usize,
+        );
+        let clock = std::time::Instant::now();
+        let attacks = qualifying::run(&course, &race, seed, threads).expect("qualifying");
+        let seconds = clock.elapsed().as_secs_f64();
+        let times: Vec<_> = attacks.iter().map(|a| a.lap_ticks).collect();
+        let grid = qualifying::grid(&race, &times, setup.mixed_grid);
+        let mut csv = format!(
+            "# threads {threads} seconds {seconds:.2}\ncar,class,model,lap_ticks,s1,s2,s3,grid\n"
+        );
+        for (i, a) in attacks.iter().enumerate() {
+            let [s1, s2, s3] = a.sector_ticks;
+            writeln!(
+                csv,
+                "{i},{:?},{},{},{s1},{s2},{s3},{}",
+                race.field[i].class,
+                race.field[i].model,
+                a.lap_ticks.unwrap_or(0),
+                grid[i]
+            )
+            .unwrap();
+        }
+        std::fs::write(out.join("qualifying.csv"), csv).unwrap();
+        println!("qualifying {seconds:.2} s on {threads} threads");
+        race = resolve_qualified(&setup, seed, &grid).expect("grid");
     }
     race.stop_lap = num("stop").map(|v| v as u32);
     if let Some(load) = get("load") {
