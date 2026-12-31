@@ -3804,6 +3804,51 @@ mod tests {
     }
 
     #[test]
+    fn hayakaze_rules_build_a_race_of_each_class() {
+        let catalog = sim_track::catalog::TrackCatalog::from_json(
+            r#"{"schema_version":1,"tracks":[
+                {"id":"aoyama_ring","name":"Aoyama Ring","kind":"road_course","available":true},
+                {"id":"hayakaze_speedway","name":"Hayakaze Speedway","kind":"high_speed","available":true}]}"#,
+        )
+        .unwrap();
+        for class in [
+            race_setup::RaceClass::Gt3,
+            race_setup::RaceClass::Formula,
+            race_setup::RaceClass::Road,
+        ] {
+            let setup = race_setup::RaceSetup {
+                class,
+                ..race_setup::RaceSetup::default()
+            };
+            let spec = if class == race_setup::RaceClass::Formula {
+                include_str!("../../../assets/vehicles/formula_x.spec.json")
+            } else {
+                SPEC
+            };
+            let mut race = RaceSession::new_on_course(
+                CourseAssets {
+                    entry: catalog.select("hayakaze_speedway").unwrap(),
+                    geometry_json: include_str!(
+                        "../../../assets/tracks/hayakaze_speedway.track.json"
+                    ),
+                    rules_json: Some(include_str!(
+                        "../../../assets/tracks/hayakaze_speedway.rules.json"
+                    )),
+                    pit_json: include_str!("../../../assets/tracks/hayakaze_speedway.pit.json"),
+                },
+                spec,
+                42,
+                &setup,
+                None,
+            )
+            .unwrap();
+            let length = race.world().track().length();
+            assert!((5150.0..5250.0).contains(&length), "{length}");
+            race.step(60);
+        }
+    }
+
+    #[test]
     fn incident_layout_rejects_same_name_different_geometry() {
         let mut def = sim_track::track_from_json_str(AOYAMA).unwrap();
         let original = Track::build(&def).unwrap();

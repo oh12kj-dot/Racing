@@ -1,3 +1,7 @@
+## サーキット第2段の確認 (2027-01-01)
+
+ハヤカゼの 23 車種と規則ファイルがそろった。T1・T2・T3（46/46）・T5 合格、T4 は 6/9（Formula の種 42・1812594824 が不合格で原因未確定、GT3 の種 42 は受け入れ済み）。コース一覧には未登録、第3段は未着手。[まとめ](docs/circuits/2026-12-30/03-stage2-close.md)。以下の節は途中の記録。
+
 ## サーキット: master の取り込み (2027-01-01)
 
 `circuits-20261230` に master（`31b306e5`、コース依存の廃止を含む）を取り込んだ。走行クレートは master と同一。規則ファイルから `start_corridor`・`gravel_crawl`・`grid.paired_*` を削除し、ハヤカゼの 1 コーナー出口 915 m を `start_turn.rs` に登録した。確認: sim-track / sim-core / sim-session / sim-race の lib 256 件（3 ignored）、grid・io・course_independence の 33 件（1 ignored）、製品ダイジェスト 7 種の一致（399 秒）。`target/` の古いハヤカゼ規則の下書きは削除した項目を含むので、そのままでは読み込めない。
