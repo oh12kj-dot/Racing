@@ -77,19 +77,26 @@ cfg2 = open(os.path.join(home, ".codex", "config.toml")).read()
 check("uninstall: config.toml untouched", "agent-slim" not in cfg2 and 'model = "gpt-x"' in cfg2 and "[mcp_servers.a]" in cfg2)
 check("uninstall: AGENTS.md back", "agent-slim" not in open(os.path.join(home, ".codex", "AGENTS.md")).read()
       and "keep me" in open(os.path.join(home, ".codex", "AGENTS.md")).read())
-big = "\n".join(f"   Compiling c{i}" for i in range(900)) + "\nerror[E0308]: mismatched types\n" + "\n".join(f"x{i}" for i in range(60))
+big = "\n".join(f"   Compiling crate_number_{i} v0.1.0" for i in range(1200)) + "\nwarning: unused import\n" + "\n".join(f"x{i}" for i in range(60))
+mid = "\n".join(f"   Compiling c{i}" for i in range(900))   # about 14,000 chars: under the official 30,000
 pay = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo build"},
                   "tool_response": {"stdout": big, "stderr": "", "interrupted": False, "isImage": False}})
 r = run([slim, "claude", "post"], home, pay)
 try:
     o = json.loads(r.stdout)["hookSpecificOutput"]["updatedToolOutput"]
     lp = o["stdout"].split("Full output: ", 1)[1].splitlines()[0]
-    check("post: long output -> summary + log", "error[E0308]" in o["stdout"] and "x59" in o["stdout"]
+    check("post: over the official limit -> summary + log", len(big) > 30000 and "warning: unused import" in o["stdout"] and "x59" in o["stdout"]
           and len(o["stdout"]) < len(big) / 4 and os.path.exists(lp) and "x59" in open(lp, encoding="utf-8").read())
 except Exception as ex:
     check(f"post: long output -> summary + log ({ex})", False)
 pay2 = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git diff"}, "tool_response": {"stdout": big, "stderr": ""}})
 check("post: file reads untouched", run([slim, "claude", "post"], home, pay2).stdout.strip() == "")
+for name, resp in (("under the official limit", {"stdout": mid, "stderr": ""}),
+                   ("exit code not 0", {"stdout": big, "stderr": "", "exitCode": 2}),
+                   ("interrupted", {"stdout": big, "stderr": "", "interrupted": True}),
+                   ("result it cannot read", "Exit code 1\n" + big)):
+    pay4 = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo build"}, "tool_response": resp})
+    check(f"post: {name} -> left as is", run([slim, "claude", "post"], home, pay4).stdout.strip() == "")
 pay3 = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo build"}, "tool_response": {"stdout": "ok", "stderr": ""}})
 check("post: short output untouched", run([slim, "claude", "post"], home, pay3).stdout.strip() == "")
 check("precompact prints instructions", "Keep:" in run([slim, "claude", "precompact"], home, "{}").stdout)

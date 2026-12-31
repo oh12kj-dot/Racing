@@ -26,7 +26,7 @@ TIMEOUT_S = 20
 
 RULE_CLAUDE = MD_BEGIN + """
 ## Saving tokens (agent-slim)
-- A hook on this PC (agent-slim) shortens Bash/PowerShell output over 6000 characters: the whole output is kept in a log file, and you get the first lines, the error/result lines from anywhere in it and the last lines, with the log path. When you need more, search that log for the error or file name and read only those lines; do not read the whole log and do not run the command again just to see its output. Add the comment `# full-output` to a command only when you truly need all of it inline.
+- A hook on this PC (agent-slim) shortens the output of a successful Bash/PowerShell command only when it is longer than Claude Code's own inline limit (30,000 characters by default): the whole output is kept in a log file, and you get the first lines, every warning/error/result line and the last lines, with the log path. Failed commands reach you exactly as Claude Code passes them. When you need more, search that log for the error or file name and read only those lines; do not read the whole log and do not run the command again just to see its output. Add the comment `# full-output` to a command only when you truly need all of it inline.
 - Read big files in parts (offset/limit or a search) and do not read again a file you already read in this session unless it changed.
 - When a prompt is split into stage files (a stages/README.md), follow its README: read the shared rules and the current stage only, and after a summary read those again instead of the whole prompt.
 """ + MD_END + "\n"
