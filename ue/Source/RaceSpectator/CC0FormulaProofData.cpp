@@ -201,6 +201,9 @@ namespace CC0FormulaProof
         return FFileHelper::SaveArrayToFile(A,*Full);
     }
 
+#else
+    bool FExactReplay::WriteNativeSkin(const FString&) const{return false;}
+#endif
     UPoseableMeshComponent* FExactReplay::Get() const{return Mesh.Get();}
     void FExactReplay::SetVisible(bool bVisible){if(auto* C=Mesh.Get())C->SetVisibility(bVisible);}
     void FExactReplay::Remove(){if(auto* C=Mesh.Get())C->DestroyComponent();Mesh.Reset();AngleSamples.Reset();for(int32 I=0;I<2;++I){PaddleIndices[I].Reset();PaddleLocal[I].Reset();}}
