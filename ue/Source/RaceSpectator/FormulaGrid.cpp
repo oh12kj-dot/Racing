@@ -1125,6 +1125,15 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
         Eye=Place+FVector(35.,67.,103.);Target=Place+FVector(31.,0.,42.);return true;
     }
 #endif
+    // Actual adult source eye height: 77.21..77.50 cm. The helmet's
+    // maximum forward X across the measured head motion envelope is 10.23 cm.
+    // Put the optical origin just outside the visor, not inside opaque shell.
+    if(OfficialDriverRuntime::Enabled()&&FormulaTeamRBProof::Extended(Index))
+    {
+        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialDriverInspect")))
+        {Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,59.5);return true;}
+        Eye=Place+FVector(12.,0.,77.4);Target=Place+FVector(320.,0.,39.);return true;
+    }
     Eye=Place+FVector(4.,4.1,69.5);
     Target=Place+FVector(320.,4.1,39.);
     return true;
