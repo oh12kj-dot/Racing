@@ -208,7 +208,9 @@ fn shifted(k: usize) -> Track {
         let origin = Track::build(&def).unwrap();
         def.start_finish = origin.world_to_track(first, None).s / origin.length();
     }
-    Track::build(&def).unwrap()
+    let mut track = Track::build(&def).unwrap();
+    track.set_start_turn_exit_m(280.0);
+    track
 }
 
 /// How far from the line [m] the grid column of each of twelve GT3 cars ended: it first compared its
