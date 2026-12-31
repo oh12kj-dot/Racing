@@ -823,11 +823,11 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             bValid=bValid&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion,true);
             if(auto* Rocker=Car.CC0Rocker.Get())
                 Rocker->SetRelativeRotation(FQuat(FVector::UpVector,FMath::DegreesToRadians((GripShift.Side==1?-2.:2.)*GripShift.Pull)));
-            if(bValid&&Car.CC0LastShiftFrame!=Frame&&(Frame%6==0||GripShift.Pull>.01))
+            if(Car.CC0LastShiftFrame!=Frame&&(Car.CC0LastShiftFrame<0||Car.CC0LastShiftFrame/6!=Frame/6||GripShift.Pull>.01))
             {
                 Car.CC0LastShiftFrame=Frame;
-                UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f"),
-                    Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl);
+                UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f valid=%d bone_error_cm=%.6f"),
+                    Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl,bValid?1:0,Motion.BoneError);
             }
         }
         const bool bGasSweep=bSingleChannel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0DiagnosticGasSweep"));
@@ -895,11 +895,14 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                 FString Base;
                 if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
                 {
-                    const bool Capture=bPedal?(PedalState&&FormulaCC0RaisedPedals::CaptureFrame(*PedalState,Frame)):!Car.bCC0Reported;
+                    FString CaptureList;
+                    const bool bSelectedCapture=bPedal||(bApprovedGrip&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalCaptureFrames="),CaptureList));
+                    auto* CaptureState=bSelectedCapture?FormulaCC0RaisedPedals::State(Car.CC0):nullptr;
+                    const bool Capture=bSelectedCapture?(CaptureState&&FormulaCC0RaisedPedals::CaptureFrame(*CaptureState,Frame)):!Car.bCC0Reported;
                     if(Capture)
                     {
-                        if(!bPedal)Car.bCC0Reported=true;
-                        const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bGasSweep?TEXT(".diagnostic-sweep"):TEXT(""))+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
+                        if(!bSelectedCapture)Car.bCC0Reported=true;
+                        const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bGasSweep?TEXT(".diagnostic-sweep"):TEXT(""))+(bSelectedCapture?FString::Printf(TEXT(".frame%lld"),Frame):FString());
                         // This diagnostic deliberately hides the incompatible old hand/body.
                         const bool Skin=(!bPhotoWheel||bApprovedGrip)&&Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
                         const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure,bPedal);
@@ -1022,7 +1025,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
                 if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
                 {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
                 if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0GripRearView")))
-                {Eye=Place+FVector(72.,-16.,75.);Target=Place+FVector(46.,0.,54.8);return true;}
+                {Eye=Place+FVector(59.,0.,66.);Target=Place+FVector(48.,0.,55.);return true;}
                 Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,53.);return true;
             }
             Eye=Place+FVector(18.,0.,73.);Target=Place+FVector(46.,0.,58.);return true;
