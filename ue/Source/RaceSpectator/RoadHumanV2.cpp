@@ -209,6 +209,15 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
     // Official FL5 adult: match the existing backrest centreline (~18 deg),
     // rather than the legacy upright body. Keep pelvis and pedal package fixed.
     if(bOfficialAdult&&Family==RoadSportRoster::Civic)ReclineDeg=18.;
+    // Mild rearward rake for the upright road candidates; bound by the
+    // individual actual shoulder-to-wheel reach, not a universal FL5 angle.
+    if(bOfficialAdult&&Seat->Recline==0.)
+    {
+        if(Family==RoadSportRoster::Mustang)ReclineDeg=12.;
+        else if(Family==RoadSportRoster::M2)ReclineDeg=6.; // full shift reach audit: 12 deg exceeded 150 deg elbow
+        else if(Family==RoadSportRoster::Gtr||Family==RoadSportRoster::Camaro)ReclineDeg=8.;
+        else if(Family==RoadSportRoster::Db11)ReclineDeg=10.;
+    }
     // Move the adjustable seat, not the adult's legs or the actual pedal contact.
     // Derive the smallest forward adjustment from the mounted travel endpoints.
     if(bOfficialAdult&&(Family==RoadSportRoster::M2||Family==RoadSportRoster::Gr86||Family==RoadSportRoster::Cayman))
@@ -367,7 +376,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         if(bOfficialAdult&&Family==RoadSportRoster::Civic)FixedGrip=&CivicOfficialWheelPoses[Side];
         else if(bOfficialAdult)for(const auto& G:OfficialRoadWheelPoses)if(G.Family==Family&&G.Side==Side){FixedGrip=&G;break;}
         FGripPose RegraspPose{};
-        if(FixedGrip&&Family==RoadSportRoster::Lamborghini&&Side&&RevPhase>0.)
+        if(!bOfficialAdult&&FixedGrip&&Family==RoadSportRoster::Lamborghini&&Side&&RevPhase>0.)
         {
             FVector RefGripJoints[16];RefGripJoints[0]=At(Hand);
             for(int32 Digit=0;Digit<4;++Digit)for(int32 J=0;J<3;++J)RefGripJoints[1+Digit*3+J]=At(Fingers[Side][Digit][J]);
