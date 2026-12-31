@@ -5,6 +5,7 @@ No shared/canonical asset or old prototype is accessed or modified.
 import hashlib,json,os,stat,shutil
 from pathlib import Path
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 root=Path(os.environ['RACE_DRIVER_PRIVATE_PROJECT']).resolve();content=root/'Content'
 assert root==Path(u.Paths.project_dir()).resolve() and root.parent.name=='wt-driver-redesign'
 assert not (content.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)

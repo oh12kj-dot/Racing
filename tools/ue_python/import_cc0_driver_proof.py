@@ -6,6 +6,7 @@ product presets. Existing geometry/skin source SHA is verified before import.
 from pathlib import Path
 import os,json,hashlib,traceback,stat
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 root=Path(os.environ['RACE_DRIVER_PRIVATE_PROJECT']).resolve()
 asset=Path(os.environ['RACE_DRIVER_GLB']).resolve()

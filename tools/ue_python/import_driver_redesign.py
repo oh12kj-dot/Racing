@@ -5,6 +5,7 @@ Never run against an existing/shared Content junction. No source assets edited.
 import json,os,stat,traceback
 from pathlib import Path
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 root=Path(os.environ['RACE_DRIVER_PRIVATE_PROJECT']).resolve()
 asset=Path(os.environ['RACE_DRIVER_GLB']).resolve()

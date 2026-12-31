@@ -7,6 +7,7 @@ Native A/B must override slots 0/1 transiently on the SAME skeletal component.
 from pathlib import Path
 import hashlib,json,os,stat
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 root=Path(os.environ['RACE_DRIVER_PRIVATE_PROJECT']).resolve()
 assert Path(u.Paths.project_dir()).resolve()==root and root.name=='ue' and root.parent.name=='wt-driver-redesign'

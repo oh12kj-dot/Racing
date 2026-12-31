@@ -8,6 +8,7 @@ Python report is provisional: native triangle/LOD0 exact/morph delta proof requi
 from pathlib import Path
 import os,json,hashlib,stat,traceback,struct
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 
 ROOT=Path(os.environ["RACE_DRIVER_PRIVATE_PROJECT"]).resolve()
 PROOF=Path(os.environ["RACE_DRIVER_LOD_IMPORT_REPORT"]).resolve()

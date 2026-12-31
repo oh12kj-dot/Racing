@@ -6,6 +6,7 @@ mesh, geometry/UV/morphs, and approved helmet untouched. Run once coordinated.
 from pathlib import Path
 import os,stat,json,hashlib
 import unreal as u
+import sys; sys.path.insert(0, __file__.replace("\\", "/").rsplit("/", 2)[0] + "/worktree"); import content_lock; content_lock.require()  # docs/worktrees.md
 root=Path(os.environ['RACE_DRIVER_PRIVATE_PROJECT']).resolve()
 assert Path(u.Paths.project_dir()).resolve()==root and root.name=='ue' and root.parent.name=='wt-driver-redesign'
 assert not (root/'Content').stat(follow_symlinks=False).st_file_attributes&stat.FILE_ATTRIBUTE_REPARSE_POINT
