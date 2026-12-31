@@ -1,0 +1,125 @@
+{
+ "label": "weather-time",
+ "fences": true,
+ "sha1_full": "fe85b0f5b7fcca187b8db9420befcc3e7ae104c6",
+ "order": [
+  {
+   "kind": "shared",
+   "heading": "",
+   "sha1": "734506ccde3c79470402ed7405300626ceccdb19"
+  },
+  {
+   "kind": "shared",
+   "heading": "## KJ が決めること（既定値。KJ が書き換えていなければこのとおりに進める）",
+   "sha1": "da8c0bc5cf3ce60f9e306b9279fa62bd1ef1328b"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 検証の決まり（KJ の指示。どの段もこれに従う）",
+   "sha1": "0f74916a49b84610aca368a5d33723bfff70a106"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 言葉の意味",
+   "sha1": "ff8c614f50ff4b88ccb4bb618b361d26b774424a"
+  },
+  {
+   "kind": "shared",
+   "heading": "## ほかの作業と共有するもの",
+   "sha1": "ab150aceb44c580956be03108444870a831df5dc"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 絶対にしないこと（KJ が言うまで）",
+   "sha1": "1ce397e06b91510c952e90ad3f1831e68a51bbfe"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 止まる条件（止まって KJ に報告し、返事を待つ）",
+   "sha1": "2e1a3f1dc48a7ce095472e2fa30aa1a618cfccc6"
+  },
+  {
+   "kind": "start",
+   "heading": "## 準備（本体のフォルダは何も変えない）",
+   "sha1": "16b33850bf8be6f740423c55aedda266ec67a36a"
+  },
+  {
+   "kind": "start",
+   "heading": "## 最初に読むもの",
+   "sha1": "ddf2b2da49ed4764f22c37bc83546ad558c866c1"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 役割の読み替え（CLAUDE.md の Opus・Sonnet）",
+   "sha1": "edf948a81cb1ecd2ebf1188b924aa490bd5c4230"
+  },
+  {
+   "kind": "stage-0",
+   "heading": "## 第0段: 棚卸しと、今の速さの差の数（何も変えない）",
+   "sha1": "2d125220ff8026bfecb58711e280aca8c6e79b88"
+  },
+  {
+   "kind": "stage-1",
+   "heading": "## 第1段: 設計（Design Contract）",
+   "sha1": "bc14af87dd69fb4097d68434fd9273653bde6529"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 合格の基準（第1段で具体的な値にする。既定の考え方）",
+   "sha1": "93f7917fe1044c0d620318fccbf802eaebb14cc3"
+  },
+  {
+   "kind": "stage-2",
+   "heading": "## 第2段: レースの計算（スイッチの後ろ）",
+   "sha1": "6f3115df8841b9d95406c1f1517f9c4fc93f3c84"
+  },
+  {
+   "kind": "stage-3",
+   "heading": "## 第3段: タイヤとピット",
+   "sha1": "678418f338c9dcd63611181d7eccee50ae8a8248"
+  },
+  {
+   "kind": "stage-4",
+   "heading": "## 第4段: 設定と受け渡し",
+   "sha1": "89455631f14bd8353a3a446fab7309bf56521661"
+  },
+  {
+   "kind": "stage-5",
+   "heading": "## 第5段: 画面 その1（時刻、夜、ライト）",
+   "sha1": "955a42d990c2b6a56cd85575b34dadf7c3d2e743"
+  },
+  {
+   "kind": "stage-6",
+   "heading": "## 第6段: 画面 その2（雨の変わり目、音）",
+   "sha1": "68e65ddb5b436633179346a0e9dea36bdf53c0d5"
+  },
+  {
+   "kind": "stage-7",
+   "heading": "## 第7段: 順位表・帯の表示と実況",
+   "sha1": "70f3be5b9b53f1ab04a55ac197c54593d2089b59"
+  },
+  {
+   "kind": "stage-8",
+   "heading": "## 第8段: 全体の確認",
+   "sha1": "779fab4de415b33db4ee1e4b75b95ef3551008c7"
+  },
+  {
+   "kind": "shared",
+   "heading": "## 各段の報告の書き方",
+   "sha1": "1923519500861d060999076c072978f15162dfee"
+  }
+ ],
+ "stages": [
+  "stage-00.md",
+  "stage-01.md",
+  "stage-02.md",
+  "stage-03.md",
+  "stage-04.md",
+  "stage-05.md",
+  "stage-06.md",
+  "stage-07.md",
+  "stage-08.md"
+ ],
+ "source": "docs/weather-time/WEATHER-TIME-PROMPT.md (the section after '## プロンプト', inside the ```text fence)",
+ "toc": "Each stage file starts with a <!-- toc:begin --> ... <!-- toc:end --> block (added 2026-12-30); remove it before joining the files back."
+}
