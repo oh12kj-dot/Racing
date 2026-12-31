@@ -683,8 +683,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 const auto A=RaceAnatomy::Arm(Shoulder,W,FVector(-.42,Sign*Pole,-1.),FVector::Dist(At(U),At(L)),FVector::Dist(At(L),At(Hand)));
                 if(FVector::Dist(A.Root,Shoulder)>.1)continue;
                 const double E=Angle(A.Root-A.Joint,W-A.Joint),R=Angle((W-A.Joint).GetSafeNormal(),PQ.RotateVector(U0));
-                const double C=FMath::Abs(DP)+20.*FMath::Abs(DE);
-                if(E>=15.&&E<=ElbowLimit&&R<=59.9&&C<Cost){Cost=C;BestValid=true;BestPalm=P;BestPole=Pole;BestWrist=W;}
+                const double CandidateCost=FMath::Abs(DP)+20.*FMath::Abs(DE);
+                if(E>=15.&&E<=ElbowLimit&&R<=59.9&&CandidateCost<Cost){Cost=CandidateCost;BestValid=true;BestPalm=P;BestPole=Pole;BestWrist=W;}
             }
         }
         const FQuat SQ=ShoulderRotation(BestPro);
