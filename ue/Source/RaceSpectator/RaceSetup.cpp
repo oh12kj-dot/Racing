@@ -1,6 +1,7 @@
 #include "RaceSetup.h"
 #include "RaceSpectator.h"
 #include "SimRecording.h"
+#include "SimAppOptions.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"

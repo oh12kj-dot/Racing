@@ -350,7 +350,10 @@ namespace RaceRoster
 		const int32 S = Assignment().Strong[Car], W = Assignment().Weak[Car];
 		if (S < 0 || S >= UE_ARRAY_COUNT(English) || W < 0 || W >= UE_ARRAY_COUNT(English)) return FString();
 		const TCHAR* const* Names = bJapanese ? Japanese : English;
-		if (bShort) return FString::Printf(bJapanese ? TEXT("%s◎ %s△") : TEXT("%s+ %s-"), Names[S], Names[W]);
+		if (bShort)
+		{
+			return bJapanese ? FString::Printf(TEXT("%s◎ %s△"), Names[S], Names[W]) : FString::Printf(TEXT("%s+ %s-"), Names[S], Names[W]);
+		}
 		return bJapanese ? FString::Printf(TEXT("得意 %s · 苦手 %s"), Names[S], Names[W])
 			: FString::Printf(TEXT("Strong: %s · Weak: %s"), Names[S], Names[W]);
 	}
