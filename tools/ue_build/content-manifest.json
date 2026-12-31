@@ -1,6 +1,7 @@
 {
  "about": "The assets of the game on the desktop (commit 7e75d1ee, 2026-12-26). path: [size, SHA-256]. made_by: first matching pattern, and the script that makes the asset inside UE (the car models also need the GLB files of tools/blender). null: no script in the repository makes it. Building an asset again gives another hash: then look at the pictures and write this list again with check_content.py --write.",
  "made_by": [
+  ["DriverRedesign20261229/TextileProof/*", "tools/ue_python/import_cc0_textile_candidate.py"],
   ["DriverRedesign20261229/OfficialCC0Final/*", "tools/ue_python/import_cc0_driver_proof.py"],
   ["DriverRedesign20261229/OfficialCC0FormulaApprovedGripV2Diagnostic/*", "tools/ue_python/import_cc0_driver_proof.py"],
   ["DriverRedesign20261229/OfficialCC0FinalLODProof/*", "tools/ue_python/generate_cc0_driver_lod_proof.py"],
@@ -107,6 +108,15 @@
   "DriverRedesign20261229/OfficialCC0FormulaApprovedGripV2Diagnostic/single-178-approved-grip-v2/Textures/helmet-studio-crimson-carbon-livery-v7.uasset": [373572, "6a1aabdf75528905cb1c6e5ca5f1637e403b62e7e52af385562c627c34bdbe44"],
   "DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.uasset": [6562331, "aba0c52099bec51e670e244251641f240707c07e64b92ce426792f658d42c760"],
   "DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODSettings.uasset": [8288, "131e1ef9f2c9610a7aad5a6b24722b4495207de21f4e2d2f911c111fcadaabab"],
+  "DriverRedesign20261229/TextileProof/Materials/Boot_Rubber_WhiteCandidate.uasset": [65068, "42574eaf7136c669a34989a06fdc15779d2575cf83f975a8a11007345289ac0e"],
+  "DriverRedesign20261229/TextileProof/Materials/Boot_Suede_WhiteCandidate.uasset": [68170, "4fc914601ce5b6df5e6180af37bd00684b9bfb3ac61278277242d973207f1365"],
+  "DriverRedesign20261229/TextileProof/Materials/Graphite_Aramid_MatteCandidate.uasset": [72075, "31383ab887e28d70882cd18d3afac97f6d0982421240b0bad6f93d969fb36422"],
+  "DriverRedesign20261229/TextileProof/Materials/Scarlet_Aramid_MatteCandidate.uasset": [72044, "87629362cf26937bef17c0636c7c54323880145f1c34ab645d66bc57c2d821e1"],
+  "DriverRedesign20261229/TextileProof/Textures/Boot_Suede_WhiteCandidate_color.uasset": [1193148, "2a474b8b06bad36a28eeb37ddf6782dec103950fc24d0eafe9db990fc8b2dd2d"],
+  "DriverRedesign20261229/TextileProof/Textures/Graphite_Aramid_MatteCandidate_color.uasset": [21008, "a63a3a5c38c99da46fb1f9cd8716e153fbea916be72c839391f555f0ce21ce6a"],
+  "DriverRedesign20261229/TextileProof/Textures/Graphite_Aramid_MatteCandidate_normal.uasset": [38164, "31b1f9db1dede4f80c9edf814664fcde29ac4218f02a4256df5b34e46959eb00"],
+  "DriverRedesign20261229/TextileProof/Textures/Scarlet_Aramid_MatteCandidate_color.uasset": [24232, "876e8a9228a947c65e554d29d1fc3c56cedc5676d438385fafa43c82b17ef36b"],
+  "DriverRedesign20261229/TextileProof/Textures/Scarlet_Aramid_MatteCandidate_normal.uasset": [38143, "09df78b6805cd0061d07709b52aeebcc1cf500f8e71bc570dbb97b4a624f355b"],
   "GT3Expansion/gt_grid_ion/Materials/M_Body.uasset": [65187, "0e3a03d4e910c1b95618e3bfcc08c8c3c4516fdd21b3c0c9ac15e4b6cb980d2d"],
   "GT3Expansion/gt_grid_ion/Materials/M_BrakeDisc.uasset": [64496, "2084fef6c1ba1fc5e2edb89c69b83a668727ea85d7ca48aacc5edbebb6f239f4"],
   "GT3Expansion/gt_grid_ion/Materials/M_BrakeHat.uasset": [64488, "29f7e1754a568a353459eee923e72deba4bc13cce56fbe07cbfd3bfe80e1fb9d"],
