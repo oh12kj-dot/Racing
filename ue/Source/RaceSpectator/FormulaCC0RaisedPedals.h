@@ -1,5 +1,6 @@
 #pragma once
 #include "OfficialDriverRuntime.h"
+#include "DriverQaOptions.h"
 #include "CC0FormulaProofData.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -112,10 +113,10 @@ namespace FormulaCC0RaisedPedals
     }
     inline void ScanOnce(FState& S,const FSimRecording& R,int32 Slot)
     {
-        if(S.bScanned||!FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalScan")))return;
+        if(S.bScanned||!DriverQaOptions::FormulaCC0PedalScan())return;
         const int64 Published=R.NumPublished();
         FString MinimumText;int64 Minimum=60;
-        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalScanMinFrames="),MinimumText))
+        if(DriverQaOptions::FormulaCC0PedalScanMinFrames(MinimumText))
         {
             if(!MinimumText.IsNumeric())return;
             Minimum=FCString::Atoi64(*MinimumText);if(Minimum<60||Minimum>7200)return;
@@ -207,7 +208,7 @@ namespace FormulaCC0RaisedPedals
     }
     inline bool CaptureFrame(FState& S,int64 Frame)
     {
-        FString List;if(!FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalCaptureFrames="),List)||S.Exported.Contains(Frame))return false;
+        FString List;if(!DriverQaOptions::FormulaCC0PedalCaptureFrames(List)||S.Exported.Contains(Frame))return false;
         TArray<FString> Rows;List.ParseIntoArray(Rows,TEXT(","),true);
         if(Rows.Num()>3)return false;
         for(const auto& V:Rows)if(V.IsNumeric()&&FCString::Atoi64(*V)==Frame){S.Exported.Add(Frame);return true;}

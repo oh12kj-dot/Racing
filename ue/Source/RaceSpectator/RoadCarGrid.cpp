@@ -1,4 +1,5 @@
 #include "RoadCarGrid.h"
+#include "DriverQaOptions.h"
 #include "OfficialDriverRuntime.h"
 #include "Components/PoseableMeshComponent.h"
 #if !UE_BUILD_SHIPPING
@@ -503,53 +504,25 @@ namespace RoadArt
     }
 }
 
-bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRain,bool bDriverFigureV2)
+// Installation context for one road field. Bind configures shared materials and
+// the vehicle-specific mesh sources; this builder owns per-family installation.
+struct FRoadCarGrid::FBindContext
 {
-    using namespace RoadArt;
-    BodyBuck::bWorkingWipers=bRain && CourseLook::WetGlass();
-    auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
-    auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadLaminatedGlass.M_RoadLaminatedGlass"));
-    auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadAutoCoat.M_RoadAutoCoat"));
-    // Use the existing cooked optical shaders only on the physical
-    // covers and silvered bowls, not on the dashboard or body glass.
-    auto* FrontCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticPolycarbonate.M_GT3OpticPolycarbonate"));
-    auto* RearCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticGarnet.M_GT3OpticGarnet"));
-    auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
-    auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadBrightMetal.M_RoadBrightMetal"));
-    if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
-    Cars.SetNum(RaceLineup::Num());
-    auto* Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
-#if !UE_BUILD_SHIPPING
-    Asset=DriverLODCameraQA::SafeCopy(Asset,0);
-#endif
-    const bool bOfficialRoad=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadOfficialAdultPreview")));
-            auto* OfficialAsset=bOfficialRoad?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof")):nullptr;
-            const bool bOfficialReady=bOfficialRoad&&FRoadHumanV2::ValidAsset(OfficialAsset);
-    if(bOfficialRoad)UE_LOG(LogTemp,Display,TEXT("RoadOfficialAdult ready=%d"),bOfficialReady?1:0);
-            const bool bHumanAsset=bOfficialReady||FRoadHumanV2::ValidAsset(Asset);
-    // Private experimental anatomical hand shares the exact same body;
-    // only statically certified operator profiles use the changed rest rig.
-    auto* AnatomicalAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
-#if !UE_BUILD_SHIPPING
-    AnatomicalAsset=DriverLODCameraQA::SafeCopy(AnatomicalAsset,1);
-#endif
-    const bool bAnatomicalAsset=FRoadHumanV2::ValidAsset(AnatomicalAsset);
-    // MC20 isolated 0.8mm soft palm pad variant; original V17 stays untouched.
-    auto* MC20Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/AnatomicalMC20/DriverCrestAdultMC20Pad.DriverCrestAdultMC20Pad")):nullptr;
-#if !UE_BUILD_SHIPPING
-    MC20Asset=DriverLODCameraQA::SafeCopy(MC20Asset,2);
-#endif
-    const bool bMC20Asset=FRoadHumanV2::ValidAsset(MC20Asset);
-    if(bDriverFigureV2&&!bHumanAsset)UE_LOG(LogTemp,Warning,TEXT("RoadDriverV2 adult asset unavailable; retaining legacy geometry"));
-    FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],DriverSeat[RoadSportRoster::FamilyCount][2],SupraOriginalToeBoard,SupraCandidateToeBoard,M2OriginalToeBoard,M2CandidateToeBoard,MustangOriginalToeBoard,MustangCandidateToeBoard;
-    const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
-    // The cooked trim path quantises to *linear* vertex bytes. The old
-    // injection plastic (20 sRGB) was only two steps above actual black;
-    // the G87 dash (35 sRGB) was four. Keep the recesses, illuminated ink,
-    // metals and screen faces as they are, and separate these five swatches
-    // in the cabin only. Preserve finish tags, even on the wheel and gloves.
-    const auto FinishCabin=[&](FMesh& Mesh,int32 First)
+    UWorld* World;
+    const TArray<FLinearColor>& Paint;
+    TArray<FCar>& Cars;
+    bool bRain,bDriverFigureV2;
+    UMaterialInterface *Surface,*Glazing,*PaintMaster,*FrontCover,*RearCover,*Reflector,*Metal;
+    USkeletalMesh *Asset,*OfficialAsset,*AnatomicalAsset,*MC20Asset;
+    bool bOfficialRoad,bOfficialReady,bHumanAsset,bAnatomicalAsset,bMC20Asset,StockFinish;
+    SpectatorBody::FMesh (&LegacyLegs)[RoadSportRoster::FamilyCount];
+    SpectatorBody::FMesh (&DriverPedals)[RoadSportRoster::FamilyCount][3];
+    SpectatorBody::FMesh (&DriverSeat)[RoadSportRoster::FamilyCount][2];
+    SpectatorBody::FMesh &SupraOriginalToeBoard,&SupraCandidateToeBoard,&M2OriginalToeBoard,&M2CandidateToeBoard,&MustangOriginalToeBoard,&MustangCandidateToeBoard;
+    double& FinishSeconds;
+    void FinishCabin(SpectatorBody::FMesh& Mesh,int32 First)
     {
+        using namespace RoadArt;
         if(StockFinish) return;
         using Colour=FLinearColor;
         struct FSwatch {
@@ -567,12 +540,10 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             for(const auto& Swatch:Palette)
                 if(C.Equals(Swatch.Old,1.e-5f)) { C=Swatch.New; break; }
         }
-    };
-    // Build the dense fixed topology once per family. Install takes a
-    // private copy, so colours and registration can change between slots.
-    double FinishSeconds=0.;
-    const auto InstallFamily=[&](int Id,auto& Body,int32 CabinStart, TOptional<FVector> FrontPlate={})
+    }
+    template<class TBody> bool InstallFamily(int Id,TBody& Body,int32 CabinStart,TOptional<FVector> FrontPlate={})
     {
+        using namespace RoadArt;
         if(CabinStart==INDEX_NONE) return false;
         const FSculptBody* Form=Sculpted(Id);
         FMesh& Occupant=bHumanAsset?LegacyLegs[Id]:Body.M;
@@ -1114,7 +1085,59 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             Owner->SetActorHiddenInGame(true);
         }
         return true;
-    };
+    }
+
+};
+
+bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRain,bool bDriverFigureV2)
+{
+    using namespace RoadArt;
+    BodyBuck::bWorkingWipers=bRain && CourseLook::WetGlass();
+    auto* Surface=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
+    auto* Glazing=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadLaminatedGlass.M_RoadLaminatedGlass"));
+    auto* PaintMaster=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadAutoCoat.M_RoadAutoCoat"));
+    // Use the existing cooked optical shaders only on the physical
+    // covers and silvered bowls, not on the dashboard or body glass.
+    auto* FrontCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticPolycarbonate.M_GT3OpticPolycarbonate"));
+    auto* RearCover=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticGarnet.M_GT3OpticGarnet"));
+    auto* Reflector=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/CarEffects/M_GT3OpticReflector.M_GT3OpticReflector"));
+    auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RoadBrightMetal.M_RoadBrightMetal"));
+    if(!World || !Surface || !Glazing || !PaintMaster || Cars.Num()) return false;
+    Cars.SetNum(RaceLineup::Num());
+    auto* Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
+#if !UE_BUILD_SHIPPING
+    Asset=DriverLODCameraQA::SafeCopy(Asset,0);
+#endif
+    const bool bOfficialRoad=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||DriverQaOptions::RoadOfficialAdultPreview());
+            auto* OfficialAsset=bOfficialRoad?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof")):nullptr;
+            const bool bOfficialReady=bOfficialRoad&&FRoadHumanV2::ValidAsset(OfficialAsset);
+    if(bOfficialRoad)UE_LOG(LogTemp,Display,TEXT("RoadOfficialAdult ready=%d"),bOfficialReady?1:0);
+            const bool bHumanAsset=bOfficialReady||FRoadHumanV2::ValidAsset(Asset);
+    // Private experimental anatomical hand shares the exact same body;
+    // only statically certified operator profiles use the changed rest rig.
+    auto* AnatomicalAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+#if !UE_BUILD_SHIPPING
+    AnatomicalAsset=DriverLODCameraQA::SafeCopy(AnatomicalAsset,1);
+#endif
+    const bool bAnatomicalAsset=FRoadHumanV2::ValidAsset(AnatomicalAsset);
+    // MC20 isolated 0.8mm soft palm pad variant; original V17 stays untouched.
+    auto* MC20Asset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/AnatomicalMC20/DriverCrestAdultMC20Pad.DriverCrestAdultMC20Pad")):nullptr;
+#if !UE_BUILD_SHIPPING
+    MC20Asset=DriverLODCameraQA::SafeCopy(MC20Asset,2);
+#endif
+    const bool bMC20Asset=FRoadHumanV2::ValidAsset(MC20Asset);
+    if(bDriverFigureV2&&!bHumanAsset)UE_LOG(LogTemp,Warning,TEXT("RoadDriverV2 adult asset unavailable; retaining legacy geometry"));
+    FMesh LegacyLegs[RoadSportRoster::FamilyCount],DriverPedals[RoadSportRoster::FamilyCount][3],DriverSeat[RoadSportRoster::FamilyCount][2],SupraOriginalToeBoard,SupraCandidateToeBoard,M2OriginalToeBoard,M2CandidateToeBoard,MustangOriginalToeBoard,MustangCandidateToeBoard;
+    const bool StockFinish=FSimAppOptions::Get().bRoadStockFinish;
+    // The cooked trim path quantises to *linear* vertex bytes. The old
+    // injection plastic (20 sRGB) was only two steps above actual black;
+    // the G87 dash (35 sRGB) was four. Keep the recesses, illuminated ink,
+    // metals and screen faces as they are, and separate these five swatches
+    // in the cabin only. Preserve finish tags, even on the wheel and gloves.
+    double FinishSeconds=0.;
+    FBindContext Builder{World,Paint,Cars,bRain,bDriverFigureV2,Surface,Glazing,PaintMaster,FrontCover,RearCover,Reflector,Metal,
+        Asset,OfficialAsset,AnatomicalAsset,MC20Asset,bOfficialRoad,bOfficialReady,bHumanAsset,bAnatomicalAsset,bMC20Asset,StockFinish,
+        LegacyLegs,DriverPedals,DriverSeat,SupraOriginalToeBoard,SupraCandidateToeBoard,M2OriginalToeBoard,M2CandidateToeBoard,MustangOriginalToeBoard,MustangCandidateToeBoard,FinishSeconds};
 
     // Both paths provide their own shell, glazing, lamps and suspension-aligned
     // rolling meshes. They only share the playback mounting and registration.
@@ -1128,13 +1151,13 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
             if(bHumanAsset&&Id==RoadFamily::Mustang)MustangCandidateToeBoard=RoadArt::MeasuredSupraToeBoard(Fabric);
             FMesh* ToeOriginal=bHumanAsset?(Id==RoadFamily::Supra?&SupraOriginalToeBoard:Id==RoadFamily::Mustang?&MustangOriginalToeBoard:nullptr):nullptr;
             FMesh* ToeCandidate=bHumanAsset?(Id==RoadFamily::Supra?&SupraCandidateToeBoard:Id==RoadFamily::Mustang?&MustangCandidateToeBoard:nullptr):nullptr;
-            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,ToeOriginal);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,nullptr,bHumanAsset?DriverSeat[Id]:nullptr,ToeOriginal,ToeCandidate))) return false;
+            if(!Builder.InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,ToeOriginal);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,nullptr,bHumanAsset?DriverSeat[Id]:nullptr,ToeOriginal,ToeCandidate))) return false;
         }
         else if(Id<RoadFamily::R8)
         {
             FNewCoach Body(Id,BasePaint);
             if(bHumanAsset&&Id==RoadFamily::M2)M2CandidateToeBoard=RoadArt::MeasuredM2ToeBoard(Fabric);
-            if(!InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2OriginalToeBoard:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2OriginalToeBoard:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2CandidateToeBoard:nullptr))) return false;
+            if(!Builder.InstallFamily(Id,Body,Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Body.Cabin(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2OriginalToeBoard:nullptr);},0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2OriginalToeBoard:nullptr,bHumanAsset&&Id==RoadFamily::M2?&M2CandidateToeBoard:nullptr))) return false;
         }
         else if(IsHero(Id))
         {
@@ -1144,31 +1167,31 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
                 if(Id==RoadFamily::R8) HeroRoad::EngineGlassBay(Body.M);
                 HeroRoad::Cabin(Body.M,Skin,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
             },0.,bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!Builder.InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsGm(Id))
         {
             FGmRoadCoach Body(Id==RoadFamily::Zr1,BasePaint);
             const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!Builder.InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsEuro(Id))
         {
             FEuroCoach Body(Id==RoadFamily::Mc20,BasePaint);
             const int32 CabinStart=Body.Build(bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!Builder.InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(RoadFamily::IsRightHandDrive(Id))
         {
             FCivicGr86Coach Body(Id==RoadFamily::Civic,BasePaint);
             const int32 CabinStart=Body.Build(bHumanAsset?&LegacyLegs[Id]:nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!Builder.InstallFamily(Id,Body,CabinStart)) return false;
         }
         else if(IsAdd4(Id))
         {
             FEuroCoach Body(true,BasePaint);
             const int32 CabinStart=Assemble(Body,Id,BasePaint,MirrorBond(Id),[&]{Add4Cabin(Body.M,Id,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);},16.,nullptr,bHumanAsset?DriverPedals[Id]:nullptr,bHumanAsset?DriverSeat[Id]:nullptr);
-            if(!InstallFamily(Id,Body,CabinStart)) return false;
+            if(!Builder.InstallFamily(Id,Body,CabinStart)) return false;
         }
         else return false;
     }
@@ -1565,7 +1588,7 @@ void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame
     if(Path.EndsWith(TEXT("fit-export")))
     {
         const auto* Fit=RoadFitV2::Find(F);if(!Fit||!C.Shell.IsValid())return;
-        FString Directory;if(!FSimAppOptions::Get().Out.Read(Directory)||Directory.IsEmpty())return;
+        FString Directory;if(!DriverQaOptions::Out().Read(Directory)||Directory.IsEmpty())return;
         Directory=FPaths::ConvertRelativePathToFull(Directory);FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
         FString Out=FPaths::ConvertRelativePathToFull(Path+FString::Printf(TEXT(".%02d.bin"),F));FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);

@@ -159,6 +159,31 @@ struct FGmRoadCoach
                 if(J*J+K*K<14) M.Oval({43.+2.66*K,S*70.,50.+2.2*J},{.17,.16,.17},Steel,6);
         }
     }
+    void AppendRearCabin()
+{
+        // Engine must not invade the C8 two-seat compartment. The two
+        // plenums are visible beneath the split hatch, aft of the bulkhead.
+        if(Zr)
+        {
+            M.Loft({{-153.,38.,37.,75.},{-124.,45.,33.,81.},{-102.,42.,39.,78.},{-97.,37.,45.,74.}},Black,.57,26);
+            for(double S:{-1.,1.})
+            {
+                M.Loft({{-148.,8.,72.,80.,S*18.},{-129.,10.5,73.,84.,S*18.},{-102.,9.,73.,80.,S*18.}},Steel,.58,18);
+                M.Rod({-109.,S*32.,69.},{-146.,S*38.,71.},3.42,Carbon,13);
+            }
+        }
+        else
+        {
+            // Small +2 seats behind Camaro's front Recaros.
+            for(double S:{-1.,1.})
+            {
+                M.Loft({{-139.,21.,34.,44.,S*32.},{-124.,22.,34.,45.,S*32.},
+                    {-102.,19.,34.,46.,S*32.}},Fabric,.62,19);
+                M.Pad({-135.,S*32.,57.},{6.8,18.8,15.},Hide);
+            }
+        }
+}
+
     void Cabin(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         DoorCards();
@@ -312,27 +337,7 @@ struct FGmRoadCoach
             Pedal.Rod({F+7.,Y0,47.},{F-4.1,Y0,30.},.79,Steel,8);
             Pedal.Oval({F-4.4,Y0,30.5},{1.48,2.75,J==PedalCount-1?5.1:3.4},Steel,13);
         }
-        // Engine must not invade the C8 two-seat compartment. The two
-        // plenums are visible beneath the split hatch, aft of the bulkhead.
-        if(Zr)
-        {
-            M.Loft({{-153.,38.,37.,75.},{-124.,45.,33.,81.},{-102.,42.,39.,78.},{-97.,37.,45.,74.}},Black,.57,26);
-            for(double S:{-1.,1.})
-            {
-                M.Loft({{-148.,8.,72.,80.,S*18.},{-129.,10.5,73.,84.,S*18.},{-102.,9.,73.,80.,S*18.}},Steel,.58,18);
-                M.Rod({-109.,S*32.,69.},{-146.,S*38.,71.},3.42,Carbon,13);
-            }
-        }
-        else
-        {
-            // Small +2 seats behind Camaro's front Recaros.
-            for(double S:{-1.,1.})
-            {
-                M.Loft({{-139.,21.,34.,44.,S*32.},{-124.,22.,34.,45.,S*32.},
-                    {-102.,19.,34.,46.,S*32.}},Fabric,.62,19);
-                M.Pad({-135.,S*32.,57.},{6.8,18.8,15.},Hide);
-            }
-        }
+        AppendRearCabin();
     }
     int32 Build(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {

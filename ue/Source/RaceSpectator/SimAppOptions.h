@@ -25,6 +25,9 @@ struct FSimAppOptions
 #define SIMAPP_ENGINE(Member, Text, Class, Since, Until, What) bool Member = false;
 #include "SimAppOptionTable.inl"
 
+	// Engine -UserDir value, captured once for explicit task-local driver QA output only.
+	TSimAppValue<FString> DriverQaUserDir;
+
 	static const FSimAppOptions& Get();
 
 	/** A start option that has a row on the settings screen: its saved value, used from the next start. */

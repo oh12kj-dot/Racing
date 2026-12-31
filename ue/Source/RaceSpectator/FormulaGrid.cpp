@@ -1,4 +1,5 @@
 #include "FormulaGrid.h"
+#include "DriverQaOptions.h"
 #include "RaceLineup.h"
 #include "PitCrewPlayback.h"
 
@@ -47,8 +48,8 @@ namespace
 {
     void OfficialF1Report(const FString& Text)
     {
-        if(!OfficialDriverRuntime::Enabled()||!FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialReport")))return;
-        FString Root;if(!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),Root)||Root.IsEmpty())return;
+        if(!OfficialDriverRuntime::Enabled()||!DriverQaOptions::OfficialReport())return;
+        FString Root;if(!DriverQaOptions::UserDir(Root)||Root.IsEmpty())return;
         const FString Path=FPaths::ConvertRelativePathToFull(Root)/TEXT("official-f1-report.txt");
         FFileHelper::SaveStringToFile(Text+LINE_TERMINATOR,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     }
@@ -57,8 +58,8 @@ namespace
     // File is task-local under the explicitly supplied UserDir.
     void CaptureOfficialRB2(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin)
     {
-        if((Slot!=10&&Slot!=11)||!OfficialDriverRuntime::Enabled()||!FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialCaptureSource")))return;
-        FString Root;if(!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),Root)||Root.IsEmpty()||!Origin.bValid||Origin.Face.Num()*3!=M.I.Num())return;
+        if((Slot!=10&&Slot!=11)||!OfficialDriverRuntime::Enabled()||!DriverQaOptions::OfficialCaptureSource())return;
+        FString Root;if(!DriverQaOptions::UserDir(Root)||Root.IsEmpty()||!Origin.bValid||Origin.Face.Num()*3!=M.I.Num())return;
         FBufferArchive A;uint32 Magic=0x31534252,Version=1;int32 S=Slot,NR=Origin.Raw.Num(),NF=Origin.Face.Num();
         A<<Magic<<Version<<S<<NR<<NF;
         for(int32 I=0;I<NR;++I){const auto& R=Origin.Raw[I];uint16 Kind=R.Kind;A<<Kind;for(const FVector& P:R.P){FVector Local=P-D;A<<Local;}}
@@ -130,8 +131,8 @@ namespace
     bool ExportCC0RaisedOrigin(int32 Slot,FColor Livery,FColor Trim,const FormulaArt::FMesh& Ordinary,const FormulaArt::FMesh& Wheel)
     {
         FString Report;
-        if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0OriginProof"))||
-            !FSimAppOptions::Get().GT3CockpitReport.Read(Report)||!Report.EndsWith(TEXT("formula-cc0-raised-origin-qa")))return false;
+        if(!DriverQaOptions::FormulaCC0OriginProof()||
+            !DriverQaOptions::GT3CockpitReport().Read(Report)||!Report.EndsWith(TEXT("formula-cc0-raised-origin-qa")))return false;
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Report+TEXT(".bin"));
         FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
         if(!Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)||Slot!=22||!Seat(Slot).IsNearlyZero())return false;
@@ -219,13 +220,13 @@ namespace
         // Use source-local exact clipping on a copy of actual source topology,
         // never install an offline hard mesh dump or waive any stage hash.
         FString FailurePrefix,Report;
-        if(FSimAppOptions::Get().GT3CockpitReport.Read(Report)&&Report.EndsWith(TEXT("formula-cc0-signed-qa")))
+        if(DriverQaOptions::GT3CockpitReport().Read(Report)&&Report.EndsWith(TEXT("formula-cc0-signed-qa")))
         {
             FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target")),Full=FPaths::ConvertRelativePathToFull(Report);
             FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
             if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase))FailurePrefix=Full;
         }
-        const bool Shadow=FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ShadowStages"));
+        const bool Shadow=DriverQaOptions::FormulaCC0ShadowStages();
         if(Shadow&&FailurePrefix.IsEmpty())return false;
         TArray<int32> ParentI0;
         if(!FormulaCC0SourceLocal::Apply(Candidate,Tags,Turn.CapturedOriginal,Turn.CapturedRail,FBox(FVector(-95,-48,5),FVector(145,48,100)),FailurePrefix,Shadow,RaisedOrigin?&ParentI0:nullptr))
@@ -366,9 +367,8 @@ namespace
                           const FormulaArt::FMesh* Interior,bool bCandidate=false)
     {
         FString Report,Directory;
-        const auto& Opt=FSimAppOptions::Get();
-        if(!Opt.GT3CockpitReport.Read(Report)||!(Report.EndsWith(TEXT("formula-fit-export"))||Report.EndsWith(TEXT("formula-candidate-fit-export"))||Report.EndsWith(TEXT("formula-turn-candidate-fit-export"))||Report.EndsWith(TEXT("formula-paddle-fit-export")))
-            ||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
+        if(!DriverQaOptions::GT3CockpitReport().Read(Report)||!(Report.EndsWith(TEXT("formula-fit-export"))||Report.EndsWith(TEXT("formula-candidate-fit-export"))||Report.EndsWith(TEXT("formula-turn-candidate-fit-export"))||Report.EndsWith(TEXT("formula-paddle-fit-export")))
+            ||!DriverQaOptions::Out().Read(Directory)||Directory.IsEmpty())return;
         Directory=FPaths::ConvertRelativePathToFull(Directory);
         FPaths::NormalizeDirectoryName(Directory);
         FPaths::CollapseRelativeDirectories(Directory);
@@ -425,9 +425,9 @@ namespace
                           const FormulaArt::FMesh& Wheel,const FormulaArt::FMesh* Interior,
                           const FormulaTeamOrigin::FCapture& C)
     {
-        FString Report,Directory;const auto& Opt=FSimAppOptions::Get();
-        if(Slot<0||Slot>=22||!Interior||!Opt.GT3CockpitReport.Read(Report)
-            ||!Report.EndsWith(TEXT("formula-team-origin-export"))||!Opt.Out.Read(Directory)||Directory.IsEmpty())return;
+        FString Report,Directory;
+        if(Slot<0||Slot>=22||!Interior||!DriverQaOptions::GT3CockpitReport().Read(Report)
+            ||!Report.EndsWith(TEXT("formula-team-origin-export"))||!DriverQaOptions::Out().Read(Directory)||Directory.IsEmpty())return;
         Directory=FPaths::ConvertRelativePathToFull(Directory);
         FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));
@@ -529,7 +529,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
 #if !UE_BUILD_SHIPPING
     FString DriverFigure,PoseReport;
     const bool bHumanDiagnostic=FSimAppOptions::Get().DriverFigure.Read(DriverFigure)&&DriverFigure.Equals(TEXT("v2"),ESearchCase::IgnoreCase)&&
-        FSimAppOptions::Get().GT3CockpitReport.Read(PoseReport)&&(PoseReport.EndsWith(TEXT("formula-driver-pose-qa"))||PoseReport.EndsWith(TEXT("formula-driver-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-paddle-qa")));
+        DriverQaOptions::GT3CockpitReport().Read(PoseReport)&&(PoseReport.EndsWith(TEXT("formula-driver-pose-qa"))||PoseReport.EndsWith(TEXT("formula-driver-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa"))||PoseReport.EndsWith(TEXT("formula-driver-paddle-qa")));
     const bool bPaddleDiagnostic=bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-paddle-qa"));
     const bool bSixDiagnostic=bHumanDiagnostic&&(bPaddleDiagnostic||PoseReport.EndsWith(TEXT("formula-driver-six-turn-qa")));
     const bool bTurnDiagnostic=bSixDiagnostic||(bHumanDiagnostic&&PoseReport.EndsWith(TEXT("formula-driver-turn-qa")));
@@ -542,8 +542,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     FString RaisedSample;
     const bool bOfficial=OfficialDriverRuntime::Enabled();
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-    const bool bSignedRequested=!bOfficial&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),CC0Sample);
-    const bool bRaisedRequested=bOfficial||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),RaisedSample);
+    const bool bSignedRequested=!bOfficial&&DriverQaOptions::FormulaCC0Sample(CC0Sample);
+    const bool bRaisedRequested=bOfficial||DriverQaOptions::FormulaCC0RaisedSample(RaisedSample);
 #else
     constexpr bool bSignedRequested=false;
     const bool bRaisedRequested=bOfficial;
@@ -552,9 +552,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
     const bool bRaised=bCC0Requested&&bRaisedRequested;
     const bool bApprovedGrip=bRaised&&RaisedSample==TEXT("closure")&&
-        (bOfficial||(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"))&&
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip"))));
-    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity,bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0FullGripRange"))):
+        (bOfficial||(DriverQaOptions::FormulaCC0PhotoWheel()&&
+        DriverQaOptions::FormulaCC0ApprovedGrip()));
+    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity,bOfficial||DriverQaOptions::FormulaCC0FullGripRange()):
         (bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees)));
     const bool bSingleChannel=bRaised&&RaisedSample==TEXT("pedal-single");
     const bool bPedal=bSingleChannel||(bRaised&&RaisedSample==TEXT("pedal"));
@@ -578,40 +578,40 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         const auto TubMesh=Team ? FormulaTeam::Chassis(*Team,nullptr,J+1) : Chassis(Livery,Trim,J+1);
         const auto WheelMesh=Controls(Trim);
         // Unoccupied static inspection only; not a claim of successful hand fit.
-        const bool bRBMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview"));
-        const bool bMCLMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"));
-        const bool bExtraMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview"));
-        const bool bExtendedMode=bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"));
+        const bool bRBMode=bOfficial||DriverQaOptions::FormulaRBPreview();
+        const bool bMCLMode=bOfficial||DriverQaOptions::FormulaMCLPreview();
+        const bool bExtraMode=bOfficial||DriverQaOptions::FormulaAdditionalPreview();
+        const bool bExtendedMode=bOfficial||DriverQaOptions::FormulaExtendedPreview();
         const auto* Extended=bApprovedGrip&&Team&&bExtendedMode?FormulaTeamRBProof::Extended(J):nullptr;
         const bool bRBPreview=!Extended&&bApprovedGrip&&Team&&(J==4||J==5)&&bRBMode;
         const bool bMCLPreview=!Extended&&bApprovedGrip&&Team&&(((J==0||J==1)&&bMCLMode)||((J==6||J==7||J==20||J==21)&&bExtraMode));
         const bool bTeamPreview=bRBPreview||bMCLPreview||Extended;
         const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&((J==22&&!bRBMode&&!bMCLMode&&!bExtraMode&&!bExtendedMode)||bTeamPreview)&&
-            (bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")));
+            (bOfficial||DriverQaOptions::FormulaCC0PhotoWheel());
         SpectatorBody::FMesh PhotoWheel,PhotoRocker;
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
         bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns,bApprovedGrip?&PhotoRocker:nullptr);
         if(bPhotoRequested&&!bPhotoReady){UE_LOG(LogTemp,Error,TEXT("CC0Formula measured wheel package unavailable; original closure retained"));}
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        if(Team&&(J==4||J==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBShadow")))
+        if(Team&&(J==4||J==5)&&DriverQaOptions::FormulaRBShadow())
         {
             FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
             const auto Candidate=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
             FMesh Expanded;
-            if(!FormulaTeamRBProof::VerifyShadow(J,Seat(J),Candidate,Origin,FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreviewShadow"))?&Expanded:nullptr))UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow rejected source slot=%d"),J);
+            if(!FormulaTeamRBProof::VerifyShadow(J,Seat(J),Candidate,Origin,DriverQaOptions::FormulaRBPreviewShadow()?&Expanded:nullptr))UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow rejected source slot=%d"),J);
         }
         if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
 #endif
 #if !UE_BUILD_SHIPPING
         FString FitReport;
-        if(Team&&J<22&&FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)
+        if(Team&&J<22&&DriverQaOptions::GT3CockpitReport().Read(FitReport)
             &&FitReport.EndsWith(TEXT("formula-team-origin-export")))
         {
             FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
             const auto Mesh=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
             ExportTeamOrigin(J,Seat(J),Mesh,WheelMesh,Interior,Origin);
         }
-        else if(FSimAppOptions::Get().GT3CockpitReport.Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"))))
+        else if(DriverQaOptions::GT3CockpitReport().Read(FitReport)&&(FitReport.EndsWith(TEXT("formula-fit-export"))||FitReport.EndsWith(TEXT("formula-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"))||FitReport.EndsWith(TEXT("formula-paddle-fit-export"))))
         {
             FMesh Interior[4];
             const bool bTurn=FitReport.EndsWith(TEXT("formula-turn-candidate-fit-export"));
@@ -657,7 +657,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d parts=%d liner=%d replay=%d pedals=%d"),J,PartsOK,LiningOK,ReplayOK,PedalOK));
             if(PedalOK)
             {
-                if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
+                if(bPedal&&DriverQaOptions::FormulaCC0PedalFHR())
                 {
                     TArray<CC0FormulaProof::FInteriorSection> VisibleFHR;
                     if(FormulaCC0RaisedParts::LoadVisibleFHR(VisibleFHR)){Sections.Append(MoveTemp(VisibleFHR));UE_LOG(LogTemp,Display,TEXT("CC0Formula visible fixed FHR upper/lap only; hidden lower6point NOT accepted"));}
@@ -708,8 +708,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 }
                 // Explicit private inspection lamp only. Neither the product
                 // nor the ordinary/other diagnostic lighting and materials change.
-                if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView"))&&
-                    FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalInspectLight")))
+                if(bPedal&&DriverQaOptions::FormulaCC0PedalView()&&
+                    DriverQaOptions::FormulaCC0PedalInspectLight())
                 {
                     auto* Lamp=NewObject<UPointLightComponent>(Owner);
                     Owner->AddInstanceComponent(Lamp);Lamp->SetupAttachment(Car.Tub.Get());
@@ -756,7 +756,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // separately requested, successfully bound frozen closure receives the
         // candidate wheel. Ordinary/failed-bind paths retain original geometry.
         const bool bRecessPreview=bRaised&&RaisedSample==TEXT("closure")&&J==22&&Car.CC0.Get()&&Car.CC0Cabin.IsValid()&&
-            FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0AuthenticGripRecess"));
+            DriverQaOptions::FormulaCC0AuthenticGripRecess();
         if(bPhotoReady&&Car.CC0Sample==TEXT("raised-neutral-photo-wheel")&&Car.CC0.Get()&&Car.CC0Cabin.IsValid())
         {
             Car.Controls=PhotoWheel.Install(Owner,Material);
@@ -927,7 +927,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         const auto GripShift=bApprovedGrip?RaceDriver::Paddle(Recording,Frame,Alpha,Index):RaceAnatomy::FShift{};
         if(bApprovedGrip)
         {
-            const double HeadYaw=(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadYaw")))?FMath::Clamp(RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true).Look.Yaw,-17.,17.):0.;
+            const double HeadYaw=(OfficialDriverRuntime::Enabled()||DriverQaOptions::FormulaCC0HeadYaw())?FMath::Clamp(RaceDriver::Helmet(Recording,Frame,Next,Alpha,Index,true).Look.Yaw,-17.,17.):0.;
             bValid=bPhotoWheel&&Car.CC0.ApplyRecordedAngle(VisualDegrees,GripShift.Side,GripShift.Curl,HeadYaw);
             Input.Brake=FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha);
             Input.Gas=FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha);
@@ -941,7 +941,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                     Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl,bValid?1:0,Motion.BoneError,HeadYaw);
             }
         }
-        const bool bGasSweep=bSingleChannel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0DiagnosticGasSweep"));
+        const bool bGasSweep=bSingleChannel&&DriverQaOptions::FormulaCC0DiagnosticGasSweep();
         if(bPedal&&PedalState)
         {
             bool bInput=false;
@@ -984,9 +984,9 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             // Unoccupied measured-wheel diagnostic follows the very same
             // physical front-wheel visual angle as the ordinary Formula wheel.
             const bool bOfficial=OfficialDriverRuntime::Enabled();
-            const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")));
-            const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview"))))||((Index==6||Index==7||Index==20||Index==21)&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview")))));
-            const auto* ExtView=bPhotoWheel&&(bOfficial||FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview")))?FormulaTeamRBProof::Extended(Index):nullptr;
+            const bool bRB=bPhotoWheel&&(Index==4||Index==5)&&(bOfficial||DriverQaOptions::FormulaRBPreview());
+            const bool bMCL=bPhotoWheel&&(((Index==0||Index==1)&&(bOfficial||DriverQaOptions::FormulaMCLPreview()))||((Index==6||Index==7||Index==20||Index==21)&&(bOfficial||DriverQaOptions::FormulaAdditionalPreview())));
+            const auto* ExtView=bPhotoWheel&&(bOfficial||DriverQaOptions::FormulaExtendedPreview())?FormulaTeamRBProof::Extended(Index):nullptr;
             const FQuat Q=FQuat(FRotator(ExtView?ExtView->PitchDeg:9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,ExtView?Place+ExtView->Wheel:bMCL?Place+FVector(39.5,0.,56.8):bRB?Place+FVector(44.35,0.,54.8):(bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8))));
             if(bPedal||bApprovedGrip)
@@ -1009,10 +1009,10 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
             if(!OfficialDriverRuntime::Enabled()&&FApp::CanEverRender())
             {
                 FString Base;
-                if(FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
+                if(DriverQaOptions::GT3CockpitReport().Read(Base)&&Base.EndsWith(bRaised?TEXT("formula-cc0-raised-qa"):TEXT("formula-cc0-signed-qa")))
                 {
                     FString CaptureList;
-                    const bool bSelectedCapture=bPedal||(bApprovedGrip&&FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalCaptureFrames="),CaptureList));
+                    const bool bSelectedCapture=bPedal||(bApprovedGrip&&DriverQaOptions::FormulaCC0PedalCaptureFrames(CaptureList));
                     auto* CaptureState=bSelectedCapture?FormulaCC0RaisedPedals::State(Car.CC0):nullptr;
                     const bool Capture=bSelectedCapture?(CaptureState&&FormulaCC0RaisedPedals::CaptureFrame(*CaptureState,Frame)):!Car.bCC0Reported;
                     if(Capture)
@@ -1131,28 +1131,28 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     const FVector Place=Seat(Index);
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
     FString Sample;
-    if((Index==22||((Index==4||Index==5)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaRBPreview")))||((Index==0||Index==1)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaMCLPreview")))||((Index==6||Index==7||Index==20||Index==21)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaAdditionalPreview")))||(FormulaTeamRBProof::Extended(Index)&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaExtendedPreview"))))&&(FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0Sample="),Sample)||FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),Sample)))
+    if((Index==22||((Index==4||Index==5)&&DriverQaOptions::FormulaRBPreview())||((Index==0||Index==1)&&DriverQaOptions::FormulaMCLPreview())||((Index==6||Index==7||Index==20||Index==21)&&DriverQaOptions::FormulaAdditionalPreview())||(FormulaTeamRBProof::Extended(Index)&&DriverQaOptions::FormulaExtendedPreview()))&&(DriverQaOptions::FormulaCC0Sample(Sample)||DriverQaOptions::FormulaCC0RaisedSample(Sample)))
     {
         // Explicit unoccupied wheel photograph, no hand/driver acceptance.
-        if(Sample==TEXT("closure")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")))
+        if(Sample==TEXT("closure")&&DriverQaOptions::FormulaCC0PhotoWheel())
         {
-            if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip")))
+            if(DriverQaOptions::FormulaCC0ApprovedGrip())
             {
-                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
+                if(DriverQaOptions::FormulaCC0PedalView())
                 {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
-                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0HeadView")))
+                if(DriverQaOptions::FormulaCC0HeadView())
                 {Eye=Place+FVector(25.,-75.,100.);Target=Place+FVector(0.,0.,68.);return true;}
-                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0GripRearView")))
+                if(DriverQaOptions::FormulaCC0GripRearView())
                 {Eye=Place+FVector(59.,0.,66.);Target=Place+FVector(48.,0.,55.);return true;}
                 Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,53.);return true;
             }
             Eye=Place+FVector(18.,0.,73.);Target=Place+FVector(46.,0.,58.);return true;
         }
         // Explicit brake-only camera inside the measured clear footwell.
-        if((Sample==TEXT("pedal")||Sample==TEXT("pedal-single"))&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
+        if((Sample==TEXT("pedal")||Sample==TEXT("pedal-single"))&&DriverQaOptions::FormulaCC0PedalView())
         {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
         // Explicit private, frozen-sample photography only; the prior view stays identical.
-        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ProofWide")))
+        if(DriverQaOptions::FormulaCC0ProofWide())
         {
             Eye=Place+FVector(28.,102.,148.);Target=Place+FVector(15.,0.,61.);return true;
         }
@@ -1164,7 +1164,7 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     // Put the optical origin just outside the visor, not inside opaque shell.
     if(OfficialDriverRuntime::Enabled()&&FormulaTeamRBProof::Extended(Index))
     {
-        if(FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialDriverInspect")))
+        if(DriverQaOptions::OfficialDriverInspect())
         {Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,59.5);return true;}
         Eye=Place+FVector(12.,0.,77.4);Target=Place+FVector(320.,0.,39.);return true;
     }

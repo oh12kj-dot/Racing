@@ -1,4 +1,5 @@
 #include "CC0DriverReplayDiagnostic.h"
+#include "DriverQaOptions.h"
 #include "OfficialDriverRuntime.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -208,7 +209,7 @@ namespace
 void ReportCC0PrivateLOD()
 {
     // V9 final proof duplicate. Independent of the replay binding.
-    const bool bGrip=FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0FormulaGripLODProof"));
+    const bool bGrip=DriverQaOptions::CC0FormulaGripLODProof();
     auto* Original=LoadObject<USkeletalMesh>(nullptr,bGrip?TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaApprovedGripV2Diagnostic/DriverAdultOfficial.DriverAdultOfficial"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
     ReportCC0LOD(Original,bGrip);
 }
@@ -285,7 +286,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
        !(*Selected)->TryGetObjectField(TEXT("pose"),Pose)||(*Pose)->Values.Num()!=50||
        !(*Selected)->TryGetNumberField(TEXT("pressure_brake"),Brake)||!(*Selected)->TryGetNumberField(TEXT("pressure_gas"),Gas)||
        !FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||Brake<0.||Gas<0.||Brake>1.||Gas>1.)return false;
-    const bool bTeamPreview=OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview"));
+    const bool bTeamPreview=OfficialDriverRuntime::Enabled()||DriverQaOptions::GT3OfficialAdultPreview();
     USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,bConnected?TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):bTeamPreview?TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
     if(!Asset)return false;
     const auto& R=Asset->GetRefSkeleton();const int32 N=R.GetRawBoneNum();
@@ -375,7 +376,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     }
     if(MaxBoneReadbackCm>.01){C->DestroyComponent();return false;}
     FString MaterialVariant;
-    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0MaterialProof="),MaterialVariant)&&
+    if(DriverQaOptions::CC0MaterialProof(MaterialVariant)&&
        !ApplyCC0MaterialProof(C,Asset,MaterialVariant))
         UE_LOG(LogTemp,Error,TEXT("CC0MaterialProof final_pass=0 variant=%s; original sample materials retained"),*MaterialVariant);
     Mesh=C;C->SetVisibility(true);

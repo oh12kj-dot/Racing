@@ -58,6 +58,28 @@ void FNewCoach::ArchVent(double V,FColor Leather)
     }
 }
 
+inline void AppendNewCoachSeatInsert(FMesh& M,FMesh* DriverSeat,bool Mid,const FColor& Stitch)
+{
+    for(double S:{-1.,1.})
+    {
+        const double V=37.*S;
+        // The final upholstered insert belongs to the driver cushion, not hard trim.
+        FMesh& Insert=(S<0.&&DriverSeat)?DriverSeat[0]:M;
+        Insert.Patch(7,21,[&](int J,int K){
+            const double T=J/6.,U=K/10.-1.;
+            return FVector(-47.+35.*T,V+15.2*U,39.31+.74*FMath::Sin(T*UE_DOUBLE_PI*.5)-1.36*Sq(U));
+        },FColor(Mid?46:35,Mid?45:32,Mid?46:33,237));
+        for(int I=0;I<13;++I)
+        {
+            const double P=I/13.,Q=(I+.56)/13.;
+            const auto Seam=[&](double T){
+                return FVector(-48.+37.*T,V+13.*S,39.74+.65*FMath::Sin(T*UE_DOUBLE_PI*.5));
+            };
+            Insert.Rod(Seam(P),Seam(Q),.145,Stitch,6);
+        }
+    }
+}
+
 void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat,FMesh* OriginalToeBoard)
 {
     // Leave the seating volume hollow. Roof, rear bulkhead and sill
@@ -280,24 +302,7 @@ void FNewCoach::Cabin(FMesh* LegacyLegs,FMesh* Pedals,FMesh* DriverSeat,FMesh* O
             Pedal.Rod({50.52,V-2.6,H+K*1.58},{50.52,V+2.6,H+K*1.58},.26,Black,6);
         ++PedalIndex;
     }
-    for(double S:{-1.,1.})
-    {
-        const double V=37.*S;
-        // The final upholstered insert belongs to the driver cushion, not hard trim.
-        FMesh& Insert=(S<0.&&DriverSeat)?DriverSeat[0]:M;
-        Insert.Patch(7,21,[&](int J,int K){
-            const double T=J/6.,U=K/10.-1.;
-            return FVector(-47.+35.*T,V+15.2*U,39.31+.74*FMath::Sin(T*UE_DOUBLE_PI*.5)-1.36*Sq(U));
-        },FColor(Mid?46:35,Mid?45:32,Mid?46:33,237));
-        for(int I=0;I<13;++I)
-        {
-            const double P=I/13.,Q=(I+.56)/13.;
-            const auto Seam=[&](double T){
-                return FVector(-48.+37.*T,V+13.*S,39.74+.65*FMath::Sin(T*UE_DOUBLE_PI*.5));
-            };
-            Insert.Rod(Seam(P),Seam(Q),.145,Stitch,6);
-        }
-    }
+    AppendNewCoachSeatInsert(M,DriverSeat,Mid,Stitch);
     FMesh& Legs=LegacyLegs?*LegacyLegs:M;
     for(double S:{-1.,1.}){
         Legs.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);

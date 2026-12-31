@@ -1,4 +1,5 @@
 #include "RoadHumanV2.h"
+#include "DriverQaOptions.h"
 #include "RoadDriverFitV2.h"
 #include "RoadZApproxArt.h"
 #include "RoadCamaroApproxArt.h"
@@ -1332,7 +1333,7 @@ void FRoadHumanV2::Report(const FString& Path,int32 Family,int32 Slot,int64 Fram
         if(Path.Contains(TEXT(".skin-export-")))
         {
             FString Directory;
-            if(!FSimAppOptions::Get().Out.Read(Directory)||Directory.IsEmpty()||Body.IsEmpty())return;
+            if(!DriverQaOptions::Out().Read(Directory)||Directory.IsEmpty()||Body.IsEmpty())return;
             Directory=FPaths::ConvertRelativePathToFull(Directory);FPaths::NormalizeDirectoryName(Directory);FPaths::CollapseRelativeDirectories(Directory);
             FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
             FString Out=FPaths::ConvertRelativePathToFull(Path+TEXT(".bin"));FPaths::NormalizeFilename(Out);FPaths::CollapseRelativeDirectories(Out);

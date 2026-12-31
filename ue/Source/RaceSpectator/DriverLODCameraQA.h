@@ -1,6 +1,7 @@
 #pragma once
 #if !UE_BUILD_SHIPPING
 #include "DriverLODMetadata.h"
+#include "DriverQaOptions.h"
 #include "SimAppOptions.h"
 namespace DriverLODCameraQA
 {
@@ -8,7 +9,7 @@ namespace DriverLODCameraQA
     {
         // Existing Check-class script option; only exact explicit report suffix.
         static const bool bRequested=[](){
-            const auto& Script=FSimAppOptions::Get().Script;
+            const auto& Script=DriverQaOptions::Script();
             if(!Script.IsSet())return false;
             TArray<FString> Steps;Script.GetValue().ParseIntoArray(Steps,TEXT(";"),true);
             for(const auto& Step:Steps)

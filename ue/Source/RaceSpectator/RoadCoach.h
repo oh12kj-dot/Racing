@@ -690,6 +690,19 @@ struct FCoach
     // the inside turns back into the light or tailpipe aperture.
     void Face(bool Front);
 
+    void AppendLegacySeatedLegs(FMesh* LegacyLegs)
+{
+        // Legs rest in the footwell; RoadSuit joins them to each
+        // family-specific upper body at the seated pelvis.
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
+        for(double S:{-1.,1.})
+        {
+            Legs.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
+            Legs.Rod({5.,-37.+S*10.,53.},{47.,-37.+S*9.,24.},6.3,Fabric,10);
+            Legs.Oval({49.,-37.+S*9.,24.},{11.,5.,5.},Black,10);
+        }
+}
+
     void Cabin(FMesh* LegacyLegs=nullptr,FMesh* DriverSeat=nullptr,FMesh* OriginalToeBoard=nullptr)
     {
         const FColor Seat=Id==1 ? FColor(45,79,123,190) : Id==2 ? FColor(104,42,47,183) : Hide;
@@ -1007,14 +1020,6 @@ struct FCoach
             AirRegister(M,{Id==2?22.5:23.02,U,A},W,Id==2?2.9:2.53,
                 Id==2?U*.007:0.,Id==2?Steel:Hide);
         }
-        // Legs rest in the footwell; RoadSuit joins them to each
-        // family-specific upper body at the seated pelvis.
-        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
-        for(double S:{-1.,1.})
-        {
-            Legs.Rod({-39.,-37.+S*8.,44.},{5.,-37.+S*10.,53.},8.,Fabric,12);
-            Legs.Rod({5.,-37.+S*10.,53.},{47.,-37.+S*9.,24.},6.3,Fabric,10);
-            Legs.Oval({49.,-37.+S*9.,24.},{11.,5.,5.},Black,10);
-        }
+        AppendLegacySeatedLegs(LegacyLegs);
     }
 };

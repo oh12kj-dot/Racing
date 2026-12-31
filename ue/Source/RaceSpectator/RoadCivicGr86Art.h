@@ -125,18 +125,8 @@ struct FCivicGr86Coach
     // from the centre to the wing. Z and every return depth are in cm.
     double JoinX() const { return D.Axle+D.FrontR+(Civic?4.24:4.02); }
 
-    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
-    {
-        const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
-        const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
-        const FColor Insert=Civic?FColor(142,17,22,234):FColor(68,67,70,215);
-        const FColor Accent(Civic?126:141,22,27,148);
-        // The wheel tub closes at |Y| = 43. Keep the footwell carpet
-        // and the outboard cushion bolsters inboard of the tub; otherwise
-        // on the Civic a red strip shows between the tyre and the arch.
-        const double TubEnd=-D.Axle+D.RearR+7.;
-        M.Loft({{-155.,41.4,14.,23.},{TubEnd,41.8,14.,21.},{-79.,69.,14.,21.},
-                {0.,78.,15.,20.},{75.,64.,15.,21.}},Civic?Seat:Fabric,.35,20);
+    void SeatsAndDoors(FMesh* DriverSeat,const FColor& Seat,const FColor& Insert,const FColor& Accent,const FColor& Alc)
+{
         // Rear cushion, two folding backs, cargo shelf beneath the hatch.
         const double Rear=Civic?-121.:-100.;
         M.Loft({{Rear-29.,40.7,21.,57.},{Rear-22.,41.5,23.,69.},{Rear-11.,41.6,24.,64.},
@@ -216,6 +206,21 @@ struct FCivicGr86Coach
         }
         M.Loft({{-D.Hatch+1.,54.,28.,77.},{Rear-31.,66.,26.,76.},{Rear-25.,64.,26.,68.}},Fabric,.3,24);
 
+}
+
+    void Cabin(FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
+    {
+        const FColor Alc(33,34,38,223),Vinyl(44,43,47,184),Edge(70,69,72,145);
+        const FColor Seat=Civic?FColor(163,21,27,205):FColor(44,44,48,204);
+        const FColor Insert=Civic?FColor(142,17,22,234):FColor(68,67,70,215);
+        const FColor Accent(Civic?126:141,22,27,148);
+        // The wheel tub closes at |Y| = 43. Keep the footwell carpet
+        // and the outboard cushion bolsters inboard of the tub; otherwise
+        // on the Civic a red strip shows between the tyre and the arch.
+        const double TubEnd=-D.Axle+D.RearR+7.;
+        M.Loft({{-155.,41.4,14.,23.},{TubEnd,41.8,14.,21.},{-79.,69.,14.,21.},
+                {0.,78.,15.,20.},{75.,64.,15.,21.}},Civic?Seat:Fabric,.35,20);
+        SeatsAndDoors(DriverSeat,Seat,Insert,Accent,Alc);
         const FColor DashSkin(38,39,42,187), DashLower(31,32,35,211);
         const FColor Inset(17,18,21,204), Satin(90,93,98,153);
         const auto Fascia=[&](double U,double H) {

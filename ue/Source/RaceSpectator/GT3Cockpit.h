@@ -33,6 +33,7 @@ public:
     void RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm);
     #endif
 private:
+    struct FBindContext;
     struct FSeat
     {
         FVector Wheel=FVector::ZeroVector, Hip=FVector::ZeroVector, Instrument=FVector::ZeroVector;

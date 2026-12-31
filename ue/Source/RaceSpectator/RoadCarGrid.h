@@ -25,6 +25,7 @@ public:
     void WriteDriverReport(const FString& Path,int32 Index,int64 Frame,double Alpha) const;
 #endif
 private:
+    struct FBindContext;
     struct FCar
     {
         TWeakObjectPtr<UProceduralMeshComponent> Shell, Helm, Controls, Wheel[4], Caliper[4], Stop, Cluster, Glass;

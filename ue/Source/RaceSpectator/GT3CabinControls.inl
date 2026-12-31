@@ -429,6 +429,32 @@ FShape Helmet(int32 Car,FColor& Shell)
 }
 
 /** The rim with its switches. The two shift paddles are moving parts of their own. */
+void AppendPorscheWheelButtons(FShape& Rim,double S,const FColor* Colors)
+{
+            const FColor Blue(62,126,215,175), Violet(177,108,204,184), Green(65,164,117,179);
+            const FColor ButtonsLeft[]={Blue,Green,Coating,Strap,Colors[2],Violet};
+            const FColor ButtonsRight[]={Strap,Blue,Coating,Colors[2],Blue,Violet};
+            const FVector2D Keys[]={{9.49,4.86},{7.96,4.41},{6.48,3.85},
+                {6.28,1.47},{6.28,-.11},{6.31,-1.69}};
+            for(int32 B=0;B<UE_ARRAY_COUNT(Keys);++B)
+            {
+                const FVector At(-2.26+.075*Keys[B].Y,S*Keys[B].X,Keys[B].Y);
+                Rim.Tube(At+FVector(.11,0,0),At-FVector(.42,0,0),.72,.68,Black,16);
+                Rim.Tube(At-FVector(.40,0,0),At-FVector(.64,0,0),.54,.48,
+                    S<0?ButtonsLeft[B]:ButtonsRight[B],16,2);
+            }
+            for(int32 Row=0;Row<2;++Row)
+            {
+                const FVector P(-2.26+.075*(Row?-2.69:1.75),S*(Row?3.35:3.61),Row?-2.69:1.75);
+                const FColor Ink=Row?(S>0?Blue:Colors[2]):(S>0?Green:Strap);
+                Rim.Tube(P+FVector(.05,0,0),P-FVector(.34,0,0),1.59,1.52,Ink,24);
+                Rim.Tube(P-FVector(.31,0,0),P-FVector(.96,0,0),1.25,1.15,Rubber,20,2);
+                const FQuat Tilt(FVector::ForwardVector,(Row?-.57:.26)*S);
+                Rim.Enclosure(P-FVector(1.07,0,0),FVector(.33,.26,1.14),.20,.09,Coating,Tilt);
+                Rim.Box(P-FVector(1.41,0,0)+Tilt.RotateVector(FVector(0,0,.80)),FVector(.044,.08,.22),Stitch,Tilt);
+            }
+}
+
 FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterialInterface* Mat,TWeakObjectPtr<UProceduralMeshComponent>* Paddles,double PairForward=0.,FShape* PaddleFit=nullptr,TArray<FIntPoint>* AddedRimRanges=nullptr)
 {
     const bool bPorsche=Look.bPorsche, bMesa=Look.bMesa, bIon=Look.bIon, bCrest=Look.bCrest, bFlare=Look.bFlare, bRidge=Look.bRidge;
@@ -619,28 +645,7 @@ FShape SteeringWheel(const FCabinLook& Look,UStaticMeshComponent* Seat,UMaterial
         }
         if(bPorsche)
         {
-            const FColor Blue(62,126,215,175), Violet(177,108,204,184), Green(65,164,117,179);
-            const FColor ButtonsLeft[]={Blue,Green,Coating,Strap,Colors[2],Violet};
-            const FColor ButtonsRight[]={Strap,Blue,Coating,Colors[2],Blue,Violet};
-            const FVector2D Keys[]={{9.49,4.86},{7.96,4.41},{6.48,3.85},
-                {6.28,1.47},{6.28,-.11},{6.31,-1.69}};
-            for(int32 B=0;B<UE_ARRAY_COUNT(Keys);++B)
-            {
-                const FVector At(-2.26+.075*Keys[B].Y,S*Keys[B].X,Keys[B].Y);
-                Rim.Tube(At+FVector(.11,0,0),At-FVector(.42,0,0),.72,.68,Black,16);
-                Rim.Tube(At-FVector(.40,0,0),At-FVector(.64,0,0),.54,.48,
-                    S<0?ButtonsLeft[B]:ButtonsRight[B],16,2);
-            }
-            for(int32 Row=0;Row<2;++Row)
-            {
-                const FVector P(-2.26+.075*(Row?-2.69:1.75),S*(Row?3.35:3.61),Row?-2.69:1.75);
-                const FColor Ink=Row?(S>0?Blue:Colors[2]):(S>0?Green:Strap);
-                Rim.Tube(P+FVector(.05,0,0),P-FVector(.34,0,0),1.59,1.52,Ink,24);
-                Rim.Tube(P-FVector(.31,0,0),P-FVector(.96,0,0),1.25,1.15,Rubber,20,2);
-                const FQuat Tilt(FVector::ForwardVector,(Row?-.57:.26)*S);
-                Rim.Enclosure(P-FVector(1.07,0,0),FVector(.33,.26,1.14),.20,.09,Coating,Tilt);
-                Rim.Box(P-FVector(1.41,0,0)+Tilt.RotateVector(FVector(0,0,.80)),FVector(.044,.08,.22),Stitch,Tilt);
-            }
+            AppendPorscheWheelButtons(Rim,S,Colors);
             continue;
         }
         // The front-engine GT3s use individual, collared push switches.

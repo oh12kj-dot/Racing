@@ -1,7 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
-#include "Misc/CommandLine.h"
-#include "Misc/Parse.h"
+#include "SimAppOptions.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 
@@ -12,10 +11,10 @@ namespace OfficialDriverRuntime
     inline bool Enabled()
     {
         static const bool B=[](){
-            const TCHAR* Cmd=FCommandLine::Get();
-            if(FParse::Param(Cmd,TEXT("SimAppOfficialAdult")))return true;
+            const auto& Opt=FSimAppOptions::Get();
+            if(Opt.bOfficialAdult)return true;
             FString Figure;
-            return !FParse::Value(Cmd,TEXT("SimAppDriverFigure="),Figure)||Figure.Equals(TEXT("official"),ESearchCase::IgnoreCase);
+            return !Opt.DriverFigure.Read(Figure)||Figure.Equals(TEXT("official"),ESearchCase::IgnoreCase);
         }();
         return B;
     }

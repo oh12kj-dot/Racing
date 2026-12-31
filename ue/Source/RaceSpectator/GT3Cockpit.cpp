@@ -1,4 +1,5 @@
 #include "GT3Cockpit.h"
+#include "DriverQaOptions.h"
 #include "OfficialDriverRuntime.h"
 #include "SimAppOptions.h"
 #include "RaceRoster.h"
@@ -129,64 +130,29 @@ namespace
 #endif
 }
 
-void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry,bool bDriverFigureV2)
+// Context for a field of GT3 cabins: share the immutable materials and
+// mesh-envelope caches; each seat owns its own installed components.
+struct FGT3Cockpit::FBindContext
 {
-    Track=&Geometry;
-    if(!World || FSimAppOptions::Get().bNoGT3Cockpit) {return;}
-    auto* Mat=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
-    if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Spike/CabinSurfaces/M_GT3CabinSurfaces.M_GT3CabinSurfaces"));
-    // Optional asset does not change legacy geometry or the default cook.
-    auto* HumanAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,
-        TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
-    const bool bTrim=Mat!=nullptr;
-    if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Cockpit/M_GT3Cockpit.M_GT3Cockpit"));
-    if(!Mat) {return;} // Never hide original furniture if the add-on is unavailable.
-    auto* ScreenMat=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Spike/RaceDisplay/M_GT3RaceDisplay.M_GT3RaceDisplay"));
-    const bool bGearScreen=ScreenMat!=nullptr;
-    if(!ScreenMat)
-        ScreenMat=LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Game/Spike/Instruments/M_GT3Instruments.M_GT3Instruments"));
-    Seats.SetNum(Actors.Num());
-    TMap<const UStaticMesh*,FCabinEnvelope> Envelopes;
-    TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
-const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview")));
+    const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors;
+    TArray<FSeat>& Seats;
+    UMaterialInterface *Mat,*ScreenMat;
+    USkeletalMesh* HumanAsset;
+    bool bTrim,bGearScreen,bDriverFigureV2,bOfficialTeam;
+    TMap<const UStaticMesh*,FCabinEnvelope>& Envelopes;
+    TMap<const UStaticMesh*,TPair<double,int32>>& HeadFits;
+    int32 &Bound,&DashBound,&StayFeet,&TrimBound,&GearDiscs;
+    int32 (&RearBound)[5];
+    double &MinConsoleGap,&MinBootPedalGap,&MinShoeHeelGap,&MinRimDashGap,&MinConsoleDashGap,&MinInstrumentSightGap;
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-    TSet<int32> FitStyles;FString FitBase,FitOut;
-    FString CC0Sample;
-    const bool bCC0Requested=bDriverFigureV2&&!FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))
-        && FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),CC0Sample);
-    bool bCC0Consumed=false;
-    FString PaddleSourceOut,PaddleSourceReport;
-    const bool bPaddleSourceRequested=!bCC0Requested&&bDriverFigureV2&&
-        FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&
-        FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0CrestPaddleSource"));
-    if(bPaddleSourceRequested&&FSimAppOptions::Get().GT3CockpitReport.Read(PaddleSourceReport))
-    {
-        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
-        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
-        FString Full=FPaths::ConvertRelativePathToFull(PaddleSourceReport);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
-        if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)&&Full.EndsWith(TEXT("cockpit.crest-paddle-source")))
-            PaddleSourceOut=Full+TEXT(".bin");
-    }
-    bool bPaddleSourceConsumed=false;
-    if(FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0LODProof")))ReportCC0PrivateLOD();
-    if(bDriverFigureV2&&FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&FSimAppOptions::Get().Out.Read(FitOut))
-    {
-        FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
-        FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
-        FitOut=FPaths::ConvertRelativePathToFull(FitOut);FPaths::NormalizeDirectoryName(FitOut);FPaths::CollapseRelativeDirectories(FitOut);
-        if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
-    }
-    else FitBase.Reset();
-    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")); const bool bFlareLong=FitBase.EndsWith(TEXT(".flarelongfit"));
-    const bool bPairProbe=FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"));
-    const bool bFlareProbe=FitBase.EndsWith(TEXT(".v17flarepose"));
-    auto* PairAsset=(bPairProbe||bFlareProbe)?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+    TSet<int32>& FitStyles;
+    FString &FitBase,&CC0Sample,&PaddleSourceOut;
+    bool bCC0Requested;
+    bool &bCC0Consumed,&bPaddleSourceConsumed;
+    bool bFitPoseOnly,bFlareLong,bPairProbe,bFlareProbe;
+    USkeletalMesh* PairAsset;
 #endif
-    for(int32 Car=0;Car<Actors.Num();++Car)
+    void BindSeat(int32 Car)
     {
         UStaticMeshComponent *Seat=nullptr,*Wheel=nullptr,*Display=nullptr,*Harness=nullptr,*Cage=nullptr,*TubDash=nullptr,*Liner=nullptr,*Canopy=nullptr,*FloorMesh=nullptr;
         for(const auto& W : Actors[Car])
@@ -205,10 +171,10 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
             else if(M->GetFName()==TEXT("cockpit_dash")) {TubDash=C;}
             else if(M->GetFName()==TEXT("cockpit_floor")) {FloorMesh=C;}
         }
-        if(!Seat || !Wheel || !Display) {continue;}
+        if(!Seat || !Wheel || !Display) {return;}
         const FBox SB=Seat->GetStaticMesh()->GetBoundingBox(), WB=Wheel->GetStaticMesh()->GetBoundingBox();
         const FBox DB=Display->GetStaticMesh()->GetBoundingBox();
-        if(!SB.IsValid || !WB.IsValid || !DB.IsValid) {continue;}
+        if(!SB.IsValid || !WB.IsValid || !DB.IsValid) {return;}
         auto& A=Seats[Car];
         // Bind runs before wheelbase replay scaling. The hidden seat owns
         // every live cabin mesh, but its placeholder asset has no inverse
@@ -349,7 +315,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
         if(bDriverFigureV2 && bCoachCrest && Car==0 && HumanAsset)
         {
             FString Probe;
-            if(FSimAppOptions::Get().GT3CockpitReport.Read(Probe))
+            if(DriverQaOptions::GT3CockpitReport().Read(Probe))
             {
                 FString BonesCsv=TEXT("name,parent,x_cm,y_cm,z_cm,sx,sy,sz\n");
                 const auto& Ref=HumanAsset->GetRefSkeleton();const auto& Local=Ref.GetRefBonePose();
@@ -411,7 +377,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
             bFlareCandidate=Native&&PairAsset&&A.Human.Bind(Seat,PairAsset,FlarePelvisData[0].Decode(),1);
             UE_LOG(LogTemp,Display,TEXT("GT3FlareV17Bind style=1 car=%d anchor=%d native=%d rig=%d"),
                 Car+1,Anchor?1:0,Native?1:0,bFlareCandidate?1:0);
-            if(!bFlareCandidate){FitStyles.Add(A.Style);A=FSeat{};continue;}
+            if(!bFlareCandidate){FitStyles.Add(A.Style);A=FSeat{};return;}
         }
         // Require the exact exported anchor/scale and common fitted frame before
         // changing a single diagnostic seat/control. A failed bind retains legacy.
@@ -482,7 +448,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
         UProceduralMeshComponent* CC0ScreenPanel=nullptr;
 #endif
 #if !UE_BUILD_SHIPPING
-        FString GroupReport;bool bGroupProbe=bHuman && Car==0 && FSimAppOptions::Get().GT3CockpitReport.Read(GroupReport);
+        FString GroupReport;bool bGroupProbe=bHuman && Car==0 && DriverQaOptions::GT3CockpitReport().Read(GroupReport);
 #if WITH_EDITOR
         if(bFitStyle&&(!bFitPoseOnly||bPairProbe||bFlareCandidate)){bGroupProbe=true;GroupReport=FitBase+FString::Printf(TEXT(".%d"),A.Style)+(bFlareCandidate?TEXT(".source"):TEXT(""));}
 #endif
@@ -1282,7 +1248,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
                         if(auto* C=A.Pedal[I].Get())C->DestroyComponent();
                         if(auto* C=A.Paddles[I].Get())C->DestroyComponent();
                     }
-                    continue; // retain Style for profile/order validation
+                    return; // retain Style for profile/order validation
                 }
             }
         }
@@ -1299,7 +1265,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
                 if(auto* Human=A.Human.Mesh.Get())Human->DestroyComponent();
                 if(FlareScreenPanel)FlareScreenPanel->DestroyComponent();
                 for(auto& P:A.Paddles)if(auto* C=P.Get())C->DestroyComponent();
-                A=FSeat{};continue;
+                A=FSeat{};return;
             }
             Cabin=MoveTemp(Candidate);
             const FVector Delta=FlareWheelData[0].Decode()-W;
@@ -1380,6 +1346,72 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
         if(Liner) {Liner->SetVisibility(false,false);} // belt-height placeholder, not a floor
         ++Bound; if(bTrim) ++TrimBound;
     }
+};
+
+void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry,bool bDriverFigureV2)
+{
+    Track=&Geometry;
+    if(!World || FSimAppOptions::Get().bNoGT3Cockpit) {return;}
+    auto* Mat=LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
+    if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/CabinSurfaces/M_GT3CabinSurfaces.M_GT3CabinSurfaces"));
+    // Optional asset does not change legacy geometry or the default cook.
+    auto* HumanAsset=bDriverFigureV2?LoadObject<USkeletalMesh>(nullptr,
+        TEXT("/Game/DriverRedesign20261229/DriverCrestAdult.DriverCrestAdult")):nullptr;
+    const bool bTrim=Mat!=nullptr;
+    if(!Mat) Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Cockpit/M_GT3Cockpit.M_GT3Cockpit"));
+    if(!Mat) {return;} // Never hide original furniture if the add-on is unavailable.
+    auto* ScreenMat=LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Spike/RaceDisplay/M_GT3RaceDisplay.M_GT3RaceDisplay"));
+    const bool bGearScreen=ScreenMat!=nullptr;
+    if(!ScreenMat)
+        ScreenMat=LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Spike/Instruments/M_GT3Instruments.M_GT3Instruments"));
+    Seats.SetNum(Actors.Num());
+    TMap<const UStaticMesh*,FCabinEnvelope> Envelopes;
+    TMap<const UStaticMesh*,TPair<double,int32>> HeadFits;
+const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||DriverQaOptions::GT3OfficialAdultPreview());
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+    TSet<int32> FitStyles;FString FitBase,FitOut;
+    FString CC0Sample;
+    const bool bCC0Requested=bDriverFigureV2&&!DriverQaOptions::NullRHI()
+        && DriverQaOptions::CC0CrestSample(CC0Sample);
+    bool bCC0Consumed=false;
+    FString PaddleSourceOut,PaddleSourceReport;
+    const bool bPaddleSourceRequested=!bCC0Requested&&bDriverFigureV2&&
+        DriverQaOptions::NullRHI()&&
+        DriverQaOptions::CC0CrestPaddleSource();
+    if(bPaddleSourceRequested&&DriverQaOptions::GT3CockpitReport().Read(PaddleSourceReport))
+    {
+        FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
+        FPaths::NormalizeDirectoryName(Root);FPaths::CollapseRelativeDirectories(Root);
+        FString Full=FPaths::ConvertRelativePathToFull(PaddleSourceReport);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
+        if(Full.StartsWith(Root+TEXT("/"),ESearchCase::IgnoreCase)&&Full.EndsWith(TEXT("cockpit.crest-paddle-source")))
+            PaddleSourceOut=Full+TEXT(".bin");
+    }
+    bool bPaddleSourceConsumed=false;
+    if(DriverQaOptions::CC0LODProof())ReportCC0PrivateLOD();
+    if(bDriverFigureV2&&DriverQaOptions::NullRHI()&&DriverQaOptions::GT3CockpitReport().Read(FitBase)&&(FitBase.EndsWith(TEXT(".allfit"))||FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".flarelongfit"))||FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")))&&DriverQaOptions::Out().Read(FitOut))
+    {
+        FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
+        FitBase=FPaths::ConvertRelativePathToFull(FitBase);FPaths::NormalizeFilename(FitBase);FPaths::CollapseRelativeDirectories(FitBase);
+        FitOut=FPaths::ConvertRelativePathToFull(FitOut);FPaths::NormalizeDirectoryName(FitOut);FPaths::CollapseRelativeDirectories(FitOut);
+        if(!FitBase.StartsWith(FitOut+TEXT("/"),ESearchCase::IgnoreCase)||!FitOut.StartsWith(Project+TEXT("/"),ESearchCase::IgnoreCase))FitBase.Reset();
+    }
+    else FitBase.Reset();
+    const bool bFitPoseOnly=FitBase.EndsWith(TEXT(".allpose"))||FitBase.EndsWith(TEXT(".v17pairpose"))||FitBase.EndsWith(TEXT(".v17flarepose")); const bool bFlareLong=FitBase.EndsWith(TEXT(".flarelongfit"));
+    const bool bPairProbe=FitBase.EndsWith(TEXT(".v17pairfit"))||FitBase.EndsWith(TEXT(".v17pairpose"));
+    const bool bFlareProbe=FitBase.EndsWith(TEXT(".v17flarepose"));
+    auto* PairAsset=(bPairProbe||bFlareProbe)?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/Anatomical/DriverCrestAdultAnatomical.DriverCrestAdultAnatomical")):nullptr;
+#endif
+    FBindContext Builder{Actors,Seats,Mat,ScreenMat,HumanAsset,bTrim,bGearScreen,bDriverFigureV2,bOfficialTeam,Envelopes,HeadFits,
+        Bound,DashBound,StayFeet,TrimBound,GearDiscs,RearBound,MinConsoleGap,MinBootPedalGap,MinShoeHeelGap,MinRimDashGap,MinConsoleDashGap,MinInstrumentSightGap
+#if !UE_BUILD_SHIPPING && WITH_EDITOR
+        ,FitStyles,FitBase,CC0Sample,PaddleSourceOut,bCC0Requested,bCC0Consumed,bPaddleSourceConsumed,bFitPoseOnly,bFlareLong,bPairProbe,bFlareProbe,PairAsset
+#endif
+    };
+    for(int32 Car=0;Car<Actors.Num();++Car)Builder.BindSeat(Car);
 }
 
 FVector FGT3Cockpit::PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const
@@ -1529,7 +1561,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     // true two-link leg IK; upper body and rim remain fixed neutral.
     if(A.CC0Replay.Get())
     {
-        if(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview")))
+        if(OfficialDriverRuntime::Enabled()||DriverQaOptions::GT3OfficialAdultPreview())
         {
             const double B=FMath::Lerp(double(Now.Pedals[Car].brake),double(Then.Pedals[Car].brake),Alpha);
             const double G=FMath::Lerp(double(Now.Pedals[Car].throttle),double(Then.Pedals[Car].throttle),Alpha);
@@ -1544,7 +1576,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
             return;
         }
 #if !UE_BUILD_SHIPPING && WITH_EDITOR
-        static const bool bPedalLive=[](){FString Sample;return FParse::Value(FCommandLine::Get(),TEXT("SimAppCC0CrestSample="),Sample)&&Sample==TEXT("pedal-live");}();
+        static const bool bPedalLive=[](){FString Sample;return DriverQaOptions::CC0CrestSample(Sample)&&Sample==TEXT("pedal-live");}();
         if(bPedalLive)
         {
             const double B=FMath::Lerp(double(Now.Pedals[Car].brake),double(Then.Pedals[Car].brake),Alpha);
@@ -1685,7 +1717,7 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         // controls. The next pose is evaluated independently (seek-stable).
         A.Human.SetPoseVisible(bValid);
         #if !UE_BUILD_SHIPPING
-        if(bValid && FSimAppOptions::Get().GT3CockpitReport.IsSet())
+        if(bValid && DriverQaOptions::GT3CockpitReport().IsSet())
         {
             A.Human.CheckSeekSample(Frame,Alpha);
             if(A.QAMotionRows.Num()<1600)
@@ -1828,9 +1860,9 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
     // readback for this fit probe. Export the actual solver component bone
     // transforms instead, with immutable reference transforms for exact skin FK.
     FString Base,Out;
-    if(FParse::Param(FCommandLine::Get(),TEXT("NullRHI"))&&FSimAppOptions::Get().GT3CockpitReport.Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".flarelongfit"))||Base.EndsWith(TEXT(".v17pairfit"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose"))))
+    if(DriverQaOptions::NullRHI()&&DriverQaOptions::GT3CockpitReport().Read(Base)&&(Base.EndsWith(TEXT(".allfit"))||Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".flarelongfit"))||Base.EndsWith(TEXT(".v17pairfit"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose"))))
     {
-        if(!(Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose")))||!Path.StartsWith(Base)||!FSimAppOptions::Get().Out.Read(Out))return;
+        if(!(Base.EndsWith(TEXT(".allpose"))||Base.EndsWith(TEXT(".v17pairpose"))||Base.EndsWith(TEXT(".v17flarepose")))||!Path.StartsWith(Base)||!DriverQaOptions::Out().Read(Out))return;
         FString Full=FPaths::ConvertRelativePathToFull(Path);FPaths::NormalizeFilename(Full);FPaths::CollapseRelativeDirectories(Full);
         Out=FPaths::ConvertRelativePathToFull(Out);FPaths::NormalizeDirectoryName(Out);FPaths::CollapseRelativeDirectories(Out);
         FString Project=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT(".."));FPaths::NormalizeDirectoryName(Project);FPaths::CollapseRelativeDirectories(Project);
