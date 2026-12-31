@@ -20,8 +20,8 @@ public:
     UProceduralMeshComponent* Wheel(int32 Index,int32 K) const { return Cars.IsValidIndex(Index) ? Cars[Index].Wheel[K].Get() : nullptr; }
     UProceduralMeshComponent* Caliper(int32 Index,int32 K) const { return Cars.IsValidIndex(Index) ? Cars[Index].Caliper[K].Get() : nullptr; }
     UProceduralMeshComponent* Shell(int32 Index) const { return Cars.IsValidIndex(Index) ? Cars[Index].Shell.Get() : nullptr; }
-#if !UE_BUILD_SHIPPING
     void UpdateDriverLODCamera(const FVector& Eye,int32 Cabin,bool bCloseUp);
+#if !UE_BUILD_SHIPPING
     void WriteDriverReport(const FString& Path,int32 Index,int64 Frame,double Alpha) const;
 #endif
 private:

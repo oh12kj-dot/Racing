@@ -7,7 +7,7 @@
 void ReportCC0PrivateLOD();
 #endif
 bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,double Gas,int64 Frame,double Alpha);
-bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic&,UStaticMeshComponent*,const FVector&);
+bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic&,UStaticMeshComponent*,const FVector&,int32);
 FVector CC0GT3TeamPoint(FCC0DriverReplayDiagnostic&,const FVector&);
 bool ApplyCC0GT3TeamMotion(FCC0DriverReplayDiagnostic&,double,double,const FQuat&,double,int32,double,int64,double);
 #if !UE_BUILD_SHIPPING
@@ -449,7 +449,7 @@ const bool bOfficialTeam=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FPa
 #endif
         // Non-Crest bind here is solely a NullRHI export of the initial
         // unaccepted candidate (never the ordinary v2/Shipping path).
-                const bool bOfficialBound=bOfficialTeam&&A.CC0Replay.Bind(Seat,TEXT("neutral"))&&ConfigureCC0GT3TeamPreview(A.CC0Replay,Seat,W);
+                const bool bOfficialBound=bOfficialTeam&&A.CC0Replay.Bind(Seat,TEXT("neutral"))&&ConfigureCC0GT3TeamPreview(A.CC0Replay,Seat,W,A.Style);
         if(bOfficialTeam)
         {
             if(bOfficialBound){AdultH=CC0GT3TeamPoint(A.CC0Replay,FVector(-41.,-28.494998931884766,28.050053430058593));}
@@ -1810,6 +1810,16 @@ void FGT3Cockpit::RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat
 }
 #endif
 
+void FGT3Cockpit::UpdateOfficialDriverLODCamera(const FVector& Eye,int32 Cabin,bool bCloseUp)
+{
+    if(!OfficialDriverRuntime::Enabled())return;
+    for(int32 I=0;I<Seats.Num();++I)if(auto* C=Seats[I].CC0Replay.Get())
+    {
+        const double D=FVector::DistSquared(Eye,C->Bounds.Origin);
+        const int32 Forced=(I==Cabin||D<=300.*300.||(bCloseUp&&D<=800.*800.))?1:0;
+        if(C->GetForcedLOD()!=Forced)C->SetForcedLOD(Forced);
+    }
+}
 void FGT3Cockpit::WriteReport(const FString& Path) const
 {
     if(Path.IsEmpty()) {return;}
@@ -1907,7 +1917,7 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
                 Mount.GetScale3D().X,Cell.GetScale3D().X,Error,GlassError,Gap,Covered,Vertices);
         }
         #if !UE_BUILD_SHIPPING
-        if(S.CC0Replay.Get())S.CC0Replay.WriteNativeSkin(Path+FString::Printf(TEXT(".cc0-car%d.bin"),J+1));
+        if(auto* M=S.CC0Replay.Get()){UE_LOG(LogTemp,Display,TEXT("GT3OfficialLOD car=%d forced=%d predicted=%d"),J+1,M->GetForcedLOD(),M->GetPredictedLODLevel());S.CC0Replay.WriteNativeSkin(Path+FString::Printf(TEXT(".cc0-car%d.bin"),J+1));}
         // Explicit QA report only: actual CPU-skinned final vertices, no per-
         // frame readback or render synchronization in the product path.
         if(auto* Human=S.Human.Mesh.Get())

@@ -523,7 +523,7 @@ bool FRoadCarGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint,bool bRa
     Asset=DriverLODCameraQA::SafeCopy(Asset,0);
 #endif
     const bool bOfficialRoad=bDriverFigureV2&&(OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppRoadOfficialAdultPreview")));
-            auto* OfficialAsset=bOfficialRoad?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof")):nullptr;
+            auto* OfficialAsset=bOfficialRoad?LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof")):nullptr;
             const bool bOfficialReady=bOfficialRoad&&FRoadHumanV2::ValidAsset(OfficialAsset);
     if(bOfficialRoad)UE_LOG(LogTemp,Display,TEXT("RoadOfficialAdult ready=%d"),bOfficialReady?1:0);
             const bool bHumanAsset=bOfficialReady||FRoadHumanV2::ValidAsset(Asset);
@@ -1501,12 +1501,19 @@ bool FRoadCarGrid::View(int32 Index,bool bPassenger,FVector& Eye,FVector& Target
     return true;
 }
 
-#if !UE_BUILD_SHIPPING
 void FRoadCarGrid::UpdateDriverLODCamera(const FVector& Eye,int32 Cabin,bool bCloseUp)
 {
-    if(!DriverLODCameraQA::Requested())return;
+    if(!OfficialDriverRuntime::Enabled())
+    {
+#if !UE_BUILD_SHIPPING
+        if(!DriverLODCameraQA::Requested())return;
+#else
+        return;
+#endif
+    }
     for(int32 I=0;I<Cars.Num();++I)Cars[I].Human.UpdateLODCamera(Eye,Cabin==I,bCloseUp);
 }
+#if !UE_BUILD_SHIPPING
 void FRoadCarGrid::WriteDriverReport(const FString& Path,int32 Index,int64 Frame,double Alpha) const
 {
     if(Path.EndsWith(TEXT("driver-lod-resource"))){DriverLODMetadata::Report();return;}

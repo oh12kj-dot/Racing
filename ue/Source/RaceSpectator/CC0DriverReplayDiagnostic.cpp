@@ -89,7 +89,7 @@ namespace
 #endif
     struct FCC0PedalBaseline
     {
-        TArray<FTransform> Neutral;
+        TArray<FTransform> Neutral,TeamGrip;
         double ImportY=1.;
         bool bTeamPreview=false;int64 LastPreviewFrame=INDEX_NONE;
         FVector TeamWheel=FVector::ZeroVector,TeamScale=FVector::ZeroVector;
@@ -229,7 +229,7 @@ bool FCC0DriverReplayDiagnostic::WriteNativeSkin(const FString& Path) const
     const auto& LOD=Data->LODRenderData[0];
     TArray<FFinalSkinVertex> Vertices;C->GetCPUSkinnedVertices(Vertices,0);
     TArray<uint32> Indices;LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
-    if(Vertices.Num()!=21486||Indices.IsEmpty()||Indices.Num()%3)return false;
+    if(Vertices.Num()!=LOD.GetNumVertices()||Indices.Num()!=(OfficialDriverRuntime::Enabled()?32990:33444)*3)return false;
     FBufferArchive A;
     uint32 Magic=0x304F4343,Version=1;int32 NV=Vertices.Num(),NI=Indices.Num();
     A<<Magic;A<<Version;A<<NV;A<<NI;
@@ -266,16 +266,17 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     if(!IsValid(VehicleParent)||!VehicleParent->GetOwner())return false;
     if(Sample!=TEXT("neutral")&&Sample!=TEXT("brake")&&Sample!=TEXT("gas")&&
        Sample!=TEXT("brake_mid")&&Sample!=TEXT("gas_mid")&&Sample!=TEXT("overlap1532"))return false;
-    const FString Path=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/official-base-human-cc0/cc0-crest-native-diagnostic-replay.json");
+    const bool bConnected=OfficialDriverRuntime::Enabled();
+    const FString Path=OfficialDriverRuntime::DataRoot()/(bConnected?TEXT("driver-redesign-20261229/official-base-human-cc0/cc0-crest-connected-hand-replay.json"):TEXT("driver-redesign-20261229/official-base-human-cc0/cc0-crest-native-diagnostic-replay.json"));
     FString Text;
     if(!FFileHelper::LoadFileToString(Text,*Path)||Text.Len()>512*1024)return false;
     TSharedPtr<FJsonObject> Root;
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Root)||!Root.IsValid())return false;
     FString SourceId,PoseId;
     if(!Root->TryGetStringField(TEXT("asset_sha256"),SourceId)||
-       SourceId!=TEXT("6c505106016803bd5c8a074efa955703ea82213ef24bf35683671632ca5a1240")||
+       SourceId!=(bConnected?TEXT("d9a627867973c550f444f169ec4ef47d8c97010640e5949fd767bf56c9bb9c82"):TEXT("6c505106016803bd5c8a074efa955703ea82213ef24bf35683671632ca5a1240"))||
        !Root->TryGetStringField(TEXT("source_pose_sha256"),PoseId)||
-       PoseId!=TEXT("15992d126335f44df5e12dc98138cdd09cf6dfa002622c61c0dcf96ececda64c"))return false;
+       PoseId!=(bConnected?TEXT("85563e41c756a5baa9495089ad31178c5bc41b9fc33a4232bb2eab2dae09e258"):TEXT("15992d126335f44df5e12dc98138cdd09cf6dfa002622c61c0dcf96ececda64c")))return false;
     const TArray<TSharedPtr<FJsonValue>> *Names=nullptr,*Parents=nullptr,*Rest=nullptr;
     const TSharedPtr<FJsonObject> *Samples=nullptr,*Selected=nullptr,*Pose=nullptr;
     if(!Root->TryGetArrayField(TEXT("bone_names"),Names)||!Root->TryGetArrayField(TEXT("parents"),Parents)||
@@ -285,7 +286,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
        !(*Selected)->TryGetNumberField(TEXT("pressure_brake"),Brake)||!(*Selected)->TryGetNumberField(TEXT("pressure_gas"),Gas)||
        !FMath::IsFinite(Brake)||!FMath::IsFinite(Gas)||Brake<0.||Gas<0.||Brake>1.||Gas>1.)return false;
     const bool bTeamPreview=OfficialDriverRuntime::Enabled()||FParse::Param(FCommandLine::Get(),TEXT("SimAppGT3OfficialAdultPreview"));
-    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,bTeamPreview?TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
+    USkeletalMesh* Asset=LoadObject<USkeletalMesh>(nullptr,bConnected?TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):bTeamPreview?TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
     if(!Asset)return false;
     const auto& R=Asset->GetRefSkeleton();const int32 N=R.GetRawBoneNum();
     if(N!=50)return false;
@@ -334,7 +335,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
     }
     int32 Neutral=INDEX_NONE,BrakeIndex=INDEX_NONE,GasIndex=INDEX_NONE;
     const auto& Morphs=Asset->GetMorphTargets();
-    if(Morphs.Num()!=3)return false;
+    if(Morphs.Num()!=(bConnected?4:3))return false;
     for(int32 I=0;I<Morphs.Num();++I)
     {
         if(!Morphs[I])return false;
@@ -342,6 +343,7 @@ bool FCC0DriverReplayDiagnostic::Bind(UStaticMeshComponent* VehicleParent,const 
         if(Name==FName(TEXT("CrestHipSeated15")))Neutral=I;
         else if(Name==FName(TEXT("CrestBrakeDelta")))BrakeIndex=I;
         else if(Name==FName(TEXT("CrestGasDelta")))GasIndex=I;
+        else if(bConnected&&Name==FName(TEXT("FormulaRaisedNeutral")))continue;
         else return false;
     }
     if(Neutral==INDEX_NONE||BrakeIndex==INDEX_NONE||GasIndex==INDEX_NONE)return false;
@@ -473,9 +475,38 @@ bool ApplyCC0RecordedPedals(FCC0DriverReplayDiagnostic& Replay,double Brake,doub
 }
 // Private all-style preview. Neutral source is exact Crest V9, then transformed
 // rigidly into each car's actual wheel station with true world-size compensation.
-bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic& Replay,UStaticMeshComponent* Parent,const FVector& Wheel)
+bool ConfigureCC0GT3TeamPreview(FCC0DriverReplayDiagnostic& Replay,UStaticMeshComponent* Parent,const FVector& Wheel,int32 Style)
 {
     auto* C=Replay.Get();auto* B=PedalBaselines.Find(TWeakObjectPtr<UPoseableMeshComponent>(C));if(!C||!B||!Parent)return false;
+    if(OfficialDriverRuntime::Enabled())
+    {
+        // Per-style native wheel fits of the SAME connected glove. Leave the
+        // neutral upper arm chain immutable; actual steering solves true lengths.
+        static TSharedPtr<FJsonObject> Cache;
+        if(!Cache.IsValid())
+        {
+            const FString Path=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/official-base-human-cc0/gt3-connected-hand-style-profiles.json");
+            FString Text;TSharedPtr<FJsonObject> Read;FString Id,Source;
+            if(!FFileHelper::LoadFileToString(Text,*Path)||Text.Len()>128*1024||!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text),Read)||!Read.IsValid()||
+               !Read->TryGetStringField(TEXT("source_pose_sha256"),Id)||Id!=TEXT("3399b15268781fc48216c30c5009f189b0b0df2903d706efb106a376086530d1")||
+               !Read->TryGetStringField(TEXT("asset_sha256"),Source)||Source!=TEXT("d9a627867973c550f444f169ec4ef47d8c97010640e5949fd767bf56c9bb9c82"))return false;
+            Cache=Read;
+        }
+        const TArray<TSharedPtr<FJsonValue>>* Styles=nullptr;const TSharedPtr<FJsonObject>* Pick=nullptr;const TSharedPtr<FJsonObject>* Pose=nullptr;
+        if(!Cache->TryGetArrayField(TEXT("styles"),Styles)||Styles->Num()!=5||!Styles->IsValidIndex(Style)||!(*Styles)[Style]->TryGetObject(Pick)||!Pick||
+           !(*Pick)->TryGetObjectField(TEXT("pose"),Pose)||(*Pose)->Values.Num()!=32)return false;
+        const auto* Asset=Cast<USkeletalMesh>(C->GetSkinnedAsset());if(!Asset)return false;
+        const auto& R=Asset->GetRefSkeleton();TArray<FTransform> Ref;Ref.SetNum(50);
+        for(int32 I=0;I<50;++I){const int32 P=R.GetRawParentIndex(I);Ref[I]=P<0?R.GetRawRefBonePose()[I]:R.GetRawRefBonePose()[I]*Ref[P];}
+        B->TeamGrip=B->Neutral;
+        for(const auto& Pair:(*Pose)->Values)
+        {
+            const FString Name(*Pair.Key);const int32 I=R.FindRawBoneIndex(FName(*Name));const TSharedPtr<FJsonObject> V=Pair.Value->AsObject();FQuat Q;FVector P;
+            if(I<0||!V.IsValid()||!(Name.StartsWith(TEXT("hand_"))||Name.StartsWith(TEXT("finger_"))||Name.StartsWith(TEXT("thumb_")))||!ReadVec(*V,TEXT("position_cm"),P)||!Delta(*V,B->ImportY,Q))return false;
+            B->TeamGrip[I]=FTransform((Q*Ref[I].GetRotation()).GetNormalized(),Reflect(P,B->ImportY),FVector::OneVector);
+        }
+        UE_LOG(LogTemp,Display,TEXT("GT3OfficialConnectedGrip source style=%d calibrated=1"),Style);
+    }
     const FVector S=Parent->GetComponentScale();if(S.ContainsNaN()||S.GetAbsMin()<.1)return false;
     const FVector SourceWheel(-.6614020855206522,-28.494998931884766,87.4316486673666);
     // The source mount may be pre-scaled at Bind and normalized by model
@@ -516,21 +547,40 @@ bool ApplyCC0GT3TeamMotion(FCC0DriverReplayDiagnostic& Replay,double Brake,doubl
         const auto Bone=[&](const TCHAR* N){return Id(*FString::Printf(TEXT("%s_%s"),N,S));};
         const int32 U=Bone(TEXT("upperarm")),L=Bone(TEXT("forearm")),H=Bone(TEXT("hand"));
         if(U<0||L<0||H<0)return false;
-        const FVector Shoulder=B->Neutral[U].GetLocation(),Elbow0=B->Neutral[L].GetLocation(),Wrist0=B->Neutral[H].GetLocation();
-        const FVector Wrist=W+Turn.RotateVector(Wrist0-W);
-        const double L1=FVector::Dist(Shoulder,Elbow0),L2=FVector::Dist(Elbow0,Wrist0),D=FVector::Dist(Shoulder,Wrist);
+        const FVector Shoulder0=B->Neutral[U].GetLocation(),Elbow0=B->Neutral[L].GetLocation(),Wrist0=B->Neutral[H].GetLocation();
+        const bool bFitted=B->TeamGrip.Num()==50;
+        const FVector GripWrist=bFitted?B->TeamGrip[H].GetLocation():Wrist0;
+        const FVector Wrist=W+Turn.RotateVector(GripWrist-W);
+        const double L1=FVector::Dist(Shoulder0,Elbow0),L2=FVector::Dist(Elbow0,Wrist0);FVector Shoulder=Shoulder0;
+        FQuat Protraction=FQuat::Identity;
+        // A real clavicle rotates about the chest, preserving both arm lengths.
+        // Exact full steering source screen requires at most 14.51 degrees.
+        if(bFitted&&FVector::Dist(Shoulder,Wrist)>L1+L2-1.2)
+        {
+            const int32 Cl=Bone(TEXT("clavicle"));if(Cl<0)return false;
+            const FVector Pivot=B->Neutral[Cl].GetLocation(),A=Shoulder0-Pivot,V=Wrist-Pivot;
+            const double R0=A.Size(),R1=V.Size(),Limit=L1+L2-1.2;if(R0<.1||R1<.1)return false;
+            const FVector U0=A/R0,U1=V/R1;const double Theta=FMath::Acos(FMath::Clamp(U0.Dot(U1),-1.,1.));
+            const double Target=FMath::Acos(FMath::Clamp((R0*R0+R1*R1-Limit*Limit)/(2.*R0*R1),-1.,1.));
+            const double Needed=FMath::Max(0.,Theta-Target);if(Needed>FMath::DegreesToRadians(18.))return false;
+            const FVector Ax=U0.Cross(U1).GetSafeNormal();if(Needed>1.e-6&&Ax.IsNearlyZero())return false;
+            Protraction=Needed>1.e-6?FQuat(Ax,Needed):FQuat::Identity;
+            Shoulder=Pivot+Protraction.RotateVector(A);Pose[Cl]=FTransform(Protraction*B->Neutral[Cl].GetRotation(),Pivot,FVector::OneVector);
+        }
+        const double D=FVector::Dist(Shoulder,Wrist);
         if(D<=FMath::Abs(L1-L2)+.01||D>=L1+L2-.01)return false;
         const FVector Axis=(Wrist-Shoulder)/D;
         const double A=(L1*L1-L2*L2+D*D)/(2.*D),R2=L1*L1-A*A;if(R2<=0.)return false;
-        const FVector Projected=Elbow0-Shoulder-Axis*FVector::DotProduct(Elbow0-Shoulder,Axis);if(Projected.IsNearlyZero())return false;
+        const FVector ElbowSeed=Protraction.RotateVector(Elbow0-Shoulder0);
+        const FVector Projected=ElbowSeed-Axis*FVector::DotProduct(ElbowSeed,Axis);if(Projected.IsNearlyZero())return false;
         const FVector Elbow=Shoulder+A*Axis+FMath::Sqrt(R2)*Projected.GetSafeNormal();
         const auto Aim=[&](int32 I,const FVector& From,const FVector& To,const FVector& Pos)
         {Pose[I]=FTransform((FQuat::FindBetweenNormals(From.GetSafeNormal(),To.GetSafeNormal())*B->Neutral[I].GetRotation()).GetNormalized(),Pos,FVector::OneVector);};
-        Aim(U,Elbow0-Shoulder,Elbow-Shoulder,Shoulder);Aim(L,Wrist0-Elbow0,Wrist-Elbow,Elbow);
+        Aim(U,Elbow0-Shoulder0,Elbow-Shoulder,Shoulder);Aim(L,Wrist0-Elbow0,Wrist-Elbow,Elbow);
         for(int32 I=0;I<50;++I)
         {
             int32 P=I;while(P>=0&&P!=H)P=R.GetRawParentIndex(P);if(P!=H)continue;
-            const auto& N=B->Neutral[I];Pose[I]=FTransform((Turn*N.GetRotation()).GetNormalized(),W+Turn.RotateVector(N.GetLocation()-W),FVector::OneVector);
+            const auto& N=bFitted?B->TeamGrip[I]:B->Neutral[I];Pose[I]=FTransform((Turn*N.GetRotation()).GetNormalized(),W+Turn.RotateVector(N.GetLocation()-W),FVector::OneVector);
             if(Side==ShiftSide&&ShiftPull>0.&&R.GetRawRefBoneInfo()[I].Name.ToString().Contains(TEXT("finger_2_3")))
             {
                 const FQuat Curl(Turn.RotateVector(FVector::UpVector),FMath::DegreesToRadians((Side?1.:-1.)*B->ImportY*12.*FMath::Clamp(ShiftPull,0.,1.)));

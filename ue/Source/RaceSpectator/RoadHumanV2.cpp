@@ -93,7 +93,8 @@ namespace
 bool FRoadHumanV2::ReadRig(USkeletalMesh* Asset)
 {
     if(!Asset)return false;
-    bOfficialAdult=Asset->GetPathName()==TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof");
+    const bool bConnected=Asset->GetPathName()==TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof");
+    bOfficialAdult=bConnected||Asset->GetPathName()==TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof");
     const auto& S=Asset->GetRefSkeleton();const int32 N=S.GetNum();
     if(N!=50 && N!=51)return false;
     Local=S.GetRefBonePose();Reference.SetNum(N);Parent.SetNum(N);Pose.SetNum(N);Result.SetNum(N);Override.SetNum(N);
@@ -127,7 +128,7 @@ bool FRoadHumanV2::ReadRig(USkeletalMesh* Asset)
             Thumb[Side][J]=Id(*FString::Printf(TEXT("thumb_%d_%s"),J+1,Suffix));
             if(Thumb[Side][J]<0||Parent[Thumb[Side][J]]!=(J?Thumb[Side][J-1]:Arm[Side][2]))return false;
         }
-        if(!NearLength(Reference,Arm[Side][2],Fingers[Side][2][0],bOfficialAdult?11.505:11.7))return false;
+        if(!NearLength(Reference,Arm[Side][2],Fingers[Side][2][0],bConnected?9.828565346:bOfficialAdult?11.505:11.7))return false;
     }
     return true;
 }
@@ -242,15 +243,18 @@ bool FRoadHumanV2::Bind(USceneComponent* Root,USkeletalMesh* Asset,const RoadFit
 }
 
 void FRoadHumanV2::SetVisible(bool Visible){if(auto* C=Figure.Get())C->SetVisibility(Visible,true);}
-#if !UE_BUILD_SHIPPING
 void FRoadHumanV2::UpdateLODCamera(const FVector& Eye,bool bCabin,bool bCloseUp)
 {
     auto* C=Figure.Get();if(!C)return;
-    LODCameraDistance=FVector::Distance(Eye,C->Bounds.Origin);bLODCameraCabin=bCabin;
+    const double Distance=FVector::DistSquared(Eye,C->Bounds.Origin);
+#if !UE_BUILD_SHIPPING
+    LODCameraDistance=FMath::Sqrt(Distance);bLODCameraCabin=bCabin;
+#endif
     // Actual camera choice, not a synthetic pose; also cover nearby exterior shots.
-    const int32 Forced=(bCabin||LODCameraDistance<=300.||(bCloseUp&&LODCameraDistance<=800.))?1:0;
+    const int32 Forced=(bCabin||Distance<=300.*300.||(bCloseUp&&Distance<=800.*800.))?1:0;
     if(C->GetForcedLOD()!=Forced)C->SetForcedLOD(Forced);
 }
+#if !UE_BUILD_SHIPPING
 void FRoadHumanV2::ReportLOD(int32 Slot,int64 Frame) const
 {
     auto* C=Figure.Get();if(!C){UE_LOG(LogTemp,Error,TEXT("DriverLODCameraQA slot=%d frame=%lld unbound"),Slot+1,(long long)Frame);return;}
@@ -726,6 +730,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         // V15 thin-glove digit radii; joints retain their real segment lengths.
         const double Wrap=FMath::Clamp((Reach-.85)/.15,0.,1.);
         const double GripBlend=Wrap*Wrap*(3.-2.*Wrap);
+        // Connected glove: carry palm twist through proximal and distal
+        // joints. Global minimal rotation from rest loses twist when the palm
+        // turns over, creating visible pinched seam/finger deformation.
+        const auto SetConnectedDigit=[&](int32 A,int32 B,int32 E,const FVector& P0,const FVector& P1,const FVector& P2)
+        {
+            const FQuat Q0=(FQuat::FindBetweenNormals(HandDelta.RotateVector((At(B)-At(A)).GetSafeNormal()),(P1-P0).GetSafeNormal())*HandDelta).GetNormalized();
+            const FQuat Q1=(FQuat::FindBetweenNormals(Q0.RotateVector((At(E)-At(B)).GetSafeNormal()),(P2-P1).GetSafeNormal())*Q0).GetNormalized();
+            Set(A,FTransform(Q0*Reference[A].GetRotation(),P0));Set(B,FTransform(Q1*Reference[B].GetRotation(),P1));Set(E,FTransform(Q1*Reference[E].GetRotation(),P2));
+        };
         const auto WrapDigit=[&](int32 A,int32 B,int32 E,const FVector& Root,const FVector& Direction,const FVector& Rads,bool IsThumb,bool Relaxed)
         {
             const double ALength=FVector::Dist(At(A),At(B)),BLength=FVector::Dist(At(B),At(E)),Rad=Rads.Z;
@@ -751,6 +764,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             // lengths. The free approach may have no physical contact.
             const auto Chain=RaceAnatomy::Arm(Root,End,FMath::Lerp(HandDelta.RotateVector(At(B)-At(A)),BestJoint-Root,GripBlend),ALength,BLength);
             if(FVector::Dist(Chain.Root,Root)>.3)return false;
+            if(bOfficialAdult){SetConnectedDigit(A,B,E,Chain.Root,Chain.Joint,End);return true;}
             Set(A,Aim(Reference[A],At(B),Chain.Root,Chain.Joint));Set(B,Aim(Reference[B],At(E),Chain.Joint,End));
             const FVector ER=(End-KnobLocal).GetSafeNormal();const FVector Tangent=(Direction-ER*Direction.Dot(ER)).GetSafeNormal();
             const FQuat TipQ=FQuat::FindBetweenVectors(HandDelta.RotateVector((At(E)-At(B)).GetSafeNormal()),Tangent)*HandDelta*Reference[E].GetRotation();
@@ -787,6 +801,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             const FVector End=FMath::Lerp(EndRest,BestE,WheelWrap);
             const auto Chain=RaceAnatomy::Arm(Root,End,FMath::Lerp(HandDelta.RotateVector(At(J1)-At(J0)),BestJ-Root,WheelWrap),AL,BL);
             if(FVector::Dist(Chain.Root,Root)>.3)return false;
+            if(bOfficialAdult){SetConnectedDigit(J0,J1,J2,Chain.Root,Chain.Joint,End);return true;}
             Set(J0,Aim(Reference[J0],At(J1),Chain.Root,Chain.Joint));Set(J1,Aim(Reference[J1],At(J2),Chain.Joint,End));
             const FVector EndDir=(End-WheelNearest(End)).GetSafeNormal();FVector Tangent=EndDir.Cross(GripAxis);if(Tangent.Dot(HandDelta.RotateVector(At(J2)-At(J1)))<0.)Tangent=-Tangent;
             const FQuat Tip=FQuat::FindBetweenVectors(HandDelta.RotateVector((At(J2)-At(J1)).GetSafeNormal()),Tangent)*HandDelta*Reference[J2].GetRotation();
@@ -821,13 +836,15 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 Old=Joint.Delta;
             }
         };
-        const auto CurlFromPhoto=[&](int32 F)
+        const auto CurlFromPhoto=[&](int32 F,double Amount=1.)
         {
             const int32 J0=Fingers[Side][F][0],J1=Fingers[Side][F][1],J2=Fingers[Side][F][2];
             const FVector U=HandDelta.RotateVector(RefU).GetSafeNormal();
             const FVector V0=HandDelta.RotateVector(RefV),V=(V0-U*V0.Dot(U)).GetSafeNormal(),N=U.Cross(V);
-            const auto Dir=[&](int32 J){const FVector D=OfficialDigitDirections[Side][F][J];return (U*D.X+V*D.Y+N*D.Z).GetSafeNormal();};
+            const int32 Chain[]={J0,J1,J2};
+            const auto Dir=[&](int32 J){const FVector D=OfficialDigitDirections[Side][F][J];const FVector Target=(U*D.X+V*D.Y+N*D.Z).GetSafeNormal(),Neutral=HandDelta.RotateVector(At(Chain[J+1])-At(Chain[J])).GetSafeNormal();return FMath::Lerp(Neutral,Target,Amount).GetSafeNormal();};
             const FVector P0=PalmAt(J0),P1=P0+Dir(0)*FVector::Dist(At(J0),At(J1)),P2=P1+Dir(1)*FVector::Dist(At(J1),At(J2));
+            if(bOfficialAdult){SetConnectedDigit(J0,J1,J2,P0,P1,P2);return;}
             Set(J0,Aim(Reference[J0],At(J1),P0,P1));Set(J1,Aim(Reference[J1],At(J2),P1,P2));
             const FQuat Tip=(FQuat::FindBetweenNormals((At(J2)-At(J1)).GetSafeNormal(),Dir(1))*Reference[J2].GetRotation()).GetNormalized();
             Set(J2,FTransform(Tip,P2));
@@ -841,7 +858,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
             else if(GripBlend>.001)
             {
                 if(!WrapDigit(First,Fingers[Side][F][1],Fingers[Side][F][2],B,Approach,DigitRadius[F],false,F<2))
-                {if(Reach>=.999 && F>=2)return Reject(TEXT("knob_finger_reach"));Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));}
+                {if(Reach>=.999 && F>=2)return Reject(TEXT("knob_finger_reach"));if(bOfficialAdult)CurlFromPhoto(F,.65);else Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));}
             }
             else if(WheelWrap>.001&&bMeasuredRim)
             {
@@ -851,6 +868,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                     else Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));
                 }
             }
+            else if(bOfficialAdult)CurlFromPhoto(F,.55);
             else Set(First,FTransform(Open*HandDelta*Reference[First].GetRotation(),B));
         }
         const int32 T0=Thumb[Side][0],T1=Thumb[Side][1],T2=Thumb[Side][2];
@@ -867,7 +885,8 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         {
             const auto T=RaceAnatomy::Arm(TRoot,TEnd,HandDelta.RotateVector(At(T1)-At(T0)),FVector::Dist(At(T0),At(T1)),FVector::Dist(At(T1),At(T2)));
             if(FVector::Dist(T.Root,TRoot)>.3)return Reject(Side?TEXT("thumb_positive"):TEXT("thumb_negative"));
-            Set(T0,Aim(Reference[T0],At(T1),T.Root,T.Joint));Set(T1,Aim(Reference[T1],At(T2),T.Joint,TEnd));Set(T2,FTransform(HandDelta*Reference[T2].GetRotation(),TEnd));
+            if(bOfficialAdult)SetConnectedDigit(T0,T1,T2,T.Root,T.Joint,TEnd);
+            else {Set(T0,Aim(Reference[T0],At(T1),T.Root,T.Joint));Set(T1,Aim(Reference[T1],At(T2),T.Joint,TEnd));Set(T2,FTransform(HandDelta*Reference[T2].GetRotation(),TEnd));}
         }
         JointGoal[Side]=Wrist;
         const int32 Hip=Leg[Side][0],Knee=Leg[Side][1],Foot=Leg[Side][2];

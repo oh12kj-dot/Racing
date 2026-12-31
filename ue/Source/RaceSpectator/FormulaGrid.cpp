@@ -87,6 +87,38 @@ namespace
         }
     }
 
+    // Actual source ray screen (cc0_formula_halo_eye_opening.py): minimum six
+    // degrees of unobstructed elevation below the central ring from the adult
+    // optical origin. This is a visual fit, not homologation or structural CAD.
+    // Retain the original tube cross section at the crown, rear attachments,
+    // front pillar base, livery and exact native shadow ancestry.
+    bool ApplyOfficialHaloEyeOpening(SpectatorBody::FMesh& M,const SpectatorBody::FMesh& Source,const FormulaTeamOrigin::FCapture& O,const FormulaTeam::FTeamBody& B,int32 Slot)
+    {
+        static constexpr double LiftCm[]={3.4,2.4,4.5,3.3,2.3,5.0,4.4,4.0,3.3,3.7,.6};
+        if(Slot<0||Slot>=22||B.HaloPath.Num()<2||B.PillarFront.IsEmpty()||B.PillarBack.IsEmpty()||M.P.Num()!=Source.P.Num()||M.N.Num()!=M.P.Num()||O.Face.Num()*3!=Source.I.Num())return false;
+        TBitArray<> Halo(false,M.P.Num()),Other(false,M.P.Num());
+        for(int32 I=0;I<O.Face.Num();++I)
+        {
+            if(!O.Raw.IsValidIndex(O.Face[I]))return false;
+            auto& Mask=O.Raw[O.Face[I]].Kind==FormulaTeamOrigin::Halo?Halo:Other;
+            for(int32 J=0;J<3;++J){const int32 V=Source.I[3*I+J];if(!M.P.IsValidIndex(V))return false;Mask[V]=true;}
+        }
+        for(int32 I=0;I<M.P.Num();++I)if(Halo[I]&&Other[I])return false;
+        const double FX=B.HaloPath[0].X,RX=B.HaloPath.Last().X+5.,ZFull=B.HaloPath[0].Z-B.HaloTube.Y-.4;
+        const double Base=FMath::Max(B.PillarFront[0].Y,B.PillarBack[0].Y)+1.,Lift=LiftCm[Slot/2];
+        if(FX-7.<=RX||ZFull<=Base)return false;
+        const auto Smooth=[](double A){A=FMath::Clamp(A,0.,1.);return A*A*(3.-2.*A);};
+        const auto Dz=[&](double X,double Z){return Lift*Smooth((X-RX)/(FX-7.-RX))*Smooth((Z-Base)/(ZFull-Base));};
+        int32 Changed=0;constexpr double E=.001;
+        for(int32 I=0;I<M.P.Num();++I)if(Halo[I])
+        {
+            FVector& P=M.P[I];FVector& N=M.N[I];const double Delta=Dz(P.X,P.Z);if(Delta<=0.)continue;
+            const double DX=(Dz(P.X+E,P.Z)-Dz(P.X-E,P.Z))/(2.*E),DZ=(Dz(P.X,P.Z+E)-Dz(P.X,P.Z-E))/(2.*E);
+            const double NZ=N.Z/(1.+DZ);N=FVector(N.X-DX*NZ,N.Y,NZ).GetSafeNormal();P.Z+=Delta;++Changed;
+        }
+        UE_LOG(LogTemp,Display,TEXT("FormulaOfficialHalo eye_opening slot=%d lift_cm=%.1f changed=%d mounts_fixed=1"),Slot,Lift,Changed);
+        return Changed>0;
+    }
     /** The driver, the steering wheel and the eye move as one piece; the AX-26 is the reference. */
     FVector Seat(int32 Slot)
     {
@@ -605,7 +637,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
                 CaptureOfficialRB2(J,Seat(J),Source,Origin);
                 FString Why;const bool bShadowOK=FormulaTeamRBProof::VerifyShadow(J,Seat(J),Source,Origin,&Candidate,&Why);
                 if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d photo=%d shadow=%d %s"),J,bPhotoReady,bShadowOK,*Why));
-                SourceOK=bPhotoReady&&bShadowOK;
+                const bool HaloOK=!bOfficial||!bShadowOK||ApplyOfficialHaloEyeOpening(Candidate,Source,Origin,*Team,J);
+                SourceOK=bPhotoReady&&bShadowOK&&HaloOK;
+                if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d halo_eye_opening=%d"),J,HaloOK));
                 UE_LOG(LogTemp,Display,TEXT("FormulaRBPreview source slot=%d photo=%d shadow=%d"),J,bPhotoReady?1:0,bShadowOK?1:0);
                 Identity.ReplayRelativePath=TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-approved-grip-preview.json");
                 Identity.ReplayFileFNV=0x3f9f6e770baf5597ull;Identity.ReplayPoseSHA=TEXT("fae8ec6d0ee0b036b29fe11eb8033748bc481455bcdb604a26ebd8bc5e28399e");Identity.Sample=FName(TEXT("rb-neutral"));

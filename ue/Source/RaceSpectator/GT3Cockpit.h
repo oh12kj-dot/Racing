@@ -27,6 +27,7 @@ public:
     void SetTachLimit(int32 Car,double Rpm) { if(Seats.IsValidIndex(Car)) Seats[Car].TachLimit=Rpm; }
     FVector PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const;
     void WriteReport(const FString& Path) const;
+    void UpdateOfficialDriverLODCamera(const FVector& Eye,int32 Cabin,bool bCloseUp);
     #if !UE_BUILD_SHIPPING
     void SetHumanMotionBaseline(bool bBaseline);
     void RememberHumanQACamera(int32 Car,const FVector& Eye,const FQuat& Rotation,double TanHalfH,double TanHalfV,double NearCm);

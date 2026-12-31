@@ -7,7 +7,7 @@ import hashlib,json,shutil
 root=Path(__file__).resolve().parents[2];target=root/'target';dest=root/'ue'/'Content'/'OfficialDriverData'
 base=Path('driver-redesign-20261229');a=base/'official-base-human-cc0';b=base/'hand-posing-axis-corrected'/'real-grip-reference'
 files=[a/'formula-raised-neutral-parametric-parts-closure-rail-terminal.fc0r',a/'real-f1-wheel-reference'/'photo-metrology-wheel-private-matte.fwv',
- a/'cc0-crest-native-diagnostic-replay.json',b/'approved-grip-native-replay-full-range.json',
+ a/'cc0-crest-native-diagnostic-replay.json',a/'cc0-crest-connected-hand-replay.json',a/'gt3-connected-hand-style-profiles.json',b/'approved-grip-native-replay-full-range.json',
  b/'rb-approved-grip-preview.json',b/'rb-lining-preview.fcl',b/'mcl-approved-grip-preview.json',b/'mcl-lining-preview.fcl']
 for t in (1,4,5,6,7,8,9):
  for suf in ('-extended-pose.json','-extended-lining.fcl','-extended-roots.fcr'):files.append(b/(f'team{t:02d}'+suf))
