@@ -1,5 +1,6 @@
 //! Digests of the product race presets: the same seven as docs/audit/2026-12-21 (audit_digest.rs.txt).
 //! Run by tools/check/run_checks.py. A package of its own, so that crates/ keeps no measuring code.
+//! Pass `--personas=<seed>` as the optional third argument to record a personality baseline.
 use sim_session::{Pb2Config, RaceSession, StrategyArm};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -12,8 +13,20 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let case = a.get(1).map(String::as_str).unwrap_or("app5");
     let ticks: u64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(9000);
-    let stewards = a.get(3).is_some_and(|v| v == "--stewards");
-    assert!(a.len() < 4 || stewards, "unknown digest option");
+    let (stewards, personas) = match a.get(3).map(String::as_str) {
+        None => (false, None),
+        Some("--stewards") => (true, None),
+        Some(option) => (
+            false,
+            Some(
+                option
+                    .strip_prefix("--personas=")
+                    .expect("unknown digest option")
+                    .parse()
+                    .expect("personas seed must be an unsigned 64-bit integer"),
+            ),
+        ),
+    };
     let seed = 0x6C0A_0051u64;
     let mut cfg = match case {
         "legacy" => Pb2Config::default(),
@@ -32,6 +45,10 @@ fn main() {
         cfg.incident_log = true;
         cfg.stewards = true;
     }
+    if let Some(personas) = personas {
+        cfg.personas = Some(personas);
+        println!("personas seed {personas}");
+    }
     let mut race =
         RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &cfg).expect("race");
     let mut h = DefaultHasher::new();
@@ -41,11 +58,9 @@ fn main() {
         done += 300;
         if stewards {
             race.contact_observation_status().expect("incident capture");
-            assert_eq!(
-                race.sim_tick(),
-                done,
-                "incident capture stopped tick advancement"
-            );
+        }
+        if stewards || personas.is_some() {
+            assert_eq!(race.sim_tick(), done, "tick advancement stopped");
         }
         format!("{:?}", race.car_status()).hash(&mut h);
     }
