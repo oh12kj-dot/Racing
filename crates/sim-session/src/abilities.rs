@@ -43,10 +43,14 @@ pub(crate) fn assignment(pool: usize) -> Option<(Ability, Ability)> {
     ASSIGNMENT.get(pool).copied()
 }
 
-/// Separate opt-in for the planned load reduction. A high tyre-management value
-/// alone does not establish eligibility.
-pub(crate) fn tyre_specialist(pool: usize) -> bool {
-    matches!(assignment(pool), Some((Tyres, _)))
+/// Multiplier of the car's tyre wear coefficient: how kind the person is to the tyres. The
+/// driving itself does not change.
+pub(crate) fn tyre_wear_factor(pool: usize) -> f64 {
+    match assignment(pool) {
+        Some((Tyres, _)) => 0.85,
+        Some((_, Tyres)) => 1.15,
+        _ => 1.0,
+    }
 }
 
 /// Adjust a decision model after applying the existing race and class modifiers.
@@ -67,12 +71,6 @@ pub(crate) fn apply_race(mut model: DriverModel, pool: usize, rain: bool) -> Dri
         model.braking_skill = (model.braking_skill + drive_delta).clamp(0.0, 1.0);
         model.cornering_skill = (model.cornering_skill + drive_delta).clamp(0.0, 1.0);
         model.error_rate = (model.error_rate * (1.0 - wet_delta)).clamp(0.0, 0.20);
-    }
-
-    if strong == Tyres {
-        model.tyre_management = (model.tyre_management + 0.15).min(1.0);
-    } else if weak == Tyres {
-        model.tyre_management = (model.tyre_management - 0.15).max(0.0);
     }
     model
 }

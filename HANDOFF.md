@@ -724,4 +724,4 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 ## Driver abilities — stage 1 wired on the branch (2027-01-01)
 
 - `abilities-20261230` (worktree `build/wt-abilities`): master `31b306e5` merged, then `Pb2Config`/`RaceSetup.abilities` (default off) reaches rain, qualifying, start release and grid draw. Seven product digests and three personas-on baselines unchanged; Opus review passed. Not merged, pushed or deployed.
-- Open: tyre specialists' load reduction (`sim-driver`) awaits KJ, because the measured candidate is 4.6-5.0% slower over timed laps 2-5. Then stages 2-5. FFI must set `RaceSetup.abilities` before `resolve`. Details: [stage 1 report](docs/abilities/2026-12-30/02-stage1-report.md).
+- Tyres (KJ chose this 2027-01-01): wear coefficient x0.85 / x1.15, no driving change. About 1-2 s over 8 laps; no effect in 5-lap races. Stage 1 is complete; stages 2-5 remain. FFI must set `RaceSetup.abilities` before `resolve`. Details: [stage 1 report](docs/abilities/2026-12-30/02-stage1-report.md).

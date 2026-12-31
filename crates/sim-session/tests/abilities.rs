@@ -7,7 +7,7 @@ mod abilities;
 
 use abilities::Ability::{Qualifying, Rain, Starts, Tyres};
 use abilities::{
-    apply_attack, apply_race, assignment, grid_bonus, start_reaction, tyre_specialist,
+    apply_attack, apply_race, assignment, grid_bonus, start_reaction, tyre_wear_factor,
 };
 
 #[test]
@@ -46,7 +46,8 @@ fn abilities_are_balanced_across_the_fixed_roster() {
             assert_ne!(strong, weak, "pool {pool}");
             strengths[strong as usize] += 1;
             weaknesses[weak as usize] += 1;
-            assert_eq!(tyre_specialist(pool), strong == Tyres);
+            assert_eq!(tyre_wear_factor(pool) < 1.0, strong == Tyres);
+            assert_eq!(tyre_wear_factor(pool) > 1.0, weak == Tyres);
             let kind = &personas::TYPES[personas::ASSIGNMENT[pool] as usize];
             if kind.key == "tyre_whisperer" {
                 assert_ne!(weak, Tyres, "pool {pool}");
@@ -161,29 +162,12 @@ fn start_abilities_use_pool_order_and_preserve_the_race_reaction_time() {
 }
 
 #[test]
-fn tyre_abilities_change_only_management_in_a_dry_race() {
+fn tyre_abilities_change_the_wear_factor_and_not_the_driver() {
     let model = DriverModel::balanced();
-    for (pool, management) in [(6, 0.65), (3, 0.35), (4, 0.50)] {
-        assert_eq!(
-            apply_race(model, pool, false),
-            DriverModel {
-                tyre_management: management,
-                ..model
-            }
-        );
+    for (pool, factor) in [(6, 0.85), (3, 1.15), (4, 1.0)] {
+        assert_eq!(apply_race(model, pool, false), model);
+        assert_eq!(tyre_wear_factor(pool), factor);
     }
-    let high = DriverModel {
-        tyre_management: 0.95,
-        ..model
-    };
-    let low = DriverModel {
-        tyre_management: 0.05,
-        ..model
-    };
-    assert_eq!(apply_race(high, 6, false).tyre_management, 1.0);
-    assert_eq!(apply_race(low, 3, false).tyre_management, 0.0);
-    assert_eq!(apply_race(high, 4, false), high);
-    assert!(!tyre_specialist(4));
 }
 
 #[test]
@@ -220,7 +204,7 @@ fn abilities_are_neutral_for_an_unknown_pool() {
     let model = DriverModel::balanced();
     for pool in [personas::PEOPLE, usize::MAX] {
         assert_eq!(assignment(pool), None);
-        assert!(!tyre_specialist(pool));
+        assert_eq!(tyre_wear_factor(pool), 1.0);
         assert_eq!(apply_race(model, pool, true), model);
         assert_eq!(apply_race(model, pool, false), model);
         assert_eq!(apply_attack(model, pool), model);

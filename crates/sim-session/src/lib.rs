@@ -451,6 +451,16 @@ fn qualifying_ability_order(
     }
 }
 
+/// The tyre wear multipliers in grid order, or `None` when abilities are off.
+fn tyre_wear_factors(config: &Pb2Config, drivers: &[(usize, DriverModel)]) -> Option<Vec<f64>> {
+    (config.abilities && config.personas.is_some()).then(|| {
+        drivers
+            .iter()
+            .map(|(pool, _)| abilities::tyre_wear_factor(*pool))
+            .collect()
+    })
+}
+
 /// The delays of the start signal in grid order: the drivers' own, or the start ability's.
 fn start_reactions(config: &Pb2Config, drivers: &[(usize, DriverModel)]) -> Vec<f64> {
     let on = config.abilities && config.personas.is_some();
@@ -2021,13 +2031,16 @@ impl RaceSession {
         };
         let race_rng = Rng::from_seed(seed);
         // The attack of a qualifying session brings its driver, already adjusted.
-        let (reaction_times, mut models): (Vec<f64>, Vec<DriverModel>) =
+        let (reaction_times, tyre_wear, mut models): (_, _, Vec<DriverModel>) =
             match race.and_then(|r| r.attack_driver.as_ref()) {
-                Some(&(_, m)) => (vec![m.reaction_time], vec![m]),
+                Some(&(_, m)) => (vec![m.reaction_time], None, vec![m]),
                 None => {
                     let drivers = race_drivers(config, seed, n, None);
-                    let reactions = start_reactions(config, &drivers);
-                    (reactions, drivers.into_iter().map(|(_, m)| m).collect())
+                    (
+                        start_reactions(config, &drivers),
+                        tyre_wear_factors(config, &drivers),
+                        drivers.into_iter().map(|(_, m)| m).collect(),
+                    )
                 }
             };
         if let Some(skill) = race.and_then(|r| r.skill) {
@@ -2071,12 +2084,21 @@ impl RaceSession {
                     car_params.fuel.thermal_efficiency /= w.burn_scale[i];
                     car_params.fuel.idle_flow_kg_s *= w.burn_scale[i];
                 }
+                if let (Some(f), Some(c)) = (&tyre_wear, compound.as_mut()) {
+                    c.k_wear_per_j *= f[i];
+                }
                 world.set_consumables(Some(sim_core::ConsumablesConfig {
                     compound,
                     start_fuel_kg: Some(r.start_fuel_kg[i]),
                     start_tyre_wear: r.start_tyre_wear,
                     ..base
                 }));
+            } else if let Some(f) = &tyre_wear {
+                let mut own = consumables;
+                if let Some(c) = own.compound.as_mut() {
+                    c.k_wear_per_j *= f[i];
+                }
+                world.set_consumables(Some(own));
             }
             let got = world
                 .spawn_with_driver(car_params, coord.s, coord.t, models[i], rng)

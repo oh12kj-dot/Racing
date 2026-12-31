@@ -65,21 +65,65 @@ fn every_class_drives_the_listed_abilities() {
 }
 
 #[test]
-fn a_dry_race_moves_only_tyre_management() {
-    for class in [RaceClass::Gt3, RaceClass::Road, RaceClass::Mixed] {
+fn a_dry_race_leaves_the_driving_alone() {
+    for class in [RaceClass::Gt3, RaceClass::Formula, RaceClass::Road] {
         let off = by_person(&lineup(&resolved(class, false, false, false)));
         let on = by_person(&lineup(&resolved(class, false, true, false)));
-        for (pool, model) in &on {
-            // Mixed classes may share the people out differently; Road manners differ by class.
-            let Some(before) = off.get(pool) else {
-                continue;
-            };
-            if class == RaceClass::Mixed && model.error_rate != before.error_rate {
+        assert_eq!(off, on, "{class:?}");
+    }
+}
+
+/// Each car's tyre wear coefficient by the person in it.
+fn wear_by_person(race: &Resolved) -> BTreeMap<usize, f64> {
+    let spec = if race.class == RaceClass::Formula {
+        FORMULA
+    } else {
+        GT
+    };
+    let session = RaceSession::new_from_resolved(TRACK, spec, PIT, SEED, race).expect("builds");
+    lineup(race)
+        .iter()
+        .zip(session.world().vehicles())
+        .map(|(seat, e)| {
+            let tyre = e.vehicle.compound().expect("tyres are on");
+            (seat.pool, tyre.k_wear_per_j)
+        })
+        .collect()
+}
+
+#[test]
+fn the_tyre_ability_reaches_the_cars_tyres() {
+    for class in [RaceClass::Gt3, RaceClass::Formula, RaceClass::Road] {
+        for strategy in [false, true] {
+            if strategy && class == RaceClass::Road {
                 continue;
             }
-            let mut expected = *before;
-            expected.tyre_management = model.tyre_management;
-            assert_eq!(*model, expected, "{class:?} person {pool}");
+            let race = |abilities| {
+                let mut setup = RaceSetup {
+                    class,
+                    abilities,
+                    strategy_v2: strategy,
+                    qualifying: true,
+                    ..RaceSetup::default()
+                };
+                setup.laps = if strategy { 8 } else { 5 };
+                let mut race = race_setup::resolve(&setup, SEED).expect("resolves");
+                race.config.personas = Some(ROSTER);
+                race
+            };
+            let (off, on) = (wear_by_person(&race(false)), wear_by_person(&race(true)));
+            let mut changed = [0, 0];
+            for (pool, k) in &on {
+                let ratio = k / off[pool];
+                if (ratio - 0.85).abs() < 1e-9 {
+                    changed[0] += 1;
+                } else if (ratio - 1.15).abs() < 1e-9 {
+                    changed[1] += 1;
+                } else {
+                    assert_eq!(*k, off[pool], "{class:?} person {pool}");
+                }
+            }
+            assert!(changed[0] > 0 && changed[1] > 0, "{class:?} {changed:?}");
         }
     }
 }
