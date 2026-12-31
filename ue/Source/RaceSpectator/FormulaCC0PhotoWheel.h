@@ -11,7 +11,7 @@
 // No default binding, no product asset, no driving/physics effect.
 namespace FormulaCC0PhotoWheel
 {
-    inline bool Load(SpectatorBody::FMesh& Wheel,TArray<CC0FormulaProof::FInteriorSection>& Columns)
+    inline bool Load(SpectatorBody::FMesh& Wheel,TArray<CC0FormulaProof::FInteriorSection>& Columns,SpectatorBody::FMesh* Rocker=nullptr)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()/TEXT("../target"));
         FString Path=FPaths::ConvertRelativePathToFull(Root/TEXT("driver-redesign-20261229/official-base-human-cc0/real-f1-wheel-reference/photo-metrology-wheel-private-matte.fwv"));
@@ -38,11 +38,13 @@ namespace FormulaCC0PhotoWheel
                 if(P[J].ContainsNaN()||N[J].ContainsNaN()||P[J].GetAbsMax()>50.||FMath::Abs(N[J].SizeSquared()-1.)>1.e-6)return false;
             }
             uint8 R,G,Bl,A;if(!Read(R)||!Read(G)||!Read(Bl)||!Read(A))return false;
-            const int32 Base=M.P.Num();
-            for(int32 J=0;J<3;++J)M.Vertex(P[J],N[J],FColor(R,G,Bl,A));
-            M.Tri(Base,Base+1,Base+2);
+            const bool bRocker=Rocker&&I>=14844&&I<15302; // exact 458 triangles from source wheel group
+            auto& D=bRocker?*Rocker:M;
+            const int32 Base=D.P.Num();
+            for(int32 J=0;J<3;++J)D.Vertex(P[J]-(bRocker?FVector(2.04,0.,5.46):FVector::ZeroVector),N[J],FColor(R,G,Bl,A));
+            D.Tri(Base,Base+1,Base+2);
         }
-        if(M.I.Num()!=int32(NT*3))return false;
+        if(M.I.Num()!=int32((NT-(Rocker?458:0))*3)||(Rocker&&Rocker->I.Num()!=458*3))return false;
         const TCHAR* Names[]={TEXT("column_shaft"),TEXT("column_bearing")};const uint32 Vs[]={58,112},Is[]={336,672};
         TArray<CC0FormulaProof::FInteriorSection> Parts;
         for(uint32 K=0;K<NC;++K)

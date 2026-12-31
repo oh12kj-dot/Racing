@@ -143,12 +143,13 @@ namespace FormulaCC0RaisedPedals
         else {UE_LOG(LogTemp,Display,TEXT("CC0FormulaPedalScan published=%lld scanned=%lld valid=%lld best=%lld..%lld brake_range=%.9f visual_preview_only"),Published,N,Valid,BestFirst,BestLast,BestRange);}
     }
     struct FResult { double Heel[2]{},Knee[2]{},BoneError=0.,LengthError=0.,Stroke[2]{}; };
-    inline bool Apply(CC0FormulaProof::FExactReplay& Replay,const FInput& In,FResult& Result)
+    inline bool Apply(CC0FormulaProof::FExactReplay& Replay,const FInput& In,FResult& Result,bool bComposite=false)
     {
         auto* C=Replay.Get();auto* S=State(Replay);const auto* A=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
-        if(!C||!S||!A||S->Neutral.Num()!=50||!PressureValid(In.Brake,In.Gas,S->bSingleChannel))return false;
+        const bool bPressure= bComposite?(FMath::IsFinite(In.Brake)&&FMath::IsFinite(In.Gas)&&In.Brake>=0.&&In.Brake<=1.&&In.Gas>=0.&&In.Gas<=1.):(S&&PressureValid(In.Brake,In.Gas,S->bSingleChannel));
+        if(!C||!S||!A||S->Neutral.Num()!=50||!bPressure)return false;
         const auto& Ref=A->GetRefSkeleton();
-        TArray<FTransform> Desired=S->Neutral,Local;Local.SetNum(50);
+        TArray<FTransform> Desired=bComposite?C->GetComponentSpaceTransforms():S->Neutral,Local;Local.SetNum(50);
         const double Inputs[]={In.Brake,In.Gas};
         for(int32 I=0;I<2;++I)
         {

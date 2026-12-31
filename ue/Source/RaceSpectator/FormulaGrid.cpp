@@ -35,6 +35,7 @@
 #include "FormulaCC0RaisedParts.h"
 #include "FormulaCC0RaisedPedals.h"
 #include "FormulaCC0PhotoWheel.h"
+#include "FormulaCC0ApprovedGrip.h"
 #include "Components/PointLightComponent.h"
 #include "HumanDriverV2QA.h"
 #include "Misc/CommandLine.h"
@@ -487,7 +488,11 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bRaisedRequested=FParse::Value(FCommandLine::Get(),TEXT("SimAppFormulaCC0RaisedSample="),RaisedSample);
     const bool bCC0Requested=!bHumanDiagnostic&&(bSignedRequested!=bRaisedRequested);
     const bool bRaised=bCC0Requested&&bRaisedRequested;
-    const bool bCC0Valid=bCC0Requested&&(bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees));
+    const bool bApprovedGrip=bRaised&&RaisedSample==TEXT("closure")&&
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"))&&
+        FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip"));
+    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity):
+        (bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees)));
     const bool bSingleChannel=bRaised&&RaisedSample==TEXT("pedal-single");
     const bool bPedal=bSingleChannel||(bRaised&&RaisedSample==TEXT("pedal"));
     const bool bClosure=bPedal||(bRaised&&RaisedSample==TEXT("closure"));
@@ -513,9 +518,9 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         // Unoccupied static inspection only; not a claim of successful hand fit.
         const bool bPhotoRequested=bRaised&&RaisedSample==TEXT("closure")&&J==22&&
             FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"));
-        SpectatorBody::FMesh PhotoWheel;
+        SpectatorBody::FMesh PhotoWheel,PhotoRocker;
         TArray<CC0FormulaProof::FInteriorSection> PhotoColumns;
-        bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns);
+        bool bPhotoReady=bPhotoRequested&&FormulaCC0PhotoWheel::Load(PhotoWheel,PhotoColumns,bApprovedGrip?&PhotoRocker:nullptr);
         if(bPhotoRequested&&!bPhotoReady){UE_LOG(LogTemp,Error,TEXT("CC0Formula measured wheel package unavailable; original closure retained"));}
         if(!Team&&J==22)ExportCC0RaisedOrigin(J,Livery,Trim,TubMesh,WheelMesh);
 #endif
@@ -549,7 +554,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             FormulaArt::FMesh Candidate;TArray<CC0FormulaProof::FInteriorSection> Sections;
             const bool SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
             if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,CC0Identity)
-                &&(!bPedal||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel)))
+                &&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel)))
             {
                 if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
                 {
@@ -639,7 +644,16 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
         if(bPhotoReady&&Car.CC0Sample==TEXT("raised-neutral-photo-wheel")&&Car.CC0.Get()&&Car.CC0Cabin.IsValid())
         {
             Car.Controls=PhotoWheel.Install(Owner,Material);
-            UE_LOG(LogTemp,Display,TEXT("CC0Formula full measured photo wheel, UNoccupied preview only"));
+            if(bApprovedGrip)
+            {
+                auto* R=PhotoRocker.Install(Owner,Material);
+                if(R)
+                {
+                    Car.CC0Rocker=R;R->AttachToComponent(Car.Controls.Get(),FAttachmentTransformRules::KeepRelativeTransform);
+                    R->SetRelativeTransform(FTransform(FQuat::Identity,FVector(2.04,0.,5.46)));
+                }
+            }
+            UE_LOG(LogTemp,Display,TEXT("CC0Formula full measured photo wheel, approved_grip_preview=%d"),Car.CC0.IsAngleDriven()?1:0);
         }
         else if(bRecessPreview)
         {
@@ -798,6 +812,24 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         FormulaCC0RaisedPedals::FResult Motion;
         auto* PedalState=bPedal?FormulaCC0RaisedPedals::State(Car.CC0):nullptr;
         bool bValid=!bPedal;
+        const double VisualDegrees=bPhotoWheel?FMath::Clamp(Steer*415.,-66.,66.):Car.CC0Degrees;
+        const bool bApprovedGrip=Car.CC0.IsAngleDriven();
+        const auto GripShift=bApprovedGrip?RaceDriver::Paddle(Recording,Frame,Alpha,Index):RaceAnatomy::FShift{};
+        if(bApprovedGrip)
+        {
+            bValid=bPhotoWheel&&Car.CC0.ApplyRecordedAngle(VisualDegrees,GripShift.Side,GripShift.Curl);
+            Input.Brake=FMath::Lerp(double(A.Pedals[Index].brake),double(B.Pedals[Index].brake),Alpha);
+            Input.Gas=FMath::Lerp(double(A.Pedals[Index].throttle),double(B.Pedals[Index].throttle),Alpha);
+            bValid=bValid&&FormulaCC0RaisedPedals::Apply(Car.CC0,Input,Motion,true);
+            if(auto* Rocker=Car.CC0Rocker.Get())
+                Rocker->SetRelativeRotation(FQuat(FVector::UpVector,FMath::DegreesToRadians((GripShift.Side==1?-2.:2.)*GripShift.Pull)));
+            if(bValid&&Car.CC0LastShiftFrame!=Frame&&(Frame%6==0||GripShift.Pull>.01))
+            {
+                Car.CC0LastShiftFrame=Frame;
+                UE_LOG(LogTemp,Display,TEXT("CC0Formula approved motion frame=%lld brake=%.6f gas=%.6f brake_stroke=%.6f gas_stroke=%.6f shift_side=%d pull=%.6f curl=%.6f"),
+                    Frame,Input.Brake,Input.Gas,Motion.Stroke[0],Motion.Stroke[1],GripShift.Side,GripShift.Pull,GripShift.Curl);
+            }
+        }
         const bool bGasSweep=bSingleChannel&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0DiagnosticGasSweep"));
         if(bPedal&&PedalState)
         {
@@ -822,7 +854,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         // Unsupported recorded samples restore all ordinary visuals and
         // continue the ordinary driver update below, never freeze the new
         // body at a fake input or imply full motion acceptance.
-        Root->SetVisibility(!bValid,false);Car.CC0Cabin->SetVisibility(bValid,false);Car.CC0.SetVisible(bValid&&!bPhotoWheel);
+        Root->SetVisibility(!bValid,false);Car.CC0Cabin->SetVisibility(bValid,false);Car.CC0.SetVisible(bValid&&(!bPhotoWheel||bApprovedGrip));
         if(auto* Helm=Car.Helm.Get())Helm->SetVisibility(!bValid,false);
         for(auto& Arm:Car.Arms)for(auto* Part:{Arm.Upper.Get(),Arm.Lower.Get(),Arm.Palm.Get(),Arm.Finger.Get(),Arm.Blade.Get()})if(Part)Part->SetVisibility(!bValid,false);
         for(auto& P:Car.CC0Pieces)if(auto* C=P.Get())C->SetVisibility(bValid,false);
@@ -840,10 +872,9 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
         {
             // Unoccupied measured-wheel diagnostic follows the very same
             // physical front-wheel visual angle as the ordinary Formula wheel.
-            const double VisualDegrees=bPhotoWheel?FMath::Clamp(Steer*415.,-66.,66.):Car.CC0Degrees;
             const FQuat Q=FQuat(FRotator(9.,0.,0.))*FQuat(FVector::ForwardVector,FMath::DegreesToRadians(VisualDegrees));
             if(auto* Steering=Car.Controls.Get())Steering->SetRelativeTransform(FTransform(Q,bRaised?FVector(46.,0.,54.8):FVector(44.,0.,56.8)));
-            if(bPedal)
+            if(bPedal||bApprovedGrip)
             {
                 for(int32 I=0;I<2;++I)
                 {
@@ -870,7 +901,7 @@ void FFormulaGrid::Apply(int32 Index,const FTransform& Body,const FSimRecording&
                         if(!bPedal)Car.bCC0Reported=true;
                         const FString Prefix=Base+TEXT(".")+Car.CC0Sample+(bGasSweep?TEXT(".diagnostic-sweep"):TEXT(""))+(bPedal?FString::Printf(TEXT(".frame%lld"),Frame):FString());
                         // This diagnostic deliberately hides the incompatible old hand/body.
-                        const bool Skin=bPhotoWheel?false:Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
+                        const bool Skin=(!bPhotoWheel||bApprovedGrip)&&Car.CC0.WriteNativeSkin(Prefix+TEXT(".skin.bin"));
                         const bool Geometry=DumpCC0Pieces(Prefix+TEXT(".geometry.bin"),Index,Root->GetComponentTransform(),Car.CC0Cabin.Get(),Car.Controls.Get(),Car.CC0Pieces,bRaised,bClosure,bPedal);
                         if(bPedal)
                         {
@@ -985,7 +1016,17 @@ bool FFormulaGrid::View(int32 Index,FVector& Eye,FVector& Target)
     {
         // Explicit unoccupied wheel photograph, no hand/driver acceptance.
         if(Sample==TEXT("closure")&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel")))
-        {Eye=Place+FVector(18.,0.,73.);Target=Place+FVector(46.,0.,58.);return true;}
+        {
+            if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip")))
+            {
+                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
+                {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}
+                if(FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0GripRearView")))
+                {Eye=Place+FVector(72.,-16.,75.);Target=Place+FVector(46.,0.,54.8);return true;}
+                Eye=Place+FVector(10.,-16.,83.);Target=Place+FVector(43.,0.,53.);return true;
+            }
+            Eye=Place+FVector(18.,0.,73.);Target=Place+FVector(46.,0.,58.);return true;
+        }
         // Explicit brake-only camera inside the measured clear footwell.
         if((Sample==TEXT("pedal")||Sample==TEXT("pedal-single"))&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalView")))
         {Eye=Place+FVector(90.,0.,46.);Target=Place+FVector(125.,0.,28.);return true;}

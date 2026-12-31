@@ -13,6 +13,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SkeletalRenderPublic.h"
 #include "Serialization/BufferArchive.h"
+#include "Materials/MaterialInterface.h"
 
 namespace CC0FormulaProof
 {
@@ -187,7 +188,7 @@ namespace CC0FormulaProof
         if(!Data||Data->LODRenderData.IsEmpty())return false;
         const auto& L=Data->LODRenderData[0];TArray<FFinalSkinVertex> Vertices;C->GetCPUSkinnedVertices(Vertices,0);
         TArray<uint32> Indices;L.MultiSizeIndexContainer.GetIndexBuffer(Indices);
-        if(Vertices.Num()!=L.GetNumVertices()||Indices.Num()!=33444*3)return false;
+        if(Vertices.Num()!=L.GetNumVertices()||Indices.Num()!=(IsAngleDriven()?32990:33444)*3)return false;
         const FTransform Frame=C->GetAttachParent()->GetComponentTransform(),Model=C->GetComponentTransform();
         if(!Frame.GetScale3D().Equals(FVector::OneVector,.0001)||!Model.GetScale3D().GetAbs().Equals(FVector::OneVector,.0001))return false;
         FBufferArchive A;uint32 Magic=0x304f4343,Version=1;int32 NV=Vertices.Num(),NI=Indices.Num();A<<Magic;A<<Version;A<<NV;A<<NI;
@@ -202,7 +203,44 @@ namespace CC0FormulaProof
 
     UPoseableMeshComponent* FExactReplay::Get() const{return Mesh.Get();}
     void FExactReplay::SetVisible(bool bVisible){if(auto* C=Mesh.Get())C->SetVisibility(bVisible);}
-    void FExactReplay::Remove(){if(auto* C=Mesh.Get())C->DestroyComponent();Mesh.Reset();}
+    void FExactReplay::Remove(){if(auto* C=Mesh.Get())C->DestroyComponent();Mesh.Reset();AngleSamples.Reset();for(int32 I=0;I<2;++I){PaddleIndices[I].Reset();PaddleLocal[I].Reset();}}
+    // Private interpolation between actual recorded steering pose samples.
+    // Never extrapolate beyond the measured corridor. Source hands turn with
+    // the actual wheel; small intermediate arm interpolation is visual only.
+    bool FExactReplay::ApplyRecordedAngle(double Degrees,int32 ShiftSide,double Curl)
+    {
+        auto* C=Mesh.Get();const auto* A=C?Cast<USkeletalMesh>(C->GetSkinnedAsset()):nullptr;
+        if(!A||!IsAngleDriven()||!FMath::IsFinite(Degrees)||
+            Degrees<AngleSamples[0].Degrees-.02||Degrees>AngleSamples.Last().Degrees+.02)return false;
+        Degrees=FMath::Clamp(Degrees,AngleSamples[0].Degrees,AngleSamples.Last().Degrees);
+        int32 H=1;while(H<AngleSamples.Num()-1&&AngleSamples[H].Degrees<Degrees)++H;
+        const auto& L=AngleSamples[H-1];const auto& U=AngleSamples[H];
+        const double T=FMath::Clamp((Degrees-L.Degrees)/FMath::Max(1.e-9,U.Degrees-L.Degrees),0.,1.);
+        const auto& R=A->GetRefSkeleton();
+        if(R.GetRawBoneNum()!=50||C->BoneSpaceTransforms.Num()!=50)return false;
+        // Work in component space then convert once to local transforms.
+        FTransform Desired[50];
+        for(int32 I=0;I<50;++I)
+        {
+            Desired[I]=FTransform(FQuat::Slerp(L.Component[I].GetRotation(),U.Component[I].GetRotation(),T).GetNormalized(),
+                FMath::Lerp(L.Component[I].GetLocation(),U.Component[I].GetLocation(),T),FVector::OneVector);
+            if(Desired[I].ContainsNaN())return false;
+            const int32 P=R.GetRawParentIndex(I);
+            C->BoneSpaceTransforms[I]=P==INDEX_NONE?Desired[I]:Desired[I].GetRelativeTransform(Desired[P]);
+        }
+        if(ShiftSide>=0&&ShiftSide<2&&FMath::IsFinite(Curl)&&Curl>0.&&PaddleLocal[ShiftSide].Num()==3)
+        {
+            Curl=FMath::Clamp(Curl,0.,1.);
+            for(int32 J=0;J<3;++J)
+            {
+                const int32 I=PaddleIndices[ShiftSide][J];const FTransform Old=C->BoneSpaceTransforms[I],New=PaddleLocal[ShiftSide][J];
+                C->BoneSpaceTransforms[I]=FTransform(FQuat::Slerp(Old.GetRotation(),New.GetRotation(),Curl).GetNormalized(),
+                    FMath::Lerp(Old.GetLocation(),New.GetLocation(),Curl),FVector::OneVector);
+            }
+        }
+        C->MarkRefreshTransformDirty();C->RefreshBoneTransforms();C->MarkRenderDynamicDataDirty();
+        return true;
+    }
     bool FExactReplay::BindHidden(USceneComponent* Parent,USkeletalMesh* Asset,const FReplayIdentity& ID)
     {
         Remove();MaxRefErrorCm=MaxBoneReadbackCm=0.;ImportY=1.;
@@ -251,6 +289,55 @@ namespace CC0FormulaProof
             const int32 P=R.GetRawParentIndex(I);Local[I]=P==INDEX_NONE?Desired[I]:Desired[I].GetRelativeTransform(Desired[P]);
             if(Local[I].ContainsNaN())return false;
         }
+        TArray<FAngleSample> Parsed;TArray<int32> ParsedIndex[2];TArray<FTransform> ParsedPaddle[2];
+        if(ID.bAngleDrive)
+        {
+            if((*Samples)->Values.Num()<2||(*Samples)->Values.Num()>120)return false;
+            for(const auto& Pair:(*Samples)->Values)
+            {
+                const auto Obj=Pair.Value->AsObject();
+                const TSharedPtr<FJsonObject>* Poses=nullptr;
+                double Degrees=0.;
+                if(!Obj.IsValid()||!Obj->TryGetNumberField(TEXT("degrees"),Degrees)||!FMath::IsFinite(Degrees)||
+                    FMath::Abs(Degrees)>66.||!Obj->TryGetObjectField(TEXT("pose"),Poses)||(*Poses)->Values.Num()!=50)return false;
+                auto& S=Parsed.AddDefaulted_GetRef();S.Degrees=Degrees;S.Component.SetNum(50);
+                for(int32 I=0;I<50;++I)
+                {
+                    FString Name;(*Names)[SourceIndex[I]]->TryGetString(Name);const TSharedPtr<FJsonObject>* E=nullptr;
+                    const TArray<TSharedPtr<FJsonValue>>* V=nullptr;FVector Pos;FQuat Q;
+                    if(!(*Poses)->TryGetObjectField(Name,E)||!E||!(*E)->TryGetArrayField(TEXT("position_cm"),V)||!V||
+                        !Vec(*V,Pos)||!Delta(**E,ImportY,Q))return false;
+                    S.Component[I]=FTransform((Q*Ref[I].GetRotation()).GetNormalized(),Reflect(Pos,ImportY),FVector::OneVector);
+                }
+            }
+            Parsed.Sort([](const FAngleSample& A,const FAngleSample& B){return A.Degrees<B.Degrees;});
+            const TSharedPtr<FJsonObject>* Paddles=nullptr;
+            if(Root->TryGetObjectField(TEXT("paddle"),Paddles))
+            {
+                for(int32 Side=0;Side<2;++Side)
+                {
+                    const TSharedPtr<FJsonObject>* PS=nullptr;
+                    if(!(*Paddles)->TryGetObjectField(FString::FromInt(Side),PS)||(*PS)->Values.Num()!=4)return false;
+                    const TCHAR* Suffix=Side?TEXT("R"):TEXT("L");
+                    FTransform Previous;int32 PreviousID=INDEX_NONE;
+                    for(int32 J=0;J<4;++J)
+                    {
+                        const FString Name=J==0?FString::Printf(TEXT("hand_%s"),Suffix):FString::Printf(TEXT("finger_3_%d_%s"),J,Suffix);
+                        const int32 I=R.FindRawBoneIndex(FName(*Name));const TSharedPtr<FJsonObject>* E=nullptr;
+                        const TArray<TSharedPtr<FJsonValue>>* V=nullptr;FVector Pos;FQuat Q;
+                        if(I<0||I>=50||!(*PS)->TryGetObjectField(Name,E)||!E||!(*E)->TryGetArrayField(TEXT("position_cm"),V)||!V||
+                            !Vec(*V,Pos)||!Delta(**E,ImportY,Q))return false;
+                        const FTransform D((Q*Ref[I].GetRotation()).GetNormalized(),Reflect(Pos,ImportY),FVector::OneVector);
+                        if(J>0)
+                        {
+                            if(R.GetRawParentIndex(I)!=PreviousID)return false;
+                            ParsedIndex[Side].Add(I);ParsedPaddle[Side].Add(D.GetRelativeTransform(Previous));
+                        }
+                        Previous=D;PreviousID=I;
+                    }
+                }
+            }
+        }
         // Complete exact inventory, not a second per-class avatar or unordered
         // index assumption. All unrequested morphs are explicitly zero.
         const auto& Morphs=Asset->GetMorphTargets();if(Morphs.Num()!=ID.CompleteMorphNames.Num()||Morphs.IsEmpty())return false;
@@ -281,7 +368,14 @@ namespace CC0FormulaProof
             if(Read[I].ContainsNaN()||Read[I].GetRotation().AngularDistance(Desired[I].GetRotation())>.001){C->DestroyComponent();return false;}
         }
         if(MaxBoneReadbackCm>.01){C->DestroyComponent();return false;}
-        Mesh=C;UE_LOG(LogTemp,Display,TEXT("CC0Formula replay hidden sample=%s ref_cm=%.9f bone_cm=%.9f active=%d"),*ID.Sample.ToString(),MaxRefErrorCm,MaxBoneReadbackCm,C->ActiveMorphTargets.Num());
+        if(ID.bAngleDrive)
+        {
+            // Light diagnostic glove material makes the accepted grip visible
+            // against the black wheel. Does not mutate the source asset.
+            auto* White=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/DriverRedesign20261229/TextileProof/Materials/Boot_Suede_WhiteCandidate.Boot_Suede_WhiteCandidate"));
+            if(White&&C->GetNumMaterials()==8)C->SetMaterial(3,White);
+        }
+        Mesh=C;AngleSamples=MoveTemp(Parsed);for(int32 I=0;I<2;++I){PaddleIndices[I]=MoveTemp(ParsedIndex[I]);PaddleLocal[I]=MoveTemp(ParsedPaddle[I]);}UE_LOG(LogTemp,Display,TEXT("CC0Formula replay hidden sample=%s ref_cm=%.9f bone_cm=%.9f active=%d"),*ID.Sample.ToString(),MaxRefErrorCm,MaxBoneReadbackCm,C->ActiveMorphTargets.Num());
         return true;
     }
 }

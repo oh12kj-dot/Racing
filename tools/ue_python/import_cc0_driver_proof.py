@@ -20,9 +20,20 @@ if not asset.is_relative_to(root.parent/'target') or not report.is_relative_to(r
 if hashlib.sha256(asset.read_bytes()).hexdigest()!=expected:
     raise RuntimeError('Source SHA mismatch')
 variant=os.environ.get('RACE_DRIVER_IMPORT_VARIANT','')
-if variant not in ('','final','formula-signed-diagnostic','formula-raised-neutral-diagnostic'):raise RuntimeError('Invalid private asset variant')
+if variant not in ('','final','formula-signed-diagnostic','formula-raised-neutral-diagnostic','formula-approved-grip','formula-approved-grip-v2'):raise RuntimeError('Invalid private asset variant')
 formula_diag=variant=='formula-signed-diagnostic'
 raised_diag=variant=='formula-raised-neutral-diagnostic'
+approved_grip=variant in ('formula-approved-grip','formula-approved-grip-v2')
+revision=variant=='formula-approved-grip-v2'
+if approved_grip:
+    q=root.parent/'target/driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference'
+    stem='single-178-approved-grip-v2' if revision else 'single-178-approved-grip'
+    assert asset==q/(stem+'.glb')
+    assembled=q/(stem+'-source.npz')
+    e=json.loads((q/(stem+'-export.json')).read_text(encoding='utf8'))
+    assert hashlib.sha256(assembled.read_bytes()).hexdigest()==e['candidate_sha256']
+    assert e['output_sha256']==expected and e['bones']==50
+    assert set(e['morph_names'])=={'CrestHipSeated15','CrestBrakeDelta','CrestGasDelta','FormulaRaisedNeutral'}
 if formula_diag:
     # Exact finite source samples only; this is not a continuous or product rig.
     assert expected=='71df90d23c903bcf97e89a5fec8ea416078301f96b68c575281fafcd4a08858b'
@@ -35,7 +46,7 @@ if raised_diag:
     a=json.loads(assembled.with_suffix('.json').read_text(encoding='utf8'));e=json.loads((cc/'single-178-clothed-official-v9-formula-raised-neutral-diagnostic-export.json').read_text(encoding='utf8'))
     assert a['diagnostic_frozen_only'] is True and a['continuous_motion_passed'] is False and a['all_other_geometry_rig_uv_equipment_exact'] is True
     assert hashlib.sha256(assembled.read_bytes()).hexdigest()==a['output_sha256']==e['candidate_sha256'] and e['output_sha256']==expected
-folder='/Game/DriverRedesign20261229/OfficialCC0'+('FormulaSignedDiagnostic' if formula_diag else 'FormulaRaisedDiagnostic' if raised_diag else 'Final' if variant=='final' else '')
+folder='/Game/DriverRedesign20261229/OfficialCC0'+('FormulaSignedDiagnostic' if formula_diag else 'FormulaRaisedDiagnostic' if raised_diag else ('FormulaApprovedGripV2Diagnostic' if revision else 'FormulaApprovedGripDiagnostic') if approved_grip else 'Final' if variant=='final' else '')
 dest=folder+'/DriverAdultOfficial'
 if u.EditorAssetLibrary.does_directory_exist(folder):
     raise RuntimeError('Candidate destination already exists; preserve previous result')
@@ -57,9 +68,9 @@ try:
     required={'CrestHipSeated15','CrestBrakeDelta','CrestGasDelta'}
     if formula_diag:
         required|={'FormulaHipSeatedNeutral','FormulaUpperNeutral'}|{f'FormulaUpper{sign}{round(k*33/16*100):04d}' for sign in ('Left','Right') for k in range(1,17)}
-    if raised_diag:required.add('FormulaRaisedNeutral')
+    if raised_diag or approved_grip:required.add('FormulaRaisedNeutral')
     assert len(names)==len(required) and set(names)==required,names
-    if formula_diag or raised_diag:
+    if formula_diag or raised_diag or approved_grip:
         # Reuse the exact existing private native suit and KJ-selected shoe
         # material instances rather than create additional proof textures.
         # Other imported slots are left identical to their GLB material source.
@@ -82,7 +93,7 @@ try:
         bone_count=len(bones),bone_names=bones,morph_target_names=names,lod_count=subsys.get_lod_count(mesh),
         lod0_vertices=subsys.get_num_verts(mesh,0),lod0_sections=subsys.get_num_sections(mesh,0),
         material_slots=[str(x.get_editor_property('material_slot_name'))for x in mesh.get_editor_property('materials')],
-        assets=[str(x)for x in paths],diagnostic_exact_samples_only=formula_diag or raised_diag,material_interfaces=[str(x.get_editor_property('material_interface').get_path_name())for x in mesh.get_editor_property('materials')],limitation='Private import only; native render, morph dynamic geometry, actual car and LOD proof pending.')
+        assets=[str(x)for x in paths],diagnostic_exact_samples_only=formula_diag or raised_diag or approved_grip,material_interfaces=[str(x.get_editor_property('material_interface').get_path_name())for x in mesh.get_editor_property('materials')],limitation='Private import only; native render, morph dynamic geometry, actual car and LOD proof pending.')
     report.write_text(json.dumps(result,indent=2),encoding='utf8')
 except Exception:
     report.write_text(json.dumps(dict(ok=False,error=traceback.format_exc(),source_sha256=expected),indent=2),encoding='utf8')

@@ -33,6 +33,7 @@ namespace CC0FormulaProof
         TArray<FName> CompleteMorphNames; // exact shared asset inventory
         FName Sample;
         TMap<FName,double> ActiveMorphWeights; // unspecified known targets zero
+        bool bAngleDrive=false; // private recorded steering preview only
     };
     // Pinned final sampled-only 33-pose asset, exact sample name, fixed
     // signed wheel angle and explicit morph activation. No interpolation.
@@ -43,9 +44,15 @@ namespace CC0FormulaProof
         void Remove();
         UPoseableMeshComponent* Get() const;
         void SetVisible(bool bVisible);
+        bool IsAngleDriven() const { return AngleSamples.Num()>1; }
+        bool ApplyRecordedAngle(double Degrees,int32 ShiftSide=-1,double Curl=0.);
         bool WriteNativeSkin(const FString& Path) const;
         double MaxRefErrorCm=0.,MaxBoneReadbackCm=0.,ImportY=1.;
     private:
+        struct FAngleSample { double Degrees=0.; TArray<FTransform> Component; };
+        TArray<FAngleSample> AngleSamples;
+        TArray<int32> PaddleIndices[2];
+        TArray<FTransform> PaddleLocal[2];
         TWeakObjectPtr<UPoseableMeshComponent> Mesh;
     };
 }

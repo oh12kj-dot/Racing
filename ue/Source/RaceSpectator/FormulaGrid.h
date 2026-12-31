@@ -39,7 +39,8 @@ private:
         FFormulaHumanV2 Human;
 #if WITH_EDITOR
         CC0FormulaProof::FExactReplay CC0;
-        TWeakObjectPtr<UProceduralMeshComponent> CC0Cabin;
+        TWeakObjectPtr<UProceduralMeshComponent> CC0Cabin,CC0Rocker;
+        int64 CC0LastShiftFrame=-1;
         TArray<TWeakObjectPtr<UProceduralMeshComponent>> CC0Pieces;
         FString CC0Sample;
         double CC0Degrees=0.;
