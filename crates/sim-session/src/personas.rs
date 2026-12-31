@@ -214,6 +214,17 @@ pub(crate) fn seated(
     scored.into_iter().map(|(_, who)| who).collect()
 }
 
+/// The score of the draw that orders a seeded grid, per person, as [`seated`] computes it.
+pub(crate) fn draw_scores(roster_seed: u64, n: usize) -> Vec<(usize, f64)> {
+    let people = people();
+    let mut order = Rng::from_seed(roster_seed).derive("field");
+    draw(roster_seed)
+        .iter()
+        .take(n)
+        .map(|&p| (p, crate::day_form(&mut order, people[p]).1))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

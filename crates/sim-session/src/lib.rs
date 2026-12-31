@@ -64,6 +64,7 @@ pub use stewards::{
     OfficialClassification, OfficialRow, OfficialStatus, Outcome, PenaltyEvent, PenaltyKind, Rule,
     Ruling,
 };
+mod abilities;
 mod pass_watch;
 pub mod personas;
 pub mod player;
@@ -405,7 +406,64 @@ fn race_drivers(
         }
         None => {}
     }
+    if config.abilities {
+        if let Some(roster_seed) = config.personas {
+            if seeded && !config.quali_session {
+                qualifying_ability_order(config, roster_seed, mixed, &mut drivers);
+            }
+            let rain =
+                config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets;
+            for (pool, model) in &mut drivers {
+                *model = abilities::apply_race(*model, *pool, rain);
+            }
+        }
+    }
     drivers
+}
+
+/// Without a qualifying session the grid is the draw: the qualifying ability moves a driver's
+/// score of that draw. Each class is ordered on its own; the road grid stays as it was drawn.
+fn qualifying_ability_order(
+    config: &Pb2Config,
+    roster_seed: u64,
+    mixed: Option<&Resolved>,
+    drivers: &mut [(usize, DriverModel)],
+) {
+    let scores = personas::draw_scores(roster_seed, drivers.len());
+    let score = |pool: usize| {
+        let drawn = scores
+            .iter()
+            .find(|s| s.0 == pool)
+            .expect("seated from this draw");
+        drawn.1 + abilities::grid_bonus(pool)
+    };
+    let mut order = |part: &mut [(usize, DriverModel)]| {
+        part.sort_by(|a, b| score(b.0).total_cmp(&score(a.0)));
+    };
+    match mixed {
+        Some(race) => {
+            for p in race.parts.iter().filter(|p| p.class != RaceClass::Road) {
+                order(&mut drivers[p.cars.clone()]);
+            }
+        }
+        None if config.spectator_road => {}
+        None => order(drivers),
+    }
+}
+
+/// The delays of the start signal in grid order: the drivers' own, or the start ability's.
+fn start_reactions(config: &Pb2Config, drivers: &[(usize, DriverModel)]) -> Vec<f64> {
+    let on = config.abilities && config.personas.is_some();
+    drivers
+        .iter()
+        .map(|(pool, model)| {
+            if on && *pool != NO_PERSON {
+                abilities::start_reaction(model, *pool)
+            } else {
+                model.reaction_time
+            }
+        })
+        .collect()
 }
 
 /// The road grid is set by car pace, not driver qualifying: seats are drawn independently,
@@ -1089,6 +1147,12 @@ pub struct Pb2Config {
     pub personas: Option<u64>,
     /// Opt-in strategy compound/pace/pit rules; product defaults remain off.
     pub strategy_v2: bool,
+    /// Each person's strong and weak ability ([`abilities`]). Read only with personas. Off:
+    /// bit-identical.
+    pub abilities: bool,
+    /// The grid comes from a qualifying session, so the draw takes no qualifying ability.
+    /// Read only with [`Pb2Config::abilities`].
+    pub quali_session: bool,
 }
 
 impl Default for Pb2Config {
@@ -1133,6 +1197,8 @@ impl Default for Pb2Config {
             length_rules: LengthRules::Product58,
             personas: None,
             strategy_v2: false,
+            abilities: false,
+            quali_session: false,
         }
     }
 }
@@ -1184,6 +1250,8 @@ impl Pb2Config {
             length_rules: LengthRules::Product58,
             personas: None,
             strategy_v2: false,
+            abilities: false,
+            quali_session: false,
         }
     }
 
@@ -1667,6 +1735,8 @@ impl RaceSession {
                 incident_log: config.incident_log,
                 stewards: config.stewards,
                 personas: config.personas,
+                abilities: config.abilities,
+                quali_session: config.quali_session,
                 ..Pb2Config::app_road_laps(config.total_laps)
             }
         } else {
@@ -1950,13 +2020,16 @@ impl RaceSession {
             }
         };
         let race_rng = Rng::from_seed(seed);
-        let mut models: Vec<DriverModel> = match race.and_then(|r| r.attack_driver.as_ref()) {
-            Some(&(_, m)) => vec![m],
-            None => race_drivers(config, seed, n, None)
-                .into_iter()
-                .map(|(_, m)| m)
-                .collect(),
-        };
+        // The attack of a qualifying session brings its driver, already adjusted.
+        let (reaction_times, mut models): (Vec<f64>, Vec<DriverModel>) =
+            match race.and_then(|r| r.attack_driver.as_ref()) {
+                Some(&(_, m)) => (vec![m.reaction_time], vec![m]),
+                None => {
+                    let drivers = race_drivers(config, seed, n, None);
+                    let reactions = start_reactions(config, &drivers);
+                    (reactions, drivers.into_iter().map(|(_, m)| m).collect())
+                }
+            };
         if let Some(skill) = race.and_then(|r| r.skill) {
             for m in &mut models {
                 (m.braking_skill, m.cornering_skill) = (skill, skill);
@@ -2042,7 +2115,6 @@ impl RaceSession {
                 world.dive_limit_errors()
             )));
         }
-        let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
         let mut rc = RaceControl::new(&reaction_times, race_config(config.total_laps));
         rc.try_transition(RaceState::Gridded).expect("Gridded");
         rc.try_transition(RaceState::Countdown).expect("Countdown");

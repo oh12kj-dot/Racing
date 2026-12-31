@@ -110,6 +110,8 @@ pub struct RaceSetup {
     pub qualifying: bool,
     /// Order of the two classes on a qualified grid; only read with [`RaceSetup::qualifying`].
     pub mixed_grid: MixedGrid,
+    /// Each person's strong and weak ability. Read only with personas.
+    pub abilities: bool,
 }
 
 /// Which class of a mixed race starts in front.
@@ -139,6 +141,7 @@ impl Default for RaceSetup {
             strategy_v2: false,
             qualifying: false,
             mixed_grid: MixedGrid::Qualifying,
+            abilities: false,
         }
     }
 }
@@ -705,6 +708,8 @@ pub(crate) fn resolve_class(
     if setup.conditions.rain {
         config.surface_condition = SurfaceCondition::LightRainWithWets;
     }
+    config.abilities = setup.abilities;
+    config.quali_session = setup.abilities && setup.qualifying;
     let start = match setup.class {
         RaceClass::Road => sim_core::ConsumablesConfig::road_summer(),
         _ => sim_core::ConsumablesConfig::race_default(),

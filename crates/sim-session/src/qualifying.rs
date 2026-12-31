@@ -5,7 +5,9 @@
 
 use crate::mixed::ClassPart;
 use crate::race_setup::{LengthRules, MixedGrid, RaceClass, Resolved};
-use crate::{race_drivers, PitCallPolicy, RaceSession, SessionError, StrategyArm};
+use crate::{
+    abilities, race_drivers, Pb2Config, PitCallPolicy, RaceSession, SessionError, StrategyArm,
+};
 use sim_math::Rng;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -51,7 +53,15 @@ fn entrant(race: &Resolved, seed: u64, car: usize) -> Resolved {
     let class = part.class;
     // The driver as in the race: form of the day, persona and road seat are the race's.
     let mixed = (race.class == RaceClass::Mixed).then_some(race);
-    let driver = race_drivers(&race.config, seed, race.field.len(), mixed)[car];
+    // The race's adjustments are for the race; the attack has its own.
+    let base = Pb2Config {
+        abilities: false,
+        ..race.config
+    };
+    let mut driver = race_drivers(&base, seed, race.field.len(), mixed)[car];
+    if race.config.abilities && race.config.personas.is_some() {
+        driver.1 = abilities::apply_attack(driver.1, driver.0);
+    }
     let mut config = part.config;
     config.personas = race.config.personas;
     config.follow_gap_dr = race.config.follow_gap_dr;
@@ -198,6 +208,40 @@ pub fn grid(race: &Resolved, lap_ticks: &[Option<u64>], mixed_grid: MixedGrid) -
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn abilities_reach_the_attack_and_the_start_signal_separately() {
+        let mut setup = crate::race_setup::RaceSetup {
+            qualifying: true,
+            ..Default::default()
+        };
+        setup.conditions.rain = true;
+        let mut off = crate::race_setup::resolve(&setup, 7).unwrap();
+        setup.abilities = true;
+        let mut on = crate::race_setup::resolve(&setup, 7).unwrap();
+        (off.config.personas, on.config.personas) = (Some(31), Some(31));
+        let drivers =
+            |race: &super::Resolved| crate::race_drivers(&race.config, 7, race.field.len(), None);
+        let (plain, adjusted) = (drivers(&off), drivers(&on));
+        let reactions = crate::start_reactions(&on.config, &adjusted);
+        for car in 0..on.field.len() {
+            let pool = plain[car].0;
+            assert_eq!(pool, adjusted[car].0);
+            // The attack takes the qualifying ability and none of the race's.
+            let attack = super::entrant(&on, 7, car).attack_driver.unwrap().1;
+            assert_eq!(attack, crate::abilities::apply_attack(plain[car].1, pool));
+            // The start signal reads the ability; the car keeps its own reaction time.
+            assert_eq!(adjusted[car].1.reaction_time, plain[car].1.reaction_time);
+            assert_eq!(
+                reactions[car],
+                crate::abilities::start_reaction(&plain[car].1, pool)
+            );
+        }
+        assert_eq!(
+            crate::start_reactions(&off.config, &plain),
+            plain.iter().map(|d| d.1.reaction_time).collect::<Vec<_>>()
+        );
+    }
+
     use super::*;
     use crate::race_setup::{resolve, resolve_qualified, RaceSetup};
 

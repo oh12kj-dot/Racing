@@ -2173,6 +2173,7 @@ pub mod ffi {
             },
             conditions,
             strategy_v2: false,
+            abilities: false,
             qualifying: flag("qualifying", v.qualifying)?,
             mixed_grid: if flag("mixed_grid", v.mixed_grid)? {
                 rs::MixedGrid::SlowFirst
