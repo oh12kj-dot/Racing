@@ -11,6 +11,8 @@ files=[a/'formula-raised-neutral-parametric-parts-closure-rail-terminal.fc0r',a/
  b/'rb-approved-grip-preview.json',b/'rb-lining-preview.fcl',b/'mcl-approved-grip-preview.json',b/'mcl-lining-preview.fcl']
 for t in (1,4,5,6,7,8,9):
  for suf in ('-extended-pose.json','-extended-lining.fcl','-extended-roots.fcr'):files.append(b/(f'team{t:02d}'+suf))
+for t in range(11):files.append(b/f'team{t:02d}-native-witness.fco')
+files.append(b/'team05-source-near.fco')
 def hashfile(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 for f in files:
  assert (target/f).is_file(),f

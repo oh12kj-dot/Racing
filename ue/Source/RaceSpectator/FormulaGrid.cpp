@@ -45,6 +45,14 @@
 
 namespace
 {
+    void OfficialF1Report(const FString& Text)
+    {
+        if(!OfficialDriverRuntime::Enabled()||!FParse::Param(FCommandLine::Get(),TEXT("SimAppOfficialReport")))return;
+        FString Root;if(!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),Root)||Root.IsEmpty())return;
+        const FString Path=FPaths::ConvertRelativePathToFull(Root)/TEXT("official-f1-report.txt");
+        FFileHelper::SaveStringToFile(Text+LINE_TERMINATOR,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+    }
+
     /** The measured body of the slot's team; null: the AX-26. */
     const FormulaTeam::FTeamBody* TeamBody(int32 Slot)
     {
@@ -509,6 +517,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     if(bRaised)CC0Sample=bSingleChannel?TEXT("raised-neutral-pedal-single"):bPedal?TEXT("raised-neutral-pedal"):(bClosure?TEXT("raised-neutral-closure"):TEXT("raised-neutral"));
     if(bOfficial&&bCC0Valid)CC0Identity.AssetObjectPath=TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof");
     auto* CC0Asset=bCC0Valid?LoadObject<USkeletalMesh>(nullptr,*CC0Identity.AssetObjectPath):nullptr;
+    if(bOfficial)OfficialF1Report(FString::Printf(TEXT("requested=%d valid=%d asset=%d path=%s"),bCC0Requested,bCC0Valid,CC0Asset?1:0,*CC0Identity.AssetObjectPath));
     if(bCC0Requested&&!CC0Asset)UE_LOG(LogTemp,Error,TEXT("CC0Formula exact sample/asset unavailable: %s; legacy retained"),*CC0Sample);
     for (int32 J=0;J<RaceLineup::Num();++J)
     {
@@ -580,7 +589,8 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             {
                 FMesh Interior[4];FormulaTeamOrigin::FCapture Origin;
                 const auto Source=FormulaTeam::Chassis(*Team,nullptr,J+1,Interior,nullptr,&Origin);
-                const bool bShadowOK=FormulaTeamRBProof::VerifyShadow(J,Seat(J),Source,Origin,&Candidate);
+                FString Why;const bool bShadowOK=FormulaTeamRBProof::VerifyShadow(J,Seat(J),Source,Origin,&Candidate,&Why);
+                if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d photo=%d shadow=%d %s"),J,bPhotoReady,bShadowOK,*Why));
                 SourceOK=bPhotoReady&&bShadowOK;
                 UE_LOG(LogTemp,Display,TEXT("FormulaRBPreview source slot=%d photo=%d shadow=%d"),J,bPhotoReady?1:0,bShadowOK?1:0);
                 Identity.ReplayRelativePath=TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/rb-approved-grip-preview.json");
@@ -592,8 +602,12 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
             else SourceOK=bRaised?BuildCC0RaisedCabin(J,Livery,Trim,TubMesh,WheelMesh,Candidate,bClosure):BuildCC0SignedCabin(J,Livery,Trim,WheelMesh,Candidate);
 #endif
             const FVector ExtKnees[]={Extended?Extended->KneeR:FVector::ZeroVector,Extended?Extended->KneeL:FVector::ZeroVector};
-            if(SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections))&&(!bTeamPreview||FormulaTeamRBProof::ApplyLining(Sections,bMCLPreview,Extended))&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,Identity)
-                &&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel,bMCLPreview?2:bRBPreview?1:0,Extended?ExtKnees:nullptr,Extended?Extended->Foot:FVector::ZeroVector)))
+            const bool PartsOK=SourceOK&&(bRaised?FormulaCC0RaisedParts::Load(Sections,bClosure,bSingleChannel):CC0FormulaProof::LoadNeutralInterior(Sections));
+            const bool LiningOK=PartsOK&&(!bTeamPreview||FormulaTeamRBProof::ApplyLining(Sections,bMCLPreview,Extended));
+            const bool ReplayOK=LiningOK&&Car.CC0.BindHidden(Car.Tub.Get(),CC0Asset,Identity);
+            const bool PedalOK=ReplayOK&&(!(bPedal||bApprovedGrip)||FormulaCC0RaisedPedals::BindNeutral(Car.CC0,bSingleChannel,bMCLPreview?2:bRBPreview?1:0,Extended?ExtKnees:nullptr,Extended?Extended->Foot:FVector::ZeroVector));
+            if(bOfficial)OfficialF1Report(FString::Printf(TEXT("slot=%d parts=%d liner=%d replay=%d pedals=%d"),J,PartsOK,LiningOK,ReplayOK,PedalOK));
+            if(PedalOK)
             {
                 if(bPedal&&FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PedalFHR")))
                 {

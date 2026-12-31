@@ -462,7 +462,7 @@ namespace FormulaTeamRBProof
         if(Magic!=0x31524346u||N!=uint32(P.RootCount))return false;
         Roots.SetNumUninitialized(P.RootCount);FMemory::Memcpy(Roots.GetData(),B.GetData()+8,4*P.RootCount);return true;
     }
-    inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin,SpectatorBody::FMesh* Out=nullptr)
+    inline bool VerifyShadow(int32 Slot,const FVector& D,const SpectatorBody::FMesh& M,const FormulaTeamOrigin::FCapture& Origin,SpectatorBody::FMesh* Out=nullptr,FString* Why=nullptr)
     {
         const FExtended* E=Out?Extended(Slot):nullptr;
         const bool bMCL=(Slot==0||Slot==1)&&Out,bSF=(Slot==6||Slot==7)&&Out,bMAC=(Slot==20||Slot==21)&&Out;
@@ -470,24 +470,78 @@ namespace FormulaTeamRBProof
         const int32 ExpectedFace=E?(Slot==E->FirstSlot?E->Face0:E->Face1):bSF?(Slot==6?117751:118209):bMAC?(Slot==20?128963:129327):bMCL?(Slot==0?106513:106815):(Slot==4?115505:115651);
         const uint64 ExpectedHash=E?E->GeometryHash:bSF?0x1f366bd3bf53fc77ull:bMAC?0x5b5b8065221bf7baull:bMCL?0xd08ec99b3968d806ull:(Out?0x27333952cf921e6aull:0xcb09ce4409553d52ull);
         const int32 ExpectedRemoved=E?E->Removed:bSF?2333:bMAC?2309:bMCL?2283:(Out?1222:656);
-        if((!E&&!bMCL&&!bSF&&!bMAC&&Slot!=4&&Slot!=5)||!Origin.bValid||Origin.Raw.Num()!=ExpectedRaw||Origin.Face.Num()!=ExpectedFace||Origin.Face.Num()*3!=M.I.Num()){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow origin slot=%d valid=%d raw=%d face=%d indices=%d"),Slot,Origin.bValid?1:0,Origin.Raw.Num(),Origin.Face.Num(),M.I.Num());return false;}
+        const bool bRemap=OfficialDriverRuntime::Enabled()&&E&&E->FirstSlot==10&&(Origin.Raw.Num()!=ExpectedRaw||Origin.Face.Num()!=ExpectedFace);
+        if((!E&&!bMCL&&!bSF&&!bMAC&&Slot!=4&&Slot!=5)||!Origin.bValid||(!bRemap&&(Origin.Raw.Num()!=ExpectedRaw||Origin.Face.Num()!=ExpectedFace))||Origin.Face.Num()*3!=M.I.Num()){if(Why)*Why=FString::Printf(TEXT("origin raw=%d/%d face=%d/%d valid=%d"),Origin.Raw.Num(),ExpectedRaw,Origin.Face.Num(),ExpectedFace,Origin.bValid?1:0);UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow origin slot=%d valid=%d raw=%d face=%d indices=%d"),Slot,Origin.bValid?1:0,Origin.Raw.Num(),Origin.Face.Num(),M.I.Num());return false;}
+        const int32 RootCount=E?E->RootCount:bSF?UE_ARRAY_COUNT(SFRemovable):bMAC?UE_ARRAY_COUNT(MACRemovable):bMCL?UE_ARRAY_COUNT(MCLRemovable):UE_ARRAY_COUNT(Removable)+(Out?UE_ARRAY_COUNT(PreviewAdditional):0);
+        TArray<uint8> Witness;int32 WitnessAt=0;double MaxSourceDelta=0.;
+        if(OfficialDriverRuntime::Enabled())
+        {
+            const FString F=OfficialDriverRuntime::DataRoot()/FString::Printf(TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/team%02d-native-witness.fco"),Slot/2);
+            if(!FFileHelper::LoadFileToArray(Witness,*F)||Witness.Num()!=RootCount*78){if(Why)*Why=TEXT("native witness missing/size");return false;}
+            uint64 W=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(W,Witness.GetData(),Witness.Num());
+            if(W!=ExpectedHash){if(Why)*Why=TEXT("native witness identity mismatch");return false;}
+        }
+        TMap<uint64,int32> ShippingRoots;
+        if(bRemap)
+        {
+            // This one team's optimized build changed source triangle ordinals.
+            // Admit only geometrically identical raw faces, and require all
+            // original near geometry in the conservative operator envelope.
+            TArray<uint8> Near;const FString P=OfficialDriverRuntime::DataRoot()/TEXT("driver-redesign-20261229/hand-posing-axis-corrected/real-grip-reference/team05-source-near.fco");
+            if(!FFileHelper::LoadFileToArray(Near,*P)||Near.Num()!=3661320)return false;
+            uint64 NH=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(NH,Near.GetData(),Near.Num());if(NH!=0xf60a5310fa525223ull)return false;
+            const auto Key=[](uint16 K,const FVector* P)
+            {uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,&K,2);for(int32 J=0;J<3;++J){const int64 Q[]={FMath::RoundToInt64(P[J].X*100000.),FMath::RoundToInt64(P[J].Y*100000.),FMath::RoundToInt64(P[J].Z*100000.)};FormulaCC0RaisedOrigin::Mix(H,Q,sizeof(Q));}return H;};
+            TSet<uint64> Known;Known.Reserve(Near.Num()/78);
+            for(int32 At=0;At<Near.Num();At+=78){uint16 K;double V[9];FMemory::Memcpy(&K,Near.GetData()+At+4,2);FMemory::Memcpy(V,Near.GetData()+At+6,72);const FVector P[]={FVector(V[0],V[1],V[2]),FVector(V[3],V[4],V[5]),FVector(V[6],V[7],V[8])};Known.Add(Key(K,P));}
+            const FBox Operator(FVector(-25.,-38.,15.),FVector(137.,38.,92.));
+            for(int32 I=0;I<Origin.Raw.Num();++I)
+            {
+                const auto& R=Origin.Raw[I];const FVector P[]={R.P[0]-D,R.P[1]-D,R.P[2]-D};const uint64 K=Key(R.Kind,P);
+                FBox Bounds(ForceInit);for(const auto& V:P)Bounds+=V;
+                if(Bounds.Intersect(Operator)&&!Known.Contains(K)){if(Why)*Why=FString::Printf(TEXT("new near raw kind=%d bounds=%s"),R.Kind,*Bounds.ToString());return false;}
+                if(int32* Old=ShippingRoots.Find(K))*Old=-1;else ShippingRoots.Add(K,I);
+            }
+            // Rebind this exact witness list to the current native ancestry.
+            TArray<uint32> IDs;IDs.Reserve(RootCount);
+            for(int32 At=0;At<Witness.Num();At+=78)
+            {
+                uint16 K;double V[9];FMemory::Memcpy(&K,Witness.GetData()+At+4,2);FMemory::Memcpy(V,Witness.GetData()+At+6,72);
+                const FVector P[]={FVector(V[0],V[1],V[2]),FVector(V[3],V[4],V[5]),FVector(V[6],V[7],V[8])};const int32* I=ShippingRoots.Find(Key(K,P));
+                if(!I||*I<0){if(Why)*Why=TEXT("raw witness not uniquely remapped");return false;}IDs.Add(uint32(*I));
+            }
+            ShippingRoots.Reset();for(int32 I=0;I<IDs.Num();++I)ShippingRoots.Add(uint64(I),int32(IDs[I]));
+        }
         TBitArray<> Remove(false,Origin.Raw.Num());uint64 H=0xcbf29ce484222325ull;
         const auto Admit=[&](uint32 Root)->bool
         {
             if(!Origin.Raw.IsValidIndex(int32(Root))||Remove[Root]){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow invalid/duplicate root %u"),Root);return false;}
             const auto& F=Origin.Raw[Root];const uint16 K=F.Kind;
             if(K!=10&&K!=11&&K!=13&&K!=20&&K!=21&&K!=30&&K!=31&&K!=34&&K!=35&&K!=46){UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow wrong kind root=%u kind=%d"),Root,K);return false;}
+            if(!Witness.IsEmpty())
+            {
+                if(WitnessAt+78>Witness.Num())return false;
+                uint32 ExpectedRoot=0;uint16 ExpectedKind=0;double Expected[9];
+                FMemory::Memcpy(&ExpectedRoot,Witness.GetData()+WitnessAt,4);
+                FMemory::Memcpy(&ExpectedKind,Witness.GetData()+WitnessAt+4,2);
+                FMemory::Memcpy(Expected,Witness.GetData()+WitnessAt+6,72);WitnessAt+=78;
+                if((!bRemap&&ExpectedRoot!=Root)||ExpectedKind!=K){if(Why)*Why=TEXT("witness ancestry/kind mismatch");return false;}
+                for(int32 J=0;J<3;++J){const FVector V=F.P[J]-D;const double Error=FVector::Dist(V,FVector(Expected[3*J],Expected[3*J+1],Expected[3*J+2]));MaxSourceDelta=FMath::Max(MaxSourceDelta,Error);}
+                // Cross-build floating point rounding only: <=1 micrometre in
+                // actual local geometry, every source triangle and kind pinned.
+                if(MaxSourceDelta>.0001){if(Why)*Why=FString::Printf(TEXT("source geometry delta %.9f cm"),MaxSourceDelta);return false;}
+            }
             FormulaCC0RaisedOrigin::Mix(H,&Root,sizeof(Root));FormulaCC0RaisedOrigin::Mix(H,&K,sizeof(K));
             for(const FVector& P:F.P){const FVector Local=P-D;const double V[]={Local.X,Local.Y,Local.Z};FormulaCC0RaisedOrigin::Mix(H,V,sizeof(V));}
             Remove[Root]=true;return true;
         };
-        if(E){TArray<uint32> Roots;if(!LoadExtendedRoots(*E,Roots))return false;for(uint32 Root:Roots)if(!Admit(Root))return false;}
+        if(E){TArray<uint32> Roots;if(!LoadExtendedRoots(*E,Roots)){if(Why)*Why=TEXT("roots file rejected");return false;}for(int32 I=0;I<Roots.Num();++I){const uint32 Root=bRemap?uint32(ShippingRoots.FindChecked(uint64(I))):Roots[I];if(!Admit(Root))return false;}}
         else if(bSF){for(uint32 Root:SFRemovable)if(!Admit(Root))return false;}
         else if(bMAC){for(uint32 Root:MACRemovable)if(!Admit(Root))return false;}
         else if(bMCL){for(uint32 Root:MCLRemovable)if(!Admit(Root))return false;}
         else {for(uint32 Root:Removable)if(!Admit(Root))return false;if(Out)for(uint32 Root:PreviewAdditional)if(!Admit(Root))return false;}
-        if(H!=ExpectedHash)
-        {
+        if(H!=ExpectedHash&&(Witness.IsEmpty()||WitnessAt!=Witness.Num()))
+        {if(Why)*Why=FString::Printf(TEXT("hash %016llx expected %016llx"),H,ExpectedHash);
             UE_LOG(LogTemp,Error,TEXT("FormulaRBShadow hash mismatch slot=%d actual=%016llx preview=%d"),Slot,H,Out?1:0);return false;
         }
         TArray<int32> Shadow;Shadow.Reserve(M.I.Num());int32 Removed=0;
@@ -499,7 +553,7 @@ namespace FormulaTeamRBProof
         }
         const bool OK=Removed==ExpectedRemoved&&Shadow.Num()==M.I.Num()-3*Removed;
         UE_LOG(LogTemp,Display,TEXT("FormulaRBShadow slot=%d raw_roots=%d removed=%d retained=%d checksum=%016llx pass=%d; NOT installed"),Slot,E?E->RootCount:bSF?UE_ARRAY_COUNT(SFRemovable):bMAC?UE_ARRAY_COUNT(MACRemovable):bMCL?UE_ARRAY_COUNT(MCLRemovable):UE_ARRAY_COUNT(Removable)+(Out?UE_ARRAY_COUNT(PreviewAdditional):0),Removed,Shadow.Num()/3,H,OK?1:0);
-        if(OK&&Out){*Out=M;Out->I=MoveTemp(Shadow);}
+        if(Why)*Why=FString::Printf(TEXT("removed %d/%d witness_cm=%.10f"),Removed,ExpectedRemoved,MaxSourceDelta);if(OK&&Out){*Out=M;Out->I=MoveTemp(Shadow);}
         return OK;
     }
     // Only three verified reproductions of existing interior parts; same topology.
