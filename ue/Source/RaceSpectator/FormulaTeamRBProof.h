@@ -494,12 +494,13 @@ namespace FormulaTeamRBProof
             {uint64 H=0xcbf29ce484222325ull;FormulaCC0RaisedOrigin::Mix(H,&K,2);for(int32 J=0;J<3;++J){const int64 Q[]={FMath::RoundToInt64(P[J].X*100000.),FMath::RoundToInt64(P[J].Y*100000.),FMath::RoundToInt64(P[J].Z*100000.)};FormulaCC0RaisedOrigin::Mix(H,Q,sizeof(Q));}return H;};
             TSet<uint64> Known;Known.Reserve(Near.Num()/78);
             for(int32 At=0;At<Near.Num();At+=78){uint16 K;double V[9];FMemory::Memcpy(&K,Near.GetData()+At+4,2);FMemory::Memcpy(V,Near.GetData()+At+6,72);const FVector P[]={FVector(V[0],V[1],V[2]),FVector(V[3],V[4],V[5]),FVector(V[6],V[7],V[8])};Known.Add(Key(K,P));}
-            const FBox Operator(FVector(-25.,-38.,15.),FVector(137.,38.,92.));
+            // 12 actual source samples: signed steering and full pedal endpoints. X>=130cm has max Z=43.892505cm, Xmax=142.913669cm.
+            const FBox Operator(FVector(-25.,-38.,15.),FVector(130.,38.,92.)),ToeEnvelope(FVector(130.,-38.,15.),FVector(146.,38.,45.));
             for(int32 I=0;I<Origin.Raw.Num();++I)
             {
                 const auto& R=Origin.Raw[I];const FVector P[]={R.P[0]-D,R.P[1]-D,R.P[2]-D};const uint64 K=Key(R.Kind,P);
                 FBox Bounds(ForceInit);for(const auto& V:P)Bounds+=V;
-                if(Bounds.Intersect(Operator)&&!Known.Contains(K)){if(Why)*Why=FString::Printf(TEXT("new near raw kind=%d bounds=%s"),R.Kind,*Bounds.ToString());return false;}
+                if((Bounds.Intersect(Operator)||Bounds.Intersect(ToeEnvelope))&&!Known.Contains(K)){if(Why)*Why=FString::Printf(TEXT("new near raw kind=%d bounds=%s"),R.Kind,*Bounds.ToString());return false;}
                 if(int32* Old=ShippingRoots.Find(K))*Old=-1;else ShippingRoots.Add(K,I);
             }
             // Rebind this exact witness list to the current native ancestry.
