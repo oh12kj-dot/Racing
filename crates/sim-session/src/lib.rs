@@ -523,6 +523,15 @@ pub fn persona_lineup(config: &Pb2Config, race: Option<&Resolved>, seed: u64) ->
     Some(seats)
 }
 
+/// Number of abilities a person can be strong or weak at.
+pub const ABILITY_COUNT: usize = 4;
+
+/// The strong and weak ability of a person (name pool index): 0 rain, 1 qualifying, 2 starts,
+/// 3 tyres. `None` outside the pool.
+pub fn ability_of(pool: usize) -> Option<(u8, u8)> {
+    abilities::assignment(pool).map(|(strong, weak)| (strong as u8, weak as u8))
+}
+
 /// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
 fn abilities() -> Vec<DriverModel> {
     let mut rng = Rng::from_seed(ABILITY_SEED).derive("varied_models");

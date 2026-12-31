@@ -202,7 +202,8 @@ static void StrategyAbiTest(){
         assert(RaceStrategy::DecideLaunch(S::Mode::Incompatible,false,true)==RaceStrategy::LaunchDecision::Incompatible);
     }
     assert(api.Load(11,Complete)==S::Mode::Ready&&api.Complete());
-    assert(api.Load(12,Complete)==S::Mode::Incompatible&&!api.Complete());
+    assert(api.Load(12,Complete)==S::Mode::Ready&&api.Complete());
+    assert(api.Load(13,Complete)==S::Mode::Incompatible&&!api.Complete());
     RacePenalty::Api penalty;
     assert(penalty.Load(9,Resolve)==RacePenalty::Api::Mode::Ready);
     assert(penalty.Load(10,Resolve)==RacePenalty::Api::Mode::Ready);

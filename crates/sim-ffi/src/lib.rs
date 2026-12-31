@@ -774,7 +774,8 @@ pub mod ffi {
     /// `sim_race_create_from_setup_with_personas`）を足して 8。
     /// Combined persona and incident capture exports, version 9.
     /// Independent strategy opt-in and read-only strategy exports, version 10.
-    pub const SIM_FFI_ABI_VERSION: u32 = 11;
+    /// Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
+    pub const SIM_FFI_ABI_VERSION: u32 = 12;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
     pub const SIM_ERR_INCIDENT: i32 = -10;
@@ -1906,6 +1907,7 @@ pub mod ffi {
                 setup,
                 weather,
                 None,
+                false,
                 out,
             )
         }
@@ -1919,6 +1921,7 @@ pub mod ffi {
         setup: *const SimRaceSetup,
         weather: u32,
         roster_seed: Option<u64>,
+        abilities: bool,
         out: *mut *mut SimRace,
     ) -> i32 {
         if out.is_null() {
@@ -1943,6 +1946,7 @@ pub mod ffi {
                     ));
                 }
                 config.personas = roster_seed;
+                config.abilities = abilities;
                 config.surface_condition = match weather {
                     0 => sim_track::surface::SurfaceCondition::Dry,
                     1 if setup.preset == SIM_PRESET_APP => {
@@ -2054,6 +2058,9 @@ pub mod ffi {
         pub grid_count: u32,
         /// `grid[car]` is the grid position of the car, as [`sim_qualifying_grid`] gives it.
         pub grid_places: [u8; 24],
+        /// 1: each person's strong and weak ability is on (read only with personalities). A
+        /// `size` that ends before this field reads as 0.
+        pub abilities: u32,
     }
 
     /// One car's qualifying attack.
@@ -2173,7 +2180,7 @@ pub mod ffi {
             },
             conditions,
             strategy_v2: false,
-            abilities: false,
+            abilities: flag("abilities", v.abilities)?,
             qualifying: flag("qualifying", v.qualifying)?,
             mixed_grid: if flag("mixed_grid", v.mixed_grid)? {
                 rs::MixedGrid::SlowFirst
@@ -3270,6 +3277,36 @@ pub mod ffi {
         cap: u32,
         written: *mut u32,
     ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe { lineup_v1(setup, roster_seed, false, pool, persona, cap, written) }
+    }
+
+    /// [`sim_persona_lineup`] for a race of [`sim_race_create_with_abilities`].
+    ///
+    /// # Safety
+    /// As [`sim_persona_lineup`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_ability_lineup(
+        setup: *const SimRaceSetup,
+        roster_seed: u64,
+        pool: *mut i32,
+        persona: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe { lineup_v1(setup, roster_seed, true, pool, persona, cap, written) }
+    }
+
+    unsafe fn lineup_v1(
+        setup: *const SimRaceSetup,
+        roster_seed: u64,
+        abilities: bool,
+        pool: *mut i32,
+        persona: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
         if setup.is_null() || pool.is_null() || persona.is_null() || written.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_INVALID_ARGUMENT;
@@ -3282,6 +3319,7 @@ pub mod ffi {
                     return Err("personas require a desktop spectator field".into());
                 }
                 config.personas = Some(roster_seed);
+                config.abilities = abilities;
                 sim_session::persona_lineup(&config, None, setup.seed)
                     .ok_or_else(|| "personas are off".to_string())
             });
@@ -3358,8 +3396,71 @@ pub mod ffi {
                 setup,
                 weather,
                 Some(roster_seed),
+                false,
                 out,
             )
+        }
+    }
+
+    /// [`sim_race_create_with_personas`] with each person's strong and weak ability.
+    ///
+    /// # Safety
+    /// As [`sim_race_create_with_weather`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_with_abilities(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetup,
+        weather: u32,
+        roster_seed: u64,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_with_weather(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                weather,
+                Some(roster_seed),
+                true,
+                out,
+            )
+        }
+    }
+
+    /// The number of abilities (`sim_session::ABILITY_COUNT`). The app's table of their names
+    /// must have as many.
+    #[no_mangle]
+    pub extern "C" fn sim_ability_count() -> u32 {
+        sim_session::ABILITY_COUNT as u32
+    }
+
+    /// The strong and weak ability of a person (name pool index, as the lineups give it).
+    ///
+    /// # Safety
+    /// `strong` and `weak` are writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_ability_of(pool: u32, strong: *mut i32, weak: *mut i32) -> i32 {
+        if strong.is_null() || weak.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        match sim_session::ability_of(pool as usize) {
+            Some((s, w)) => {
+                // SAFETY: by the caller's contract.
+                unsafe {
+                    ptr::write(strong, i32::from(s));
+                    ptr::write(weak, i32::from(w));
+                }
+                SIM_OK
+            }
+            None => {
+                set_last_error("no such person");
+                SIM_ERR_INVALID_ARGUMENT
+            }
         }
     }
 
@@ -4145,7 +4246,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 11);
+        assert_eq!(SIM_FFI_ABI_VERSION, 12);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -4780,6 +4881,7 @@ mod race_tests {
             mixed_grid: 0,
             grid_count: 0,
             grid_places: [0; 24],
+            abilities: 0,
             klass,
             field_size: 24,
             lineup: 0,
@@ -5221,6 +5323,55 @@ mod race_tests {
                 sim_persona_lineup(&legacy, 31, pl, pe, 24, &mut n),
                 SIM_ERR_INVALID_ARGUMENT
             );
+        }
+    }
+
+    #[test]
+    fn ability_exports_match_the_created_race() {
+        let (t, gt, p) = cstrings();
+        let (tp, sp, pp) = (t.as_ptr(), gt.as_ptr(), p.as_ptr());
+        assert_eq!(sim_ability_count(), 4);
+        let (mut strong, mut weak) = (-1, -1);
+        unsafe {
+            assert_eq!(sim_ability_of(0, &mut strong, &mut weak), SIM_OK);
+            assert_eq!((strong, weak), (3, 2));
+            assert_eq!(
+                sim_ability_of(64, &mut strong, &mut weak),
+                SIM_ERR_INVALID_ARGUMENT
+            );
+        }
+        let v1 = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        let mut v2 = setup_v2(0, 5, 5);
+        v2.abilities = 1;
+        for from_setup in [false, true] {
+            let (mut pool, mut persona, mut n) = ([0i32; 24], [0i32; 24], 0u32);
+            let (pl, pe) = (pool.as_mut_ptr(), persona.as_mut_ptr());
+            let mut race = std::ptr::null_mut();
+            unsafe {
+                let (a, b) = if from_setup {
+                    (
+                        sim_persona_lineup_from_setup(&v2, 31, pl, pe, 24, &mut n),
+                        sim_race_create_from_setup_with_personas(tp, sp, pp, &v2, 31, &mut race),
+                    )
+                } else {
+                    (
+                        sim_ability_lineup(&v1, 31, pl, pe, 24, &mut n),
+                        sim_race_create_with_abilities(tp, sp, pp, &v1, 0, 31, &mut race),
+                    )
+                };
+                assert_eq!((a, b), (SIM_OK, SIM_OK), "{}", last_error());
+                let world = (*race).inner_for_test().world();
+                let people = sim_session::personas::people();
+                let mut tyres = 0;
+                for car in 0..24 {
+                    let got = world.driver(sim_core::VehicleId(car)).unwrap().model();
+                    let who = &people[pool[car] as usize];
+                    assert_eq!(got.racecraft, who.racecraft, "car {car}");
+                    tyres += u32::from(sim_session::ability_of(pool[car] as usize).unwrap().0 == 3);
+                }
+                assert!(tyres > 0);
+                sim_race_destroy(race);
+            }
         }
     }
 
