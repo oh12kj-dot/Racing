@@ -23,9 +23,9 @@ namespace
 #if WITH_EDITOR
     // Explicit private duplicated asset, no regeneration, mutation or product
     // binding. Real render-buffer and per-morph sparse deltas, not settings only.
-    bool ReportCC0LOD(USkeletalMesh* Original)
+    bool ReportCC0LOD(USkeletalMesh* Original,bool bFormulaGrip=false)
     {
-        auto* Proof=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"));
+        auto* Proof=LoadObject<USkeletalMesh>(nullptr,bFormulaGrip?TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"):TEXT("/Game/DriverRedesign20261229/OfficialCC0FinalLODProof/DriverAdultOfficialLODProof.DriverAdultOfficialLODProof"));
         const auto* D=Proof?Proof->GetResourceForRendering():nullptr;
         const auto* O=Original?Original->GetResourceForRendering():nullptr;
         if(!D||!O||D->LODRenderData.Num()!=3||O->LODRenderData.Num()!=1)
@@ -38,7 +38,7 @@ namespace
             Materials&=A.MaterialSlotName==B.MaterialSlotName&&A.MaterialInterface==B.MaterialInterface;
         }
         bool OK=Base&&Materials&&Proof->GetRefSkeleton().GetNum()==50;
-        const int32 Limits[]={33444,9800,1900};
+        const int32 Limits[]={bFormulaGrip?32990:33444,9800,1900};
         const double Screen[]={-1.,.19,.055},Hysteresis[]={-1.,.02,.01};
         int32 Last=MAX_int32;
         UE_LOG(LogTemp,Display,TEXT("CC0LODNative base_equal=%d materials_equal=%d bones=%d"),Base?1:0,Materials?1:0,Proof->GetRefSkeleton().GetNum());
@@ -53,15 +53,17 @@ namespace
             UE_LOG(LogTemp,Display,TEXT("CC0LODNative lod=%d triangles=%d vertices=%u screen=%.8f hysteresis=%.8f sections=%s size_ok=%d"),
                 L,Tri,R.GetNumVertices(),Info?Info->ScreenSize.Default:-1.,Info?Info->LODHysteresis:-1.,*Sections,SizeOK?1:0);
         }
-        const TCHAR* Names[]={TEXT("CrestHipSeated15"),TEXT("CrestBrakeDelta"),TEXT("CrestGasDelta")};
+        const TCHAR* Names[]={TEXT("CrestHipSeated15"),TEXT("CrestBrakeDelta"),TEXT("CrestGasDelta"),TEXT("FormulaRaisedNeutral")};
         const auto Find=[](USkeletalMesh* M,const FName& Name)->UMorphTarget*
         {
             for(const auto& T:M->GetMorphTargets())if(T&&T->GetFName()==Name)return T.Get();
             return nullptr;
         };
-        OK&=Original->GetMorphTargets().Num()==3&&Proof->GetMorphTargets().Num()==3;
-        for(const TCHAR* Name:Names)
+        const int32 ExpectedMorphs=bFormulaGrip?4:3;
+        OK&=Original->GetMorphTargets().Num()==ExpectedMorphs&&Proof->GetMorphTargets().Num()==ExpectedMorphs;
+        for(int32 M=0;M<ExpectedMorphs;++M)
         {
+            const TCHAR* Name=Names[M];
             auto* A=Find(Original,FName(Name));auto* B=Find(Proof,FName(Name));
             if(!A||!B){OK=false;UE_LOG(LogTemp,Error,TEXT("CC0LODNative morph missing %s"),Name);continue;}
             const auto X=A->GetMorphTargetDeltas(0),Y=B->GetMorphTargetDeltas(0);
@@ -204,8 +206,9 @@ namespace
 void ReportCC0PrivateLOD()
 {
     // V9 final proof duplicate. Independent of the replay binding.
-    auto* Original=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
-    ReportCC0LOD(Original);
+    const bool bGrip=FParse::Param(FCommandLine::Get(),TEXT("SimAppCC0FormulaGripLODProof"));
+    auto* Original=LoadObject<USkeletalMesh>(nullptr,bGrip?TEXT("/Game/DriverRedesign20261229/OfficialCC0FormulaApprovedGripV2Diagnostic/DriverAdultOfficial.DriverAdultOfficial"):TEXT("/Game/DriverRedesign20261229/OfficialCC0Final/DriverAdultOfficial.DriverAdultOfficial"));
+    ReportCC0LOD(Original,bGrip);
 }
 #endif
 UPoseableMeshComponent* FCC0DriverReplayDiagnostic::Get() const {return Mesh.Get();}

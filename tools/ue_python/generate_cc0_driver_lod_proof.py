@@ -13,15 +13,18 @@ ROOT=Path(os.environ["RACE_DRIVER_PRIVATE_PROJECT"]).resolve()
 PROOF=Path(os.environ["RACE_DRIVER_LOD_IMPORT_REPORT"]).resolve()
 OUT=Path(os.environ["RACE_DRIVER_LOD_PROOF_REPORT"]).resolve()
 VARIANT=os.environ.get("RACE_DRIVER_LOD_VARIANT","v7")
-if VARIANT not in ("v7","final"):raise RuntimeError("unrecognized explicitly authorized private LOD variant")
-FOLDER="/Game/DriverRedesign20261229/"+("OfficialCC0LODProof" if VARIANT=="v7" else "OfficialCC0FinalLODProof")
-SOURCE="/Game/DriverRedesign20261229/"+("OfficialCC0/" if VARIANT=="v7" else "OfficialCC0Final/")+"DriverAdultOfficial"
+if VARIANT not in ("v7","final","formula-approved-grip-v2"):raise RuntimeError("unrecognized explicitly authorized private LOD variant")
+FOLDER="/Game/DriverRedesign20261229/"+({"v7":"OfficialCC0LODProof","final":"OfficialCC0FinalLODProof","formula-approved-grip-v2":"OfficialCC0FormulaGripV2LODProof"}[VARIANT])
+SOURCE="/Game/DriverRedesign20261229/"+({"v7":"OfficialCC0/","final":"OfficialCC0Final/","formula-approved-grip-v2":"OfficialCC0FormulaApprovedGripV2Diagnostic/"}[VARIANT])+"DriverAdultOfficial"
 DEST=FOLDER+"/DriverAdultOfficialLODProof"
 SETTINGS=FOLDER+"/DriverAdultOfficialLODSettings"
 MORPHS={"CrestHipSeated15","CrestBrakeDelta","CrestGasDelta"}
+if VARIANT=="formula-approved-grip-v2":MORPHS.add("FormulaRaisedNeutral")
+GRIP_SHA="d9a627867973c550f444f169ec4ef47d8c97010640e5949fd767bf56c9bb9c82"
 FINAL_SHA="6c505106016803bd5c8a074efa955703ea82213ef24bf35683671632ca5a1240"
 EXPECTED_SHA=("cc3e032de3d628317cae3a1fb3d472fd03f5671a043d752ebf5080cd9ea20cca" if VARIANT=="v7" else os.environ["RACE_DRIVER_ASSET_SHA"].lower())
 if VARIANT=="final" and EXPECTED_SHA!=FINAL_SHA:raise RuntimeError("final approved GLB SHA mismatch")
+if VARIANT=="formula-approved-grip-v2" and EXPECTED_SHA!=GRIP_SHA:raise RuntimeError("approved formula grip GLB SHA mismatch")
 if len(EXPECTED_SHA)!=64 or any(c not in "0123456789abcdef" for c in EXPECTED_SHA):raise RuntimeError("expected final GLB SHA missing or invalid")
 SOURCE_TRIANGLES=0
 EXPECTED_VERTICES=0
