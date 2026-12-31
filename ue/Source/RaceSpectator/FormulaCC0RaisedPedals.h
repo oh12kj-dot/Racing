@@ -36,7 +36,7 @@ namespace FormulaCC0RaisedPedals
     };
     inline TMap<TWeakObjectPtr<UPoseableMeshComponent>,FState> Baselines;
     inline FVector Reflect(const FVector& P,double S){return FVector(P.X,S*P.Y,P.Z);}
-    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay,bool bSingleChannel=false,bool bRB=false)
+    inline bool BindNeutral(CC0FormulaProof::FExactReplay& Replay,bool bSingleChannel=false,int32 TeamPreview=0)
     {
         auto* C=Replay.Get();if(!C)return false;
         const auto* A=Cast<USkeletalMesh>(C->GetSkinnedAsset());
@@ -51,7 +51,8 @@ namespace FormulaCC0RaisedPedals
             const TCHAR* Side=I==0?TEXT("R"):TEXT("L");
             const TCHAR* Prefix[]={TEXT("thigh"),TEXT("shin"),TEXT("foot")};
             const FVector RBKnees[]={FVector(76.823038507,-14.722266737,48.40076119),FVector(76.822428785,14.722635614,48.401966576)};
-            const FVector P[]={Cal[I].Hip,bRB?RBKnees[I]:Cal[I].Knee,Cal[I].Ankle};
+            const FVector MCLKnees[]={FVector(76.823254331,-14.131010687,48.590205719),FVector(76.822646863,14.131322225,48.591423)};
+            const FVector P[]={Cal[I].Hip,TeamPreview==2?MCLKnees[I]:TeamPreview==1?RBKnees[I]:Cal[I].Knee,Cal[I].Ankle};
             for(int32 J=0;J<3;++J)
             {
                 const int32 Id=R.FindRawBoneIndex(FName(*FString::Printf(TEXT("%s_%s"),Prefix[J],Side)));
