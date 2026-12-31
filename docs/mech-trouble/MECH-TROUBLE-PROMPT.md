@@ -176,6 +176,17 @@ push、PR、マージ、配布版の更新は KJ が言うまでしない。
 4. 路面: crates/sim-core/src/ground.rs（GroundProbe の実装、表面の種類）、crates/sim-vehicle/src/ground.rs（GroundHit の grip、rolling_resistance）。
 5. 画面と音: ue/Source/RaceSpectator/ の SimWorker.*、SimRecording.h（FSimFrame）、RaceHud.*、RaceHudCarPanel.*、RaceIncidentLog.*、RaceAudioSpeechEvents.cpp（CastRetired、CastSlowCar）、BrakeLockSmoke.*、CourseSmoke.*、GT3Effects.*、RaceSetup.*、RaceSetupDesk.*、docs/commentary/、docs/sound/。
 
+## 読む場所（2026-12-31 に origin/master `5cbd5b10` で確かめた。行は目安。ずれていたら関数や型の名前で探す。ここに無い所を広く探す前に、まずここを読む）
+- 機械の限界を操作に掛ける所: `crates/sim-core/src/world.rs` 2110 行 `World::step` → 2114 行 `step_observed`。各車の `inputs[i]` を取り、`TrackGround` を作って `entry.vehicle.step_with_constraint(&input, &ground, …)` に渡すのは 2304〜2311 行（並列の道）と 2324〜2334 行（順番の道）。スロットルの上限とギアの置き換えはこの `input` を渡す直前、パンクの路面の包みはこの `ground` の所（2 つの道の両方）。
+- 接触の損傷: `world.rs` 647 行 `set_contact_consequence`、323 行の項目、`step_observed` の 2160〜2184 行（`record_contact_power_loss` を呼ぶ）。`crates/sim-vehicle/src/vehicle.rs` 416 行 `record_contact_power_loss`、645〜662 行 `drive_scale`（読むだけ）。`crates/sim-core/tests/contact_consequence.rs`。
+- 車の中の量（読むだけ。sim-vehicle は変えない）: `crates/sim-vehicle/src/powertrain.rs` 54 行 `gear`、56 行 `shift_timer`、58 行 `limiter_active`、185 行 `limiter_rpm`、146 行と 207 行 `drive_scale`。タイヤは `crates/sim-vehicle/src/state.rs` 92 行 `TyreThermalState`、`consumable.rs` 24 行 `TyreCompoundParams`（52 行 `k_hot_per_c`、56 行 `w_cliff`、100 行 崖、123 行 摩耗の式）。前の車の乱れた空気は `world.rs` 317 行 `last_aero_wakes` と 1819 行 `aero_wake`。
+- 路面: `crates/sim-vehicle/src/ground.rs` 18 行 `GroundHit`、32 行 `trait GroundProbe`。`crates/sim-core/src/ground.rs` 65 行 `impl GroundProbe for TrackGround`。
+- 受け皿: `crates/sim-session/src/lib.rs` 993 行 `Pb2Config`、2243 行 `schedule_retire`、3071 行 `update_track_hazards`、3162 行 `configure_contact_consequence`、225〜231 行 `dnf_reason` の番号。`world.rs` 1060 行 `set_pit_call`、1068 行 `set_pace_bias`。`crates/sim-race/src/state.rs` 196 行 `retire`。出来事は `crates/sim-session/src/incidents.rs` 105 行 `IncidentLog`（119 行 `new`、200 行 `observe_with_vehicles`）、ほかに `incident_events.rs`、`incidents_checkpoint.rs`。罰則は `stewards.rs` 784 行 `evaluate`。
+- 保存と復元: `crates/sim-session/src/checkpoint.rs`、`checkpoint/inputs.rs`（7 行 `ResumeInputs`）、`checkpoint_schema.rs`、`*_checkpoint.rs` の先例（`incidents_checkpoint.rs`、`stewards_checkpoint.rs`）。
+- 量を測る道具: `crates/sim-session/examples/drive_review.rs`（CSV の見出し 213 行と 226 行）、`examples/snapshot.rs`。
+- FFI と構成: `crates/sim-ffi/src/lib.rs` 777 行 `SIM_FFI_ABI_VERSION`（今は 11）、`contact_damage` の受け渡しは 2027 行の項目と 2496 行 `create_from_setup`（2552 行）。UE の行は `ue/Source/RaceSpectator/RaceSetup.h` 30 行 `Damage`、`RaceSetupTable.inl` 51〜55 行（RULES）。
+- 画面と音（`ue/Source/RaceSpectator/`）: `SimRecording.h` 42 行 `FSimFrame`。`RaceAudioSpeechEvents.cpp` 342 行 `DispatchIncidents`（`CastRetired`、`CastRetiredGravel`、`CastSlowCar` は 417〜419 行）。パネルは `RaceHudCarPanel.*`（と `RaceCarPanel.*`）、出来事の表示は `RaceIncidentLog.*`、煙は `BrakeLockSmoke.*`、`CourseSmoke.*`、`GT3Effects.*`。
+
 ## 役割の読み替え（CLAUDE.md の Opus・Sonnet）
 CLAUDE.md の役割の名前は、使っている AI に読み替える。点検を別のセッションや別のモデルに頼めない道具なら、自分で点検の項目表を作って 1 項目ずつ確かめ、そのことを報告に書く。
 
