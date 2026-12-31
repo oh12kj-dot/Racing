@@ -242,8 +242,10 @@ pub struct LanePath {
 /// the lateral margin [m].
 pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
-const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
-const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
+/// Length over which a car leaves its grid column for its lane of the pair [m].
+const PAIRED_BLEND_M: f64 = 180.0;
+/// Furthest from its own slot that a car is held in its column [m].
+const PAIRED_HOLD_MAX_M: f64 = 600.0;
 impl LanePath {
     pub(crate) fn new(
         track: &Track,
@@ -288,9 +290,13 @@ impl LanePath {
                 // The first bend has a steady track radius. Stay on each
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
-                let from_start = track.signed_delta_s(0.0, s);
-                let u = ((from_start - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
-                    .clamp(0.0, 1.0);
+                let from_start = track.signed_delta_s(track.start_finish_s(), s);
+                // The signed distance turns negative half a lap past the line.
+                let u = if from_start < 0.0 && k as f64 * LANE_DS_M > 0.5 * track.length() {
+                    1.0
+                } else {
+                    ((from_start - track.start_turn_exit_m()) / PAIRED_BLEND_M).clamp(0.0, 1.0)
+                };
                 let ease = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
                 t_lane * (1.0 - ease) + (centre(s) + d_i) * ease
             } else {
@@ -321,8 +327,9 @@ impl LanePath {
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
         self.paired_start
             && self.merge.is_none()
-            && self.x(track, s) < 600.0
-            && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
+            && self.x(track, s) < PAIRED_HOLD_MAX_M
+            && track.signed_delta_s(track.start_finish_s(), track.wrap_s(s))
+                < track.start_turn_exit_m()
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
@@ -1287,7 +1294,8 @@ mod tests {
                 .join("assets")
                 .join("tracks")
                 .join("aoyama_ring.track.json");
-            let track = load_track(path).expect("bundled circuit loads");
+            let mut track = load_track(path).expect("bundled circuit loads");
+            track.set_start_turn_exit_m(280.0);
             let params = VehicleParams::from_json_str(SPEC_JSON).expect("spec loads");
             let corridor =
                 Corridor::from_track(&track, STEP_M, 0.5 * params.dimensions.width, 0.20);
@@ -2295,6 +2303,115 @@ mod tests {
             assert_eq!(old.dt(&fx.track, end), new.dt(&fx.track, end));
             assert_eq!(old.dt1(&fx.track, end), new.dt1(&fx.track, end));
             assert_eq!(old.dt2(&fx.track, end), new.dt2(&fx.track, end));
+        }
+    }
+
+    /// The bundled circuit with its arc length starting at control point `k` and the
+    /// start/finish line at the same place on the ground.
+    fn shifted_origin(k: usize) -> Fx {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .expect("bundled circuit loads");
+        let first = def.centerline[0];
+        def.centerline.rotate_left(k);
+        def.sections.rotate_left(k);
+        let origin = Track::build(&def).expect("builds");
+        let line = origin.world_to_track(first, None).s;
+        def.start_finish = line / origin.length();
+        let mut track = Track::build(&def).expect("builds");
+        track.set_start_turn_exit_m(280.0);
+        let base = Fx::new();
+        let corridor = Corridor::from_track(&track, STEP_M, 0.5 * base.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, STEP_M);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &base.envelope, STEP_M);
+        Fx {
+            track,
+            corridor,
+            trajectory,
+            speed_profile,
+            ..base
+        }
+    }
+
+    /// Docs `driving/2026-12-31/DESIGN-CONTRACT.md` test b1: where the grid columns end is
+    /// measured from the start/finish line, wherever the arc length has its zero. With 334 the
+    /// grid straddles the zero, with 168 the line is half a lap away from it.
+    #[test]
+    fn the_grid_columns_end_at_the_same_place_for_any_arc_length_origin() {
+        let base = Fx::new();
+        for k in [334, 168] {
+            let other = shifted_origin(k);
+            let line = other.track.start_finish_s();
+            assert!(line > 20.0 && (other.track.length() - base.track.length()).abs() < 0.01);
+            for (grid, back, side) in [
+                (GridLane::CentrePaired, 10.0, 2.117),
+                (GridLane::CentrePaired, 194.0, -2.117),
+                (GridLane::Paired, 10.0, 1.5),
+                (GridLane::Paired, 194.0, -1.5),
+            ] {
+                let lane = |fx: &Fx| {
+                    let s0 = fx.track.wrap_s(fx.track.start_finish_s() - back);
+                    LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, side, 1.0, grid)
+                };
+                let (a, b) = (lane(&base), lane(&other));
+                let released = |fx: &Fx, lane: &LanePath| {
+                    (0..1200)
+                        .map(f64::from)
+                        .find(|x| !lane.paired_hold(&fx.track, lane.s0 + x))
+                };
+                // One metre of search step: the two lengths differ by less.
+                let (at, other_at) = (released(&base, &a), released(&other, &b));
+                let near = at
+                    .zip(other_at)
+                    .is_some_and(|(at, other_at)| (at - other_at).abs() <= 1.0);
+                assert!(near, "k {k} {grid:?} {back}: {at:?} {other_at:?}");
+                // The lane itself, 0.05 m beyond what the line differs there and at the slot: the
+                // line is made of 2 m samples that start elsewhere.
+                for x in (0..1900).step_by(10).map(f64::from) {
+                    let line = |x: f64| {
+                        (LanePath::cr(&a.samples, x).0 - LanePath::cr(&b.samples, x).0).abs()
+                    };
+                    let (ta, tb) = (a.lane_t(x), b.lane_t(x));
+                    assert!(
+                        (ta - tb).abs() <= 0.05 + line(x) + line(0.0),
+                        "k {k} {grid:?} {back}: at {x} m {ta} {tb}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Test b4: half a lap past the line the signed distance turns negative, and the lane must not
+    /// go back to the grid column there.
+    #[test]
+    fn a_short_course_does_not_bring_the_grid_column_back() {
+        let mut def = sim_track::track_from_json_str(include_str!(
+            "../../../assets/tracks/aoyama_ring.track.json"
+        ))
+        .expect("bundled circuit loads");
+        for p in &mut def.centerline {
+            p.x *= 0.8;
+            p.z *= 0.8;
+        }
+        let mut track = Track::build(&def).expect("builds");
+        track.set_start_turn_exit_m(224.0);
+        assert!(track.length() < 3500.0);
+        let base = Fx::new();
+        let corridor = Corridor::from_track(&track, STEP_M, 0.5 * base.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, STEP_M);
+        let s0 = track.wrap_s(track.start_finish_s() - 10.0);
+        let lane = |grid| LanePath::new(&track, &trajectory, &corridor, s0, 2.117, 1.0, grid);
+        // Beyond the pair of columns the two kinds of lane are the same.
+        let (paired, reference) = (lane(GridLane::Paired), lane(GridLane::Reference));
+        for x in (1700..1900).step_by(20).map(f64::from) {
+            assert!(x - 10.0 > 0.5 * track.length());
+            assert!(
+                (paired.lane_t(x) - reference.lane_t(x)).abs() < 1e-9,
+                "at {x} m {} {}",
+                paired.lane_t(x),
+                reference.lane_t(x)
+            );
         }
     }
 }
