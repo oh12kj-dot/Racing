@@ -4,14 +4,11 @@
   "geometry_fingerprint": "6f721fdb6dffed8b",
   "grid": {
     "lateral_m": 2.117, "world_lateral_m": 2.6, "stagger_m": 8.0,
-    "paired_formula": true, "paired_road": true,
     "road_models": [8, 8, 7, 7, 2, 2, 1, 1, 0, 0, 3, 3, 4, 4, 11, 6, 12, 5, 16, 13, 14, 10, 15, 9]
   },
   "pit_call_s": 3300.0,
   "first_corner_exit_s": 273.0,
-  "start_corridor": { "turn_exit_m": 280.0, "blend_m": 180.0, "yield_m": 1000.0, "isolated_s": [280.0, 345.0] },
   "asphalt_grip": 1.0,
-  "gravel_crawl": true,
   "default_laps": 8,
   "description": "Road course · 4.1 km · Fast corners and a hairpin",
   "calibration": {

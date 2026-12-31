@@ -1816,10 +1816,8 @@ impl RaceSession {
         race: &Resolved,
         rules: &CourseRules,
     ) -> Result<Self, String> {
-        if rules.asphalt_grip != 1.0 || rules.start_corridor.is_some() || rules.gravel_crawl {
-            return Err(
-                "circuit requires surface or launch rules unavailable in this session".into(),
-            );
+        if rules.asphalt_grip != 1.0 {
+            return Err("circuit requires surface rules unavailable in this session".into());
         }
         let mut session = Self::build_on_course(
             assets.geometry_json,
@@ -1984,19 +1982,8 @@ impl RaceSession {
         // Only the bundled, paired-grid app field. Edited specs and the
         // legacy evaluation preset retain their previous lines and controls.
         // from_baked_geometry also checks the actual track/spec hash.
-        let formula_grid = formula
-            && course.map_or_else(
-                || world.track().name() == "Aoyama Ring",
-                |r| r.grid.paired_formula,
-            )
-            && config.real_grid
-            && config.start_lanes
-            && length.paired_grid;
+        let formula_grid = formula && config.real_grid && config.start_lanes && length.paired_grid;
         let road_grid = config.spectator_road
-            && course.map_or_else(
-                || world.track().name() == "Aoyama Ring",
-                |r| r.grid.paired_road,
-            )
             && config.real_grid
             && config.start_lanes
             && length.paired_grid

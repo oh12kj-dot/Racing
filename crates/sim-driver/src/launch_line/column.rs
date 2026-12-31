@@ -1,4 +1,4 @@
-//! Extend a *held* Aoyama start lane before its own blend would remove
+//! Extend a *held* start lane before its own blend would remove
 //! the space needed to challenge. No waiver of the normal merge, following,
 //! braking or yield rules; no transfer to a permanent overtaking offset.
 use super::{

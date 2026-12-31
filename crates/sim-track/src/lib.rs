@@ -22,9 +22,9 @@
 
 #[cfg(feature = "serde")]
 pub mod catalog;
+pub mod coord;
 #[cfg(feature = "serde")]
 pub mod course_rules;
-pub mod coord;
 pub mod definition;
 #[cfg(feature = "serde")]
 pub mod io;

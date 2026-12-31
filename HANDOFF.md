@@ -1,3 +1,9 @@
+## サーキット: master の取り込み (2027-01-01)
+
+`circuits-20261230` に master（`31b306e5`、コース依存の廃止を含む）を取り込んだ。走行クレートは master と同一。規則ファイルから `start_corridor`・`gravel_crawl`・`grid.paired_*` を削除し、ハヤカゼの 1 コーナー出口 915 m を `start_turn.rs` に登録した。確認: sim-track / sim-core / sim-session / sim-race の lib 256 件（3 ignored）、grid・io・course_independence の 33 件（1 ignored）、製品ダイジェスト 7 種の一致（399 秒）。`target/` の古いハヤカゼ規則の下書きは削除した項目を含むので、そのままでは読み込めない。
+
+**次に直す所:** ハヤカゼの Road は、2 列グリッドがコース名に依らなくなり、ドライの計画グリップが 72% から 80% に変わる。Road の単走 T3 と制動表は 72% で測ったもので、80% では未確認。あわせて T3 の残り 2 車種（Formula AX-26、296 GTB）も未合格。ハヤカゼの T4（seed 42 が 2 件）は KJ が受け入れ済み。第3段は未着手。master へ入れる前に独立監査が要る。
+
 ## サーキット追加 (2026-12-30)
 
 D1の観測再走で、元の走行・接触ログとバイト一致を確認。最初の接触前32 tickでIonはMesaを譲り先にし、スロットル0で毎tick制動しながら接近していた。直前はIonの最終目標35.049 m/sに対して制動用目標40.303 m/s、Mesaの実速36.843 m/s。次は認識速度と更新tick、制動用目標の由来、進路が重なる時刻と制動余力を照合する。T4は不合格のまま。#99は未マージで、ローカルのドライバー姿勢作業にもFFIとSimWorkerの差分がある。[D1観測再走](docs/circuits/2026-12-30/02-stage2-report.md#d1観測再走での速度計画と制動指令)
@@ -23,6 +29,9 @@ Hayakaze は Crest、Flare、Ion、Mesa の4車種で車種別ラインとドラ
 暫定のHayakaze規則に合わせ、Roadのドライは計画グリップ72%で検証した。Road 17車種中16車種でラインと制動表が揃い、ドライ・ウェットの単走T3を各2周完走し、逸脱は全車0。Supraは72%条件で最大偏差1.2395 mを記録し合格。先行GT3と合わせて単走T3は製品対象23車種中20車種で合格。296 GTB（1.6782 m）、GT Ridge（1.3072 m）、Formula AX-26（2.7349 m）は基準1.30 mを超えたため保留。候補表は保存済み。規則の確定、Road表の製品登録、全クラスのT4、観戦アプリへの反映が残る。[車種別の数値と証拠](docs/circuits/2026-12-30/02-stage2-report.md#暫定規則でのroad走行計測2026-12-31)
 
 Road 16車種で摩耗・燃料補正あり／なしの各32走を実施し、各走行の3〜12周目を集計。リタイアと白線外1 m以上の逸脱は0。保留3車種の同一候補比較では、Ridgeは同じ区間でも短区間1.1400 m／全周1.3072 m、AX-26と296 GTBは補正区間外の偏差が残った。追加補正前に、GT Ridgeの周回条件と他2車種の複数区間を扱う設計を確認する。GitHubの#99は未マージで、FFIとSimWorkerが重なる第3段は未着手。[追計測と根拠](docs/circuits/2026-12-30/02-stage2-report.md#roadの燃料とタイヤ摩耗の追計測)
+## 走行ロジックのコース依存をなくす (2026-12-31)
+
+ブランチ `course-indep-20261231`（`build/wt-course-indep`、2026-12-31 に master・GitHub へ、CI 合格（3f639e9c）、デスクトップ未反映）。発進・譲り・隊列解除・復帰の判断からコース名と座標原点の前提を除き、コースのデータは `start_turn_exit_m` の 1 つ。青山はダイジェスト 7 種と判断の記録 28 本が一致。ハヤカゼの T4 は不合格（14 → 2 件）。**完了**: KJ（2026-12-31）の判断で、ミス中の接触は直さず、ハヤカゼの T4 不合格（seed 42 で 2 件、青山は 0 件）を受け入れる。残るのはサーキット側の作業（ハヤカゼの表の行と焼き込み、rules.json の整理）だけ。長い merge 確認は走らせない（KJ 2026-12-31: 変えた部分だけ）。サーキットより先に master へ入れる。詳細 [REPORT](docs/driving/2026-12-31/REPORT.md)、[引き継ぎ](docs/driving/2026-12-31/RETURN-TO-CIRCUITS.md)。
 
 ## コースの地面のつぎはぎ (2026-12-30)
 
@@ -627,7 +636,7 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 
 ## 手順と道具
 
-- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、CLAUDE.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
+- テスト: `python -I tools/test-fast.py`（約 3 分）〔監査 2026-12-21 注記: KJPC（Windows）では `py -I tools/test-fast.py`。素の `python` は WindowsApps のスタブ（exit 9009）になる場合がある（CLAUDE.md・2026-12-15 の記録）〕。受け入れ: `WORKSPACE=1 PERF=none FAILFAST=0 sh tools/accept-run.sh target/<dir> 16`（約 45 分、F1 は `PB2_FLATOUT=1`。長いので、AGENTS.md の 9 節のとおり KJ の「はい」のあと）。形は [acceptance-option-2](docs/acceptance-option-2.md)（26 本）。
 - 探索: ビルド済み `pb2_acceptance` の exe をコピーして `PB2_6C_OUT=<dir> PB2_FLATOUT=1 PB2_ATTACK=0/1 PB2_TICKS=93600 SIM_THREADS=2 PB2_6C_RUN=n,all <exe> pb2_6c_run --ignored --exact --nocapture`（4〜8 本並列で 4〜7 分）。計測は `PB2_FIELD_TRACE`、`PB2_BIND_TRACE`、`PB2_LEDGER`、`PB2_REFUSE_MAP`。
 - 測定テスト: `crates/sim-core/tests/overtaking_placed.rs`（`ceiling_on_the_straight`、`braking_use`、`dive_gain`、`weave`、`two_car_dive`、`line_deviation`）。
 - 集計: `tools/overtaking_{linepasses,encounters,consistency,opportunity,strategy}.py`。実データは IMSA のタイムカードをブラウザ内で読むだけ（保存しない）。

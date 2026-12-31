@@ -110,6 +110,8 @@ pub struct Track {
     frame_width_right: Vec<f64>,
     /// Pit lane overlay (Phase 6B). `None` (the default) leaves `surface_at` bitwise unchanged.
     pit_lane: Option<crate::pit::PitLaneDef>,
+    /// See [`Track::set_start_turn_exit_m`].
+    start_turn_exit_m: f64,
 }
 
 impl Track {
@@ -246,6 +248,7 @@ impl Track {
             frame_width_left,
             frame_width_right,
             pit_lane: None,
+            start_turn_exit_m: 0.0,
         })
     }
 
@@ -261,6 +264,20 @@ impl Track {
     #[inline]
     pub fn pit_lane(&self) -> Option<&crate::pit::PitLaneDef> {
         self.pit_lane.as_ref()
+    }
+
+    /// Distance from the start/finish line to the end of the first corner [m], up to where the two
+    /// columns of a grid stay parallel after the start. `0.0` (the default): not measured, the
+    /// columns end at the line.
+    pub fn set_start_turn_exit_m(&mut self, distance: f64) {
+        assert!((0.0..0.5 * self.length).contains(&distance));
+        self.start_turn_exit_m = distance;
+    }
+
+    /// See [`Track::set_start_turn_exit_m`].
+    #[inline]
+    pub fn start_turn_exit_m(&self) -> f64 {
+        self.start_turn_exit_m
     }
 
     /// トラック名。

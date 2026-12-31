@@ -13,18 +13,14 @@ pub struct CourseRules {
     schema_version: u32,
     track_id: String,
     geometry_fingerprint: String,
-    /// Layout and enabled per-class launch paths.
+    /// Starting grid layout.
     pub grid: GridRules,
     /// Absolute arc length for the pit call.
     pub pit_call_s: f64,
     /// Absolute incident observation exit station, when explicitly defined.
     pub first_corner_exit_s: Option<f64>,
-    /// Legacy-style paired corridor, when explicitly enabled.
-    pub start_corridor: Option<StartCorridor>,
     /// Dry asphalt coefficient before weather or tyre-specific adjustments.
     pub asphalt_grip: f64,
-    /// Retain the legacy gravel crawl on compatible courses.
-    pub gravel_crawl: bool,
     /// Per-class, per-weather race measurements.
     pub calibration: Calibration,
     /// Setup menu default for a new race.
@@ -43,26 +39,8 @@ pub struct GridRules {
     pub world_lateral_m: f64,
     /// Staggered spacing between successive cars.
     pub stagger_m: f64,
-    /// A compatible Formula launch corridor is available.
-    pub paired_formula: bool,
-    /// A compatible Road launch corridor is available.
-    pub paired_road: bool,
     /// Family indices for the 24 slots in the production Road field.
     pub road_models: [usize; 24],
-}
-
-/// Stations for a paired launch corridor and the optional isolated interval.
-#[derive(Debug, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct StartCorridor {
-    /// Distance from the first crossing to the end of the turn.
-    pub turn_exit_m: f64,
-    /// Length after the turn over which drivers blend back to their normal line.
-    pub blend_m: f64,
-    /// Distance for which the launch yielding gate remains active.
-    pub yield_m: f64,
-    /// Lower and upper arc-length stations for isolated continuation.
-    pub isolated_s: [f64; 2],
 }
 
 /// Existing single-class and mixed-field calibrations.
@@ -142,14 +120,6 @@ impl CourseRules {
         RULES.get_or_init(|| serde_json::from_str(AOYAMA_RULES).expect("bundled Aoyama rules"))
     }
 
-    /// The paired launch corridor used by legacy driver modes.
-    pub fn aoyama_launch_corridor() -> &'static StartCorridor {
-        Self::aoyama_legacy()
-            .start_corridor
-            .as_ref()
-            .expect("bundled Aoyama launch corridor")
-    }
-
     /// Parse a sidecar for a selected track. A missing sidecar has a fallback for Aoyama only.
     /// Pass the original geometry JSON to check coordinates against the authored revision.
     pub fn from_json(
@@ -205,25 +175,6 @@ impl CourseRules {
             || !calibration.road.valid()
         {
             return Err(format!("invalid rules for {}", entry.id()));
-        }
-        if let Some(corridor) = &self.start_corridor {
-            let [first, last] = corridor.isolated_s;
-            if !positive(corridor.turn_exit_m)
-                || !positive(corridor.blend_m)
-                || corridor.turn_exit_m + corridor.blend_m >= track.length()
-                || !on_track(corridor.yield_m)
-                || corridor.yield_m < corridor.turn_exit_m
-                || !on_track(first)
-                || !on_track(last)
-                || first > last
-            {
-                return Err(format!("invalid launch corridor for {}", entry.id()));
-            }
-        } else if grid.paired_formula || grid.paired_road {
-            return Err(format!(
-                "paired grid has no launch corridor for {}",
-                entry.id()
-            ));
         }
         Ok(())
     }
