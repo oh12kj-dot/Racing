@@ -31,6 +31,7 @@ namespace
 #include "RoadRevueltoRegrasp.inl"
 #include "RoadCalibratedKnob.inl"
 #include "RoadOfficialCivicKnob.inl"
+#include "RoadOfficialCivicWheel.inl"
 #include "RoadSupraPedalCalibration.inl"
 #include "RoadM2PedalCalibration.inl"
 #include "RoadMustangPedalCalibration.inl"
@@ -362,6 +363,7 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
         const bool bAnatomicalHand=FVector::Dist(At(Thumb[Side][0]),At(Hand))<5.;
         const int32 Family=int32(&Fit-RoadFitV2::Fits);
         const FGripPose* FixedGrip=bAnatomicalHand&&!bOfficialAdult?FindCalibratedGrip(Family,Side):nullptr;
+        if(bOfficialAdult&&Family==RoadSportRoster::Civic)FixedGrip=&CivicOfficialWheelPoses[Side];
         FGripPose RegraspPose{};
         if(FixedGrip&&Family==RoadSportRoster::Lamborghini&&Side&&RevPhase>0.)
         {
