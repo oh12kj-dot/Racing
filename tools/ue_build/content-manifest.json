@@ -1,6 +1,10 @@
 {
  "about": "The assets of the game on the desktop (commit 7e75d1ee, 2026-12-26). path: [size, SHA-256]. made_by: first matching pattern, and the script that makes the asset inside UE (the car models also need the GLB files of tools/blender). null: no script in the repository makes it. Building an asset again gives another hash: then look at the pictures and write this list again with check_content.py --write.",
  "made_by": [
+  ["DriverRedesign20261229/OfficialCC0Final/*", "tools/ue_python/import_cc0_driver_proof.py"],
+  ["DriverRedesign20261229/OfficialCC0FormulaApprovedGripV2Diagnostic/*", "tools/ue_python/import_cc0_driver_proof.py"],
+  ["DriverRedesign20261229/OfficialCC0FinalLODProof/*", "tools/ue_python/generate_cc0_driver_lod_proof.py"],
+  ["DriverRedesign20261229/OfficialCC0FormulaGripV2LODProof/*", "tools/ue_python/generate_cc0_driver_lod_proof.py"],
   ["OfficialDriverData/*", "tools/ue_build/stage_official_driver_data.py"],
   ["GT3Expansion/*", "tools/ue_python/import_gt3_expansion.py"],
   ["GT3WheelFit/*", "tools/ue_python/import_gt3_openings.py"],
