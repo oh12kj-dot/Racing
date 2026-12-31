@@ -670,6 +670,23 @@ bool FRoadHumanV2::Apply(const RoadFitV2::FCarFit& Fit,const FTransform& Wheel,c
                 if(E>=15.&&E<=ElbowLimit&&R<=60.){BestValid=true;BestPalm=P;BestWrist=W;break;}
             }
         }
+        if(bOfficialAdult&&!BestValid&&Family==RoadSportRoster::Civic&&!Side&&Reach>.15&&Reach<.85)
+        {
+            // The actual two failing samples are between the released wheel
+            // and knob, not a contact pose. Find a small free transfer wrist
+            // rotation and elbow plane without relaxing anatomical limits.
+            double Cost=1.e9;const double P0=BestPalm, Pole0=BestPole;
+            for(double DP:{0.,-2.,2.,-4.,4.,-6.,6.,-8.,8.})for(double DE:{0.,-.05,.05,-.1,.1,-.2,.2})
+            {
+                const double P=P0+DP, Pole=Pole0+DE;const FQuat PQ(Across,FMath::DegreesToRadians(P));
+                const FVector W=Support+PQ.RotateVector(HandAt(Hand)-Support);
+                const auto A=RaceAnatomy::Arm(Shoulder,W,FVector(-.42,Sign*Pole,-1.),FVector::Dist(At(U),At(L)),FVector::Dist(At(L),At(Hand)));
+                if(FVector::Dist(A.Root,Shoulder)>.1)continue;
+                const double E=Angle(A.Root-A.Joint,W-A.Joint),R=Angle((W-A.Joint).GetSafeNormal(),PQ.RotateVector(U0));
+                const double C=FMath::Abs(DP)+20.*FMath::Abs(DE);
+                if(E>=15.&&E<=ElbowLimit&&R<=59.9&&C<Cost){Cost=C;BestValid=true;BestPalm=P;BestPole=Pole;BestWrist=W;}
+            }
+        }
         const FQuat SQ=ShoulderRotation(BestPro);
         Set(Cl,FTransform(SQ*Body*Reference[Cl].GetRotation(),ClRoot));
         const FQuat Palm(Across,FMath::DegreesToRadians(BestPalm));
