@@ -491,7 +491,7 @@ bool FFormulaGrid::Bind(UWorld* World,const TArray<FLinearColor>& Paint)
     const bool bApprovedGrip=bRaised&&RaisedSample==TEXT("closure")&&
         FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0PhotoWheel"))&&
         FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0ApprovedGrip"));
-    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity):
+    const bool bCC0Valid=bCC0Requested&&(bApprovedGrip?FormulaCC0ApprovedGrip::Replay(CC0Identity,FParse::Param(FCommandLine::Get(),TEXT("SimAppFormulaCC0FullGripRange"))):
         (bRaised?FormulaCC0RaisedParts::Replay(RaisedSample,CC0Identity):CC0FormulaProof::LoadSignedExactIdentity(CC0Sample,CC0Identity,CC0Degrees)));
     const bool bSingleChannel=bRaised&&RaisedSample==TEXT("pedal-single");
     const bool bPedal=bSingleChannel||(bRaised&&RaisedSample==TEXT("pedal"));

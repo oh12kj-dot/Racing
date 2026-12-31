@@ -44,7 +44,8 @@ outsrc=Q/'single-178-approved-grip-v2-source.npz'
 assert np.max(np.abs(src['morph_positions'][:,np.unique(F[~keepf])]))<1e-9
 morph=np.concatenate([src['morph_positions'][:,keepv],np.zeros((len(src['morph_names']),2*nh,3))],axis=1)
 assert np.array_equal(V[:nv],V0) and np.array_equal(w[:nv],w0) and np.array_equal(UV[:len(F0)],src['triangle_uv'][keepf])
-np.savez_compressed(outsrc,vertices=V,triangles=Fnew,joints=j,weights=w,materials=mat,triangle_uv=UV,names=src['names'],parent_names=src['parent_names'],rest_positions=r2,canonical_component_axes=axes,morph_positions=morph,morph_names=src['morph_names'],original_non_glove_vertex_ids=keepv,hand_vertex_start=nv,hand_vertex_count=nh)
+if "--range-candidate" not in sys.argv:
+ np.savez_compressed(outsrc,vertices=V,triangles=Fnew,joints=j,weights=w,materials=mat,triangle_uv=UV,names=src['names'],parent_names=src['parent_names'],rest_positions=r2,canonical_component_axes=axes,morph_positions=morph,morph_names=src['morph_names'],original_non_glove_vertex_ids=keepv,hand_vertex_start=nv,hand_vertex_count=nh)
 # Source pose from the existing supported raised F1 driver.
 replay=json.loads((D/'formula-raised-native-exact-replay.json').read_text(encoding='utf-8-sig'))
 P0={n:(np.asarray(v['rotation_from_reference']),np.asarray(v['position_cm']))for n,v in replay['samples']['raised-neutral']['pose'].items()}
@@ -59,7 +60,7 @@ def circ(G,W,a,b):
  U=unit(W-G);d=np.linalg.norm(W-G);c=(a*a-b*b+d*d)/(2*d);h2=a*a-c*c
  if h2<0:raise ValueError(('arm unreachable',d,a,b))
  return G+c*U,np.sqrt(h2),U
-def world_pose(deg):
+def world_pose(deg,pole_deg=0.):
  q=BASE@axis_rot([1.,0.,0.],deg);P1={n:(v[0].copy(),v[1].copy())for n,v in P0.items()}
  for n,v in accepted['right'].items():
   rot=np.array(v['rotation_from_reference']);pos=np.array(v['position_cm'])
@@ -69,7 +70,7 @@ def world_pose(deg):
   u,f,h=(n+'_'+side for n in ('upperarm','forearm','hand'));G,E0,W0=[P0[n][1]for n in (u,f,h)];W=P1[h][1]
   a=np.linalg.norm(r[index[f]]-r[index[u]]);b=np.linalg.norm(r[index[h]]-r[index[f]])
   c0,_,u0=circ(G,W0,a,b);pole=unit(E0-c0)
-  c,h0,U=circ(G,W,a,b);pv=align(u0,U)@pole;pv=unit(pv-U*(pv@U));E=c+h0*pv
+  c,h0,U=circ(G,W,a,b);pv=align(u0,U)@pole;pv=unit(pv-U*(pv@U));pv=axis_rot(U,pole_deg*(1 if side=="R" else -1))@pv;E=c+h0*pv
   for n,X,Y in ((u,G,E),(f,E,W)):
    A0=P0[n][0]@src['canonical_component_axes'][index[n]]
    B0=align(A0[:,0],unit(Y-X))@A0
@@ -77,6 +78,30 @@ def world_pose(deg):
   rows[side]={'arm_length_cm':[float(np.linalg.norm(E-G)),float(np.linalg.norm(W-E))],
     'elbow_deg':float(angle(G-E,W-E)),'wrist_delta_from_previous_cm':float(np.linalg.norm(W-W0)),'wrist_cm':W.tolist()}
  return P1,q,rows
+# Separate optional full-range candidate; preserve prior binding sample,
+# shared body asset, approved grip and existing paddle pose. The 20deg
+# mirrored elbow-plane shift is a bounded candidate from the source screen.
+if "--range-candidate" in sys.argv:
+ prior=Q/'approved-grip-native-replay-paddle.json'
+ doc=json.loads(prior.read_text(encoding='utf8'))
+ assert doc['asset_sha256'] and len(doc['samples'])==21
+ angles={'approved-grip-885':float(doc['samples']['approved-grip-885']['degrees'])}
+ angles.update({f'range-{deg:+03d}':float(deg) for deg in range(-66,67,3)})
+ candidate={};elbows=[];errors=[]
+ for key,deg in angles.items():
+  pose,q,arms=world_pose(deg,20.)
+  candidate[key]={'degrees':deg,'pose':{n:dict(rotation_from_reference=np.round(a,9).tolist(),position_cm=np.round(b,9).tolist()) for n,(a,b) in pose.items()}}
+  elbows.extend(v['elbow_deg'] for v in arms.values())
+  errors.extend(abs(v['arm_length_cm'][0]-np.linalg.norm(r[index['forearm_'+side]]-r[index['upperarm_'+side]])) for side,v in arms.items())
+ doc['samples']=candidate
+ doc['source_pose_sha256']=hashlib.sha256(json.dumps(candidate,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+ payload=json.dumps(doc,separators=(',',':')).encode('utf8');assert len(payload)<512*1024, len(payload)
+ out=Q/'approved-grip-native-replay-full-range.json';out.write_bytes(payload)
+ h=0xcbf29ce484222325
+ for byte in payload:h=((h^byte)*0x100000001b3)&0xffffffffffffffff
+ print('full range candidate',len(candidate),'samples bytes',len(payload),'FNV',f'{h:016x}','poseSHA',doc['source_pose_sha256'],'elbows',min(elbows),max(elbows),'arm max diff',max(errors))
+ sys.exit(0)
+
 # 21 actual racing frames from the existing wheel test, no synthetic gear
 # change inserted at the separate static 0 frame.
 manifest=D/'runtime-cc0-formula-photo-wheel-panel-closure/wheel-panel-actual-source-manifest.json'
