@@ -399,6 +399,109 @@ fn focused_file_gate() -> Result<()> {
 }
 
 #[test]
+fn selected_course_checkpoint_identity_and_continuation() -> Result<()> {
+    let dir = project()
+        .join("target/circuits-20261230")
+        .join(format!("selected-course-checkpoint-{}", std::process::id()));
+    let mut invalid = race("gt3_5")?;
+    let start_finish = invalid.world.track().start_finish_s();
+    invalid.incident_layout = crate::IncidentLayout::Selected(Some(start_finish));
+    let inputs = invalid.snapshot_inputs.take().unwrap().for_selected_course(
+        "selected",
+        "{\"rules\": 1}",
+        Some(start_finish),
+    );
+    let invalid = invalid.with_snapshot_inputs(inputs);
+    assert!(invalid.save_state().is_err());
+    fs::create_dir_all(&dir)?;
+    for capture in [false, true] {
+        // Reuse the available GT3 construction as a codec fixture. The
+        // selected-course construction and pit window are verified separately.
+        let configured = |id, rules| -> Result<RaceSession> {
+            let mut race = race("gt3_5")?;
+            race.incident_layout = crate::IncidentLayout::Selected(Some(392.0));
+            let inputs =
+                race.snapshot_inputs
+                    .take()
+                    .unwrap()
+                    .for_selected_course(id, rules, Some(392.0));
+            let mut race = race.with_snapshot_inputs(inputs);
+            if capture {
+                race.enable_contact_observation().unwrap();
+            }
+            Ok(race)
+        };
+        let case = "selected_course_codec";
+        let mut continuous = configured("selected", "{\"rules\": 1}")?;
+        let expected = continuous.resume_inputs()?;
+        let identity = SnapshotIdentity::from_race(case, &continuous)?;
+        continuous.step(140);
+        let state = continuous.save_state()?;
+        let file = dir.join(if capture {
+            "on.snapshot"
+        } else {
+            "off.snapshot"
+        });
+        save_snapshot_file(&file, &state, identity.clone())?;
+        let (decoded, _, _) = load_snapshot_file(&file, &identity, false)?;
+        let mut memory = RaceSession::resume(&expected, &state)?;
+        let mut file_race = RaceSession::resume(&expected, &decoded)?;
+        assert!(matches!(
+            file_race.incident_layout,
+            crate::IncidentLayout::Selected(Some(392.0))
+        ));
+        if capture {
+            assert_eq!(
+                file_race
+                    .incident_capture
+                    .as_ref()
+                    .unwrap()
+                    .first_corner_exit_s,
+                392.0
+            );
+        }
+        let mut want = Vec::new();
+        let mut got = Vec::new();
+        for _ in 0..5 {
+            continuous.step(1);
+            memory.step(1);
+            file_race.step(1);
+            continuous.write_continuation(&mut want)?;
+            for restored in [&memory, &file_race] {
+                restored.write_continuation(&mut got)?;
+                assert!(got == want);
+            }
+            let want_bindings = continuous.write_proof_continuation(&mut want)?;
+            let got_bindings = file_race.write_proof_continuation(&mut got)?;
+            assert!(got == want);
+            assert_eq!(want_bindings.len(), got_bindings.len());
+            for (want, got) in want_bindings.iter().zip(&got_bindings) {
+                assert_eq!((want.id, want.kind), (got.id, got.kind));
+                assert!(want.bytes == got.bytes);
+            }
+        }
+        for (id, rules, field) in [
+            ("different", "{\"rules\": 1}", "selected circuit"),
+            ("selected", "{\"rules\": 2}", "circuit rules"),
+        ] {
+            let changed = configured(id, rules)?;
+            assert!(matches!(
+                RaceSession::resume(&changed.resume_inputs()?, &state),
+                Err(SnapshotError::IncompatibleInputs(fields)) if fields == [field]
+            ));
+            let changed = SnapshotIdentity::from_race(case, &changed)?;
+            for carry in [false, true] {
+                assert!(matches!(
+                    load_snapshot_file(&file, &changed, carry),
+                    Err(FileError::Incompatible(fields)) if fields == ["settings"]
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn strict_file_negatives() -> Result<()> {
     let dir = project()
         .join("target/snapshot-20261228")

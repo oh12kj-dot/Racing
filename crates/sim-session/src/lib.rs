@@ -1803,6 +1803,25 @@ impl RaceSession {
         if race.config.personas.is_some() {
             session.world.enable_persona_battle_for_grid();
         }
+        #[cfg(feature = "snapshot-tools")]
+        let session = session.with_snapshot_inputs(
+            ResumeInputs::capture(
+                assets.geometry_json,
+                spec_json,
+                assets.pit_json,
+                seed,
+                (&race.config, race.arm),
+                (&race.config, race.arm),
+                Some(&race),
+            )
+            .for_selected_course(
+                assets.entry.id(),
+                assets
+                    .rules_json
+                    .ok_or("selected circuit rules are missing")?,
+                rules.first_corner_exit_s,
+            ),
+        );
         Ok(session)
     }
 

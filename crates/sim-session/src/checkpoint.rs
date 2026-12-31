@@ -163,9 +163,18 @@ impl SessionState {
         if pool_settings.is_some_and(|(workers, _)| !(1..=256).contains(&workers)) {
             return Err(sim_snapshot::Error::LengthOutOfRange);
         }
-        let state = RaceSessionCheckpointCodec::read(&mut input)?;
-        if state.snapshot_inputs.is_none() {
-            return Err(sim_snapshot::Error::InvalidText);
+        let mut state = RaceSessionCheckpointCodec::read(&mut input)?;
+        let inputs = state
+            .snapshot_inputs
+            .as_ref()
+            .ok_or(sim_snapshot::Error::InvalidText)?;
+        // The selected circuit inputs are the wire source for this immutable
+        // layout, including the capture's cached copy of the exit.
+        state.incident_layout = inputs.incident_layout();
+        if let (IncidentLayout::Selected(Some(exit)), Some(capture)) =
+            (state.incident_layout, &mut state.incident_capture)
+        {
+            capture.first_corner_exit_s = exit;
         }
         input.finish()?;
         state
@@ -274,9 +283,7 @@ impl RaceSession {
 
     /// Encode the current continuation into a caller-owned comparison buffer.
     pub fn write_continuation(&self, bytes: &mut Vec<u8>) -> Result<(), sim_snapshot::Error> {
-        if matches!(self.incident_layout, IncidentLayout::Selected(_))
-            || !self.incident_snapshot_ready()
-        {
+        if !self.incident_snapshot_ready() {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -297,9 +304,7 @@ impl RaceSession {
         &self,
         bytes: &mut Vec<u8>,
     ) -> Result<Vec<sim_snapshot::FrozenBinding>, sim_snapshot::Error> {
-        if matches!(self.incident_layout, IncidentLayout::Selected(_))
-            || !self.incident_snapshot_ready()
-        {
+        if !self.incident_snapshot_ready() {
             return Err(sim_snapshot::Error::InvalidText);
         }
         use sim_snapshot::State;
@@ -604,6 +609,25 @@ impl RaceSession {
     // captures are not valid completed simulation boundaries.
     fn incident_snapshot_ready(&self) -> bool {
         let mode = (self.incident_capture.is_some(), self.stewards_enabled());
+        let bound_layout = self
+            .snapshot_inputs
+            .as_ref()
+            .map_or(IncidentLayout::Legacy, ResumeInputs::incident_layout);
+        let exit = match (self.incident_layout, bound_layout) {
+            (IncidentLayout::Legacy, IncidentLayout::Legacy) => {
+                Some(super::LEGACY_FIRST_CORNER_EXIT_S)
+            }
+            (IncidentLayout::Selected(None), IncidentLayout::Selected(None)) => None,
+            (IncidentLayout::Selected(Some(exit)), IncidentLayout::Selected(Some(bound)))
+                if exit.to_bits() == bound.to_bits()
+                    && exit.is_finite()
+                    && (0.0..self.world.track().length()).contains(&exit)
+                    && exit != self.world.track().start_finish_s() =>
+            {
+                Some(exit)
+            }
+            _ => return false,
+        };
         if self
             .snapshot_inputs
             .as_ref()
@@ -614,7 +638,8 @@ impl RaceSession {
         match &self.incident_capture {
             None => !self.world.snapshot_contact_capture_present(),
             Some(c) => {
-                c.failure.is_none()
+                exit.is_some_and(|exit| exit.to_bits() == c.first_corner_exit_s.to_bits())
+                    && c.failure.is_none()
                     && if self.sim_tick() == 0 {
                         !self.world.snapshot_contact_capture_present()
                     } else {
