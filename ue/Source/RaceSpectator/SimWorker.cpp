@@ -112,6 +112,17 @@ bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
 	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
+    // A missing or invalid display-only steering sample is never interpreted
+    // as a real zero, and does not stop or alter the simulation.
+    if (Inputs.ReadSteering)
+    {
+        uint32 SteeringWritten=0;
+        F->bSteeringValid=Inputs.ReadSteering(Race,F->Steering,SimMaxCars,&SteeringWritten)==SIM_OK
+            && SteeringWritten==F->CarCount;
+        for (uint32 C=0; F->bSteeringValid && C<F->CarCount; ++C)
+            F->bSteeringValid=FMath::IsFinite(F->Steering[C]) && FMath::Abs(F->Steering[C])<=1.f;
+    }
+
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_classification"), Rc); return false; }
 	F->ClassCount = Written;

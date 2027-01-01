@@ -1812,6 +1812,53 @@ pub mod ffi {
         })
     }
 
+    /// Last applied normalized steering input, in VehicleId order (zero at initial tick).
+    /// Optional additive read-only ABI10 export: output is f32 for display recording only.
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_pedals`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_steering(
+        race: *const SimRace,
+        out: *mut f32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        guarded(|| {
+            // SAFETY: caller supplies a valid, live, read-only race handle.
+            let world = unsafe { &*race }.inner.world();
+            let n = world.vehicles().len().min(cap as usize);
+            if n > 0 && out.is_null() {
+                set_last_error(FfiError::NullPointer);
+                return SIM_ERR_NULL_OUTPUT;
+            }
+            let input = world.last_tick_inputs();
+            // Validate every requested element before any output writes. Zero at the
+            // initial tick is valid; invalid input is distinguished from zero.
+            if (0..n).any(|i| {
+                let steer = input.get(i).map_or(0.0, |u| u.steer);
+                !steer.is_finite() || !(-1.0..=1.0).contains(&steer)
+            }) {
+                set_last_error("invalid recorded steering input");
+                return SIM_ERR_INVALID_ARGUMENT;
+            }
+            for i in 0..n {
+                let steer = input.get(i).map_or(0.0, |u| u.steer) as f32;
+                // SAFETY: out points to cap writable f32s, i < n <= cap.
+                unsafe { ptr::write(out.add(i), steer) };
+            }
+            if !written.is_null() {
+                // SAFETY: non-null written points to one writable u32.
+                unsafe { ptr::write(written, n as u32) };
+            }
+            SIM_OK
+        })
+    }
+
     /// 表示順（`VehicleId` の列、先頭が首位）。
     ///
     /// # Safety
@@ -4309,6 +4356,72 @@ mod race_tests {
             "the human's throttle is on the pedals (got {})",
             pedals[5].throttle
         );
+        unsafe { sim_race_destroy(race) };
+    }
+
+    #[test]
+    fn steering_read_only_initial_capacity_and_player_input() {
+        let (t, s, p) = cstrings();
+        let st = setup(SIM_PRESET_APP, 3, 1, 1, 5, 5);
+        let mut race: *mut SimRace = ptr::null_mut();
+        let mut written = u32::MAX;
+        let mut out = [9.0f32; 25];
+        assert_eq!(
+            unsafe { sim_race_steering(ptr::null(), out.as_mut_ptr(), 24, &mut written) },
+            SIM_ERR_NULL_HANDLE
+        );
+        assert_eq!(
+            unsafe {
+                sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut race)
+            },
+            SIM_OK
+        );
+        assert_eq!(
+            unsafe { sim_race_steering(race, ptr::null_mut(), 1, &mut written) },
+            SIM_ERR_NULL_OUTPUT
+        );
+        assert_eq!(
+            unsafe { sim_race_steering(race, ptr::null_mut(), 0, &mut written) },
+            SIM_OK
+        );
+        assert_eq!(written, 0);
+        assert_eq!(
+            unsafe { sim_race_steering(race, out.as_mut_ptr(), 1, &mut written) },
+            SIM_OK
+        );
+        assert_eq!(written, 1);
+        assert_eq!(out[0], 0.0);
+        assert_eq!(out[1], 9.0); // never writes beyond cap
+        assert_eq!(unsafe { sim_race_set_player(race, 0, 1) }, SIM_OK);
+        let input = SimPlayerInput {
+            steer: 0.05,
+            throttle: 1.0,
+            ..SimPlayerInput::default()
+        };
+        assert_eq!(unsafe { sim_race_set_player_input(race, &input) }, SIM_OK);
+        assert_eq!(unsafe { sim_race_step(race, 1200) }, SIM_OK);
+        assert_eq!(
+            unsafe { sim_race_steering(race, out.as_mut_ptr(), 24, &mut written) },
+            SIM_OK
+        );
+        assert!(written > 0 && written <= 24);
+        // PlayerController applies speed-dependent steering lock before the
+        // world sees the input, so compare the applied input not raw 0.05.
+        let applied = unsafe { &*race }
+            .inner_for_test()
+            .world()
+            .last_tick_inputs();
+        assert!(out[0] > 0.0 && out[0] <= 0.05);
+        for i in 0..written as usize {
+            assert_eq!(out[i], applied.get(i).map_or(0.0, |u| u.steer) as f32);
+        }
+        let first = out;
+        assert_eq!(
+            unsafe { sim_race_steering(race, out.as_mut_ptr(), 24, &mut written) },
+            SIM_OK
+        );
+        assert_eq!(out, first); // repeated read is non-mutating
+        assert_eq!(out[24], 9.0);
         unsafe { sim_race_destroy(race) };
     }
 

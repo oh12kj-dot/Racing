@@ -1181,6 +1181,15 @@ int32_t sim_race_pedals(const struct SimRace *race,
                         uint32_t *written);
 
 /**
+ * Last applied normalized steering input, in VehicleId order (zero at initial tick).
+ * Optional additive read-only ABI10 export: output is f32 for display recording only.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_pedals`.
+ */
+ int32_t sim_race_steering(const struct SimRace *race, float *out, uint32_t cap, uint32_t *written);
+
+/**
  * 表示順（`VehicleId` の列、先頭が首位）。
  *
  * # Safety

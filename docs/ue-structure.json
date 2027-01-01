@@ -4,20 +4,8 @@
   "function": 150,
   "revert_days": 60
  },
- "generated": [
-  "AoyamaVenueLayout.h",
-  "RoadSculpt*.inl"
- ],
- "qa_files": [
-  "RaceSpectatorQa.h",
-  "RaceSpectatorQa.cpp",
-  "RaceQaViews.h",
-  "RaceQaViews.cpp",
-  "RaceQaSurfaceId.h",
-  "RaceQaSurfaceId.cpp",
-  "RaceSetupSelfTest.h",
-  "RaceSetupSelfTest.cpp"
- ],
+ "generated": ["AoyamaVenueLayout.h", "RoadSculpt*.inl", "FormulaAdultSupport.inl", "FormulaCC0SourceLocalData.inl", "FormulaHumanTurnAntiSubData.inl", "FormulaHumanTurnHarnessData.inl", "GT3FlareInteriorGeometry.inl", "GT3FlareV17GuardData.inl", "GT3RidgeMesaMountedSupports.inl", "Road296MountedCarbonSeat.inl", "RoadCaymanApproxArt.inl", "RoadCaymanMoldedSeatMounts.inl", "RoadCivicApproxSeat.inl", "RoadCivicApproxTrimMap.inl", "RoadCivicMoldedSeatMounts.inl", "RoadDb11MoldedSeatMounts.inl", "RoadGR86OemSeatMesh.inl", "RoadGR86TrimMap.inl", "RoadGtrMoldedSeatMounts.inl", "RoadM2MoldedSeatMounts.inl", "RoadMcLarenFinalMountedSeat.inl", "RoadMidEngineApproxControls.inl", "RoadMidEngineApproxTrimMap.inl", "RoadMustangHighBack.inl", "RoadMustangLowMountedSeat.inl", "RoadRevueltoFinalMountedSeat.inl", "RoadSupraMoldedSeatMounts.inl", "RoadZApproxSeat.inl"],
+ "qa_files": ["RaceSpectatorQa.h", "RaceSpectatorQa.cpp", "RaceQaViews.h", "RaceQaViews.cpp", "RaceQaSurfaceId.h", "RaceQaSurfaceId.cpp", "RaceSetupSelfTest.h", "RaceSetupSelfTest.cpp", "DriverQaOptions.h"],
  "may_include_game_mode": [],
  "parts": [
   {"name": "Run", "layer": 0, "file": "RaceRunConfig", "writers": ["Menu", "Qa", "Startup"]},

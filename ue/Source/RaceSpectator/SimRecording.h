@@ -49,6 +49,9 @@ struct FSimFrame
 	SimPose Wheel[SimMaxCars * 4];
 	SimCarStatus Status[SimMaxCars];
 	SimPedals Pedals[SimMaxCars];
+	// Optional display-only input; unavailable or failed reads leave bSteeringValid false.
+	float Steering[SimMaxCars]{};
+	bool bSteeringValid=false;
 	double EngineRpm[SimMaxCars];
 	int32 Gear[SimMaxCars];
 	float AfterfirePower[SimMaxCars];

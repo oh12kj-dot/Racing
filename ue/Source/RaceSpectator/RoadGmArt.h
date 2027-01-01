@@ -159,7 +159,32 @@ struct FGmRoadCoach
                 if(J*J+K*K<14) M.Oval({43.+2.66*K,S*70.,50.+2.2*J},{.17,.16,.17},Steel,6);
         }
     }
-    void Cabin()
+    void AppendRearCabin()
+{
+        // Engine must not invade the C8 two-seat compartment. The two
+        // plenums are visible beneath the split hatch, aft of the bulkhead.
+        if(Zr)
+        {
+            M.Loft({{-153.,38.,37.,75.},{-124.,45.,33.,81.},{-102.,42.,39.,78.},{-97.,37.,45.,74.}},Black,.57,26);
+            for(double S:{-1.,1.})
+            {
+                M.Loft({{-148.,8.,72.,80.,S*18.},{-129.,10.5,73.,84.,S*18.},{-102.,9.,73.,80.,S*18.}},Steel,.58,18);
+                M.Rod({-109.,S*32.,69.},{-146.,S*38.,71.},3.42,Carbon,13);
+            }
+        }
+        else
+        {
+            // Small +2 seats behind Camaro's front Recaros.
+            for(double S:{-1.,1.})
+            {
+                M.Loft({{-139.,21.,34.,44.,S*32.},{-124.,22.,34.,45.,S*32.},
+                    {-102.,19.,34.,46.,S*32.}},Fabric,.62,19);
+                M.Pad({-135.,S*32.,57.},{6.8,18.8,15.},Hide);
+            }
+        }
+}
+
+    void Cabin(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         DoorCards();
         const double F=Zr?55.:46.,R=Zr?-94.:-118.;
@@ -218,10 +243,12 @@ struct FGmRoadCoach
         {
             const double Y0=Rig.Grip.Y*S;
             const double Hip=Zr?-50.:-60.;
+            FMesh& Bottom=(Y0<0.&&DriverSeat)?DriverSeat[0]:M;
+            FMesh& Back=(Y0<0.&&DriverSeat)?DriverSeat[1]:M;
             const FColor Side=Zr?FColor(61,36,38,193):Hide;
-            M.Loft({{Hip-21.,20.,32.,44.,Y0},{Hip-13.,22.8,32.,44.,Y0},{Hip+11.,23.,32.,49.,Y0},
+            Bottom.Loft({{Hip-21.,20.,32.,44.,Y0},{Hip-13.,22.8,32.,44.,Y0},{Hip+11.,23.,32.,49.,Y0},
                 {Hip+31.,20.5,34.,48.,Y0},{Hip+35.,17.4,35.,44.,Y0}},Fabric,.57,24);
-            M.Skin(19,20,[&](int J,double T){
+            Back.Skin(19,20,[&](int J,double T){
                 const double V=J/18.,W=21.3-4.*V+1.8*Bell((V-.63)/.24);
                 const double Y1=Y0+W*FMesh::Round(FMath::Cos(T),.67);
                 return FVector(Hip-14.-18.5*V+4.4*FMesh::Round(FMath::Sin(T),.51),
@@ -229,11 +256,11 @@ struct FGmRoadCoach
             },Fabric);
             for(double E:{-1.,1.})
             {
-                M.Rod({Hip+25.,Y0+E*18.,46.},{Hip-8.,Y0+E*20.,48.},4.09,Side,13,.78);
-                M.Rod({Hip-9.,Y0+E*20.,45.},{Hip-27.,Y0+E*16.,81.},4.2,Side,13,.88);
-                M.Line({Hip-8.,Y0+E*18.2,48.},{Hip-25.,Y0+E*15.9,80.},-X,.25,FColor(134,42,49,193));
+                Bottom.Rod({Hip+25.,Y0+E*18.,46.},{Hip-8.,Y0+E*20.,48.},4.09,Side,13,.78);
+                Back.Rod({Hip-9.,Y0+E*20.,45.},{Hip-27.,Y0+E*16.,81.},4.2,Side,13,.88);
+                Back.Line({Hip-8.,Y0+E*18.2,48.},{Hip-25.,Y0+E*15.9,80.},-X,.25,FColor(134,42,49,193));
             }
-            M.Pad({Hip-30.,Y0,Zr?94.:103.},{5.4,11.4,8.4},Side);
+            Back.Pad({Hip-30.,Y0,Zr?94.:103.},{5.4,11.4,8.4},Side);
             M.Rod({Hip-2.,Y0-S*26.,29.},{Hip+2.,Y0-S*26.,49.},1.63,Black,10);
             M.Oval({Hip+2.,Y0-S*26.,49.},{2.3,2.01,3.17},Ruby,11);
         }
@@ -302,44 +329,29 @@ struct FGmRoadCoach
             {Gauge.X+5.2,14.4,Gauge.Z-7.3,Gauge.Z+8.0,Gauge.Y},
             {Gauge.X+15.,15.1,Gauge.Z-13.,Gauge.Z+3.8,Gauge.Y}},Black,.53,25);
         M.Rod(Rig.Grip+X*1.6,Rig.Grip+X*25.+Z*3.4,3.61,Black,17,.79);
-        const int Pedals=Zr?2:3;
-        for(int J=0;J<Pedals;++J)
+        const int PedalCount=Zr?2:3;
+        for(int J=0;J<PedalCount;++J)
         {
-            const double Y0=Rig.Grip.Y+(J-.5*(Pedals-1))*8.;
-            M.Rod({F+7.,Y0,47.},{F-4.1,Y0,30.},.79,Steel,8);
-            M.Oval({F-4.4,Y0,30.5},{1.48,2.75,J==Pedals-1?5.1:3.4},Steel,13);
+            FMesh& Pedal=Pedals?Pedals[J+(Zr?1:0)]:M;
+            const double Y0=Rig.Grip.Y+(J-.5*(PedalCount-1))*8.;
+            Pedal.Rod({F+7.,Y0,47.},{F-4.1,Y0,30.},.79,Steel,8);
+            Pedal.Oval({F-4.4,Y0,30.5},{1.48,2.75,J==PedalCount-1?5.1:3.4},Steel,13);
         }
-        // Engine must not invade the C8 two-seat compartment. The two
-        // plenums are visible beneath the split hatch, aft of the bulkhead.
-        if(Zr)
-        {
-            M.Loft({{-153.,38.,37.,75.},{-124.,45.,33.,81.},{-102.,42.,39.,78.},{-97.,37.,45.,74.}},Black,.57,26);
-            for(double S:{-1.,1.})
-            {
-                M.Loft({{-148.,8.,72.,80.,S*18.},{-129.,10.5,73.,84.,S*18.},{-102.,9.,73.,80.,S*18.}},Steel,.58,18);
-                M.Rod({-109.,S*32.,69.},{-146.,S*38.,71.},3.42,Carbon,13);
-            }
-        }
-        else
-        {
-            // Small +2 seats behind Camaro's front Recaros.
-            for(double S:{-1.,1.})
-            {
-                M.Loft({{-139.,21.,34.,44.,S*32.},{-124.,22.,34.,45.,S*32.},
-                    {-102.,19.,34.,46.,S*32.}},Fabric,.62,19);
-                M.Pad({-135.,S*32.,57.},{6.8,18.8,15.},Hide);
-            }
-        }
+        AppendRearCabin();
     }
-    int32 Build()
+    int32 Build(FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         FSculptedShell Shell;
         const auto& Form=Zr?RoadSculptData::Zr1:RoadSculptData::Camaro;
         if(!Shell.Unpack(Form,Paint,M,Glass,Stop,Optics)) return INDEX_NONE;
         PlatePos=Form.Plate;
         const int32 I=M.P.Num();
-        Cabin();
+        const int32 PedalStart[3]={Pedals?Pedals[0].P.Num():0,Pedals?Pedals[1].P.Num():0,Pedals?Pedals[2].P.Num():0};
+        const int32 SeatStart[2]={DriverSeat?DriverSeat[0].P.Num():0,DriverSeat?DriverSeat[1].P.Num():0};
+        Cabin(Pedals,DriverSeat);
         Shell.Tuck(M,I);
+        if(Pedals) for(int32 K=0;K<3;++K) Shell.Tuck(Pedals[K],PedalStart[K]);
+        if(DriverSeat) for(int32 K=0;K<2;++K) Shell.Tuck(DriverSeat[K],SeatStart[K]);
         return I;
     }
 };

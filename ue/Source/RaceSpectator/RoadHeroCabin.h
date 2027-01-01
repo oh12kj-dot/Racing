@@ -56,25 +56,27 @@ namespace HeroRoad
             M.Line(Top(L,U)+Z*.064,Top(L,U+.087)+Z*.064,Z,.108,SoftRoad?Hide:Stitch);
         }
     }
-    inline void FrontChair(FMesh& M,double Centre,bool Gtr)
+    inline void FrontChair(FMesh& M,double Centre,bool Gtr,FMesh* DriverSeat=nullptr)
     {
         // Occupied volume in front of the actual backrest, not a solid loft
         // between upholstery and the windscreen. Feet remain in a footwell.
         const double Tall=Gtr?64.5:59.1;
-        Cushion(M,Centre,-26.8,31.7,23.6,47.9,Gtr);
+        FMesh& Bottom=DriverSeat?DriverSeat[0]:M;
+        FMesh& Back=DriverSeat?DriverSeat[1]:M;
+        Cushion(Bottom,Centre,-26.8,31.7,23.6,47.9,Gtr);
         const auto Point=[&](double T,double U) {
             FVector V=SeatBack(Centre,Tall,T,U);
             V.X+=Gtr?-.39:.64*Bell((T-.63)/.29);
             return V;
         };
-        M.Skin(26,48,[&](int J,double A){
+        Back.Skin(26,48,[&](int J,double A){
             const double T=J/25.;
             const double U=FMesh::Round(FMath::Sin(A),Gtr?.71:.52);
             const FVector V=Point(T,U);
             return V+X*(FMath::Cos(A)>0.?2.15*FMath::Cos(A):5.32*FMath::Cos(A));
         },Gtr?FColor(67,76,83,190):Alcantara);
         const double FixedZ=Gtr?106.8:101.8;
-        M.Loft({{-64.7,8.2,FixedZ-9.8,FixedZ+5.24,Centre},{-61.9,11.0,FixedZ-12.4,FixedZ+6.5,Centre},
+        Back.Loft({{-64.7,8.2,FixedZ-9.8,FixedZ+5.24,Centre},{-61.9,11.0,FixedZ-12.4,FixedZ+6.5,Centre},
             {-57.5,10.0,FixedZ-10.1,FixedZ+6.1,Centre},{-54.1,7.35,FixedZ-6.21,FixedZ+3.15,Centre}},
             Gtr?Hide:Alcantara,.69,28);
         for(double S:{-1.,1.}) {
@@ -84,7 +86,7 @@ namespace HeroRoad
             };
             for(int J=0;J<22;++J) {
                 const double T=.03+J*.0428;
-                M.Line(Seam(T),Seam(T+.026),X,.132,Stitch);
+                Back.Line(Seam(T),Seam(T+.026),X,.132,Stitch);
             }
             M.Rod({-44.,Centre+S*18.95,24.},{-9.5,Centre+S*18.95,24.02},1.38,Seal,12);
         }
@@ -355,7 +357,7 @@ namespace HeroRoad
         }
     };
 
-    inline void Dash(FMesh& M,const FCoachSkin& S)
+    inline void Dash(FMesh& M,const FCoachSkin& S,bool bAdultR8=false)
     {
         const bool Audi=S.R8();
         const FDashSkin Face(S);
@@ -464,8 +466,10 @@ namespace HeroRoad
         }
         Face.Seams(M);
         const FVector Wheel=HeroDriverRig(S.Model).Grip;
-        M.Rod(Wheel+X*27.63+Z*1.89,Wheel+X*.13+Z*.18,4.43,Lower,22,.81);
-        M.Rod(Wheel+X*12.24,Wheel+X*3.93,3.74,Seal,19,.85);
+        // Audi production steering column height/depth adjustable +/-30mm; retain fixed dashboard-side mount.
+        const FVector Adjust=bAdultR8?FVector(1.,0.,3.):FVector::ZeroVector;
+        M.Rod(Wheel+X*27.63+Z*1.89,Wheel+X*.13+Z*.18+Adjust,4.43,Lower,22,.81);
+        M.Rod(Wheel+X*12.24+Adjust*.5,Wheel+X*3.93+Adjust,3.74,Seal,19,.85);
     }
 
     inline void Tunnel(FMesh& M,bool R8)
@@ -508,7 +512,7 @@ namespace HeroRoad
         }
     }
 
-    inline void Cabin(FMesh& M,const FCoachSkin& Skin)
+    inline void Cabin(FMesh& M,const FCoachSkin& Skin,FMesh* LegacyLegs=nullptr,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const bool R8=Skin.R8();
         const double Y0=R8?36.2:38.;
@@ -517,21 +521,21 @@ namespace HeroRoad
         for(double S:{-1.,1.}) {
             M.Loft({{-43.,18.3,20.91,22.35,S*Y0},{0.,19.1,21.1,22.43,S*Y0},{61.7,19.1,21.0,23.3,S*Y0}},
                 Alcantara,.68,24);
-            FrontChair(M,S*Y0,!R8);
+            FrontChair(M,S*Y0,!R8,S<0.?DriverSeat:nullptr);
         }
         RearRoom(M,R8);
         Doors(M,Skin);
-        Dash(M,Skin);
+        Dash(M,Skin,R8&&DriverSeat!=nullptr);
         Tunnel(M,R8);
         // Both road trims use a dual-clutch transmission. One fixed
         // footrest on the left and two tread plates, not three upright sticks.
-        const auto Tread=[&](FVector Centre,double HalfW,double HalfH,double Cant,
+        const auto Tread=[&](FMesh& Into,FVector Centre,double HalfW,double HalfH,double Cant,
             bool Fixed,FColor Finish,int32 Flutes)
         {
             const auto Point=[&](double U,double V,double D){
                 return Centre+FVector(Cant*V+D,U,V);
             };
-            M.Skin(5,24,[&](int J,double A){
+            Into.Skin(5,24,[&](int J,double A){
                 constexpr double Scale[]={.894,.991,1.,.984,.926};
                 constexpr double D[]={-.29,-.12,.16,.57,.91};
                 return Point(Scale[J]*HalfW*FMesh::Round(FMath::Cos(A),.53),
@@ -541,7 +545,7 @@ namespace HeroRoad
             for(int J=0;J<Flutes;++J)
             {
                 const double V=HalfH*(.73-1.46*J/FMath::Max(1,Flutes-1));
-                M.Line(Point(-HalfW*.727,V,-.333),Point(HalfW*.727,V,-.333),Normal,
+                Into.Line(Point(-HalfW*.727,V,-.333),Point(HalfW*.727,V,-.333),Normal,
                     J%3==0?.55:.39,Seal);
             }
             // Offset brackets are behind the player-facing tread plate.
@@ -549,23 +553,24 @@ namespace HeroRoad
             // brake have different attachment points, all below the cowl.
             if(Fixed) {
                 const double Toe=Point(0.,-HalfH,.37).X;
-                M.Loft({{Toe,HalfW*.72,Centre.Z-HalfH-.77,Centre.Z-HalfH+1.64,Centre.Y},
+                Into.Loft({{Toe,HalfW*.72,Centre.Z-HalfH-.77,Centre.Z-HalfH+1.64,Centre.Y},
                     {Toe+7.07,HalfW*.72,Centre.Z-HalfH-.65,Centre.Z-HalfH+2.02,Centre.Y}},
                     Lower,.55,14);
             } else {
                 const FVector Pivot=Point(0.,HalfH+7.76,6.1);
-                M.Rod(Point(0.,.49*HalfH,.59),Pivot,HalfW*.27,Lower,12,.70);
-                M.Rod(Pivot,Pivot+Z*12.73-X*1.8,HalfW*.25,Lower,12,1.31);
-                M.Rod(Pivot+Z*10.38-Y*2.14-X*1.50,Pivot+Z*10.38+Y*2.14-X*1.50,1.62,Seal,14);
+                Into.Rod(Point(0.,.49*HalfH,.59),Pivot,HalfW*.27,Lower,12,.70);
+                Into.Rod(Pivot,Pivot+Z*12.73-X*1.8,HalfW*.25,Lower,12,1.31);
+                Into.Rod(Pivot+Z*10.38-Y*2.14-X*1.50,Pivot+Z*10.38+Y*2.14-X*1.50,1.62,Seal,14);
             }
         };
         // Relative placement from the LHD cockpit images. The lower edge
         // of the dead pedal ends in the mat; the footplates stay separated.
-        Tread({76.1,-Y0-20.7,34.0},R8?4.02:4.33,11.90,.38,true,Satin,10);
-        Tread({72.9,-Y0-2.82,32.97},R8?4.52:4.31,R8?4.15:3.86,.31,false,Satin,5);
-        Tread({74.9,-Y0+9.10,31.1},R8?2.77:2.75,8.26,.37,true,Satin,8);
+        Tread(M,{76.1,-Y0-20.7,34.0},R8?4.02:4.33,11.90,.38,true,Satin,10);
+        Tread(Pedals?Pedals[1]:M,{72.9,-Y0-2.82,32.97},R8?4.52:4.31,R8?4.15:3.86,.31,false,Satin,5);
+        Tread(Pedals?Pedals[2]:M,{74.9,-Y0+9.10,31.1},R8?2.77:2.75,8.26,.37,true,Satin,8);
         const FHeroDriverPose Rig=HeroDriverRig(Skin.Model);
         const FVector Head=Rig.Helmet;
+        FMesh& Legs=LegacyLegs?*LegacyLegs:M;
         for(double Sign:{-1.,1.})
         {
             // Continue from the seat cushion through a bent knee and
@@ -574,15 +579,15 @@ namespace HeroRoad
             const double Pelvis=-Y0+Sign*8.25, Knee=-Y0+Sign*10.74;
             const double Shoe=-Y0+(Sign<0.?-20.7:9.10);
             const double L=R8?0.:2.1;
-            M.Loft({{-43.,6.9,34.,Head.Z-38.3,Pelvis},{-30.,9.25,33.,51.+L,Pelvis},
+            Legs.Loft({{-43.,6.9,34.,Head.Z-38.3,Pelvis},{-30.,9.25,33.,51.+L,Pelvis},
                 {-5.,7.4,36.8,52.5+L,Knee},{11.9,6.33,39.5,52.0+L,Knee},
                 {19.4,5.78,38.9,50.5+L,Knee},{23.1,5.47,37.3,47.2+L,Knee},
                 {49.,4.8,24.1,34.4,FMath::Lerp(Knee,Shoe,.68)},
                 {57.,4.25,22.3,30.5,Shoe}},Fabric,.81,14);
-            M.Loft({{53.,3.41,21.,30.,Shoe},{56.8,4.32,20.2,31.5,Shoe},
+            Legs.Loft({{53.,3.41,21.,30.,Shoe},{56.8,4.32,20.2,31.5,Shoe},
                 {65.7,4.66,21.,32.65,Shoe},{72.1,4.48,26.2,35.35,Shoe},
                 {73.66,3.41,29.,34.1,Shoe}},Hide,.76,16);
-            M.Rod({57.2,Shoe,20.17},{70.71,Shoe,27.76},3.83,Seal,12,.26);
+            Legs.Rod({57.2,Shoe,20.17},{70.71,Shoe,27.76},3.83,Seal,12,.26);
 
         }
     }

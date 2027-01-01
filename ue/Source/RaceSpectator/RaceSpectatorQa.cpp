@@ -1009,6 +1009,143 @@ FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunHudReportStep(const FString& 
 /** Goes to the first recorded exhaust burst or hard braking. */
 FRaceSpectatorQa::EScriptStep FRaceSpectatorQa::RunGt3Step(const FString& Op, const FString& Arg)
 {
+#if !UE_BUILD_SHIPPING
+    if(Op==TEXT("gt3motionmode"))
+    {
+        Host.Field.GT3Cockpit.SetHumanMotionBaseline(Arg==TEXT("baseline"));
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionseek")||Op==TEXT("roadmotionseek"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        if(Fields.Num()!=3)return EScriptStep::Done;
+        const auto& R=*Host.Playback.Recording;
+        const int32 Car=FMath::Clamp(FCString::Atoi(*Fields[0])-1,0,SimMaxCars-1);
+        const FString& Kind=Fields[1];const int32 Offset=FMath::Clamp(FCString::Atoi(*Fields[2]),-30,30);
+        int64 Target=INDEX_NONE;double Peak=0.;
+        const bool bNearPaddle=Kind==TEXT("paddleupnear")||Kind==TEXT("paddledownnear");
+        int32 BestNearPrefix=0,BestNearTotal=0;
+        for(int64 I=1;I<R.NumPublished();++I)
+        {
+            const auto& F=R.Get(I);if(Car>=int32(F.CarCount) || F.SimTick<F.GreenTick || F.Status[Car].speed_mps<8.)continue;
+            if(bNearPaddle)
+            {
+                const int32 GearBefore=R.Get(I-1).Gear[Car],GearAfter=F.Gear[Car];
+                if(GearBefore<1||GearBefore>9||GearAfter<1||GearAfter>9||GearBefore==GearAfter)continue;
+                if((GearAfter>GearBefore)!=(Kind==TEXT("paddleupnear")))continue;
+                // QA selection only: longest actual confirmed gear-event prefix
+                // with the near-neutral wheel in the proved domain. Check both
+                // neighbouring recorded endpoints to include interpolation.
+                int32 NearPrefix=0,NearTotal=0;double EventMaxAngle=0.;bool bPrefix=true;
+                for(int32 J=0;J<10&&I+J+1<R.NumPublished();++J)
+                {
+                    const auto& P0=R.Get(I+J);const auto& P1=R.Get(I+J+1);
+                    const double D0=FMath::Abs(double(P0.Steering[Car])*.5*415.),D1=FMath::Abs(double(P1.Steering[Car])*.5*415.);
+                    const bool bValid=P0.bSteeringValid&&P1.bSteeringValid&&FMath::IsFinite(D0)&&FMath::IsFinite(D1)&&D0<=.2&&D1<=.2;
+                    EventMaxAngle=FMath::Max(EventMaxAngle,FMath::Max(D0,D1));
+                    if(bValid){++NearTotal;if(bPrefix)++NearPrefix;}else bPrefix=false;
+                }
+                if(NearPrefix>BestNearPrefix||(NearPrefix==BestNearPrefix&&NearPrefix>0&&NearTotal>BestNearTotal))
+                {BestNearPrefix=NearPrefix;BestNearTotal=NearTotal;Target=I;Peak=EventMaxAngle;}
+                continue;
+            }
+            if(Kind==TEXT("up") || Kind==TEXT("down"))
+            {
+                const int32 From=R.Get(I-1).Gear[Car],To=F.Gear[Car];
+                if(From>=1 && To>=1 && (((To>From) && Kind==TEXT("up")) || ((To<From) && Kind==TEXT("down")))){Target=I;break;}
+            }
+            double Value=0.;
+            if(Kind==TEXT("brake"))Value=F.Pedals[Car].brake;
+            else if(Kind==TEXT("turn") && F.bSteeringValid)Value=FMath::Abs(F.Steering[Car]);
+            else if(Kind==TEXT("turnpos") && F.bSteeringValid)Value=F.Steering[Car];
+            else if(Kind==TEXT("turnneg") && F.bSteeringValid)Value=-F.Steering[Car];
+            else if(Kind==TEXT("gas"))Value=F.Pedals[Car].throttle;
+            else if(Kind==TEXT("kerb") && F.bWheelAudio)
+                for(int32 W=0;W<4;++W){const uint16 Code=F.WheelAudio[Car][W];if((Code&7u)==2u)Value+=double((Code>>3)&63u);}
+            if(Value>Peak){Peak=Value;Target=I;}
+        }
+        if(bNearPaddle)UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP paddle near-domain car=%d kind=%s event=%lld prefix=%d/10 total=%d/10 max_abs_deg=%.6f"),Car+1,*Kind,Target,BestNearPrefix,BestNearTotal,Peak);
+        if(Target==INDEX_NONE)
+        {
+            UE_LOG(LogRaceSpectator,Warning,TEXT("SIMAPP driver motion event absent car=%d kind=%s"),Car+1,*Kind);
+            return EScriptStep::Done;
+        }
+        const int64 Frame=FMath::Clamp<int64>(Target+Offset,0,R.NumPublished()-1);
+        Host.Desk.SelectCar(Car);Host.Controls.SeekSeconds(double(Frame)/SimFrameHz);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP driver motion event car=%d kind=%s event=%lld frame=%lld peak=%.5f"),Car+1,*Kind,Target,Frame,Peak);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("roaddriveraudit"))
+    {
+        // Explicit isolated diagnostic. Immutable worker-complete recording
+        // only, no simulation advance, no render or per-frame disk files.
+        if(Arg!=TEXT("all")||!GUsingNullRHI||!Host.Run.bRoadRace||RaceLineup::IsMixed()||!Host.Run.bDriverFigureV2||
+            !Host.Playback.bPaused||!Host.Playback.Recording||!Host.Playback.Worker||!Host.Playback.Worker->IsFinished()||Host.Playback.Worker->HasFailed()||
+            !Host.Field.Wheels||Host.Field.OnlyCar!=INDEX_NONE||!Host.Run.VenueOverview.IsEmpty())
+        {Host.Fail(TEXT("RoadDriverAudit refused: require paused completed pure Road v2 NullRHI recording"),3);return EScriptStep::Done;}
+        const auto& R=*Host.Playback.Recording;
+        const int64 N=R.NumPublished();
+        if(N<1||N>2400){Host.Fail(TEXT("RoadDriverAudit refused: recording outside 1..2400 frames"),3);return EScriptStep::Done;}
+        const int32 Count=int32(R.Get(0).CarCount);
+        if(Count<1||Count>SimMaxCars||Host.Field.RoadGrid.Num()!=Count||Host.Field.CarTransforms.Num()<Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent car count"),3);return EScriptStep::Done;}
+        for(int64 I=0;I<N;++I)if(R.Get(I).CarCount!=Count)
+        {Host.Fail(TEXT("RoadDriverAudit refused: inconsistent recording car count"),3);return EScriptStep::Done;}
+        const double Before=Host.Playback.PlaySeconds*SimFrameHz;
+        const int64 OldA=FMath::Clamp<int64>(FMath::FloorToInt64(Before),0,N-1),OldB=FMath::Min<int64>(OldA+1,N-1);
+        const double OldAlpha=FMath::Clamp(Before-double(OldA),0.,1.);
+        const auto Apply=[&](int64 Frame,int64 Next,double Alpha,bool Sample)
+        {
+            const auto& A=R.Get(Frame);const auto& B=R.Get(Next);
+            Host.Field.PitCrew.Apply(R,Frame,Next,Alpha);
+            for(int32 C=0;C<Count;++C)
+            {
+                Host.Field.PlaceCar(C,A,B,Alpha);
+                Host.Field.RoadGrid.Apply(C,Host.Field.CarTransforms[C],R,Frame,Next,Alpha,Host.Field.PitCrew);
+                if(Sample)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-sample"),C,Frame,(A.bSteeringValid&&B.bSteeringValid)?double(A.Steering[C]):TNumericLimits<double>::Max());
+            }
+        };
+        const double Start=FPlatformTime::Seconds();
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-reset"),C,0,0.);
+        int64 Done=0;
+        for(;Done<N;++Done)
+        {
+            if(FPlatformTime::Seconds()-Start>480.)break;
+            Apply(Done,FMath::Min<int64>(Done+1,N-1),0.,true);
+        }
+        for(int32 C=0;C<Count;++C)Host.Field.RoadGrid.WriteDriverReport(TEXT("driver-audit-final"),C,N,0.);
+        Apply(OldA,OldB,OldAlpha,false); // restore shown pose; script quits next
+        const bool Complete=Done==N&&R.NumPublished()==N;
+        UE_LOG(LogTemp,Display,TEXT("RoadDriverAuditEnd frames=%lld expected=%lld cars=%d samples=%lld elapsed_s=%.3f coverage_complete=%d geometry_scan=0"),
+            Done,N,Count,Done*Count,FPlatformTime::Seconds()-Start,Complete?1:0);
+        if(!Complete)Host.Fail(TEXT("RoadDriverAudit incomplete: frame or wall limit"),3);
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("roadmotionreport"))
+    {
+        TArray<FString> Fields;Arg.ParseIntoArray(Fields,TEXT(","),false);
+        FString Base;FSimAppOptions::Get().GT3CockpitReport.Read(Base);
+        if(Fields.Num()==2&&!Base.IsEmpty()&&Fields[0].IsNumeric())
+        {
+            bool Safe=!Fields[1].IsEmpty()&&Fields[1].Len()<=30;for(TCHAR C:Fields[1])Safe &= FChar::IsAlnum(C)||C==TEXT('-')||C==TEXT('_');
+            if(Safe)Host.Field.RoadGrid.WriteDriverReport(Base+TEXT(".")+Fields[1],FCString::Atoi(*Fields[0])-1,Host.Playback.ShownFrame(),0.);
+        }
+        return EScriptStep::Done;
+    }
+    if(Op==TEXT("gt3motionreport"))
+    {
+        FString Path; FSimAppOptions::Get().GT3CockpitReport.Read(Path);
+        bool bSafe=!Arg.IsEmpty() && Arg.Len()<=30;for(TCHAR C:Arg)bSafe &= FChar::IsAlnum(C) || C==TEXT('-') || C==TEXT('_');
+        if(!Path.IsEmpty() && bSafe)
+        {
+            const FString Output=Path+TEXT(".")+Arg;
+            FString Groups;FFileHelper::LoadFileToString(Groups,*(Path+TEXT(".cabin-groups.csv")));
+            FFileHelper::SaveStringToFile(Groups,*(Output+TEXT(".cabin-groups.csv")));
+            Host.Field.GT3Cockpit.WriteReport(Output);
+        }
+        return EScriptStep::Done;
+    }
+#endif
 	if (Op == TEXT("gt3fire"))
 	{
         // Inspection only. Seek relative to the first actual recorded burst, never synthesize a flame.

@@ -1,0 +1,6 @@
+"""Civic separate readout registration against original native mesh and exact current skin."""
+from road_gr86_lower_package_root import *
+p=Path('target/driver-redesign-20261229');d=(p/'runtime-road-approx-full-trim-export/mesh/07_readout.bin').read_bytes();n,ni=struct.unpack_from('<ii',d);v=np.frombuffer(d,'<f8',n*3,8).reshape(-1,3);ix=np.frombuffer(d,'<i4',ni,8+n*64).reshape(-1,3);t=v[ix];delta=np.array([35.5,0.,12.6]);new=t+delta;q=np.load(p/'civic-oem-front-cabin-fixed-edge-mesh.npz')['instrument_hood_screen'];h=TriangleHash(q[:,:,[1,2,0]],2.);rays=h.vertical_hits(37.,94.9);b=p/'runtime-road-approx-six-focused-physical';out=dict(delta=delta.tolist(),source_faces=len(t),original_bbox=[v.min(0).tolist(),v.max(0).tolist()],shifted_bbox=[new.min((0,1)).tolist(),new.max((0,1)).tolist()],instrument_x=rays.tolist(),face_separation=float(rays[0]-new[0,0,0]),instrument_crossings=len(TriangleHash(q,2.).intersection_pairs(new)),skin=[])
+for f in b.glob('cockpit.txt.skin-export-car-3-*.bin'):
+ h=TriangleHash(read_actual(f)[20],3.);out['skin'].append(dict(file=f.name,old=len(h.intersection_pairs(t)),new=len(h.intersection_pairs(new))))
+(p/'civic-approx-readout-registration-proof.json').write_text(json.dumps(out,indent=2));print(out)

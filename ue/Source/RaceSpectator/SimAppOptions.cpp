@@ -34,6 +34,7 @@ namespace
 	FSimAppOptions ReadCommandLine(const TCHAR* Cmd)
 	{
 		FSimAppOptions O;
+		ReadValue(Cmd, TEXT("UserDir="), O.DriverQaUserDir);
 		FString Line;
 #define SIMAPP_SWITCH(Member, Text, Class, Since, Until, What) O.Member = FParse::Param(Cmd, TEXT(Text));
 #define SIMAPP_VALUE(Member, Type, Text, Class, Default, Since, Until, What) ReadValue(Cmd, TEXT(Text), O.Member);

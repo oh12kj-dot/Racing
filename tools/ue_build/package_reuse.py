@@ -199,7 +199,7 @@ def input_key(repo: Path, engine: Path, compiler: str, source_key: str, pa_state
     if not (voice / "speech-manifest.json").is_file():
         raise ValueError("speech bank not materialized")
     audio = {"voice": bank(voice, required=True)}
-    for var in ("RACE_STRATEGY_SPEECH_ASSETS", "RACE_STEWARD_SPEECH_ASSETS"):
+    for var in ("RACE_STRATEGY_SPEECH_ASSETS", "RACE_STEWARD_SPEECH_ASSETS", "RACE_ABILITY_SPEECH_ASSETS"):
         audio[var] = bank(Path(os.environ[var]), required=True) if os.environ.get(var) else None
     venue = Path(os.environ.get("RACE_PA_ASSETS") or repo / "build/venue-pa")
     if (venue / "pa-manifest.json").is_file():

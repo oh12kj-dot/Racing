@@ -11,22 +11,24 @@ namespace Add4Road
     inline FVector FerrariGauge() { return {45.,-37.,80.}; }
 
     // Seat with an unbroken back; the MC20's shell has harness holes.
-    inline void Seat(FMesh& M,double Y0,FColor Stitched)
+    inline void Seat(FMesh& M,double Y0,FColor Stitched,FMesh* DriverSeat=nullptr)
     {
         constexpr double Base=34.,Head=94.;
-        HeroRoad::Cushion(M,Y0,-19.,Base,21.5,29.,false);
+        FMesh& Bottom=DriverSeat?DriverSeat[0]:M;
+        FMesh& Back=DriverSeat?DriverSeat[1]:M;
+        HeroRoad::Cushion(Bottom,Y0,-19.,Base,21.5,29.,false);
         const auto Spread=[](double T){return 13.6+9.4*Bell((T-.46)/.34)-6.2*Ease((T-.77)/.23);};
         const auto BackAt=[&](double T,double A){
             const double Side=FMesh::Round(FMath::Cos(A),.60), Depth=FMesh::Round(FMath::Sin(A),.72);
             return FVector(-36.-24.*T+(4.4+3.5*Bell((T-.45)/.32)*Sq(Side))*Depth+4.4*Sq(Side),
                 Y0+Side*Spread(T),FMath::Lerp(Base-2.,Head,T));
         };
-        M.Skin(35,34,[&](int J,double A){return BackAt(J/34.,A);},Hide);
+        Back.Skin(35,34,[&](int J,double A){return BackAt(J/34.,A);},Hide);
         // Ribbed centre panel between two stitched bolster seams.
         for(int K=0;K<6;++K)
-            M.Line(BackAt(.14+.085*K,PI*.5+.52)+X*.2,BackAt(.14+.085*K,PI*.5-.52)+X*.2,X,.3,Under);
+            Back.Line(BackAt(.14+.085*K,PI*.5+.52)+X*.2,BackAt(.14+.085*K,PI*.5-.52)+X*.2,X,.3,Under);
         for(double S:{-1.,1.}) for(int J=0;J<15;++J)
-            M.Line(BackAt(.09+.045*J,PI*.5+S*.66)+X*.2,BackAt(.09+.045*(J+.7),PI*.5+S*.66)+X*.2,X,.24,Stitched);
+            Back.Line(BackAt(.09+.045*J,PI*.5+S*.66)+X*.2,BackAt(.09+.045*(J+.7),PI*.5+S*.66)+X*.2,X,.24,Stitched);
     }
 
     // Floor, footwells and scuttle shared by the three mid-engined cars.
@@ -62,13 +64,13 @@ namespace Add4Road
         for(int J=0;J<6;++J)
             M.Line({30.-.57*J,Side*68.72,40.5+.8*J},{35.+.39*J,Side*68.72,40.5+.8*J},-Y*Side,.33,Matrix);
     }
-    inline void Column(FMesh& M,const FVector& Grip)
+    inline void Column(FMesh& M,const FVector& Grip,FMesh* Pedals=nullptr)
     {
         M.Rod(Grip+X*2.,Grip+FVector(16.5,0.,-1.2),3.97,Black,18);
-        for(int K=0;K<2;++K) RoundedPanel(M,{70.,-31.-K*13.3,27.+K*2.1},1.38,3.2,5.3,.85,Satin,Soft);
+        for(int K=0;K<2;++K) RoundedPanel(Pedals?Pedals[2-K]:M,{70.,-31.-K*13.3,27.+K*2.1},1.38,3.2,5.3,.85,Satin,Soft);
     }
 
-    inline void FerrariCabin(FMesh& M)
+    inline void FerrariCabin(FMesh& M,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const FSkin S(true);
         Tub(M,S,127.);
@@ -82,7 +84,7 @@ namespace Add4Road
         for(double Side:{-1.,1.})
         {
             Door(M,S,Side,Hide,Thread);
-            Seat(M,Side*37.,Thread);
+            Seat(M,Side*37.,Thread,Side<0.?DriverSeat:nullptr);
         }
         M.Loft({{-97.,58.,24.,88.8},{-91.,61.,24.,90.1},{-85.,59.,24.,86.}},Hide,.95,24);
         // Low tunnel, with the gate-style selector plate.
@@ -108,7 +110,7 @@ namespace Add4Road
             const double U=1.-2.*K/26.,T=J/6.;
             return G+FVector(-3.6+15.*T,U*(15.5-1.2*T),6.55-1.1*FMath::Pow(FMath::Abs(U),6.)-1.2*T);
         },Soft);
-        Column(M,{22.,-37.,72.5});
+        Column(M,{22.,-37.,72.5},Pedals);
     }
 
     inline FMesh FerrariSteering()
@@ -212,7 +214,7 @@ namespace Add4Road
     }
 
     inline FVector McLarenGauge() { return {42.,-37.,78.6}; }
-    inline void McLarenCabin(FMesh& M)
+    inline void McLarenCabin(FMesh& M,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const FSkin S(true);
         const FColor Sewn(120,124,130,160);
@@ -224,8 +226,8 @@ namespace Add4Road
         for(double Side:{-1.,1.})
         {
             Door(M,S,Side,Suede,Sewn);
-            CarbonShell(M,Side*37.);
-            Seat(M,Side*37.,Sewn);
+            CarbonShell((Side<0.&&DriverSeat)?DriverSeat[1]:M,Side*37.);
+            Seat(M,Side*37.,Sewn,Side<0.?DriverSeat:nullptr);
         }
         Tunnel(M,Suede);
         // Upright screen floating on the carbon console.
@@ -242,7 +244,7 @@ namespace Add4Road
         const FVector G=McLarenGauge();
         M.Loft({{G.X+.3,13.6,G.Z-3.6,G.Z+3.4,G.Y},{G.X+6.,14.6,G.Z-4.6,G.Z+3.6,G.Y},{G.X+13.,11.5,G.Z-6.,G.Z+1.6,G.Y}},Carbon,.78,30);
         HexPanel(M,G,1.6,12.6,2.75,.4,.16,Under,Screen);
-        Column(M,{22.,-37.,72.});
+        Column(M,{22.,-37.,72.},Pedals);
     }
     inline FMesh McLarenSteering()
     {
@@ -287,7 +289,7 @@ namespace Add4Road
     }
 
     inline FVector LamboGauge() { return {44.,-37.,80.4}; }
-    inline void LamboCabin(FMesh& M)
+    inline void LamboCabin(FMesh& M,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         const FSkin S(true);
         const FColor RedFlap(186,18,28,96);
@@ -305,9 +307,9 @@ namespace Add4Road
         for(double Side:{-1.,1.})
         {
             Door(M,S,Side,Hide,LamboOrange);
-            Seat(M,Side*37.,LamboOrange);
+            Seat(M,Side*37.,LamboOrange,Side<0.?DriverSeat:nullptr);
             for(double E:{-1.,1.}) // coloured bolster piping
-                M.Rod({-28.,Side*37.+E*20.4,40.},{-4.,Side*37.+E*20.,38.4},.5,LamboOrange,8);
+                ((Side<0.&&DriverSeat)?DriverSeat[0]:M).Rod({-28.,Side*37.+E*20.4,40.},{-4.,Side*37.+E*20.,38.4},.5,LamboOrange,8);
         }
         Tunnel(M,Hide);
         for(double Side:{-1.,1.}) for(int K=0;K<9;++K)
@@ -336,7 +338,7 @@ namespace Add4Road
             const double U=1.-2.*K/26.,T=J/6.;
             return G+FVector(-2.4+14.*T,U*(14.4-1.*T),7.3-1.*FMath::Pow(FMath::Abs(U),4.)-1.4*T);
         },Soft);
-        Column(M,{22.,-37.,72.});
+        Column(M,{22.,-37.,72.},Pedals);
     }
     inline FMesh LamboSteering()
     {
@@ -374,21 +376,23 @@ namespace Add4Road
 
     // Charger: bench-high dash, wood panels, round dials. Heights follow its tall cabin.
     inline FVector ChargerDial(int K) { return K==0?FVector(39.4,-46.2,81.8):FVector(39.4,-29.4,81.8); }
-    inline void ChargerSeat(FMesh& M,double Y0)
+    inline void ChargerSeat(FMesh& M,double Y0,FMesh* DriverSeat=nullptr)
     {
-        M.Loft({{-46.,20.,32.,45.,Y0},{-38.,23.4,31.,46.5,Y0},{-14.,24.,31.,48.5,Y0},{-2.,22.6,32.,47.6,Y0},{3.,19.,34.,44.,Y0}},Vinyl,.55,26);
+        FMesh& Bottom=DriverSeat?DriverSeat[0]:M;
+        FMesh& Back=DriverSeat?DriverSeat[1]:M;
+        Bottom.Loft({{-46.,20.,32.,45.,Y0},{-38.,23.4,31.,46.5,Y0},{-14.,24.,31.,48.5,Y0},{-2.,22.6,32.,47.6,Y0},{3.,19.,34.,44.,Y0}},Vinyl,.55,26);
         const auto BackAt=[&](double T,double A){
             const double W=22.6-1.4*T-5.6*Ease((T-.72)/.28);
             return FVector(-41.-19.*T+(5.2-1.7*T)*FMesh::Round(FMath::Sin(A),.5),Y0+W*FMesh::Round(FMath::Cos(A),.55),42.+67.*T-1.5*Sq(FMath::Cos(A)));
         };
-        M.Skin(27,30,[&](int J,double A){return BackAt(J/26.,A);},Vinyl);
+        Back.Skin(27,30,[&](int J,double A){return BackAt(J/26.,A);},Vinyl);
         for(int K=0;K<11;++K) // horizontal pleats of back and cushion
-            M.Line(BackAt(.10+.055*K,PI*.5+.62)+X*.12,BackAt(.10+.055*K,PI*.5-.62)+X*.12,X,.5,Under);
+            Back.Line(BackAt(.10+.055*K,PI*.5+.62)+X*.12,BackAt(.10+.055*K,PI*.5-.62)+X*.12,X,.5,Under);
         for(int K=0;K<7;++K)
-            M.Line({-32.+4.2*K,Y0-15.5,47.05+.29*K},{-32.+4.2*K,Y0+15.5,47.05+.29*K},Z,.5,Under);
+            Bottom.Line({-32.+4.2*K,Y0-15.5,47.05+.29*K},{-32.+4.2*K,Y0+15.5,47.05+.29*K},Z,.5,Under);
         for(double S:{-1.,1.}) M.Rod({-47.,Y0+S*21.4,35.},{-34.,Y0+S*23.,36.},.8,Chrome,10);
     }
-    inline void ChargerCabin(FMesh& M)
+    inline void ChargerCabin(FMesh& M,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
     {
         // Carpet, toe board, sills.
         M.Loft({{-150.,60.,24.,30.},{-96.,66.,22.,28.},{-60.,72.,22.,26.5},{30.,72.,22.,26.5},{66.,64.,24.,29.},{80.,60.,30.,44.}},Fabric,.9,26);
@@ -454,7 +458,7 @@ namespace Add4Road
             M.Rod(Card(34.,.52,3.6),Card(41.,.44,3.8),.6,Chrome,10);
             M.Oval(Card(41.,.44,5.),{1.2,1.5,1.2},Hide,14);
             M.Rod(Card(44.,.86,.1),Card(44.,.86,1.1),1.7,Chrome,18);
-            ChargerSeat(M,Side*37.);
+            ChargerSeat(M,Side*37.,Side<0.?DriverSeat:nullptr);
         }
         // Rear bench and parcel shelf.
         M.Loft({{-134.,54.,32.,46.},{-126.,57.,30.,47.},{-106.,58.,30.,48.},{-98.,54.,33.,44.}},Vinyl,.5,28);
@@ -484,8 +488,9 @@ namespace Add4Road
         for(int K=0;K<3;++K)
         {
             const double Y0=-24.-11.*K;
-            M.Rod({72.,Y0,52.},{63.,Y0,K==0?31.:36.},.8,Steel,8);
-            M.Oval({62.,Y0,K==0?33.:37.},{1.6,K==0?2.6:4.,K==0?8.:3.},Under,16);
+            FMesh& Pedal=Pedals?Pedals[2-K]:M;
+            Pedal.Rod({72.,Y0,52.},{63.,Y0,K==0?31.:36.},.8,Steel,8);
+            Pedal.Oval({62.,Y0,K==0?33.:37.},{1.6,K==0?2.6:4.,K==0?8.:3.},Under,16);
         }
     }
     inline FMesh ChargerSteering()
@@ -550,14 +555,14 @@ inline double Add4Rim(int32 Family)
 {
     return Family==RoadSportRoster::Charger?18.6:Family==RoadSportRoster::McLaren?16.:Family==RoadSportRoster::Lamborghini?15.9:15.65;
 }
-inline void Add4Cabin(FMesh& M,int32 Family)
+inline void Add4Cabin(FMesh& M,int32 Family,FMesh* Pedals=nullptr,FMesh* DriverSeat=nullptr)
 {
     switch(Family)
     {
-        case RoadSportRoster::McLaren: Add4Road::McLarenCabin(M); break;
-        case RoadSportRoster::Lamborghini: Add4Road::LamboCabin(M); break;
-        case RoadSportRoster::Charger: Add4Road::ChargerCabin(M); break;
-        default: Add4Road::FerrariCabin(M);
+        case RoadSportRoster::McLaren: Add4Road::McLarenCabin(M,Pedals,DriverSeat); break;
+        case RoadSportRoster::Lamborghini: Add4Road::LamboCabin(M,Pedals,DriverSeat); break;
+        case RoadSportRoster::Charger: Add4Road::ChargerCabin(M,Pedals,DriverSeat); break;
+        default: Add4Road::FerrariCabin(M,Pedals,DriverSeat);
     }
 }
 inline FMesh Add4Steering(int32 Family)

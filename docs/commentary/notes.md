@@ -376,3 +376,9 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 2. 今の放送の声に合わせるなら、続けて `render_broadcast_intonation.py`（Chatterbox）と `master_broadcast.py`。
 3. 14 本を配布用の音声の束と `speech-manifest.json` に足し、`UNVOICED` の能力の行を消す（本数の検査が 14 増える）。
 4. 能力 on・個性 on の起動を 1 回行い、`-SimAppVoiceCastReport` の `voice_ability` の行が、記録の出来事と合うことを確かめる。耳での確認は KJ に頼む。
+
+## 能力の声14本のパッケージへの組み込み（2027-01-01）
+
+- KJ が14本を iPhone で試聴して了承。置き場所は本体の `build/shared/race-speech-ability`（元は `C:\AI\tools\chatterbox\ability-14-mx`）。
+- `package_app.ps1` はこのフォルダがあれば 211〜217 を製品の一式に足す（`RACE_ABILITY_SPEECH_ASSETS` で別の場所も指定できる）。3522 本の一式なら 3536 本になる。
+- 一式の作り直し（`render_race_speech.py`）には能力の台詞を含めない。台詞を変えたら `--ability-only` で作り直して、このフォルダを置き換える。

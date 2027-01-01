@@ -459,7 +459,7 @@ assert CALL_COUNT == len(CUE_NAMES) == 218
 # Written and wired but without a voice by decision (2026-12-24): the race so far never changes the pace mode. The game
 # leaves a cue without a clip out of the draw.
 UNVOICED = {CUE_NAMES.index("CastPacePush"), CUE_NAMES.index("CastPaceSave")}
-# The ability lines have no voice in the product bank yet: render them with --ability-only, then take them out of here.
+# The ability lines are not part of the full bank: render them with --ability-only; package_app.ps1 overlays them.
 UNVOICED |= set(range(ABILITY_FIRST, CALL_COUNT))
 BANNED = ("damage", "puncture", "contact", "crash", "collision", "safety car", "yellow", "flag", "mistake", "error",
           "engine", "gearbox", "failure", "penalty", "brake")
