@@ -5502,8 +5502,7 @@ mod race_tests {
         v2.padding_v11 = 0xDEAD_BEEF;
         let mut race = std::ptr::null_mut();
         unsafe {
-            let code =
-                sim_race_create_from_setup_with_personas(tp, sp, pp, &v2, 31, &mut race);
+            let code = sim_race_create_from_setup_with_personas(tp, sp, pp, &v2, 31, &mut race);
             assert_eq!(code, SIM_OK, "{}", last_error());
             sim_race_destroy(race);
         }
