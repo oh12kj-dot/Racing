@@ -1,3 +1,12 @@
+## サーキット: 第3段・第5段 (2027-01-01)
+
+`circuits-20261230`（未 push、未 merge、HEAD d1041d9a の次）。レース設定の Circuit で 5 コースから選んで走れる（FFI ABI 13）。独立レビューの指摘は対応済み。相性の表は [FIT.md](docs/circuits/2026-12-30/FIT.md)。
+
+**KJ の判断待ち:** (1) C2（GT3・Road）と市街地の cornering の不合格をどうするか。(2) 第6段の長い確認（`run_checks.py --level merge --changed`、Shipping ビルド）と push を進めるか。
+**あとで:** pitcrew-20270101 が master に入ったら取り込む（KJ「後で取り込んで統合してください」）。
+
+試せるアプリ: `target/checks/circuit-package/RaceSpectator.exe`（開発版）。撮影と測定の道具は `target/circuits-20270101/{shots,fit}.py`。
+
 ## サーキット第2段の確認 (2027-01-01)
 
 ハヤカゼの第2段は完了。23 車種と規則ファイルがそろい、T1（製品ダイジェスト）・T2〜T5 が合格。T4 は KJ 2027-01-01 の了承で「30 種の合計が青山の 1.5 倍以内」に変更（0.74 / 1.08 / 0.50）。残り: T1 の S1〜S4 と native/WASM は master の前に実行。コース一覧には未登録。第3段はドライバー姿勢作業（`driver-redesign-20261229`）の master 反映待ち。第4段以降（残り3コース）は未着手。[まとめ](docs/circuits/2026-12-30/03-stage2-close.md)。以下の節は途中の記録。
