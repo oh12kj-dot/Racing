@@ -110,6 +110,12 @@ impl BakeInput {
     }
 
     pub fn track(&self) -> Track {
+        let mut track = self.plain_track();
+        sim_core::attach_course_values(&mut track);
+        track
+    }
+
+    fn plain_track(&self) -> Track {
         if let Some(header) = &self.geometry_header {
             let geometry =
                 std::fs::read_to_string(&self.track_path).expect("read circuit geometry");

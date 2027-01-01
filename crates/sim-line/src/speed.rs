@@ -489,7 +489,8 @@ impl SpeedProfile {
             bank[i] = frame.banking;
             kappa[i] = trajectory.curvature_at(si);
             let t_traj = trajectory.t_at(si);
-            grip[i] = condition.grip(track.surface_at(TrackCoord::new(si, t_traj)));
+            let kind = track.surface_at(TrackCoord::new(si, t_traj));
+            grip[i] = condition.grip(kind) * track.grip_scale(kind);
         }
 
         // 1. コーナー速度。

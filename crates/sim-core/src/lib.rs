@@ -35,6 +35,7 @@ mod baked_dive_limits;
 mod baked_lines;
 #[rustfmt::skip]
 mod hayakaze_bakes;
+mod akarimachi_bakes;
 #[allow(unsafe_code)]
 pub mod pool;
 pub mod prof;
@@ -56,6 +57,7 @@ pub use contact::{ContactPair, ContactSubstep, PairObservationError};
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
 pub use racing_line::{line_hash, spec_hash, track_hash, tyre_hash, LocalOffsets, RacingLine};
+pub use start_turn::attach_course_values;
 pub use world::{
     BlueFlagInputError, VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONARY_HOLD,
 };

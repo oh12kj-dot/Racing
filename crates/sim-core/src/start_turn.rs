@@ -7,6 +7,8 @@ struct Entry {
     track: u64,
     /// Distance from the start/finish line, see [`Track::set_start_turn_exit_m`].
     exit_m: f64,
+    /// [`Track::set_asphalt_grip`].
+    asphalt_grip: f64,
 }
 
 const ENTRIES: &[Entry] = &[
@@ -14,26 +16,40 @@ const ENTRIES: &[Entry] = &[
     Entry {
         track: 0x78e69259156ca31f,
         exit_m: 280.0,
+        asphalt_grip: 1.0,
     },
     // Hayakaze Speedway, measured on the circuits bake. Measure again when the line or shape changes.
     Entry {
         track: 0x17229e61b613b195,
         exit_m: 915.0,
+        asphalt_grip: 1.0,
     },
     // Tsuzura Park: the baked lines run widest after corner one here. Measure again when the line or shape changes.
     Entry {
         track: 0x47dadcd39bc5ae44,
         exit_m: 230.0,
+        asphalt_grip: 1.0,
+    },
+    // Akarimachi Street Circuit: dusty street asphalt.
+    Entry {
+        track: 0xbade358b65f1d2fc,
+        exit_m: 280.0,
+        asphalt_grip: 0.97,
     },
 ];
 
-/// Gives a known course its value, unless the caller has set one.
-pub(crate) fn attach(track: &mut Track) {
+/// Gives a known course its values, unless the caller has set them. `World` does this itself; the
+/// line bake calls it so that its speed plans use the same grip as the race.
+pub fn attach_course_values(track: &mut Track) {
+    let hash = track_hash(track);
+    let Some(e) = ENTRIES.iter().find(|e| e.track == hash) else {
+        return;
+    };
     if track.start_turn_exit_m() == 0.0 {
-        let hash = track_hash(track);
-        if let Some(e) = ENTRIES.iter().find(|e| e.track == hash) {
-            track.set_start_turn_exit_m(e.exit_m);
-        }
+        track.set_start_turn_exit_m(e.exit_m);
+    }
+    if track.asphalt_grip() == 1.0 {
+        track.set_asphalt_grip(e.asphalt_grip);
     }
 }
 
@@ -85,6 +101,7 @@ mod tests {
             .iter()
             .chain(crate::hayakaze_bakes::LINES)
             .chain(crate::tsuzura_bakes::LINES)
+            .chain(crate::akarimachi_bakes::LINES)
         {
             let entry = ENTRIES.iter().find(|e| e.track == line.track);
             assert!(

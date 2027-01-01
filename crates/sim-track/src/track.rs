@@ -112,6 +112,8 @@ pub struct Track {
     pit_lane: Option<crate::pit::PitLaneDef>,
     /// See [`Track::set_start_turn_exit_m`].
     start_turn_exit_m: f64,
+    /// See [`Track::set_asphalt_grip`].
+    asphalt_grip: f64,
 }
 
 impl Track {
@@ -249,6 +251,7 @@ impl Track {
             frame_width_right,
             pit_lane: None,
             start_turn_exit_m: 0.0,
+            asphalt_grip: 1.0,
         })
     }
 
@@ -278,6 +281,29 @@ impl Track {
     #[inline]
     pub fn start_turn_exit_m(&self) -> f64 {
         self.start_turn_exit_m
+    }
+
+    /// Grip of this course's asphalt relative to the nominal surface (a street course is below 1).
+    /// The wheel contacts and the speed plans both read it. `1.0` is the default.
+    pub fn set_asphalt_grip(&mut self, grip: f64) {
+        assert!((0.5..=1.0).contains(&grip));
+        self.asphalt_grip = grip;
+    }
+
+    /// See [`Track::set_asphalt_grip`].
+    #[inline]
+    pub fn asphalt_grip(&self) -> f64 {
+        self.asphalt_grip
+    }
+
+    /// The course's factor on the grip of `kind`: only its asphalt differs.
+    #[inline]
+    pub fn grip_scale(&self, kind: crate::surface::SurfaceKind) -> f64 {
+        if kind == crate::surface::SurfaceKind::Asphalt {
+            self.asphalt_grip
+        } else {
+            1.0
+        }
     }
 
     /// トラック名。

@@ -1,0 +1,136 @@
+{
+ "source": "assets/tracks/akarimachi_street.frames.json",
+ "generator": "tools/tracks/make_cameras.py",
+ "spacing_m": 230.0,
+ "clearance_m": 22.0,
+ "height_m": 7.0,
+ "note": "t is lateral (+ = left of travel); height is above the road surface at s",
+ "cameras": [
+  {
+   "id": 0,
+   "s": 60.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.005251
+  },
+  {
+   "id": 1,
+   "s": 290.0,
+   "t": -27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.010491
+  },
+  {
+   "id": 2,
+   "s": 520.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.010113
+  },
+  {
+   "id": 3,
+   "s": 750.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.0077
+  },
+  {
+   "id": 4,
+   "s": 980.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.009531
+  },
+  {
+   "id": 5,
+   "s": 1210.0,
+   "t": -27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.008026
+  },
+  {
+   "id": 6,
+   "s": 1440.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.000133
+  },
+  {
+   "id": 7,
+   "s": 1670.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.007321
+  },
+  {
+   "id": 8,
+   "s": 1900.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.000268
+  },
+  {
+   "id": 9,
+   "s": 2130.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 0.0
+  },
+  {
+   "id": 10,
+   "s": 2360.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.001244
+  },
+  {
+   "id": 11,
+   "s": 2590.0,
+   "t": -27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "right",
+   "mean_curvature": 0.002653
+  },
+  {
+   "id": 12,
+   "s": 2820.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": -0.010242
+  },
+  {
+   "id": 13,
+   "s": 3050.0,
+   "t": 27.5,
+   "height": 7.0,
+   "focal_mm": 200.0,
+   "side": "left",
+   "mean_curvature": 0.0
+  }
+ ]
+}

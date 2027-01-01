@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "barriers": [
+    {
+      "id": "right_side",
+      "start_s": 0.0,
+      "end_s": null,
+      "side": "right",
+      "offset_from_white_line_m": 2.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "turn_one_escape",
+      "start_s": 130.0,
+      "end_s": 300.0,
+      "side": "left",
+      "offset_from_white_line_m": 15.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "left_side",
+      "start_s": 300.0,
+      "end_s": 2923.0,
+      "side": "left",
+      "offset_from_white_line_m": 2.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_before_finish",
+      "start_s": 2923,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_after_finish",
+      "start_s": 0.0,
+      "end_s": 130.0,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    }
+  ]
+}

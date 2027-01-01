@@ -199,6 +199,14 @@ impl VenueSpec {
                     .try_normalize()
                     .ok_or_else(|| format!("barrier {} has no horizontal normal", b.id))?;
                 let array = |p: Vec3| [p.x, p.y, p.z];
+                // A control point can fall a few nanometres from a frame knot (a straight whose
+                // points repeat on an exact multiple of the frame spacing). Keep one of the two.
+                if stations.last().is_some_and(|q: &BarrierStation| {
+                    let (dx, dz) = (q.bottom[0] - p.x, q.bottom[2] - p.z);
+                    dx * dx + dz * dz < 1e-12
+                }) {
+                    continue;
+                }
                 stations.push(BarrierStation {
                     s,
                     bottom: array(p + Vec3::Y * b.base_m),
@@ -206,11 +214,13 @@ impl VenueSpec {
                     inward: [inward.x, 0.0, inward.y],
                 });
             }
-            if stations.windows(2).any(|p| {
-                let dx = p[0].bottom[0] - p[1].bottom[0];
-                let dz = p[0].bottom[2] - p[1].bottom[2];
-                dx * dx + dz * dz < 1e-12
-            }) {
+            if stations.len() < 2
+                || stations.windows(2).any(|p| {
+                    let dx = p[0].bottom[0] - p[1].bottom[0];
+                    let dz = p[0].bottom[2] - p[1].bottom[2];
+                    dx * dx + dz * dz < 1e-12
+                })
+            {
                 return Err(format!("degenerate barrier segment: {}", b.id));
             }
             out.push(BarrierStrip {

@@ -264,6 +264,9 @@ fn main() {
     let n = s.cars();
     let until_lap = num("until_lap").map(|v| v as u32);
     let until_leader = num("until_leader").map(|v| v as u32);
+    // How far beyond the white line `white=1` counts (a wall study passes the wall distance).
+    let white_beyond_m: f64 =
+        get("white_beyond").map_or(1.0, |v| v.parse().expect("white_beyond=M"));
     let logging = on("log");
     let mut log = String::from("t,car,laps,s,q,v,state,pit,off,kn,class_flag,yielding\n");
     // The hardest contact since the last line of the log.
@@ -368,7 +371,7 @@ fn main() {
                 let corridor = s.world().racing_line_of(id).unwrap().corridor();
                 let (right, left) = corridor.white_bounds(e.coord.s);
                 let excess = (right - e.coord.t).max(e.coord.t - left);
-                let beyond = excess >= 1.0;
+                let beyond = excess >= white_beyond_m;
                 if beyond && !beyond_white[i] {
                     writeln!(
                         white_events,

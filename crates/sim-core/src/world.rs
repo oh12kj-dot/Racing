@@ -56,14 +56,16 @@ fn proof_construction<T>(value: T) -> ProofConstruction<T> {
 fn forecast_params(
     p: &VehicleParams,
     condition: SurfaceCondition,
+    asphalt_grip: f64,
 ) -> std::borrow::Cow<'_, VehicleParams> {
-    if condition == SurfaceCondition::Dry {
+    if condition == SurfaceCondition::Dry && asphalt_grip == 1.0 {
         std::borrow::Cow::Borrowed(p)
     } else {
         let mut p = p.clone();
         // Continuous estimates assume asphalt. Baked profiles and wheel contacts use their actual surfaces.
         p.tyre.mu0 *= condition.grip(SurfaceKind::Asphalt)
-            / SurfaceKind::Asphalt.properties().grip_multiplier;
+            / SurfaceKind::Asphalt.properties().grip_multiplier
+            * asphalt_grip;
         std::borrow::Cow::Owned(p)
     }
 }
@@ -556,7 +558,7 @@ impl World {
 
     /// Immutable for a session: wheel contacts, forecasts and loaded profiles share the same weather.
     pub fn with_surface_condition(mut track: Track, surface_condition: SurfaceCondition) -> Self {
-        crate::start_turn::attach(&mut track);
+        crate::start_turn::attach_course_values(&mut track);
         World {
             blue_flags: Vec::new(),
             track: proof_construction(track),
@@ -785,6 +787,7 @@ impl World {
         let measured = [
             crate::hayakaze_bakes::GEOMETRY_FINGERPRINT,
             crate::tsuzura_bakes::GEOMETRY_FINGERPRINT,
+            crate::akarimachi_bakes::GEOMETRY_FINGERPRINT,
         ];
         if !measured.contains(&geometry_fingerprint) {
             return Err(format!(
@@ -1525,6 +1528,7 @@ impl World {
                     Some(handling_of(&forecast_params(
                         e.vehicle.params(),
                         self.surface_condition,
+                        self.track.asphalt_grip(),
                     )))
                 } else {
                     None
@@ -1907,7 +1911,8 @@ impl World {
             return Err(WorldError::NoRacingLine);
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
-        let mut forecast = forecast_params(&params, self.surface_condition);
+        let mut forecast =
+            forecast_params(&params, self.surface_condition, self.track.asphalt_grip());
         if let Some(grip) = self.spectator_planning_grip {
             forecast.to_mut().tyre.mu0 *= grip;
         }
@@ -2122,6 +2127,7 @@ impl World {
                 d.set_handling(Some(handling_of(&forecast_params(
                     vehicle.params(),
                     self.surface_condition,
+                    self.track.asphalt_grip(),
                 ))));
             }
         }

@@ -198,6 +198,7 @@ const BAKED_LINE_TABLES: &[&[BakedLine]] = &[
     crate::baked_lines::LINES,
     crate::hayakaze_bakes::LINES,
     crate::tsuzura_bakes::LINES,
+    crate::akarimachi_bakes::LINES,
 ];
 
 fn find_baked_line<'a>(

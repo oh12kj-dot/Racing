@@ -1816,9 +1816,6 @@ impl RaceSession {
         race: &Resolved,
         rules: &CourseRules,
     ) -> Result<Self, String> {
-        if rules.asphalt_grip != 1.0 {
-            return Err("circuit requires surface rules unavailable in this session".into());
-        }
         let mut session = Self::build_on_course(
             assets.geometry_json,
             spec_json,
@@ -1830,6 +1827,9 @@ impl RaceSession {
             Some(rules),
         )
         .map_err(|error| error.to_string())?;
+        if session.world.track().asphalt_grip() != rules.asphalt_grip {
+            return Err("circuit surface rules differ from the measured course".into());
+        }
         if race.config.personas.is_some() {
             session.world.enable_persona_battle_for_grid();
         }
@@ -3811,7 +3811,8 @@ mod tests {
             r#"{"schema_version":1,"tracks":[
                 {"id":"aoyama_ring","name":"Aoyama Ring","kind":"road_course","available":true},
                 {"id":"hayakaze_speedway","name":"Hayakaze Speedway","kind":"high_speed","available":true},
-                {"id":"tsuzura_park","name":"Tsuzura Park","kind":"technical","available":true}]}"#,
+                {"id":"tsuzura_park","name":"Tsuzura Park","kind":"technical","available":true},
+                {"id":"akarimachi_street","name":"Akarimachi Street Circuit","kind":"street","available":true}]}"#,
         )
         .unwrap();
         for class in [
@@ -3863,6 +3864,21 @@ mod tests {
                 pit_json: include_str!("../../../assets/tracks/tsuzura_park.pit.json"),
             },
             3550.0..3650.0,
+        );
+    }
+
+    #[test]
+    fn akarimachi_rules_build_a_race_of_each_class() {
+        rules_build_a_race_of_each_class(
+            |catalog| CourseAssets {
+                entry: catalog.select("akarimachi_street").unwrap(),
+                geometry_json: include_str!("../../../assets/tracks/akarimachi_street.track.json"),
+                rules_json: Some(include_str!(
+                    "../../../assets/tracks/akarimachi_street.rules.json"
+                )),
+                pit_json: include_str!("../../../assets/tracks/akarimachi_street.pit.json"),
+            },
+            3250.0..3350.0,
         );
     }
 

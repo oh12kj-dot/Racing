@@ -1093,3 +1093,26 @@ fn road_speed_limiter_caps_envelope_vmax() {
         );
     }
 }
+
+/// A course asphalt factor slows the planned speed, as it does the wheel contact.
+#[test]
+fn course_asphalt_grip_lowers_the_planned_speed() {
+    let profile = |tr: &Track| {
+        let p = VehicleParams::from_json_str(SPEC_JSON).unwrap();
+        let corridor = Corridor::from_track(tr, STEP_M, CAR_HALF_WIDTH, SAFETY);
+        let traj = Trajectory::reference(&corridor, tr, STEP_M);
+        SpeedProfile::generate(&traj, tr, &PerformanceEnvelope::from_params(&p), STEP_M)
+    };
+    let plain = profile(&track());
+    let mut slippery = track();
+    slippery.set_asphalt_grip(0.97);
+    let low = profile(&slippery);
+    let mut slower = 0;
+    let mut s = 0.0;
+    while s < slippery.length() {
+        assert!(low.v_at(s) <= plain.v_at(s) + 1e-9, "s={s}");
+        slower += u32::from(low.v_at(s) < plain.v_at(s) - 0.05);
+        s += STEP_M;
+    }
+    assert!(slower > 100, "{slower}");
+}

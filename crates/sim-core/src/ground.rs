@@ -142,9 +142,35 @@ impl GroundProbe for TrackGround<'_> {
                 props.grip_multiplier
             } else {
                 self.condition.grip(kind)
-            },
+            } * self.track.grip_scale(kind),
             rolling_resistance: props.rolling_resistance,
             roughness: props.roughness,
         })
+    }
+}
+
+#[cfg(test)]
+mod course_grip_tests {
+    use super::*;
+
+    const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+
+    /// The wheel contact carries the course asphalt factor, dry and wet.
+    #[test]
+    fn contact_grip_follows_the_course_asphalt_factor() {
+        let def = sim_track::track_from_json_str(AOYAMA).unwrap();
+        let plain = Track::build(&def).unwrap();
+        let mut slippery = Track::build(&def).unwrap();
+        slippery.set_asphalt_grip(0.97);
+        let from = plain.frame_at(100.0).position + Vec3::Y;
+        for condition in [SurfaceCondition::Dry, SurfaceCondition::LightRainWithWets] {
+            let grip = |t: &Track| {
+                TrackGround::with_condition(t, None, condition)
+                    .probe(from, 3.0)
+                    .unwrap()
+                    .grip
+            };
+            assert_eq!(grip(&slippery), grip(&plain) * 0.97, "{condition:?}");
+        }
     }
 }
