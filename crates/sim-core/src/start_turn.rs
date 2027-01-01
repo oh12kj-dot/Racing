@@ -36,6 +36,12 @@ const ENTRIES: &[Entry] = &[
         exit_m: 280.0,
         asphalt_grip: 0.97,
     },
+    // Yamabiko Ridge: the baked lines run widest here after corner one.
+    Entry {
+        track: 0x79d2b99b5193216f,
+        exit_m: 640.0,
+        asphalt_grip: 1.0,
+    },
 ];
 
 /// Gives a known course its values, unless the caller has set them. `World` does this itself; the
@@ -102,6 +108,7 @@ mod tests {
             .chain(crate::hayakaze_bakes::LINES)
             .chain(crate::tsuzura_bakes::LINES)
             .chain(crate::akarimachi_bakes::LINES)
+            .chain(crate::yamabiko_bakes::LINES)
         {
             let entry = ENTRIES.iter().find(|e| e.track == line.track);
             assert!(

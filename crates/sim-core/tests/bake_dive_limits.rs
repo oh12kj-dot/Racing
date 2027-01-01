@@ -126,6 +126,42 @@ struct Run {
     t_end: f64,
     /// The furthest any wheel is beyond the limits from 180 m before the braking point to the end [m].
     beyond: f64,
+    /// The planned speed's time over the same distance [s]: a run far above it has spun.
+    planned_s: f64,
+}
+
+/// Run-in before the braking point.
+const RUN_IN_M: f64 = 700.0;
+
+impl Run {
+    /// No spin between the rolling start and the end.
+    fn clean(&self) -> bool {
+        self.t_end <= 1.25 * self.planned_s
+    }
+}
+
+/// The run-in of a zone. With `BAKE_DIVE_SPAWN_SEARCH=1` a course whose corners are close together
+/// moves the rolling start back until the reference run is clean: a start inside a corner or a
+/// braking zone spins the new driver, and that run measures nothing. Courses baked without it keep
+/// the fixed run-in.
+fn run_in(
+    input: &circuit_bake::BakeInput,
+    spec: &sim_vehicle::VehicleParams,
+    candidate: Option<&circuit_bake::LineCandidate>,
+    z: &HeavyZone,
+    sign: f64,
+    planning_grip: Option<f64>,
+) -> f64 {
+    if std::env::var("BAKE_DIVE_SPAWN_SEARCH").as_deref() != Ok("1") {
+        return RUN_IN_M;
+    }
+    for k in 0..16 {
+        let run_in = RUN_IN_M + 60.0 * f64::from(k);
+        if run(input, spec, candidate, z, sign, 1.0, planning_grip, run_in).clean() {
+            return run_in;
+        }
+    }
+    panic!("no clean rolling start for zone {}", z.key);
 }
 
 /// One lap segment alone: 700 m before the braking point to 300 m after the apex.
@@ -137,11 +173,12 @@ fn run(
     sign: f64,
     f: f64,
     planning_grip: Option<f64>,
+    run_in: f64,
 ) -> Run {
     let mut w = world(input, spec, candidate, planning_grip);
     let len = w.track().length();
     let reach = w.track().signed_delta_s(z.start, z.apex).rem_euclid(len);
-    let s0 = w.track().wrap_s(z.start - 700.0);
+    let s0 = w.track().wrap_s(z.start - run_in);
     let (t0, v0) = {
         let l = w.racing_line().unwrap();
         (l.trajectory().t_at(s0), l.speed_profile().v_at(s0) * 0.97)
@@ -156,8 +193,18 @@ fn run(
         v0,
     )
     .expect("spawn");
-    let (mut prog, mut last) = (-700.0f64, s0);
+    let (mut prog, mut last) = (-run_in, s0);
     let end = reach + AFTER_APEX_M;
+    let planned_s = {
+        let l = w.racing_line().unwrap();
+        let mut x = 0.0;
+        let mut sum = 0.0;
+        while x < run_in + end {
+            sum += 1.0 / l.speed_profile().v_at(w.track().wrap_s(s0 + x));
+            x += 1.0;
+        }
+        sum
+    };
     let mut beyond = 0.0f64;
     for tick in 1..=60 * 120u64 {
         let off = if prog > -180.0 && prog < reach + 10.0 {
@@ -184,12 +231,14 @@ fn run(
             return Run {
                 t_end: (tick as f64 - 1.0 + frac) * DT,
                 beyond,
+                planned_s,
             };
         }
     }
     Run {
         t_end: f64::NAN,
         beyond,
+        planned_s,
     }
 }
 
@@ -298,6 +347,12 @@ fn bake() {
         let tasks: Vec<(usize, u32)> = (0..groups.len())
             .flat_map(|g| (F_FIRST..=F_LAST).map(move |f| (g, f)))
             .collect();
+        let run_ins = parallel(&groups, |g| {
+            run_in(&input, p, candidate.as_ref(), &g.0, g.1, planning_grip)
+        });
+        for ((z, _, _), r) in groups.iter().zip(&run_ins) {
+            println!("BAKE spec {k} zone key {} run-in {r:.0}", z.key);
+        }
         let runs = parallel(&tasks, |&(g, f)| {
             run(
                 &input,
@@ -307,6 +362,7 @@ fn bake() {
                 groups[g].1,
                 f64::from(f) / 100.0,
                 planning_grip,
+                run_ins[g],
             )
         });
         let mut entries: Vec<(i64, f64)> = Vec::new();

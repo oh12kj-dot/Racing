@@ -766,11 +766,85 @@ fn akarimachi_meets_layout_and_pit_requirements() {
     assert_drivable(&track);
 }
 
+#[test]
+fn yamabiko_meets_layout_and_pit_requirements() {
+    let dir = tracks_dir();
+    let track = load_track(dir.join("yamabiko_ridge.track.json")).unwrap();
+    let length = track.length();
+    assert_eq!(track.name(), "Yamabiko Ridge");
+    assert!(track.is_closed());
+    assert_eq!(track.start_finish_s(), 0.0);
+    assert_eq!(track.sector_boundaries().len(), 2);
+    assert!((4390.0..=4410.0).contains(&length), "length {length:.3} m");
+
+    let corners = detect_corners(&track, 300.0);
+    assert_eq!(corners.len(), 12, "{corners:?}");
+    let mut straights: Vec<_> = corners
+        .windows(2)
+        .map(|pair| pair[1].s_start - pair[0].s_end)
+        .collect();
+    straights.push(length - corners.last().unwrap().s_end + corners[0].s_start);
+    straights.sort_by(|a, b| b.total_cmp(a));
+    assert!((860.0..=940.0).contains(&straights[0]), "{straights:?}");
+    assert!(straights[1] < 360.0, "{straights:?}");
+
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut max_grade: f64 = 0.0;
+    for s in 0..length.ceil() as u32 {
+        let frame = track.frame_at(f64::from(s));
+        min_y = min_y.min(frame.position.y);
+        max_y = max_y.max(frame.position.y);
+        max_grade = max_grade.max(frame.tangent.y.abs() / frame.tangent.horizontal().length());
+        assert!((12.0..=14.0).contains(&(frame.width_left + frame.width_right)));
+    }
+    assert!((59.0..=61.0).contains(&(max_y - min_y)));
+    assert!(max_grade <= 0.07, "grade {max_grade:.4}");
+    // The stored curvature also carries the hill's vertical bend, so compare the plan heading.
+    let heading = track.frame_at(0.0).tangent.horizontal().normalize();
+    for m in 0..=220 {
+        let frame = track.frame_at(track.wrap_s(-f64::from(m)));
+        let direction = frame.tangent.horizontal().normalize();
+        assert!(
+            (direction - heading).length() < 1e-3,
+            "not straight at {m} m before S/F"
+        );
+    }
+
+    let pit_json = std::fs::read_to_string(dir.join("yamabiko_ridge.pit.json")).unwrap();
+    let pit = sim_track::PitLaneDef::from_json_str(&pit_json).unwrap();
+    assert!(pit.is_valid(length));
+    assert_eq!(pit.box_count, 24);
+    assert_eq!(pit.box_spacing_m, 15.0);
+    assert!(pit.entry_start_s > corners.last().unwrap().s_end);
+    assert!(pit.exit_end_s < corners[0].s_start);
+    let forward = |s: f64| track.wrap_s(s - pit.entry_start_s);
+    let first = forward(pit.box_first_s);
+    let last = first + f64::from(pit.box_count - 1) * pit.box_spacing_m;
+    assert!(forward(pit.limit_start_s) < first - pit.bay_lead_m);
+    assert!(last + pit.bay_lead_m < forward(pit.limit_end_s));
+    assert!(pit.lane_t - pit.lane_half_width > track.frame_at(0.0).width_left);
+
+    println!(
+        "Yamabiko: length={length:.3} m, corners={}, straight lengths={straights:.1?}, rise={:.2} m, max grade={:.2}%",
+        corners.len(),
+        max_y - min_y,
+        max_grade * 100.0
+    );
+    assert_no_self_intersection(&track);
+    assert_drivable(&track);
+}
+
 /// A new course's walls must build: a wall that folds inside a corner or repeats a station is an error.
 #[test]
 fn new_course_walls_build() {
     let dir = tracks_dir();
-    for id in ["hayakaze_speedway", "tsuzura_park", "akarimachi_street"] {
+    for id in [
+        "hayakaze_speedway",
+        "tsuzura_park",
+        "akarimachi_street",
+        "yamabiko_ridge",
+    ] {
         let track = load_track(dir.join(format!("{id}.track.json"))).unwrap();
         let venue = std::fs::read_to_string(dir.join(format!("{id}.venue.json"))).unwrap();
         let spec = sim_track::venue::VenueSpec::from_json(&venue).unwrap();

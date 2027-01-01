@@ -65,6 +65,11 @@ const DIVE_TABLES: &[DiveTable<'static>] = &[
         caps: &[],
         uses_course_spec: true,
     },
+    DiveTable {
+        entries: crate::yamabiko_bakes::LIMITS,
+        caps: &[],
+        uses_course_spec: true,
+    },
 ];
 
 /// Hash for new circuit braking tables. Fuel consumption calibration changes

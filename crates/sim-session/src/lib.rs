@@ -3812,7 +3812,8 @@ mod tests {
                 {"id":"aoyama_ring","name":"Aoyama Ring","kind":"road_course","available":true},
                 {"id":"hayakaze_speedway","name":"Hayakaze Speedway","kind":"high_speed","available":true},
                 {"id":"tsuzura_park","name":"Tsuzura Park","kind":"technical","available":true},
-                {"id":"akarimachi_street","name":"Akarimachi Street Circuit","kind":"street","available":true}]}"#,
+                {"id":"akarimachi_street","name":"Akarimachi Street Circuit","kind":"street","available":true},
+                {"id":"yamabiko_ridge","name":"Yamabiko Ridge","kind":"road_course","available":true}]}"#,
         )
         .unwrap();
         for class in [
@@ -3879,6 +3880,21 @@ mod tests {
                 pit_json: include_str!("../../../assets/tracks/akarimachi_street.pit.json"),
             },
             3250.0..3350.0,
+        );
+    }
+
+    #[test]
+    fn yamabiko_rules_build_a_race_of_each_class() {
+        rules_build_a_race_of_each_class(
+            |catalog| CourseAssets {
+                entry: catalog.select("yamabiko_ridge").unwrap(),
+                geometry_json: include_str!("../../../assets/tracks/yamabiko_ridge.track.json"),
+                rules_json: Some(include_str!(
+                    "../../../assets/tracks/yamabiko_ridge.rules.json"
+                )),
+                pit_json: include_str!("../../../assets/tracks/yamabiko_ridge.pit.json"),
+            },
+            4350.0..4450.0,
         );
     }
 

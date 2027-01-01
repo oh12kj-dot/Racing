@@ -787,6 +787,7 @@ impl World {
         let measured = [
             crate::hayakaze_bakes::GEOMETRY_FINGERPRINT,
             crate::tsuzura_bakes::GEOMETRY_FINGERPRINT,
+            crate::yamabiko_bakes::GEOMETRY_FINGERPRINT,
             crate::akarimachi_bakes::GEOMETRY_FINGERPRINT,
         ];
         if !measured.contains(&geometry_fingerprint) {

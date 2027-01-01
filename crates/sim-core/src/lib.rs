@@ -47,6 +47,7 @@ pub mod variants;
 pub mod venue_wall;
 mod wake;
 mod world;
+mod yamabiko_bakes;
 
 pub use baked_dive_limits::{course_dive_spec_hash, dive_limits};
 pub use consumables::{
