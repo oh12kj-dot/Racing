@@ -621,7 +621,7 @@ bool FRaceStartup::ReadRaceFiles(FSimRaceInputs& Inputs)
 	// Another circuit is built by its own entry point, with its catalog entry and measured values.
 	if (SelectedTrack() != 0)
 	{
-		if (!Inputs.bFromSetup
+		if (!Inputs.bFromSetup || sim_ffi_abi_version() < 13
 			|| !LoadUtf8(Assets / TEXT("tracks/tracks.json"), Inputs.CatalogJson)
 			|| !LoadUtf8(TrackFile(TEXT("rules")), Inputs.RulesJson))
 		{

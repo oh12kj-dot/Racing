@@ -193,6 +193,20 @@ mod tests {
                 assert!(entry.file(&tracks, kind).is_file(), "{}", entry.id());
             }
         }
+        // The drawn walls (frames) are the walls the cars hit (venue).
+        let read = |entry: &TrackEntry, kind| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(entry.file(&tracks, kind)).unwrap())
+                .unwrap()
+        };
+        for entry in &catalog.tracks {
+            let ids = |value: &serde_json::Value, key: &str| -> Vec<String> {
+                let list = value[key].as_array().cloned().unwrap_or_default();
+                list.iter().map(|wall| wall["id"].to_string()).collect()
+            };
+            let venue = ids(&read(entry, TrackFileKind::Venue), "barriers");
+            let frames = ids(&read(entry, TrackFileKind::Frames), "venue_barriers");
+            assert_eq!(venue, frames, "{}", entry.id());
+        }
         assert_eq!(catalog.tracks.len(), 5);
         assert!(catalog.select("no_such_circuit").is_err());
     }

@@ -1,4 +1,5 @@
 #include "RaceSetupDesk.h"
+#include "RaceFiles.h"
 #include "RaceSpectator.h"
 #include "SimAppOptions.h"
 
@@ -58,6 +59,11 @@ void FRaceSetupDesk::ApplyOptions()
 	FString Word;
 	if ((bGivenQualifying = Options.Qualifying.Read(Word) && (Word == TEXT("on") || Word == TEXT("off")))) { Chosen.Qualifying = Word == TEXT("on"); }
 	if ((bGivenMixedGrid = Options.MixedGrid.Read(Word) && (Word == TEXT("qualifying") || Word == TEXT("slow_first")))) { Chosen.MixedGrid = Word == TEXT("slow_first"); }
+	if (Options.Track.Read(Word))
+	{
+		for (uint32 I = 0; I < UE_ARRAY_COUNT(RaceFiles::Tracks); ++I) { if (Word == RaceFiles::Tracks[I].Id) { Chosen.Track = I; bGivenTrack = true; } }
+		if (!bGivenTrack) { UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP SimAppTrack: no circuit %s"), *Word); }
+	}
 	if ((bGivenRain = Options.bLightRain)) { Chosen.Weather = 1; }
 	if ((bGivenDamage = Options.bContactDamage)) { Chosen.Damage = 1; }
 	uint32 Mixed = 0;
@@ -80,6 +86,7 @@ void FRaceSetupDesk::Remember()
 {
 	if (!bInUse) { return; }
 	FRaceSetup Kept = Chosen;
+	if (bGivenTrack) { Kept.Track = File.Last.Track; }
 	if (bGivenRain) { Kept.Weather = File.Last.Weather; }
 	if (bGivenDamage) { Kept.Damage = File.Last.Damage; }
 	if (bGivenSeed) { Kept.Seed = File.Last.Seed; }

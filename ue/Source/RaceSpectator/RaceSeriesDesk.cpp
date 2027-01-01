@@ -182,6 +182,9 @@ namespace
         {
             const TSharedRef<FJsonObject> All = Setup->ToJson();
             for (const TCHAR* Key : {TEXT("class"), TEXT("field_size"), TEXT("lineup"), TEXT("counts"), TEXT("grid")}) { Json->SetField(Key, All->TryGetField(Key)); }
+            // A series stays on one circuit; the default one is not written.
+            if (Setup->Track) { Json->SetField(TEXT("track"), All->TryGetField(TEXT("track"))); }
+            else { Json->RemoveField(TEXT("track")); }
             // Mixed grids also need the pair of classes for SameGrid to be stable on the next round.
             if (Setup->Class == FRaceSetup::Mixed) { Json->SetField(TEXT("mix"), All->TryGetField(TEXT("mix"))); }
             else { Json->RemoveField(TEXT("mix")); }

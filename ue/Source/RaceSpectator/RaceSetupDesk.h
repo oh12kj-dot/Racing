@@ -46,5 +46,5 @@ private:
 	bool bInUse = false;
 	// Given on the command line: for this run only, so the saved value stays.
 	bool bGivenRain = false, bGivenDamage = false, bGivenSeed = false, bGivenTime = false, bGivenLineUp = false, bGivenSeries = false;
-	bool bGivenQualifying = false, bGivenMixedGrid = false;
+	bool bGivenQualifying = false, bGivenMixedGrid = false, bGivenTrack = false;
 };

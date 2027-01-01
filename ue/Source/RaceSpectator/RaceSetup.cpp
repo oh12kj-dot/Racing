@@ -164,14 +164,14 @@ void FRaceSetup::FitToClass()
 
 bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 {
-	if (Class != O.Class || (Class == Mixed && Mix != O.Mix) || Cars != O.Cars || LineUp != O.LineUp || Order != O.Order) { return false; }
+	if (Track != O.Track || Class != O.Class || (Class == Mixed && Mix != O.Mix) || Cars != O.Cars || LineUp != O.LineUp || Order != O.Order) { return false; }
 	for (int32 I = 0; LineUp == ByModel && I < NumModels(); ++I) { if (Count(I) != O.Count(I)) { return false; } }
 	return true;
 }
 
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
-	return SameGrid(O) && Track == O.Track && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy && Abilities == O.Abilities
+	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy && Abilities == O.Abilities
 		&& Series == O.Series && Qualifying == O.Qualifying && MixedGrid == O.MixedGrid && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 

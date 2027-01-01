@@ -202,7 +202,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
         }
     }
     // 3. Where the passes have come, once from the third lap.
-    if(!bTallySaid && LapNow>=3)
+    if(!bTallySaid && LapNow>=3 && bAoyama())
     {
         int32 Count[RaceCorners::MaxCorners+1]={};
         for(const auto& N:PassNotes) if(N.Corner>=1 && N.Corner<=RaceCorners::MaxCorners) ++Count[N.Corner];
@@ -216,7 +216,7 @@ bool FRaceAudio::DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32
         }
     }
     // 4. The corner the main car is in, by kind of corner.
-    if(OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car))
+    if(bAoyama() && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car))
     {
         const double S=B.Status[OnAir.Car].s;
         int32 Part=0; const int32 Corner=CornerOfS(S,Part);
@@ -540,7 +540,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     // race at most. These and the strategy lines are offered only when the bank has them, so an older bank draws the
     // same topics as before.
     FCompareFact Compare[3];
-    if(bCornerCompare && !bNoNameOnly && bPair && bLegacyOk && CompareCount<4 && PairRest>0.)
+    if(bCornerCompare && bAoyama() && !bNoNameOnly && bPair && bLegacyOk && CompareCount<4 && PairRest>0.)
     {
         if(HasCue(ECall::CastCornerGain,BroadcastMask) && HasCue(ECall::CastCornerLose,BroadcastMask)) Compare[0]=FindCompare(1,Front,Back,Frame);
         if(HasCue(ECall::CastStraightBehind,BroadcastMask) && HasCue(ECall::CastStraightAhead,BroadcastMask)) Compare[1]=FindCompare(2,Front,Back,Frame);
@@ -595,7 +595,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     }
     if(RecallCorner) Offer(CandRecall,.6,1.,90);
     int32 TallyTop=0, TallyCount=0;
-    if(!bTallySaid && LapNow>=3 && Corners.Num())
+    if(!bTallySaid && LapNow>=3 && bAoyama())
     {
         int32 Count[RaceCorners::MaxCorners+1]={};
         for(const auto& P:PassNotes) if(P.Corner>=1 && P.Corner<=RaceCorners::MaxCorners) ++Count[P.Corner];
@@ -606,7 +606,7 @@ bool FRaceAudio::DispatchScored(int64 Frame,const FSimFrame& B,int32 Lead,int32 
     }
     if(TallyTop) Offer(CandTally,.7,1.,0);
     int32 CornerKind=-1, CornerId=0;
-    if(Corners.Num() && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car))
+    if(bAoyama() && OnAir.Car>=0 && OnAir.Car<Cars && Racing(OnAir.Car))
     {
         const double S=B.Status[OnAir.Car].s;
         int32 Part=0; CornerId=CornerOfS(S,Part);

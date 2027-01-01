@@ -124,6 +124,7 @@ SIMAPP_VALUE(Qualifying, FString, "SimAppQualifying=", Product, "off", "2026-12-
 SIMAPP_VALUE(QualifyingBoard, int32, "SimAppQualifyingBoard=", Product, "10", "2026-12-29", "", "予選の結果の表を出す秒数（0〜60、0 は出さずにグリッドへ）")
 SIMAPP_VALUE(MixedGrid, FString, "SimAppMixedGrid=", Product, "qualifying", "2026-12-29", "", "混走の予選のグリッド。qualifying: 速いクラスが前／slow_first: 遅いクラスが前。この回だけで保存しない")
 SIMAPP_VALUE(RaceSetup, FString, "SimAppRaceSetup=", Product, "なし", "2026-12-28", "", "この JSON（Saved/RaceSetup.json と同じ形）の `last` のレースで、メニューを出さずに始める。読むだけ")
+SIMAPP_VALUE(Track, FString, "SimAppTrack=", Product, "aoyama_ring", "2027-01-01", "", "この起動だけコースを変える（レース構成を使う起動のみ。保存はしない）")
 SIMAPP_VALUE(Series, FString, "SimAppSeries=", Product, "Saved/Series.txt", "2026-12-25", "", "このファイルの成績を使ったシリーズの1レースにする（なければ新しく作る）")
 SIMAPP_VALUE(SmokeDeg, double, "SimAppSmokeDeg=", Product, "10", "2026-12-13", "", "煙を出す横滑り角[度]（既定 10）")
 SIMAPP_VALUE(SmokeSlip, double, "SimAppSmokeSlip=", Product, "0.20", "2026-12-16", "", "煙を出すタイヤの滑り（既定 0.20）")

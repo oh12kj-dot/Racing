@@ -540,6 +540,13 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
         if(!(*Object)->TryGetNumberField(TEXT("frames"),Frames) || Frames<=0 ||
             !(*Object)->TryGetNumberField(TEXT("rate"),SampleRate) || SampleRate!=Rate ||
             !(*Object)->TryGetArrayField(TEXT("lines"),Lines)) continue;
+        if(Lines->ContainsByPredicate([](const TSharedPtr<FJsonValue>& Line)
+        {
+            const TSharedPtr<FJsonObject>* O=nullptr; FString En,Ja;
+            if(!Line || !Line->TryGetObject(O)) return false;
+            (*O)->TryGetStringField(TEXT("text"),En); (*O)->TryGetStringField(TEXT("ja"),Ja);
+            return RaceFiles::NamesAnotherCircuit(En,Ja);
+        })) { Choice->PCM.Reset(); continue; } // an empty clip is never chosen
         if(Frames!=Choice->PCM.Num()) continue; // a different take must never receive mismatched timing
         TArray<FSubtitleLine> Validated;
         int32 Previous=0;
@@ -554,8 +561,6 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
             Previous=Caption.End;
             Validated.Add(MoveTemp(Caption));
         }
-        if(Validated.ContainsByPredicate([](const FSubtitleLine& L){ return RaceFiles::NamesAnotherCircuit(L.English,L.Japanese); }))
-        { Choice->PCM.Reset(); continue; } // an empty clip is never chosen
         if(Validated.Num()==Lines->Num()) Choice->Lines=MoveTemp(Validated);
     }
 }

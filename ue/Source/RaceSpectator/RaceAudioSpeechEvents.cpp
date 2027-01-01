@@ -274,7 +274,7 @@ bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,dou
         FParts Parts; Parts.bForceCallout=true; Parts.Follow=WhyFollow();
         int32 Place=INDEX_NONE;
         if(E.Part==0) Place=CastDownStraight;
-        else if(E.Corner>=1 && E.Corner<=10) Place=(E.Part==1 ? CastFirstTurnIn : CastFirstTurnOut)+E.Corner-1;
+        else if(bAoyama() && E.Corner>=1 && E.Corner<=10) Place=(E.Part==1 ? CastFirstTurnIn : CastFirstTurnOut)+E.Corner-1;
         const int32 Side=E.Part!=0 ? (E.Side==1 ? CastSideInside : E.Side==2 ? CastSideOutside : INDEX_NONE) : INDEX_NONE;
         if(Place!=INDEX_NONE || Side!=INDEX_NONE)
         {
