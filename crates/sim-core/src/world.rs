@@ -782,7 +782,11 @@ impl World {
         classes: &[(&[VehicleParams], Option<f64>)],
         step_m: f64,
     ) -> Result<(), String> {
-        if geometry_fingerprint != crate::hayakaze_bakes::GEOMETRY_FINGERPRINT {
+        let measured = [
+            crate::hayakaze_bakes::GEOMETRY_FINGERPRINT,
+            crate::tsuzura_bakes::GEOMETRY_FINGERPRINT,
+        ];
+        if !measured.contains(&geometry_fingerprint) {
             return Err(format!(
                 "no selected course line data for geometry {geometry_fingerprint}"
             ));

@@ -20,6 +20,11 @@ const ENTRIES: &[Entry] = &[
         track: 0x17229e61b613b195,
         exit_m: 915.0,
     },
+    // Tsuzura Park: the baked lines run widest after corner one here. Measure again when the line or shape changes.
+    Entry {
+        track: 0x47dadcd39bc5ae44,
+        exit_m: 230.0,
+    },
 ];
 
 /// Gives a known course its value, unless the caller has set one.
@@ -79,6 +84,7 @@ mod tests {
         for line in crate::baked_lines::LINES
             .iter()
             .chain(crate::hayakaze_bakes::LINES)
+            .chain(crate::tsuzura_bakes::LINES)
         {
             let entry = ENTRIES.iter().find(|e| e.track == line.track);
             assert!(

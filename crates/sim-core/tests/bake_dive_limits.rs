@@ -271,8 +271,14 @@ fn bake() {
                 continue;
             }
             let (mut b, mut x) = (0.0f64, z.start);
-            while x < z.apex + 60.0 {
-                let c = tr.curvature_at(x);
+            // A zone may cross the start/finish line (apex station below the start).
+            let apex = if z.apex < z.start {
+                z.apex + track.length()
+            } else {
+                z.apex
+            };
+            while x < apex + 60.0 {
+                let c = tr.curvature_at(x % track.length());
                 if c.abs() > b.abs() {
                     b = c;
                 }

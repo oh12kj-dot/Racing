@@ -3803,12 +3803,15 @@ mod tests {
         }
     }
 
-    #[test]
-    fn hayakaze_rules_build_a_race_of_each_class() {
+    fn rules_build_a_race_of_each_class(
+        assets: fn(&sim_track::catalog::TrackCatalog) -> CourseAssets<'_>,
+        lengths: std::ops::Range<f64>,
+    ) {
         let catalog = sim_track::catalog::TrackCatalog::from_json(
             r#"{"schema_version":1,"tracks":[
                 {"id":"aoyama_ring","name":"Aoyama Ring","kind":"road_course","available":true},
-                {"id":"hayakaze_speedway","name":"Hayakaze Speedway","kind":"high_speed","available":true}]}"#,
+                {"id":"hayakaze_speedway","name":"Hayakaze Speedway","kind":"high_speed","available":true},
+                {"id":"tsuzura_park","name":"Tsuzura Park","kind":"technical","available":true}]}"#,
         )
         .unwrap();
         for class in [
@@ -3825,27 +3828,42 @@ mod tests {
             } else {
                 SPEC
             };
-            let mut race = RaceSession::new_on_course(
-                CourseAssets {
-                    entry: catalog.select("hayakaze_speedway").unwrap(),
-                    geometry_json: include_str!(
-                        "../../../assets/tracks/hayakaze_speedway.track.json"
-                    ),
-                    rules_json: Some(include_str!(
-                        "../../../assets/tracks/hayakaze_speedway.rules.json"
-                    )),
-                    pit_json: include_str!("../../../assets/tracks/hayakaze_speedway.pit.json"),
-                },
-                spec,
-                42,
-                &setup,
-                None,
-            )
-            .unwrap();
+            let mut race =
+                RaceSession::new_on_course(assets(&catalog), spec, 42, &setup, None).unwrap();
             let length = race.world().track().length();
-            assert!((5150.0..5250.0).contains(&length), "{length}");
+            assert!(lengths.contains(&length), "{length}");
             race.step(60);
         }
+    }
+
+    #[test]
+    fn hayakaze_rules_build_a_race_of_each_class() {
+        rules_build_a_race_of_each_class(
+            |catalog| CourseAssets {
+                entry: catalog.select("hayakaze_speedway").unwrap(),
+                geometry_json: include_str!("../../../assets/tracks/hayakaze_speedway.track.json"),
+                rules_json: Some(include_str!(
+                    "../../../assets/tracks/hayakaze_speedway.rules.json"
+                )),
+                pit_json: include_str!("../../../assets/tracks/hayakaze_speedway.pit.json"),
+            },
+            5150.0..5250.0,
+        );
+    }
+
+    #[test]
+    fn tsuzura_rules_build_a_race_of_each_class() {
+        rules_build_a_race_of_each_class(
+            |catalog| CourseAssets {
+                entry: catalog.select("tsuzura_park").unwrap(),
+                geometry_json: include_str!("../../../assets/tracks/tsuzura_park.track.json"),
+                rules_json: Some(include_str!(
+                    "../../../assets/tracks/tsuzura_park.rules.json"
+                )),
+                pit_json: include_str!("../../../assets/tracks/tsuzura_park.pit.json"),
+            },
+            3550.0..3650.0,
+        );
     }
 
     #[test]

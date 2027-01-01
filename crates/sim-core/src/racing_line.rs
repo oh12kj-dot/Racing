@@ -194,8 +194,11 @@ fn fnv(h: u64, x: u64) -> u64 {
 }
 
 // Add each circuit's generated table here; the accepted Aoyama source stays intact.
-const BAKED_LINE_TABLES: &[&[BakedLine]] =
-    &[crate::baked_lines::LINES, crate::hayakaze_bakes::LINES];
+const BAKED_LINE_TABLES: &[&[BakedLine]] = &[
+    crate::baked_lines::LINES,
+    crate::hayakaze_bakes::LINES,
+    crate::tsuzura_bakes::LINES,
+];
 
 fn find_baked_line<'a>(
     tables: &[&'a [BakedLine]],

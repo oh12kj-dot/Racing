@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "barriers": [
+    {
+      "id": "main_straight_opposite_pits",
+      "start_s": 3223,
+      "end_s": null,
+      "side": "right",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "main_straight_opposite_pits_after_finish",
+      "start_s": 0.0,
+      "end_s": 120.0,
+      "side": "right",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "turn_one_outside",
+      "start_s": 130.0,
+      "end_s": 215.0,
+      "side": "left",
+      "offset_from_white_line_m": 22.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "hairpin_eight_outside",
+      "start_s": 1250.0,
+      "end_s": 1345.0,
+      "side": "left",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "hairpin_twelve_outside",
+      "start_s": 2150.0,
+      "end_s": 2265.0,
+      "side": "left",
+      "offset_from_white_line_m": 18.0,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_before_finish",
+      "start_s": 3223,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_after_finish",
+      "start_s": 0.0,
+      "end_s": 125.0,
+      "side": "left",
+      "offset_from_white_line_m": 34.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    }
+  ]
+}
