@@ -241,7 +241,7 @@ FRaceAudio::FPassEvidence FRaceAudio::GatherPassEvidence(int32 Car,int32 Opp,int
     E.bInline=FMath::Abs(St(Before,Car).t-St(Before,Opp).t)<1.2;
     if(Best!=INDEX_NONE && E.Part==1 && E.BrakeC>=0. && E.BrakeO>=0. && Geometry->Delta(E.BrakeO,E.BrakeC)>=8.) E.Why=1;   // the passing car braked 8 m or more further on
     else if(((Best!=INDEX_NONE && E.Part==2) || (Best==INDEX_NONE && Prev!=INDEX_NONE && PrevD<=400.)) && E.ExitDv>=1.5) E.Why=2;
-    else if(Best==INDEX_NONE && E.TowGap>=0. && E.TowGap<=.6 && E.ExitDv<1.5 && E.ExitDv>-999. && E.bThrottle && E.bInline) E.Why=3;
+    else if(bAoyama() && Best==INDEX_NONE && E.TowGap>=0. && E.TowGap<=.6 && E.ExitDv<1.5 && E.ExitDv>-999. && E.bThrottle && E.bInline) E.Why=3;
     return E;
 }
 
@@ -273,7 +273,7 @@ bool FRaceAudio::PlayPass(int32 Car,int32 Opp,int64 Frame,const FSimFrame& B,dou
     {
         FParts Parts; Parts.bForceCallout=true; Parts.Follow=WhyFollow();
         int32 Place=INDEX_NONE;
-        if(E.Part==0) Place=CastDownStraight;
+        if(bAoyama() && E.Part==0) Place=CastDownStraight;
         else if(bAoyama() && E.Corner>=1 && E.Corner<=10) Place=(E.Part==1 ? CastFirstTurnIn : CastFirstTurnOut)+E.Corner-1;
         const int32 Side=E.Part!=0 ? (E.Side==1 ? CastSideInside : E.Side==2 ? CastSideOutside : INDEX_NONE) : INDEX_NONE;
         if(Place!=INDEX_NONE || Side!=INDEX_NONE)
