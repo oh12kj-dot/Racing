@@ -1,6 +1,6 @@
 # 第5段: 相性を測って画面に出す（2027-01-01）
 
-相性の表と合否は [FIT.md](FIT.md)。C1 と braking は合格、C2（GT3・Road）と市街地の cornering は不合格で、扱いは未決。
+相性の表と合否は [FIT.md](FIT.md)。C1 と braking は合格、C2（GT3・Road）と市街地の cornering は不合格で、KJ が不合格のまま受け入れた（2027-01-01）。
 
 ## 画面
 - レース設定の Circuit の行の横に、コースの性格の 1 行（例「4.1 km · Fast corners and a hairpin」）。

@@ -2,7 +2,7 @@
 
 `circuits-20261230`（未 push、未 merge、HEAD d1041d9a の次）。レース設定の Circuit で 5 コースから選んで走れる（FFI ABI 13）。独立レビューの指摘は対応済み。相性の表は [FIT.md](docs/circuits/2026-12-30/FIT.md)。
 
-**KJ の判断待ち:** (1) C2（GT3・Road）と市街地の cornering の不合格をどうするか。(2) 第6段の長い確認（`run_checks.py --level merge --changed`、Shipping ビルド）と push を進めるか。
+**KJ の判断 (2027-01-01):** C2（GT3・Road）と市街地の cornering は不合格のまま受け入れ。第6段の長い確認（`run_checks.py --level merge --changed`）は回さず、push して CI の結果を見て master へ入れる。Shipping ビルドと配布、S1〜S4、native/WASM は未実行。景観の充実は別のセッション。
 **あとで:** pitcrew-20270101 が master に入ったら取り込む（KJ「後で取り込んで統合してください」）。
 
 試せるアプリ: `target/checks/circuit-package/RaceSpectator.exe`（開発版）。撮影と測定の道具は `target/circuits-20270101/{shots,fit}.py`。
