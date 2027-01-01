@@ -50,7 +50,8 @@ TIMED = {
 # snapshot_long_resume is feature-gated. Its long proof is ignored by default;
 # elapsed is reporting/optional measurement (and a deadline in that ignored
 # gate), not a wall-clock assertion. Its equality failures must not be retried.
-TIMED_EXCLUDED = {"pb2_acceptance", "snapshot_long_resume"}
+# bake_dive_limits / bake_lines are ignored bake tools: elapsed is only printed, never asserted.
+TIMED_EXCLUDED = {"pb2_acceptance", "snapshot_long_resume", "bake_dive_limits", "bake_lines"}
 
 
 def check_timed():

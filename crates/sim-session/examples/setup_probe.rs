@@ -111,7 +111,10 @@ fn main() {
 
         if let Some(v) = get("driver") {
             let v: Vec<f64> = v.split(',').map(|x| x.parse().expect("a number")).collect();
-            assert!(v.len() == 3 && race.field.len() == 1, "driver=P,B,C with n=1");
+            assert!(
+                v.len() == 3 && race.field.len() == 1,
+                "driver=P,B,C with n=1"
+            );
             let mut model = sim_core::DriverModel::balanced();
             (model.pace, model.braking_skill, model.cornering_skill) = (v[0], v[1], v[2]);
             model.validate().expect("abilities within 0..1");
