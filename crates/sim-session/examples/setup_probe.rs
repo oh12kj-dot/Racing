@@ -10,6 +10,7 @@
 //! until_m=M (stops when every running car is M metres past its grid slot)
 //! driver=P,B,C (one car: a driver of balanced abilities with this pace, braking and cornering)
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
+//! strategy=1 (the team strategy decides the stops)
 //! stay=1 (nobody stops, on the tyres of the chosen pit rule)
 //! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
 //! qualify=1 (the grid is set by a qualifying session; writes qualifying.csv) slow_first=1
@@ -90,6 +91,7 @@ fn main() {
         _ => MixPair::Gt3Road,
     };
     setup.conditions.rain = on("rain");
+    setup.strategy_v2 = on("strategy");
     if on("shuffled") {
         setup.grid = GridOrder::Shuffled;
     }

@@ -119,6 +119,25 @@ pub struct Decision {
     pub following_stop_lap: Option<u32>,
     pub refuel_kg: f64,
 }
+/// What the circuit adds to a forecast. A bare pit loss means the circuit the curves come from.
+#[derive(Clone, Copy, Debug)]
+pub struct Forecast {
+    /// Time a stop costs [s].
+    pub pit_loss_s: f64,
+    /// Stretch of the measured lap times.
+    pub lap_scale: f64,
+    /// Wear of one lap against the measured one.
+    pub wear_ratio: f64,
+}
+impl From<f64> for Forecast {
+    fn from(pit_loss_s: f64) -> Self {
+        Self {
+            pit_loss_s,
+            lap_scale: 1.0,
+            wear_ratio: 1.0,
+        }
+    }
+}
 #[derive(Clone, Copy)]
 struct Profile {
     scale: f64,
@@ -582,8 +601,9 @@ fn curve_cost(
     scale: f64,
     residual: f64,
     pref: TeamPreference,
+    course: Forecast,
 ) -> f64 {
-    let step = wear_step(p, scale);
+    let step = wear_step(p, scale) * course.wear_ratio;
     if n == 0 {
         return 0.0;
     }
@@ -593,7 +613,7 @@ fn curve_cost(
     }
     let mut cost = 0.0;
     for l in 1..=n {
-        cost += lap_at_wear(p, start_wear + step * l as f64);
+        cost += lap_at_wear(p, start_wear + step * l as f64) * course.lap_scale;
     }
     // This is not a pace bonus. Risk is an explicitly bounded uncertainty cost for
     // plans with little remaining wear reserve, stronger for cautious teams.
@@ -641,7 +661,7 @@ impl Context {
         pref: TeamPreference,
         own: OwnReading,
         public: PublicReading,
-        loss: f64,
+        course: Forecast,
     ) -> Self {
         let remaining = rules
             .race_laps
@@ -653,18 +673,21 @@ impl Context {
         for &id in rules.ids() {
             let p = profile(id, rules.race_laps);
             for k in 0..=remaining {
-                fresh[id as usize][k as usize] = curve_cost(p, k, 0.0, own.wear_scale, 0.0, pref);
+                fresh[id as usize][k as usize] =
+                    curve_cost(p, k, 0.0, own.wear_scale, 0.0, pref, course);
             }
         }
         if rules.ids().contains(&own.compound) {
             let p = profile(own.compound, rules.race_laps);
-            let expected_loss = (lap_at_wear(p, own.wear) - lap_at_wear(p, 0.0)).max(0.0);
+            let expected_loss =
+                ((lap_at_wear(p, own.wear) - lap_at_wear(p, 0.0)) * course.lap_scale).max(0.0);
             // Own measured excess slowdown, beyond the wear curve, is relevant only
             // while keeping this set. Use the existing normalized pace observation once.
             let residual = (own.pace_loss_s.max(0.0) - expected_loss).clamp(0.0, 4.0)
                 / own.wear_scale.max(1.0);
             for k in 0..=remaining {
-                current[k as usize] = curve_cost(p, k, own.wear, own.wear_scale, residual, pref);
+                current[k as usize] =
+                    curve_cost(p, k, own.wear, own.wear_scale, residual, pref, course);
             }
         }
         Self {
@@ -672,7 +695,7 @@ impl Context {
             pref,
             own,
             public,
-            loss: loss.max(0.0),
+            loss: course.pit_loss_s.max(0.0),
             fresh,
             current,
             remaining,
@@ -864,9 +887,9 @@ pub fn projected_stop_costs(
     pref: TeamPreference,
     own: OwnReading,
     public: PublicReading,
-    pit_loss_s: f64,
+    course: impl Into<Forecast>,
 ) -> [f64; 4] {
-    let ctx = Context::new(rules, pref, own, public, pit_loss_s);
+    let ctx = Context::new(rules, pref, own, public, course.into());
     let mut best = [ctx.evaluate(&[], &[]).cost, INF, INF, INF];
     let max = if rules.race_laps < 10 {
         1
@@ -903,10 +926,11 @@ pub fn projected_stop_costs(
 pub fn choose_start_for_car(
     rules: Rules,
     pref: TeamPreference,
-    pit_loss_s: f64,
+    course: impl Into<Forecast>,
     wear_scale: f64,
     fuel: Option<FuelBudget>,
 ) -> u32 {
+    let course = course.into();
     let ids = rules.ids();
     if rules.fixed_trial || ids.len() == 1 {
         return ids[0];
@@ -926,7 +950,7 @@ pub fn choose_start_for_car(
             pace_loss_s: 0.0,
             fuel,
         };
-        let ctx = Context::new(rules, pref, own, PublicReading::default(), pit_loss_s);
+        let ctx = Context::new(rules, pref, own, PublicReading::default(), course);
         let cost = ctx.search(false).cost.min(ctx.search(true).cost);
         let risk = match id {
             4 | 6 => -0.25 * (2.0 * pref.aggression - 1.0),
@@ -950,9 +974,9 @@ pub fn decide(
     pref: TeamPreference,
     own: OwnReading,
     public: PublicReading,
-    pit_loss_s: f64,
+    course: impl Into<Forecast>,
 ) -> Decision {
-    let ctx = Context::new(rules, pref, own, public, pit_loss_s);
+    let ctx = Context::new(rules, pref, own, public, course.into());
     let now = ctx.search(true);
     let wait = ctx.search(false);
     let deadline = ctx.must_stop()

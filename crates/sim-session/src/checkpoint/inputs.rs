@@ -1,3 +1,4 @@
+use crate::strategy_course::CourseStrategy;
 use crate::{mixed::ClassRules, Pb2Config, Resolved, StrategyArm};
 use sim_snapshot::{
     finish_record, read_field, sha256, write_field, Decoder, Encoder, Error, Kind, State,
@@ -22,7 +23,19 @@ pub struct ResumeInputs {
     initial_incident_mode: (bool, bool),
     pub(super) pool: Option<(usize, u32)>,
     selected_course: Option<SelectedCourseInputs>,
+    pub(super) course_strategy: Unsaved<CourseStrategy>,
 }
+
+/// Carried along but neither written nor compared: it follows from the circuit rules, whose hash
+/// is both. Inputs read from a file hold the default.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Unsaved<T>(pub(super) T);
+impl<T> PartialEq for Unsaved<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl<T> Eq for Unsaved<T> {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SelectedCourseInputs {
@@ -83,6 +96,7 @@ impl ResumeInputs {
             initial_incident_mode: (effective.0.incident_log, effective.0.stewards),
             pool: None,
             selected_course: None,
+            course_strategy: Unsaved(resolved.map_or_else(Default::default, |r| r.course_strategy)),
         }
     }
 
@@ -238,6 +252,7 @@ impl State for ResumeInputs {
             initial_class_rules: read_field(&mut record, 13)?,
             initial_incident_mode: read_field(&mut record, 14)?,
             selected_course: None,
+            course_strategy: Default::default(),
         };
         if let Some(field) = record.next_field()? {
             if field.id != 15 {

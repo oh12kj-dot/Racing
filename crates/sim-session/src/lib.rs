@@ -70,6 +70,7 @@ pub mod personas;
 pub mod player;
 pub mod qualifying;
 pub mod race_setup;
+mod strategy_course;
 mod strategy_planner;
 pub mod strategy_tyres;
 mod team_strategy_v2;

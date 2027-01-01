@@ -1,6 +1,7 @@
 //! Session wiring for strategy_v2. The planner receives only own telemetry and public timing.
 use super::*;
 use crate::race_setup::{RaceClass, Resolved};
+use crate::strategy_course::{ClassStrategy, CourseStrategy};
 use crate::strategy_planner::{
     self as planner, Decision, FuelBudget, OwnReading, PublicReading, Rules, TeamPreference,
 };
@@ -31,30 +32,6 @@ pub struct StrategyEvent {
     pub other: u32,
 }
 
-fn pit_loss(class: RaceClass) -> f64 {
-    match class {
-        RaceClass::Formula => 39.392,
-        RaceClass::Road => 42.65,
-        _ => 44.05,
-    }
-}
-fn mass_cost(class: RaceClass) -> f64 {
-    match class {
-        RaceClass::Gt3 => 0.0158,
-        RaceClass::Road => 0.0077,
-        _ => 0.0,
-    }
-}
-fn default_lap_s(class: RaceClass, rain: bool) -> f64 {
-    match (class, rain) {
-        (RaceClass::Formula, false) => 71.4,
-        (RaceClass::Formula, true) => 81.4,
-        (RaceClass::Road, false) => 116.7,
-        (RaceClass::Road, true) => 138.6,
-        (_, false) => 86.1,
-        (_, true) => 95.6,
-    }
-}
 fn rule(race: &Resolved, i: usize) -> Rules {
     let part = race
         .parts
@@ -77,6 +54,14 @@ fn rule(race: &Resolved, i: usize) -> Rules {
         mandatory: matches!(policy, PitCallPolicy::Laps { .. }),
         compound_threshold: 15,
         fixed_trial: race.stop_lap.is_some(),
+    }
+}
+fn forecast(course: ClassStrategy, rain: bool) -> planner::Forecast {
+    let w = usize::from(rain);
+    planner::Forecast {
+        pit_loss_s: course.pit_loss_s,
+        lap_scale: course.lap_scale[w],
+        wear_ratio: course.wear_ratio[w],
     }
 }
 fn preferences(race: &Resolved, seed: u64) -> Vec<TeamPreference> {
@@ -103,6 +88,7 @@ fn initial_fuel(race: &Resolved, i: usize, r: Rules) -> Option<FuelBudget> {
     if p <= 0.0 || r.class == RaceClass::Formula {
         return None;
     }
+    let sec_per_kg = race.course_strategy.class(r.class).sec_per_kg;
     Some(FuelBudget {
         fuel_kg: race.start_fuel_kg[i],
         burn_kg_per_lap: p,
@@ -110,7 +96,7 @@ fn initial_fuel(race: &Resolved, i: usize, r: Rules) -> Option<FuelBudget> {
         allow_refuel: true,
         tank_kg: 90.0,
         refuel_rate_s_per_kg: w.refuel_s_per_kg[i],
-        sec_per_kg_per_lap: mass_cost(r.class),
+        sec_per_kg_per_lap: sec_per_kg,
     })
 }
 pub(crate) fn select_initial(race: &mut Resolved, seed: u64) -> Result<(), String> {
@@ -121,7 +107,7 @@ pub(crate) fn select_initial(race: &mut Resolved, seed: u64) -> Result<(), Strin
             planner::choose_start_for_car(
                 r,
                 prefs[i],
-                pit_loss(r.class),
+                forecast(race.course_strategy.class(r.class), r.rain),
                 race.wear.as_ref().map_or(1.0, |w| w.tyre_scale[i]),
                 initial_fuel(race, i, r),
             )
@@ -163,6 +149,8 @@ pub(crate) struct TeamStrategyV2 {
     events: Vec<StrategyEvent>,
     fixed_lap: Option<u32>,
     timing: Vec<PublishedTiming>,
+    /// Not saved: a resumed race takes it from the race built from the same inputs.
+    pub(crate) course: CourseStrategy,
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct PublishedTiming {
@@ -230,6 +218,7 @@ impl TeamStrategyV2 {
             events,
             fixed_lap: race.stop_lap,
             timing: vec![PublishedTiming::default(); race.field.len()],
+            course: race.course_strategy,
         }
     }
     fn own(&self, world: &World, ctl: &PitControl, i: usize, cross: &[Vec<u64>]) -> OwnReading {
@@ -245,13 +234,12 @@ impl TeamStrategyV2 {
             .vehicle
             .compound()
             .is_some_and(|t| max_temp > t.t_opt_c + 0.5 * t.d_t_hot_c);
-        let mut pace = cross[i]
+        let course = self.course.class(p.rules.class);
+        let usual = course.lap_s[usize::from(p.rules.rain)];
+        let pace = cross[i]
             .windows(2)
             .map(|w| (w[1] - w[0]) as f64 / TICKS_PER_S)
-            .filter(|&t| {
-                t > default_lap_s(p.rules.class, p.rules.rain) * 0.68
-                    && t < default_lap_s(p.rules.class, p.rules.rain) * 1.55
-            });
+            .filter(|&t| t > usual * 0.68 && t < usual * 1.55);
         let best = pace.clone().reduce(f64::min);
         let recent = pace.last();
         let fuel = p.fuel.and_then(|f| {
@@ -269,7 +257,7 @@ impl TeamStrategyV2 {
                     allow_refuel: true,
                     tank_kg: e.vehicle.params().fuel.capacity_kg,
                     refuel_rate_s_per_kg: f.rate,
-                    sec_per_kg_per_lap: mass_cost(p.rules.class),
+                    sec_per_kg_per_lap: course.sec_per_kg,
                 }
             })
         });
@@ -464,8 +452,13 @@ impl TeamStrategyV2 {
                     rules.first = Some(own.lap);
                     rules.last = Some(rules.race_laps - 1);
                 }
-                let mut decision =
-                    planner::decide(rules, p.pref, own, public, pit_loss(rules.class));
+                let mut decision = planner::decide(
+                    rules,
+                    p.pref,
+                    own,
+                    public,
+                    forecast(self.course.class(rules.class), rules.rain),
+                );
                 // Fixed diagnostic only: select exactly the prescribed lap, without legacy fallback.
                 if let Some(lap) = self.fixed_lap {
                     decision.call = initial && own.lap == lap;
@@ -969,7 +962,7 @@ sim_snapshot::state_record!(CarPlan{1=>rules,2=>pref,3=>wear_scale,4=>brief_extr
 #[cfg(feature = "snapshot-tools")]
 sim_snapshot::state_record!(StrategyEvent{1=>tick,2=>car,3=>kind,4=>compound_id,5=>stop_count,6=>other});
 #[cfg(feature = "snapshot-tools")]
-sim_snapshot::state_record!(TeamStrategyV2{1=>cars,2=>events,3=>fixed_lap,4=>timing});
+sim_snapshot::state_record!(TeamStrategyV2{1=>cars,2=>events,3=>fixed_lap,4=>timing}; course = Default::default());
 #[cfg(feature = "snapshot-tools")]
 sim_snapshot::state_record!(PublishedTiming{1=>sector,2=>lap,3=>recent,4=>prior});
 

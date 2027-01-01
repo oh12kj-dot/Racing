@@ -241,6 +241,8 @@ pub struct Resolved {
     /// The one driver of a qualifying attack ([`crate::qualifying`]).
     #[doc(hidden)]
     pub attack_driver: Option<(usize, sim_core::DriverModel)>,
+    /// What the team strategy counts with on this circuit.
+    pub(crate) course_strategy: crate::strategy_course::CourseStrategy,
 }
 
 /// The tyre and fuel scale of a race (contract, chapter 4b), per car.
@@ -717,6 +719,7 @@ fn resolve_with(
         )?
     };
     resolved.grid = grid.map(<[u32]>::to_vec);
+    resolved.course_strategy = crate::strategy_course::CourseStrategy::of(course);
     if setup.strategy_v2 {
         crate::team_strategy_v2::select_initial(&mut resolved, seed)
             .map_err(|_| Reason::OutOfRange)?;
@@ -794,6 +797,7 @@ pub(crate) fn resolve_class(
         strategy_catalog: None,
         grid: None,
         attack_driver: None,
+        course_strategy: Default::default(),
     };
     plan_tyres_and_fuel(
         &mut race,

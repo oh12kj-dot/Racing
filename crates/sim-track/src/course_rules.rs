@@ -71,6 +71,9 @@ pub struct ClassCalibration<const N: usize> {
     pub field_lap_s: [f64; 2],
     /// Lap time effect of carrying an extra kilogram of fuel.
     pub seconds_per_kg: f64,
+    /// Time a pit stop costs against staying out. Absent on Aoyama, whose strategy has its own.
+    #[serde(default)]
+    pub pit_loss_s: Option<f64>,
 }
 
 const AOYAMA_RULES: &str = include_str!("../../../assets/tracks/aoyama_ring.rules.json");
@@ -110,6 +113,7 @@ impl<const N: usize> ClassCalibration<N> {
                 .chain(&self.field_lap_s)
                 .all(|x| (1.0..=3600.0).contains(x))
             && (1e-6..=10.0).contains(&self.seconds_per_kg)
+            && self.pit_loss_s.is_none_or(|x| (1.0..=600.0).contains(&x))
     }
 }
 

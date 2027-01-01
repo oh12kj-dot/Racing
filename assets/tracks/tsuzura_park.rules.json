@@ -93,7 +93,8 @@
         98.9,
         109.8
       ],
-      "seconds_per_kg": 0.0184
+      "seconds_per_kg": 0.0184,
+      "pit_loss_s": 41.8
     },
     "formula": {
       "life_laps": [
@@ -124,7 +125,8 @@
         86.4,
         104.6
       ],
-      "seconds_per_kg": 0.0184
+      "seconds_per_kg": 0.0184,
+      "pit_loss_s": 36.034
     },
     "road": {
       "life_laps": [
@@ -251,7 +253,8 @@
         131.5,
         157.5
       ],
-      "seconds_per_kg": 0.0095
+      "seconds_per_kg": 0.0095,
+      "pit_loss_s": 40.45
     }
   }
 }

@@ -275,6 +275,7 @@ impl RaceSession {
             return Err(SnapshotError::IncompatibleInputs(differences));
         }
         let mut session = state.state.copy_for_snapshot();
+        session.take_course_strategy(expected);
         if let Some((threads, spin)) = state.pool_settings {
             session.set_step_pool(Some(Arc::new(StepPool::with_spin(threads, spin))));
         }
@@ -315,6 +316,17 @@ impl RaceSession {
             .write(&mut output)?;
         RaceSessionProofCodec::write(self, &mut output)?;
         self.world.snapshot_construction_bindings()
+    }
+
+    /// A saved state holds no circuit values of the strategy; the inputs of the new race do.
+    fn take_course_strategy(&mut self, expected: &ResumeInputs) {
+        let course = expected.course_strategy;
+        if let Some(strategy) = self.pit.strategy_v2.as_mut() {
+            strategy.course = course.0;
+        }
+        if let Some(inputs) = &mut self.snapshot_inputs {
+            inputs.course_strategy = course;
+        }
     }
 
     fn copy_for_snapshot(&self) -> Self {

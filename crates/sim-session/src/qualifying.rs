@@ -99,6 +99,7 @@ fn entrant(race: &Resolved, seed: u64, car: usize) -> Resolved {
         stop_lap: None,
         initial_compounds: None,
         strategy_catalog: None,
+        course_strategy: race.course_strategy,
         grid: None,
         attack_driver: Some(driver),
     }

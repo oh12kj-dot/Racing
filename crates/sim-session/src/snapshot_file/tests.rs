@@ -676,3 +676,63 @@ fn incident_snapshot_prior_body_qualification() -> Result<()> {
     }
     Ok(())
 }
+
+/// A saved state holds none of the strategy's circuit values. A race loaded from a file has to
+/// take them from the race it is resumed into, or it silently decides with Aoyama's.
+#[test]
+fn resumed_race_keeps_the_circuit_values_of_its_strategy() -> Result<()> {
+    use crate::race_setup::{PitChoice, RaceSetup};
+    const GEOMETRY: &str = include_str!("../../../../assets/tracks/hayakaze_speedway.track.json");
+    const RULES: &str = include_str!("../../../../assets/tracks/hayakaze_speedway.rules.json");
+    const LANE: &str = include_str!("../../../../assets/tracks/hayakaze_speedway.pit.json");
+    let catalog = sim_track::catalog::TrackCatalog::bundled()?;
+    let entry = catalog.select("hayakaze_speedway")?;
+    let setup = RaceSetup {
+        laps: 15,
+        pit: PitChoice::Mandatory,
+        strategy_v2: true,
+        ..RaceSetup::default()
+    };
+    let fresh = || {
+        RaceSession::new_on_course(
+            crate::CourseAssets {
+                entry,
+                geometry_json: GEOMETRY,
+                rules_json: Some(RULES),
+                pit_json: LANE,
+            },
+            SPEC,
+            SEED,
+            &setup,
+            None,
+        )
+    };
+    let mut continuous = fresh()?;
+    let identity = SnapshotIdentity::from_race("hayakaze_strategy", &continuous)?;
+    continuous.step(600);
+    let state = continuous.save_state()?;
+    let dir = project()
+        .join("target")
+        .join(format!("strategy-course-checkpoint-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let file = dir.join("race.snapshot");
+    save_snapshot_file(&file, &state, identity.clone())?;
+    let (decoded, _, _) = load_snapshot_file(&file, &identity, false)?;
+    let mut loaded = RaceSession::resume(&fresh()?.resume_inputs()?, &decoded)?;
+    fs::remove_dir_all(&dir)?;
+    let course = |race: &RaceSession| race.pit.strategy_v2.as_ref().map(|s| s.course);
+    let own = course(&continuous).expect("strategy on");
+    assert_ne!(own, crate::strategy_course::CourseStrategy::default());
+    assert_eq!(course(&loaded), Some(own));
+    // Saved again, it still carries them.
+    let again = loaded.save_state()?;
+    let second = RaceSession::resume(&loaded.resume_inputs()?, &again)?;
+    assert_eq!(course(&second), Some(own));
+    continuous.step(600);
+    loaded.step(600);
+    let (mut want, mut got) = (Vec::new(), Vec::new());
+    continuous.write_continuation(&mut want)?;
+    loaded.write_continuation(&mut got)?;
+    assert!(got == want);
+    Ok(())
+}
