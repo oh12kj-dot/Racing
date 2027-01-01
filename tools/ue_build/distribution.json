@@ -41,6 +41,7 @@
     "tracks/aoyama_ring.frames.json",
     "tracks/aoyama_ring.venue.json",
     "tracks/aoyama_ring.cameras.json",
+    "tracks/aoyama_ring.rules.json",
     "tracks/tracks.json",
     "tracks/hayakaze_speedway.track.json",
     "tracks/hayakaze_speedway.pit.json",

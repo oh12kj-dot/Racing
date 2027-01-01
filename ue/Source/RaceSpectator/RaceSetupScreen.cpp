@@ -156,6 +156,13 @@ void SRaceSetupScreen::Refresh()
 			}
 		}
 		if (State.bWarning || !bFacts) { continue; }
+		if (Row.Value == &FRaceSetup::Track)
+		{
+			// The kind is left out: the names already fill most of the row.
+			State.Note = RaceSetupRules::TrackNote(Shown.Track);
+			const int32 Cut = State.Note.Find(TEXT(" \u00B7 "));
+			if (Cut != INDEX_NONE) { State.Note.RightChopInline(Cut + 3); }
+		}
 		if (Row.Value == &FRaceSetup::Pit) { State.Note = RaceSetupRules::PitWords(Shown); }
         if (Row.Value == &FRaceSetup::Strategy)
         {

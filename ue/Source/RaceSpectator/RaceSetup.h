@@ -107,6 +107,8 @@ namespace RaceSetupRules
 	constexpr uint32 NeedsQualifying = 1000, MixedRacesOnly = 1001;
 
 	/** "GT3  /  12 LAPS  /  1 STOP  /  CLEAR": what is usual is left out, so today's races read as before. */
+	/** One line on what the circuit is like (its rules file); empty if it cannot be read. */
+	FString TrackNote(uint32 Track);
 	FString Summary(const FRaceSetup& Setup);
 	/** "One required stop  /  laps 3-5". */
 	FString PitWords(const FRaceSetup& Setup);

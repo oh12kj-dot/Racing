@@ -8,6 +8,7 @@
 //! until_lap=N (stops when every running car has finished racing lap N) until_s=S (after green)
 //! until_leader=N (stops when the first car has finished racing lap N) log=1 (log.csv, 10 Hz, every car)
 //! until_m=M (stops when every running car is M metres past its grid slot)
+//! driver=P,B,C (one car: a driver of balanced abilities with this pace, braking and cornering)
 //! Tests only: wear0=W (wear of the first tyres) skill=S (braking and cornering skill of all)
 //! stay=1 (nobody stops, on the tyres of the chosen pit rule)
 //! stop=LAP (every car stops on it) load=heavy|middle|light (start fuel of all)
@@ -107,6 +108,15 @@ fn main() {
             race.start_tyre_wear = w;
         }
         race.skill = num("skill");
+
+        if let Some(v) = get("driver") {
+            let v: Vec<f64> = v.split(',').map(|x| x.parse().expect("a number")).collect();
+            assert!(v.len() == 3 && race.field.len() == 1, "driver=P,B,C with n=1");
+            let mut model = sim_core::DriverModel::balanced();
+            (model.pace, model.braking_skill, model.cornering_skill) = (v[0], v[1], v[2]);
+            model.validate().expect("abilities within 0..1");
+            race.attack_driver = Some((0, model));
+        }
         if on("stay") {
             race.config.pit_call_policy = sim_session::PitCallPolicy::Disabled;
         }
@@ -289,6 +299,7 @@ fn main() {
     let mut trace = String::from("t_s,car,laps,s,t,speed,steer,throttle,brake,kn,run_state\n");
     let tracing = on("trace");
     let white_check = on("white");
+    let mut top_mps = 0.0f64; // of the first car
     let mut white_events = String::from("tick,car,lap,s,t,excess_m\n");
     let mut beyond_white = vec![false; n];
     #[cfg(feature = "snapshot-file-tools")]
@@ -333,6 +344,7 @@ fn main() {
             s = resumed;
             pending_snapshot_tick = None;
         }
+        top_mps = top_mps.max(s.world().vehicles()[0].vehicle.state().forward_speed());
         if tracing && t % 30 == 0 {
             let status = s.car_status();
             for i in 0..n {
@@ -574,6 +586,7 @@ fn main() {
         std::fs::write(out.join("tick-sha256.bin"), proof).unwrap();
     }
     std::fs::write(out.join("laps.csv"), laps).unwrap();
+    writeln!(sum, "top_speed_mps={top_mps:.3}").unwrap();
     std::fs::write(out.join("summary.txt"), &sum).unwrap();
     println!("{sum}");
 }

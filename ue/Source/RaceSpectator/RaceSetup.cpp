@@ -365,6 +365,18 @@ FString RaceSetupRules::PitWords(const FRaceSetup& Setup)
 		F.window_first, F.window_last);
 }
 
+FString RaceSetupRules::TrackNote(uint32 Track)
+{
+	FString Text, Note;
+	TSharedPtr<FJsonObject> Rules;
+	if (FFileHelper::LoadFileToString(Text, *(RaceFiles::SimAssetsDir() / FString::Printf(TEXT("tracks/%s.rules.json"), RaceFiles::Tracks[Track].Id)))
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Rules) && Rules)
+	{
+		Rules->TryGetStringField(TEXT("description"), Note);
+	}
+	return Note;
+}
+
 FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 {
 	static const TCHAR* const Classes[] = {TEXT("GT3"), TEXT("F1"), TEXT("ROAD SPORT")};

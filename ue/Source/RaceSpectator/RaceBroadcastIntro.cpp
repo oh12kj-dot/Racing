@@ -1,5 +1,6 @@
 #include "RaceBroadcastIntro.h"
 #include "RaceFiles.h"
+#include "RaceSetup.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Fonts/FontMeasure.h"
@@ -67,6 +68,7 @@ void SRaceBroadcastIntro::Construct(const FArguments&, FString Format, FString R
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()[SNew(SScaleBox).Stretch(EStretch::ScaleToFitX).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Left)
 								[Text(FString(RaceFiles::Selected().Name).ToUpper(),65,White,true)]]
+							+ SVerticalBox::Slot().AutoHeight()[Text(RaceSetupRules::TrackNote(RaceFiles::SelectedTrack()),15,Muted)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(Title,32,Accent,true)]
 							+ SVerticalBox::Slot().AutoHeight()[Text(Format,24,White,true)]
 							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,5.f,0.f,0.f)[Text(Rules,15,Muted)]
