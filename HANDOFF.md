@@ -726,11 +726,11 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - `abilities-20261230` (worktree `build/wt-abilities`): master `31b306e5` merged, then `Pb2Config`/`RaceSetup.abilities` (default off) reaches rain, qualifying, start release and grid draw. Seven product digests and three personas-on baselines unchanged; Opus review passed. Not merged, pushed or deployed.
 - Tyres (KJ chose this 2027-01-01): wear coefficient x0.85 / x1.15, no driving change. About 1-2 s over 8 laps; no effect in 5-lap races. Stage 1 is complete; stages 2-5 remain. FFI must set `RaceSetup.abilities` before `resolve`. Details: [stage 1 report](docs/abilities/2026-12-30/02-stage1-report.md).
 
-## Driver abilities — stages 3–5 in local master (2027-01-01)
+## Driver abilities — stages 3–5 released (2027-01-01)
 
 - FFI ABI 12, screen display, 7 commentary lines with 14 voice clips are in. Default off. KJ listened to the clips and approved them.
 - Clips: `build/shared/race-speech-ability` (main checkout); `package_app.ps1` adds them (3522 -> 3536).
 - Checked after merging `ba3d388e`: build, seven product digests, S1 digest, sim-ffi tests, cpp/python/structure/options, intro card EN/JA, CI on `0274e33b`.
 - Not run: full-race batch, `run_checks --level merge` long part (visual, flow, sound, speed), re-audit of the audit fixes.
-- Local master only: **not pushed, not deployed**. Both need KJ's OK.
+- Pushed to origin/master and deployed to `dist/RaceSpectator` (`d45de476`, 3536 clips) on 2027-01-01 with KJ's OK.
   Details: [REPORT](docs/abilities/2026-12-30/REPORT.md).
