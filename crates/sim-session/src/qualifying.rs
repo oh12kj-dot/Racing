@@ -9,6 +9,7 @@ use crate::{
     abilities, race_drivers, Pb2Config, PitCallPolicy, RaceSession, SessionError, StrategyArm,
 };
 use sim_math::Rng;
+use sim_track::course_rules::CourseRules;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const FORMULA_SPEC: &str = include_str!("../../../assets/vehicles/formula_x.spec.json");
@@ -28,6 +29,8 @@ pub struct Course<'a> {
     pub venue: Option<&'a str>,
     /// Severe contacts have consequences.
     pub contact_damage: bool,
+    /// The measured values of a circuit other than the default one; `None` on the default.
+    pub rules: Option<&'a CourseRules>,
 }
 
 /// The result of one car's attack.
@@ -119,7 +122,12 @@ pub fn attack(
         .derive("qualifying")
         .derive(&car.to_string())
         .next_u64();
-    let mut session = RaceSession::new_from_resolved(course.track, spec, course.pit, own, &one)?;
+    let mut session = match course.rules {
+        Some(rules) => {
+            RaceSession::new_attack_on_course(course.track, spec, course.pit, own, &one, rules)?
+        }
+        None => RaceSession::new_from_resolved(course.track, spec, course.pit, own, &one)?,
+    };
     if course.contact_damage {
         session.configure_contact_consequence(true);
     }
@@ -254,6 +262,7 @@ mod tests {
         pit: PIT,
         venue: None,
         contact_damage: false,
+        rules: None,
     };
 
     fn setup(class: RaceClass, cars: u32) -> RaceSetup {

@@ -1855,13 +1855,27 @@ impl RaceSession {
         setup: &race_setup::RaceSetup,
         qualifying_grid: Option<&[u32]>,
     ) -> Result<RaceSession, String> {
+        Self::new_on_course_with(assets, spec_json, seed, setup, qualifying_grid, |_| {})
+    }
+
+    /// [`RaceSession::new_on_course`] for a caller that sets switches on the resolved race before
+    /// it is built (the app's personas, following and strategy).
+    pub fn new_on_course_with(
+        assets: CourseAssets<'_>,
+        spec_json: &str,
+        seed: u64,
+        setup: &race_setup::RaceSetup,
+        qualifying_grid: Option<&[u32]>,
+        customize: impl FnOnce(&mut Resolved),
+    ) -> Result<RaceSession, String> {
         let rules = CourseRules::from_json(assets.entry, assets.geometry_json, assets.rules_json)?;
         if assets.entry.id() == DEFAULT_TRACK_ID {
-            let race = match qualifying_grid {
+            let mut race = match qualifying_grid {
                 Some(grid) => race_setup::resolve_qualified(setup, seed, grid),
                 None => race_setup::resolve(setup, seed),
             }
             .map_err(|reason| reason.text().to_owned())?;
+            customize(&mut race);
             return Self::new_from_resolved(
                 assets.geometry_json,
                 spec_json,
@@ -1871,8 +1885,9 @@ impl RaceSession {
             )
             .map_err(|error| error.to_string());
         }
-        let race = race_setup::resolve_for_course(setup, seed, qualifying_grid, &rules, true)
+        let mut race = race_setup::resolve_for_course(setup, seed, qualifying_grid, &rules, true)
             .map_err(|reason| reason.text().to_owned())?;
+        customize(&mut race);
         Self::build_selected_course(assets, spec_json, seed, &race, &rules)
     }
 
@@ -1942,6 +1957,27 @@ impl RaceSession {
             ),
         );
         Ok(session)
+    }
+
+    /// A qualifying attack on a selected circuit: the race's course values, nothing saved.
+    pub(crate) fn new_attack_on_course(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        race: &Resolved,
+        rules: &CourseRules,
+    ) -> Result<RaceSession, SessionError> {
+        Self::build_on_course(
+            track_json,
+            spec_json,
+            pit_json,
+            seed,
+            race.arm,
+            &race.config,
+            Some(race),
+            Some(rules),
+        )
     }
 
     /// Builds the race of a [`race_setup::RaceSetup`]. The settings are taken as resolved: nothing

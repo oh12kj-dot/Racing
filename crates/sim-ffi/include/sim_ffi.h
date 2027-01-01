@@ -73,8 +73,9 @@
  * Combined persona and incident capture exports, version 9.
  * Independent strategy opt-in and read-only strategy exports, version 10.
  * Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
+ * A race and a qualifying attack on a selected circuit (`SimCourse`), version 13.
  */
-#define SIM_FFI_ABI_VERSION 12
+#define SIM_FFI_ABI_VERSION 13
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -690,6 +691,24 @@ typedef struct SimQualifyingAttack {
 } SimQualifyingAttack;
 
 /**
+ * A circuit other than the default one: its entry in the catalog and its measured values.
+ */
+typedef struct SimCourse {
+    /**
+     * The circuit catalog (`assets/tracks/tracks.json`).
+     */
+    const char *catalog_json;
+    /**
+     * The selected entry's id.
+     */
+    const char *track_id;
+    /**
+     * The circuit's rules; null only on the default circuit.
+     */
+    const char *rules_json;
+} SimCourse;
+
+/**
  * One place on the grid.
  */
 typedef struct SimFieldSlot {
@@ -1267,6 +1286,24 @@ int32_t sim_qualifying_attack(const char *track_json,
                               struct SimQualifyingAttack *out);
 
 /**
+ * ABI 13: [`sim_qualifying_attack`] on a selected circuit, with the circuit's rules.
+ *
+ * # Safety
+ * `course` is readable; the rest as [`sim_qualifying_attack`].
+ */
+
+int32_t sim_qualifying_attack_on_course(const struct SimCourse *course,
+                                        const char *track_json,
+                                        const char *vehicle_spec_json,
+                                        const char *pit_json,
+                                        const char *venue_json,
+                                        const struct SimRaceSetupV2 *setup,
+                                        uint32_t persona,
+                                        uint64_t roster_seed,
+                                        uint32_t car,
+                                        struct SimQualifyingAttack *out);
+
+/**
  * The grid of the lap times of all cars (`lap_ticks[car]`, 0 without a time): `grid[car]` is
  * the position of the car. `count` is the number of cars of the race.
  *
@@ -1388,6 +1425,25 @@ int32_t sim_race_create_from_setup_with_strategy(const char *track_json,
                                                  uint32_t stewards,
                                                  uint32_t strategy_enabled,
                                                  struct SimRace **out);
+
+/**
+ * ABI 13: [`sim_race_create_from_setup_with_strategy`] on a selected circuit.
+ *
+ * # Safety
+ * `course` is readable; the rest as [`sim_race_create_from_setup`].
+ */
+
+int32_t sim_race_create_on_course(const struct SimCourse *course,
+                                  const char *track_json,
+                                  const char *vehicle_spec_json,
+                                  const char *pit_json,
+                                  const struct SimRaceSetupV2 *setup,
+                                  uint32_t persona,
+                                  uint64_t roster_seed,
+                                  uint32_t incident_log,
+                                  uint32_t stewards,
+                                  uint32_t strategy_enabled,
+                                  struct SimRace **out);
 
 /**
  * A current snapshot of strategy-only state in VehicleId order.

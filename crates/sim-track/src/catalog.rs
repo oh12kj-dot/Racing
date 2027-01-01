@@ -178,7 +178,23 @@ mod tests {
             entry.file(Path::new("tracks"), TrackFileKind::Pit),
             Path::new("tracks").join("aoyama_ring.pit.json")
         );
-        assert!(catalog.select("hayakaze_speedway").is_err());
+        // Every listed circuit is published and brings all six files.
+        let tracks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks");
+        for entry in &catalog.tracks {
+            assert!(catalog.select(entry.id()).is_ok());
+            for kind in [
+                TrackFileKind::Geometry,
+                TrackFileKind::Pit,
+                TrackFileKind::Venue,
+                TrackFileKind::Frames,
+                TrackFileKind::Cameras,
+                TrackFileKind::Rules,
+            ] {
+                assert!(entry.file(&tracks, kind).is_file(), "{}", entry.id());
+            }
+        }
+        assert_eq!(catalog.tracks.len(), 5);
+        assert!(catalog.select("no_such_circuit").is_err());
     }
 
     #[test]

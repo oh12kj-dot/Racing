@@ -208,6 +208,7 @@ fn main() {
                 pit: PIT,
                 venue: Some(VENUE),
                 contact_damage: false,
+                rules: None,
             };
             let threads = num("threads").map_or_else(
                 || std::thread::available_parallelism().map_or(1, |p| p.get().saturating_sub(2)),

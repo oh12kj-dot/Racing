@@ -6,6 +6,30 @@
       "name": "Aoyama Ring",
       "kind": "road_course",
       "available": true
+    },
+    {
+      "id": "hayakaze_speedway",
+      "name": "Hayakaze Speedway",
+      "kind": "high_speed",
+      "available": true
+    },
+    {
+      "id": "tsuzura_park",
+      "name": "Tsuzura Park",
+      "kind": "technical",
+      "available": true
+    },
+    {
+      "id": "akarimachi_street",
+      "name": "Akarimachi Street Circuit",
+      "kind": "street",
+      "available": true
+    },
+    {
+      "id": "yamabiko_ridge",
+      "name": "Yamabiko Ridge",
+      "kind": "elevation",
+      "available": true
     }
   ]
 }

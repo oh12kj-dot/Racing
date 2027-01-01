@@ -775,7 +775,8 @@ pub mod ffi {
     /// Combined persona and incident capture exports, version 9.
     /// Independent strategy opt-in and read-only strategy exports, version 10.
     /// Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
-    pub const SIM_FFI_ABI_VERSION: u32 = 12;
+    /// A race and a qualifying attack on a selected circuit (`SimCourse`), version 13.
+    pub const SIM_FFI_ABI_VERSION: u32 = 13;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
     pub const SIM_ERR_INCIDENT: i32 = -10;
@@ -2271,6 +2272,78 @@ pub mod ffi {
         car: u32,
         out: *mut SimQualifyingAttack,
     ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            qualify(
+                None,
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                venue_json,
+                setup,
+                persona,
+                roster_seed,
+                car,
+                out,
+            )
+        }
+    }
+
+    /// ABI 13: [`sim_qualifying_attack`] on a selected circuit, with the circuit's rules.
+    ///
+    /// # Safety
+    /// `course` is readable; the rest as [`sim_qualifying_attack`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_qualifying_attack_on_course(
+        course: *const SimCourse,
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        venue_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        persona: u32,
+        roster_seed: u64,
+        car: u32,
+        out: *mut SimQualifyingAttack,
+    ) -> i32 {
+        // SAFETY: by the caller's contract.
+        let course = match unsafe { SelectedCourse::read(course) } {
+            Ok(course) => course,
+            Err(e) => {
+                set_last_error(e);
+                return SIM_ERR_INVALID_ARGUMENT;
+            }
+        };
+        // SAFETY: by the caller's contract.
+        unsafe {
+            qualify(
+                Some(&course),
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                venue_json,
+                setup,
+                persona,
+                roster_seed,
+                car,
+                out,
+            )
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn qualify(
+        selected: Option<&SelectedCourse<'_>>,
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        venue_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        persona: u32,
+        roster_seed: u64,
+        car: u32,
+        out: *mut SimQualifyingAttack,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
@@ -2289,6 +2362,11 @@ pub mod ffi {
                 race.config.follow_gap_geom = v.follow_gap_geom == 1;
                 // SAFETY: by the caller's contract.
                 let text = |p| unsafe { str_from_c(p) }.map_err(|e: FfiError| e.to_string());
+                // The same circuit values as the race.
+                let rules = match selected {
+                    Some(c) => c.rules_of(text(track_json)?, text(pit_json)?)?,
+                    None => None,
+                };
                 let course = sim_session::qualifying::Course {
                     track: text(track_json)?,
                     spec: text(vehicle_spec_json)?,
@@ -2297,6 +2375,7 @@ pub mod ffi {
                         .then(|| text(venue_json))
                         .transpose()?,
                     contact_damage: v.contact_damage == 1,
+                    rules: rules.as_ref(),
                 };
                 sim_session::qualifying::attack(&course, &race, v.seed, car as usize)
                     .map_err(|e| e.to_string())
@@ -2546,6 +2625,7 @@ pub mod ffi {
                 setup,
                 None,
                 false,
+                None,
                 out,
             )
         }
@@ -2560,6 +2640,7 @@ pub mod ffi {
         setup: *const SimRaceSetupV2,
         roster_seed: Option<u64>,
         strategy_enabled: bool,
+        course: Option<&SelectedCourse<'_>>,
         out: *mut *mut SimRace,
     ) -> i32 {
         if out.is_null() {
@@ -2572,26 +2653,24 @@ pub mod ffi {
                 // SAFETY: by the caller's contract.
                 let (v, mut s) = unsafe { read_setup(setup) }.map_err(bad)?;
                 s.strategy_v2 = strategy_enabled;
-                let mut race = if s.qualifying {
-                    let places: Vec<u32> = v
-                        .grid_places
-                        .iter()
-                        .take(v.grid_count as usize)
-                        .map(|&p| u32::from(p))
-                        .collect();
-                    sim_session::race_setup::resolve_qualified(&s, v.seed, &places)
-                } else {
-                    sim_session::race_setup::resolve(&s, v.seed)
-                }
-                .map_err(|r| bad(r.text().into()))?;
-                race.config.personas = roster_seed;
-                race.config.follow_gap_dr = v.follow_gap_dr == 1;
-                race.config.follow_gap_geom = v.follow_gap_geom == 1;
+                let places: Vec<u32> = v
+                    .grid_places
+                    .iter()
+                    .take(v.grid_count as usize)
+                    .map(|&p| u32::from(p))
+                    .collect();
                 let arm = sim_session::StrategyArm::from_code(v.arm)
                     .ok_or_else(|| bad(format!("unknown arm {}", v.arm)))?;
-                if s.class != sim_session::race_setup::RaceClass::Road {
-                    race.arm = arm;
-                }
+                let road = s.class == sim_session::race_setup::RaceClass::Road;
+                // The app's switches on the resolved race, the same on every course.
+                let customize = |race: &mut sim_session::race_setup::Resolved| {
+                    race.config.personas = roster_seed;
+                    race.config.follow_gap_dr = v.follow_gap_dr == 1;
+                    race.config.follow_gap_geom = v.follow_gap_geom == 1;
+                    if !road {
+                        race.arm = arm;
+                    }
+                };
                 // SAFETY: by the caller's contract.
                 let (t, spec, p) = unsafe {
                     (
@@ -2601,14 +2680,28 @@ pub mod ffi {
                     )
                 };
                 let text = |e: FfiError| (SIM_ERR_INVALID_ARGUMENT, e.to_string());
-                let mut session = sim_session::RaceSession::new_from_resolved(
-                    t.map_err(text)?,
-                    spec.map_err(text)?,
-                    p.map_err(text)?,
-                    v.seed,
-                    &race,
-                )
-                .map_err(|e| (race_code_for(&e), e.to_string()))?;
+                let (t, spec, p) = (t.map_err(text)?, spec.map_err(text)?, p.map_err(text)?);
+                let grid = s.qualifying.then_some(places.as_slice());
+                let mut session = if let Some(course) = course {
+                    sim_session::RaceSession::new_on_course_with(
+                        course.assets(t, p).map_err(bad)?,
+                        spec,
+                        v.seed,
+                        &s,
+                        grid,
+                        customize,
+                    )
+                    .map_err(bad)?
+                } else {
+                    let mut race = match grid {
+                        Some(g) => sim_session::race_setup::resolve_qualified(&s, v.seed, g),
+                        None => sim_session::race_setup::resolve(&s, v.seed),
+                    }
+                    .map_err(|r| bad(r.text().into()))?;
+                    customize(&mut race);
+                    sim_session::RaceSession::new_from_resolved(t, spec, p, v.seed, &race)
+                        .map_err(|e| (race_code_for(&e), e.to_string()))?
+                };
                 if v.contact_damage == 1 {
                     session.configure_contact_consequence(true);
                 }
@@ -2707,6 +2800,157 @@ pub mod ffi {
         strategy_enabled: u32,
         out: *mut *mut SimRace,
     ) -> i32 {
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_with_options(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                persona,
+                roster_seed,
+                incident_log,
+                stewards,
+                strategy_enabled,
+                None,
+                out,
+            )
+        }
+    }
+
+    /// A circuit other than the default one: its entry in the catalog and its measured values.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct SimCourse {
+        /// The circuit catalog (`assets/tracks/tracks.json`).
+        pub catalog_json: *const c_char,
+        /// The selected entry's id.
+        pub track_id: *const c_char,
+        /// The circuit's rules; null only on the default circuit.
+        pub rules_json: *const c_char,
+    }
+
+    struct SelectedCourse<'a> {
+        catalog: sim_track::catalog::TrackCatalog,
+        id: &'a str,
+        rules: Option<&'a str>,
+    }
+
+    impl SelectedCourse<'_> {
+        /// # Safety
+        /// `course` is readable and its strings are as [`sim_race_create_from_setup`]'s.
+        unsafe fn read<'a>(course: *const SimCourse) -> Result<SelectedCourse<'a>, String> {
+            // SAFETY: by the caller's contract.
+            let c = unsafe { course.as_ref() }.ok_or("no course")?;
+            // SAFETY: by the caller's contract.
+            let text = |p| unsafe { str_from_c(p) }.map_err(|e: FfiError| e.to_string());
+            let catalog = sim_track::catalog::TrackCatalog::from_json(text(c.catalog_json)?)
+                .map_err(|e| format!("{e:?}"))?;
+            Ok(SelectedCourse {
+                catalog,
+                id: text(c.track_id)?,
+                rules: (!c.rules_json.is_null())
+                    .then(|| text(c.rules_json))
+                    .transpose()?,
+            })
+        }
+
+        fn assets<'a>(
+            &'a self,
+            geometry_json: &'a str,
+            pit_json: &'a str,
+        ) -> Result<sim_session::CourseAssets<'a>, String> {
+            Ok(sim_session::CourseAssets {
+                entry: self.catalog.select(self.id).map_err(|e| format!("{e:?}"))?,
+                geometry_json,
+                rules_json: self.rules,
+                pit_json,
+            })
+        }
+
+        /// The rules of a circuit other than the default one, checked against its shape.
+        fn rules_of(
+            &self,
+            geometry_json: &str,
+            pit_json: &str,
+        ) -> Result<Option<sim_track::course_rules::CourseRules>, String> {
+            let assets = self.assets(geometry_json, pit_json)?;
+            if assets.entry.id() == sim_track::catalog::DEFAULT_TRACK_ID {
+                return Ok(None);
+            }
+            sim_track::course_rules::CourseRules::from_json(
+                assets.entry,
+                assets.geometry_json,
+                assets.rules_json,
+            )
+            .map(Some)
+        }
+    }
+
+    /// ABI 13: [`sim_race_create_from_setup_with_strategy`] on a selected circuit.
+    ///
+    /// # Safety
+    /// `course` is readable; the rest as [`sim_race_create_from_setup`].
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_on_course(
+        course: *const SimCourse,
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        persona: u32,
+        roster_seed: u64,
+        incident_log: u32,
+        stewards: u32,
+        strategy_enabled: u32,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        // SAFETY: checked above.
+        unsafe { ptr::write(out, ptr::null_mut()) };
+        // SAFETY: by the caller's contract.
+        let course = match unsafe { SelectedCourse::read(course) } {
+            Ok(course) => course,
+            Err(e) => {
+                set_last_error(e);
+                return SIM_ERR_INVALID_ARGUMENT;
+            }
+        };
+        // SAFETY: by the caller's contract.
+        unsafe {
+            create_with_options(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                setup,
+                persona,
+                roster_seed,
+                incident_log,
+                stewards,
+                strategy_enabled,
+                Some(&course),
+                out,
+            )
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn create_with_options(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        persona: u32,
+        roster_seed: u64,
+        incident_log: u32,
+        stewards: u32,
+        strategy_enabled: u32,
+        course: Option<&SelectedCourse<'_>>,
+        out: *mut *mut SimRace,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
@@ -2730,6 +2974,7 @@ pub mod ffi {
                     setup,
                     (persona == 1).then_some(roster_seed),
                     strategy_enabled == 1,
+                    course,
                     out,
                 )
             };
@@ -3538,6 +3783,7 @@ pub mod ffi {
                 setup,
                 Some(roster_seed),
                 false,
+                None,
                 out,
             )
         }
@@ -4298,7 +4544,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 12);
+        assert_eq!(SIM_FFI_ABI_VERSION, 13);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -5074,6 +5320,134 @@ mod race_tests {
         setup.grid_count = 0;
         assert_eq!(create(&setup, &mut race), SIM_OK, "{}", last_error());
         unsafe { sim_race_destroy(race) };
+    }
+
+    #[test]
+    fn a_selected_course_qualifies_and_races_and_the_default_is_unchanged() {
+        let read = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets")
+                .join(name);
+            CString::new(std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let entry = |id: &str, name: &str| {
+            format!(r#"{{"id":"{id}","name":"{name}","kind":"road_course","available":true}}"#)
+        };
+        let catalog = CString::new(format!(
+            r#"{{"schema_version":1,"tracks":[{},{}]}}"#,
+            entry("aoyama_ring", "Aoyama Ring"),
+            entry("hayakaze_speedway", "Hayakaze Speedway")
+        ))
+        .unwrap();
+        let (aoyama, hayakaze) = (c"aoyama_ring", c"hayakaze_speedway");
+        let (t, s, p) = cstrings();
+        let mut setup = setup_v2(0, 5, 42);
+        setup.field_size = 2;
+
+        let poses = |race: *mut SimRace| unsafe {
+            sim_race_step(race, 600);
+            let mut out = vec![0u8; 2 * std::mem::size_of::<SimPose>()];
+            let mut written = 0;
+            let rc = sim_race_body_poses(race, out.as_mut_ptr().cast(), 2, &mut written);
+            assert_eq!((rc, written), (SIM_OK, 2), "{}", last_error());
+            sim_race_destroy(race);
+            out
+        };
+        let mut old = ptr::null_mut();
+        let rc = unsafe {
+            sim_race_create_from_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &setup, &mut old)
+        };
+        assert_eq!(rc, SIM_OK, "{}", last_error());
+        let default = SimCourse {
+            catalog_json: catalog.as_ptr(),
+            track_id: aoyama.as_ptr(),
+            rules_json: ptr::null(),
+        };
+        let mut new = ptr::null_mut();
+        let create = |course: &SimCourse,
+                      track: &CString,
+                      pit: &CString,
+                      setup: &SimRaceSetupV2,
+                      out: &mut *mut SimRace| unsafe {
+            sim_race_create_on_course(
+                course,
+                track.as_ptr(),
+                s.as_ptr(),
+                pit.as_ptr(),
+                setup,
+                0,
+                0,
+                0,
+                0,
+                0,
+                out,
+            )
+        };
+        assert_eq!(
+            create(&default, &t, &p, &setup, &mut new),
+            SIM_OK,
+            "{}",
+            last_error()
+        );
+        assert_eq!(poses(old), poses(new));
+
+        let track = read("tracks/hayakaze_speedway.track.json");
+        let pit = read("tracks/hayakaze_speedway.pit.json");
+        let rules = read("tracks/hayakaze_speedway.rules.json");
+        let course = SimCourse {
+            catalog_json: catalog.as_ptr(),
+            track_id: hayakaze.as_ptr(),
+            rules_json: rules.as_ptr(),
+        };
+        setup.qualifying = 1;
+        let mut ticks = [0u64; 2];
+        for car in 0..2 {
+            let mut attack = SimQualifyingAttack::default();
+            let rc = unsafe {
+                sim_qualifying_attack_on_course(
+                    &course,
+                    track.as_ptr(),
+                    s.as_ptr(),
+                    pit.as_ptr(),
+                    ptr::null(),
+                    &setup,
+                    0,
+                    0,
+                    car,
+                    &mut attack,
+                )
+            };
+            assert_eq!(rc, SIM_OK, "{}", last_error());
+            assert!(attack.lap_ticks > 0);
+            ticks[car as usize] = attack.lap_ticks;
+        }
+        let mut written = 0;
+        let rc = unsafe {
+            sim_qualifying_grid(
+                &setup,
+                ticks.as_ptr(),
+                2,
+                setup.grid_places.as_mut_ptr(),
+                24,
+                &mut written,
+            )
+        };
+        assert_eq!((rc, written), (SIM_OK, 2), "{}", last_error());
+        setup.grid_count = 2;
+        let mut race = ptr::null_mut();
+        assert_eq!(
+            create(&course, &track, &pit, &setup, &mut race),
+            SIM_OK,
+            "{}",
+            last_error()
+        );
+        poses(race);
+        // Another circuit's rules are refused.
+        let wrong = SimCourse {
+            rules_json: ptr::null(),
+            ..course
+        };
+        assert_ne!(create(&wrong, &track, &pit, &setup, &mut race), SIM_OK);
     }
 
     #[test]
