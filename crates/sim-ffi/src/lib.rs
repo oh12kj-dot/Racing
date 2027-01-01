@@ -776,7 +776,8 @@ pub mod ffi {
     /// Independent strategy opt-in and read-only strategy exports, version 10.
     /// Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
     /// A race and a qualifying attack on a selected circuit (`SimCourse`), version 13.
-    pub const SIM_FFI_ABI_VERSION: u32 = 13;
+    /// The setup check and facts of a selected circuit (`sim_race_setup_*_on_course`), version 14.
+    pub const SIM_FFI_ABI_VERSION: u32 = 14;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
     pub const SIM_ERR_INCIDENT: i32 = -10;
@@ -2478,6 +2479,49 @@ pub mod ffi {
         })
     }
 
+    /// [`sim_race_setup_check`] for a race on `course`: a circuit other than the default one has its
+    /// own fuel burn and tyre life. `track_json` is the selected circuit's.
+    ///
+    /// # Safety
+    /// As [`sim_race_setup_check`]; `course` as [`sim_race_create_on_course`]'s, `track_json` NUL-terminated.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_setup_check_on_course(
+        course: *const SimCourse,
+        track_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        frame_bytes: u32,
+        reason: *mut u32,
+    ) -> i32 {
+        if reason.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        guarded(|| {
+            use sim_session::race_setup as rs;
+            // SAFETY: by the caller's contract.
+            let read = unsafe { read_setup(setup) }.and_then(|(v, s)| {
+                // SAFETY: by the caller's contract.
+                Ok((v, s, unsafe { course_rules(course, track_json) }?))
+            });
+            match read {
+                Ok((v, s, rules)) => {
+                    let why = match &rules {
+                        Some(r) => rs::check_for_rules(&s, v.seed, r, frame_bytes),
+                        None => rs::check(&s, v.seed, frame_bytes),
+                    }
+                    .map_or_else(|r| r as u32, |()| 0);
+                    // SAFETY: checked above.
+                    unsafe { ptr::write(reason, why) };
+                    SIM_OK
+                }
+                Err(e) => {
+                    set_last_error(e);
+                    SIM_ERR_INVALID_ARGUMENT
+                }
+            }
+        })
+    }
+
     /// The words for a reason of [`sim_race_setup_check`] (static, NUL-terminated, English);
     /// empty for a number that is no reason.
     #[no_mangle]
@@ -2573,32 +2617,74 @@ pub mod ffi {
             // SAFETY: by the caller's contract.
             let facts = unsafe { read_setup(setup) }
                 .and_then(|(v, s)| rs::facts(&s, v.seed).map_err(|r| r.text().into()));
-            match facts {
-                Ok(f) => {
-                    let of = SimRaceSetupFacts {
-                        pit: match f.pit {
-                            rs::PitChoice::Auto => 0,
-                            rs::PitChoice::None => 1,
-                            rs::PitChoice::Optional => 2,
-                            rs::PitChoice::Mandatory => 3,
-                        },
-                        window_first: f.window.0,
-                        window_last: f.window.1,
-                        tyre_wear: f.tyre_wear.into(),
-                        fuel_plan: f.fuel_plan.into(),
-                        reserved: 0,
-                        recording_seconds: f.recording_seconds,
-                    };
-                    // SAFETY: checked above.
-                    unsafe { ptr::write(out, of) };
-                    SIM_OK
-                }
-                Err(e) => {
-                    set_last_error(e);
-                    SIM_ERR_INVALID_ARGUMENT
-                }
-            }
+            // SAFETY: `out` checked above.
+            unsafe { write_facts(facts, out) }
         })
+    }
+
+    /// [`sim_race_setup_facts`] for a race on `course`.
+    ///
+    /// # Safety
+    /// As [`sim_race_setup_check_on_course`]; `out` is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_setup_facts_on_course(
+        course: *const SimCourse,
+        track_json: *const c_char,
+        setup: *const SimRaceSetupV2,
+        out: *mut SimRaceSetupFacts,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        guarded(|| {
+            use sim_session::race_setup as rs;
+            // SAFETY: by the caller's contract.
+            let facts = unsafe { read_setup(setup) }.and_then(|(v, s)| {
+                // SAFETY: by the caller's contract.
+                match unsafe { course_rules(course, track_json) }? {
+                    Some(r) => rs::facts_for_rules(&s, v.seed, &r),
+                    None => rs::facts(&s, v.seed),
+                }
+                .map_err(|r| r.text().into())
+            });
+            // SAFETY: `out` checked above.
+            unsafe { write_facts(facts, out) }
+        })
+    }
+
+    /// # Safety
+    /// `out` is writable.
+    unsafe fn write_facts(
+        facts: Result<sim_session::race_setup::Facts, String>,
+        out: *mut SimRaceSetupFacts,
+    ) -> i32 {
+        use sim_session::race_setup as rs;
+        match facts {
+            Ok(f) => {
+                let of = SimRaceSetupFacts {
+                    pit: match f.pit {
+                        rs::PitChoice::Auto => 0,
+                        rs::PitChoice::None => 1,
+                        rs::PitChoice::Optional => 2,
+                        rs::PitChoice::Mandatory => 3,
+                    },
+                    window_first: f.window.0,
+                    window_last: f.window.1,
+                    tyre_wear: f.tyre_wear.into(),
+                    fuel_plan: f.fuel_plan.into(),
+                    reserved: 0,
+                    recording_seconds: f.recording_seconds,
+                };
+                // SAFETY: by the caller's contract.
+                unsafe { ptr::write(out, of) };
+                SIM_OK
+            }
+            Err(e) => {
+                set_last_error(e);
+                SIM_ERR_INVALID_ARGUMENT
+            }
+        }
     }
 
     /// Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
@@ -2829,6 +2915,48 @@ pub mod ffi {
         /// The circuit's rules; null only on the default circuit.
         pub rules_json: *const c_char,
     }
+
+    /// The checked rules of `course`, `None` on the default circuit. Checking them builds the
+    /// track (about 10 ms) and the setup screen asks dozens of times per click, so the last ones
+    /// are kept, under the whole of the texts they were read from.
+    ///
+    /// # Safety
+    /// As [`SelectedCourse::read`]; `track_json` is NUL-terminated.
+    unsafe fn course_rules(
+        course: *const SimCourse,
+        track_json: *const c_char,
+    ) -> Result<KeptCourse, String> {
+        // SAFETY: by the caller's contract.
+        let course = unsafe { SelectedCourse::read(course) }?;
+        // SAFETY: by the caller's contract.
+        let track = unsafe { str_from_c(track_json) }.map_err(|e| e.to_string())?;
+        static KEPT: std::sync::Mutex<Vec<KeptRules>> = std::sync::Mutex::new(Vec::new());
+        let entry = course
+            .catalog
+            .select(course.id)
+            .map_err(|e| format!("{e:?}"))?;
+        let key = [
+            format!("{entry:?}"),
+            course.rules.unwrap_or_default().to_owned(),
+            track.to_owned(),
+        ];
+        let mut kept = KEPT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, rules)) = kept.iter().find(|(k, _)| *k == key) {
+            return Ok(rules.clone());
+        }
+        let rules = course.rules_of(track, "")?.map(std::sync::Arc::new);
+        // One for each circuit the app lists, and room for edited files.
+        if kept.len() >= 8 {
+            kept.remove(0);
+        }
+        kept.push((key, rules.clone()));
+        Ok(rules)
+    }
+
+    type KeptCourse = Option<std::sync::Arc<sim_track::course_rules::CourseRules>>;
+    type KeptRules = ([String; 3], KeptCourse);
 
     struct SelectedCourse<'a> {
         catalog: sim_track::catalog::TrackCatalog,
@@ -4544,7 +4672,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 13);
+        assert_eq!(SIM_FFI_ABI_VERSION, 14);
     }
 
     /// Test drive through the C ABI: the human's throttle reaches the pedals, the field is withdrawn
@@ -5320,6 +5448,57 @@ mod race_tests {
         setup.grid_count = 0;
         assert_eq!(create(&setup, &mut race), SIM_OK, "{}", last_error());
         unsafe { sim_race_destroy(race) };
+    }
+
+    #[test]
+    fn the_setup_check_of_a_course_uses_its_own_fuel_burn() {
+        let read = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets")
+                .join(name);
+            CString::new(std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let catalog = read("tracks/tracks.json");
+        let track = read("tracks/hayakaze_speedway.track.json");
+        let rules = read("tracks/hayakaze_speedway.rules.json");
+        let course = SimCourse {
+            catalog_json: catalog.as_ptr(),
+            track_id: c"hayakaze_speedway".as_ptr(),
+            rules_json: rules.as_ptr(),
+        };
+        let on_course = |setup: &SimRaceSetupV2| {
+            let (mut why, mut facts) =
+                (u32::MAX, unsafe { std::mem::zeroed::<SimRaceSetupFacts>() });
+            let rc = unsafe {
+                sim_race_setup_check_on_course(&course, track.as_ptr(), setup, 0, &mut why)
+            };
+            assert_eq!(rc, SIM_OK, "{}", last_error());
+            let rc = unsafe {
+                sim_race_setup_facts_on_course(&course, track.as_ptr(), setup, &mut facts)
+            };
+            assert_eq!(rc == SIM_OK, why == 0, "facts follow the check");
+            why
+        };
+        // Formula for 30 laps fits the default circuit's tank, not Hayakaze's.
+        let formula = setup_v2(1, 30, 42);
+        let mut why = u32::MAX;
+        assert_eq!(
+            unsafe { sim_race_setup_check(&formula, 0, &mut why) },
+            SIM_OK
+        );
+        assert_eq!(why, 0);
+        assert_eq!(
+            on_course(&formula),
+            sim_session::race_setup::Reason::NotEnoughFuel as u32
+        );
+        assert_eq!(on_course(&setup_v2(1, 5, 42)), 0);
+        assert_eq!(on_course(&setup_v2(0, 30, 42)), 0);
+        // Rules that do not belong to the track are refused, whatever was checked before.
+        let other = read("tracks/tsuzura_park.track.json");
+        let rc = unsafe {
+            sim_race_setup_check_on_course(&course, other.as_ptr(), &formula, 0, &mut why)
+        };
+        assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT);
     }
 
     #[test]

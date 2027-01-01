@@ -479,7 +479,7 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
-    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>13)))
+    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>14)))
     {
         SetError(TEXT("invalid penalty mode/ABI"),SIM_ERR_INCIDENT);
         return 1;

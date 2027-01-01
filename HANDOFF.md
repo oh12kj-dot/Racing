@@ -7,7 +7,7 @@
 
 **片付け (2027-01-01):** `build/wt-circuits` は削除（ブランチは残る）。ログ・測定結果・スクショ・道具（`shots.py`、`fit.py`）は `build/retention-manifests/wt-circuits-20270101-records.zip`。この節より下の `target/...` の記録も同じ zip を見る。
 
-**未修正の不具合:** Hayakaze の Formula 30 周は、設定画面では選べるがレース作成で燃料不足の失敗になる（2027-01-01 に `setup_probe` で再現。他の 3 コースと GT3・Road の 30 周は作成できる）。`sim_race_setup_check` はコースを受け取らない。
+**直した不具合 (2027-01-01):** Hayakaze の Formula 30 周が設定画面で選べてレース作成に失敗する件。画面の事前判定をコースの燃費で行う（`sim_race_setup_check_on_course` / `facts_on_course`、FFI ABI 14）。独立レビュー（Opus）の必須 2 件（毎回の再構築で画面が固まる、版の確認前の呼び出し）を修正済み。
 
 ## サーキット第2段の確認 (2027-01-01)
 

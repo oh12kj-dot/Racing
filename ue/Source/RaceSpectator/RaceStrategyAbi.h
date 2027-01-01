@@ -13,7 +13,7 @@ struct Api
     {
         *this={};
         if(Abi>=7&&Abi<=9)return Mode::Legacy;
-        if(Abi<10||Abi>13)return Mode::Incompatible;
+        if(Abi<10||Abi>14)return Mode::Incompatible;
         Create=reinterpret_cast<decltype(Create)>(Get("sim_race_create_from_setup_with_strategy"));
         Status=reinterpret_cast<decltype(Status)>(Get("sim_race_strategy_status"));
         Events=reinterpret_cast<decltype(Events)>(Get("sim_race_strategy_events"));

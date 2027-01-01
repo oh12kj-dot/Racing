@@ -830,6 +830,21 @@ pub const RECORDING_MAX_BYTES: f64 = 4.0 * 1024.0 * 1024.0 * 1024.0;
 /// (60 a second), 0 when nothing is recorded.
 pub fn check(setup: &RaceSetup, seed: u64, frame_bytes: u32) -> Result<(), Reason> {
     resolve(setup, seed)?;
+    recording_fits(setup, frame_bytes)
+}
+
+/// [`check`] on a selected circuit, whose fuel burn and tyre life are its own.
+pub fn check_for_rules(
+    setup: &RaceSetup,
+    seed: u64,
+    rules: &CourseRules,
+    frame_bytes: u32,
+) -> Result<(), Reason> {
+    resolve_for_course(setup, seed, None, rules, true)?;
+    recording_fits(setup, frame_bytes)
+}
+
+fn recording_fits(setup: &RaceSetup, frame_bytes: u32) -> Result<(), Reason> {
     if recording_seconds(setup) * 60.0 * f64::from(frame_bytes) > RECORDING_MAX_BYTES {
         return Err(Reason::RecordingTooLong);
     }
@@ -853,20 +868,29 @@ pub struct Facts {
 
 /// The [`Facts`] of a race that can be run.
 pub fn facts(setup: &RaceSetup, seed: u64) -> Result<Facts, Reason> {
-    let race = resolve(setup, seed)?;
+    Ok(facts_of(setup, &resolve(setup, seed)?))
+}
+
+/// [`facts`] on a selected circuit.
+pub fn facts_for_rules(setup: &RaceSetup, seed: u64, rules: &CourseRules) -> Result<Facts, Reason> {
+    let race = resolve_for_course(setup, seed, None, rules, true)?;
+    Ok(facts_of(setup, &race))
+}
+
+fn facts_of(setup: &RaceSetup, race: &Resolved) -> Facts {
     let (pit, window) = match race.config.pit_call_policy {
         PitCallPolicy::Optional { first, last } => (PitChoice::Optional, (first, last)),
         PitCallPolicy::Laps { first, last } => (PitChoice::Mandatory, (first, last)),
         _ => (PitChoice::None, (0, 0)),
     };
     let wear = race.wear.as_ref();
-    Ok(Facts {
+    Facts {
         pit,
         window,
         recording_seconds: recording_seconds(setup),
         tyre_wear: wear.is_some(),
         fuel_plan: wear.is_some_and(|w| w.refuel_per_lap_kg.is_some()),
-    })
+    }
 }
 
 /// Tests only: [`resolve`] without the tyre and fuel scale of the race length.

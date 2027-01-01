@@ -29,6 +29,17 @@ FString RunRaceSetupSelfTest(const FString& Folder)
 	Expect(RaceSetupRules::PitTitle(Eight) == TEXT("MANDATORY STOP   /   LAPS 3–5"), TEXT("eight laps pit title"));
 	Expect(RaceSetupRules::Grid(Usual, 1).Num() == 24, TEXT("usual grid"));
 
+	// A circuit is checked with its own fuel burn: F1 for 30 laps fits the default one and not Hayakaze.
+	FRaceSetup Long = Usual;
+	Long.Class = FRaceSetup::Formula;
+	Long.Laps = 30;
+	Expect(RaceSetupRules::Reason(Long) == 0, TEXT("F1 for thirty laps on the default circuit"));
+	Long.Track = 1;
+	SimRaceSetupFacts LongFacts;
+	Expect(RaceSetupRules::Reason(Long) == 6 && !RaceSetupRules::Facts(Long, LongFacts), TEXT("no F1 for thirty laps on Hayakaze"));
+	Long.Laps = 5;
+	Expect(RaceSetupRules::Reason(Long) == 0 && RaceSetupRules::Facts(Long, LongFacts), TEXT("F1 for five laps on Hayakaze"));
+
 	// Everything different from the usual race, with the largest seed.
 	FRaceSetup Own;
 	Own.Class = FRaceSetup::Road;

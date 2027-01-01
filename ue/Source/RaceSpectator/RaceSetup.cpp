@@ -26,6 +26,32 @@ namespace
 	const TCHAR* const WeatherKey = TEXT("conditions.weather_plan");
 	const TCHAR* const TimeKey = TEXT("conditions.start_time");
 
+	/** What the library reads of a circuit other than the default one; loaded once, the screen asks for every value it shows. */
+	struct FCourseText
+	{
+		std::string Catalog, Id, Track, Rules;
+		bool bLoaded = false;
+		SimCourse Course() const { return {Catalog.c_str(), Id.c_str(), Rules.c_str()}; }
+	};
+	const FCourseText* CourseText(uint32 Index)
+	{
+		static FCourseText Texts[UE_ARRAY_COUNT(RaceFiles::Tracks)];
+		// An older library has no check for a circuit: the delay-loaded call would not return.
+		if (Index >= UE_ARRAY_COUNT(Texts) || sim_ffi_abi_version() < 14) { return nullptr; }
+		FCourseText& Text = Texts[Index];
+		if (!Text.bLoaded)
+		{
+			const FString Tracks = RaceFiles::SimAssetsDir() / TEXT("tracks");
+			const FString Id = RaceFiles::Tracks[Index].Id;
+			Text.Id = TCHAR_TO_UTF8(*Id);
+			Text.bLoaded = RaceFiles::LoadUtf8(Tracks / TEXT("tracks.json"), Text.Catalog)
+				&& RaceFiles::LoadUtf8(Tracks / (Id + TEXT(".track.json")), Text.Track)
+				&& RaceFiles::LoadUtf8(Tracks / (Id + TEXT(".rules.json")), Text.Rules);
+			if (!Text.bLoaded) { UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP race_setup: cannot read the files of circuit %s"), *Id); }
+		}
+		return Text.bLoaded ? &Text : nullptr;
+	}
+
 	// A missing key keeps the default; a value that is not in the list is an error.
 	bool ReadWord(const FJsonObject& Json, const TCHAR* Key, TConstArrayView<const TCHAR*> Words, uint32& Out)
 	{
@@ -285,7 +311,12 @@ uint32 RaceSetupRules::Reason(const FRaceSetup& Setup)
 	SimRaceConditions Conditions;
 	const SimRaceSetupV2 Race = Native(Setup, Setup.Seed, Conditions);
 	uint32 Why = 0;
-	return sim_race_setup_check(&Race, sizeof(FSimFrame), &Why) == SIM_OK ? Why : OutOfRange;
+	// Another circuit burns its own fuel: what fits on the default one may not fit there.
+	if (Setup.Track == 0) { return sim_race_setup_check(&Race, sizeof(FSimFrame), &Why) == SIM_OK ? Why : OutOfRange; }
+	const FCourseText* Text = CourseText(Setup.Track);
+	if (!Text) { return OutOfRange; }
+	const SimCourse Course = Text->Course();
+	return sim_race_setup_check_on_course(&Course, Text->Track.c_str(), &Race, sizeof(FSimFrame), &Why) == SIM_OK ? Why : OutOfRange;
 }
 
 FString RaceSetupRules::Words(uint32 Why)
@@ -300,7 +331,11 @@ bool RaceSetupRules::Facts(const FRaceSetup& Setup, SimRaceSetupFacts& Out)
 	SimRaceConditions Conditions;
 	const SimRaceSetupV2 Race = Native(Setup, Setup.Seed, Conditions);
 	Out = {};
-	return sim_race_setup_facts(&Race, &Out) == SIM_OK;
+	if (Setup.Track == 0) { return sim_race_setup_facts(&Race, &Out) == SIM_OK; }
+	const FCourseText* Text = CourseText(Setup.Track);
+	if (!Text) { return false; }
+	const SimCourse Course = Text->Course();
+	return sim_race_setup_facts_on_course(&Course, Text->Track.c_str(), &Race, &Out) == SIM_OK;
 }
 
 TArray<RaceSetupRules::FCar> RaceSetupRules::Grid(const FRaceSetup& Setup, uint64 Seed)

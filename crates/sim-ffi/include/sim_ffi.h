@@ -74,8 +74,9 @@
  * Independent strategy opt-in and read-only strategy exports, version 10.
  * Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
  * A race and a qualifying attack on a selected circuit (`SimCourse`), version 13.
+ * The setup check and facts of a selected circuit (`sim_race_setup_*_on_course`), version 14.
  */
-#define SIM_FFI_ABI_VERSION 13
+#define SIM_FFI_ABI_VERSION 14
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -1333,6 +1334,20 @@ int32_t sim_race_setup_check(const struct SimRaceSetupV2 *setup,
                              uint32_t *reason);
 
 /**
+ * [`sim_race_setup_check`] for a race on `course`: a circuit other than the default one has its
+ * own fuel burn and tyre life. `track_json` is the selected circuit's.
+ *
+ * # Safety
+ * As [`sim_race_setup_check`]; `course` as [`sim_race_create_on_course`]'s, `track_json` NUL-terminated.
+ */
+
+int32_t sim_race_setup_check_on_course(const struct SimCourse *course,
+                                       const char *track_json,
+                                       const struct SimRaceSetupV2 *setup,
+                                       uint32_t frame_bytes,
+                                       uint32_t *reason);
+
+/**
  * The words for a reason of [`sim_race_setup_check`] (static, NUL-terminated, English);
  * empty for a number that is no reason.
  */
@@ -1359,6 +1374,18 @@ int32_t sim_race_setup_field(const struct SimRaceSetupV2 *setup,
  * As [`sim_race_setup_check`]; `out` is writable.
  */
  int32_t sim_race_setup_facts(const struct SimRaceSetupV2 *setup, struct SimRaceSetupFacts *out);
+
+/**
+ * [`sim_race_setup_facts`] for a race on `course`.
+ *
+ * # Safety
+ * As [`sim_race_setup_check_on_course`]; `out` is writable.
+ */
+
+int32_t sim_race_setup_facts_on_course(const struct SimCourse *course,
+                                       const char *track_json,
+                                       const struct SimRaceSetupV2 *setup,
+                                       struct SimRaceSetupFacts *out);
 
 /**
  * Builds the race of a `SimRaceSetupV2`. The 5-lap races of today's menu are bit for bit those
