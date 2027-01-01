@@ -112,6 +112,17 @@ bool FSimWorker::RecordFrame(SimRace* Race,RacePenalty::Readback* Penalty)
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
 	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
 	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
+    // A missing or invalid display-only steering sample is never interpreted
+    // as a real zero, and does not stop or alter the simulation.
+    if (Inputs.ReadSteering)
+    {
+        uint32 SteeringWritten=0;
+        F->bSteeringValid=Inputs.ReadSteering(Race,F->Steering,SimMaxCars,&SteeringWritten)==SIM_OK
+            && SteeringWritten==F->CarCount;
+        for (uint32 C=0; F->bSteeringValid && C<F->CarCount; ++C)
+            F->bSteeringValid=FMath::IsFinite(F->Steering[C]) && FMath::Abs(F->Steering[C])<=1.f;
+    }
+
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_classification"), Rc); return false; }
 	F->ClassCount = Written;
@@ -445,7 +456,8 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	}
 	if (Inputs.bPersona)
 	{
-		const int32 Rc = Inputs.PersonaApi.Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
+		const auto Create = Inputs.bAbilities ? Inputs.AbilityApi.Create : Inputs.PersonaApi.Create;
+		const int32 Rc = Create(Track, Spec, Pit, &Inputs.Setup, Inputs.CreateWetRace ? 1 : 0, Inputs.RosterSeed, &Race);
 		if (Rc != SIM_OK) { SetError(TEXT("sim_race_create_with_personas"), Rc); }
 		return Rc;
 	}
@@ -458,7 +470,7 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
-    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>11)))
+    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>12)))
     {
         SetError(TEXT("invalid penalty mode/ABI"),SIM_ERR_INCIDENT);
         return 1;

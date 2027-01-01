@@ -72,8 +72,9 @@
  * `sim_race_create_from_setup_with_personas`）を足して 8。
  * Combined persona and incident capture exports, version 9.
  * Independent strategy opt-in and read-only strategy exports, version 10.
+ * Driver abilities (`SimRaceSetupV2::abilities`, `sim_ability_*`), version 12.
  */
-#define SIM_FFI_ABI_VERSION 11
+#define SIM_FFI_ABI_VERSION 12
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -658,6 +659,20 @@ typedef struct SimRaceSetupV2 {
      * `grid[car]` is the grid position of the car, as [`sim_qualifying_grid`] gives it.
      */
     uint8_t grid_places[24];
+    /**
+     * Not read. Version 11 ended with 4 bytes of padding here, which its `size` counts, so
+     * nothing new may live in them.
+     */
+    uint32_t padding_v11;
+    /**
+     * 1: each person's strong and weak ability is on (read only with personalities). A
+     * `size` that ends before this field reads as 0.
+     */
+    uint32_t abilities;
+    /**
+     * 0. Keeps the end of the struct free of unnamed padding.
+     */
+    uint32_t reserved_v12;
 } SimRaceSetupV2;
 
 /**
@@ -1166,6 +1181,15 @@ int32_t sim_race_pedals(const struct SimRace *race,
                         uint32_t *written);
 
 /**
+ * Last applied normalized steering input, in VehicleId order (zero at initial tick).
+ * Optional additive read-only ABI10 export: output is f32 for display recording only.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_pedals`.
+ */
+ int32_t sim_race_steering(const struct SimRace *race, float *out, uint32_t cap, uint32_t *written);
+
+/**
  * 表示順（`VehicleId` の列、先頭が首位）。
  *
  * # Safety
@@ -1499,6 +1523,20 @@ int32_t sim_persona_lineup(const struct SimRaceSetup *setup,
                            uint32_t *written);
 
 /**
+ * [`sim_persona_lineup`] for a race of [`sim_race_create_with_abilities`].
+ *
+ * # Safety
+ * As [`sim_persona_lineup`].
+ */
+
+int32_t sim_ability_lineup(const struct SimRaceSetup *setup,
+                           uint64_t roster_seed,
+                           int32_t *pool,
+                           int32_t *persona,
+                           uint32_t cap,
+                           uint32_t *written);
+
+/**
  * [`sim_persona_lineup`] for a race of [`sim_race_create_from_setup_with_personas`].
  *
  * # Safety
@@ -1528,6 +1566,35 @@ int32_t sim_race_create_with_personas(const char *track_json,
                                       uint32_t weather,
                                       uint64_t roster_seed,
                                       struct SimRace **out);
+
+/**
+ * [`sim_race_create_with_personas`] with each person's strong and weak ability.
+ *
+ * # Safety
+ * As [`sim_race_create_with_weather`].
+ */
+
+int32_t sim_race_create_with_abilities(const char *track_json,
+                                       const char *vehicle_spec_json,
+                                       const char *pit_json,
+                                       const struct SimRaceSetup *setup,
+                                       uint32_t weather,
+                                       uint64_t roster_seed,
+                                       struct SimRace **out);
+
+/**
+ * The number of abilities (`sim_session::ABILITY_COUNT`). The app's table of their names
+ * must have as many.
+ */
+ uint32_t sim_ability_count(void);
+
+/**
+ * The strong and weak ability of a person (name pool index, as the lineups give it).
+ *
+ * # Safety
+ * `strong` and `weak` are writable.
+ */
+ int32_t sim_ability_of(uint32_t pool, int32_t *strong, int32_t *weak);
 
 /**
  * [`sim_race_create_from_setup`] with driver personalities.

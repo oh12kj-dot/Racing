@@ -1,6 +1,7 @@
 #include "RaceSetup.h"
 #include "RaceSpectator.h"
 #include "SimRecording.h"
+#include "SimAppOptions.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -169,7 +170,7 @@ bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
-	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy
+	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy && Abilities == O.Abilities
 		&& Series == O.Series && Qualifying == O.Qualifying && MixedGrid == O.MixedGrid && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 
@@ -195,6 +196,7 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 	Json->SetObjectField(TEXT("conditions"), Conditions);
 	Json->SetBoolField(TEXT("contact_damage"), Damage != 0);
 	Json->SetBoolField(TEXT("strategy_v2"), Strategy != 0);
+	Json->SetBoolField(TEXT("abilities"), Abilities != 0);
 	if (Seed) { Json->SetStringField(TEXT("seed"), FString::Printf(TEXT("%llu"), Seed)); }
 	else { Json->SetField(TEXT("seed"), MakeShared<FJsonValueNull>()); }
 	Json->SetBoolField(TEXT("series"), Series != 0);
@@ -219,7 +221,8 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 		&& ReadFlag(*Json, TEXT("qualifying"), Out.Qualifying) && ReadWord(*Json, TEXT("mixed_grid"), MixedGridKeys, Out.MixedGrid)
 		&& ReadOptionalFlag(*Json, TEXT("driver_personality"), Out.DriverPersonality)
 		&& ReadOptionalFlag(*Json, TEXT("penalties"), Out.Penalties)
-		&& (!Json->HasField(TEXT("strategy_v2")) || (Json->HasTypedField<EJson::Boolean>(TEXT("strategy_v2")) && ReadFlag(*Json, TEXT("strategy_v2"), Out.Strategy)));
+		&& (!Json->HasField(TEXT("strategy_v2")) || (Json->HasTypedField<EJson::Boolean>(TEXT("strategy_v2")) && ReadFlag(*Json, TEXT("strategy_v2"), Out.Strategy)))
+		&& (!Json->HasField(TEXT("abilities")) || (Json->HasTypedField<EJson::Boolean>(TEXT("abilities")) && ReadFlag(*Json, TEXT("abilities"), Out.Abilities)));
 	const TSharedPtr<FJsonObject>* Conditions = nullptr;
 	if (!bOk || !Json->HasField(TEXT("conditions"))) { return bOk; }
 	if (!Json->TryGetObjectField(TEXT("conditions"), Conditions)) { return false; }
@@ -255,6 +258,13 @@ SimRaceSetupV2 RaceSetupRules::Native(const FRaceSetup& Setup, uint64 Seed, SimR
 	if (Setup.Has(ERaceClass::Road)) { FMemory::Memcpy(Out.road_counts, Setup.RoadCounts, FRaceSetup::RoadModels); }
 	Out.conditions = &Conditions;
 	return Out;
+}
+
+bool RaceSetupRules::AbilitiesRequested(bool bSetupAsks)
+{
+	FString Forced;
+	if (!FSimAppOptions::Get().Abilities.Read(Forced)) { return bSetupAsks; }
+	return Forced.Equals(TEXT("on"), ESearchCase::IgnoreCase);
 }
 
 uint32 RaceSetupRules::Reason(const FRaceSetup& Setup)

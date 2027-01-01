@@ -36,6 +36,9 @@ if (-not $env:VIRTUAL_ENV) {
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 . (Join-Path $PSScriptRoot 'build_environment.ps1')
 $Paths = Get-RacingBuildPaths $Repo (Get-RacingRunName "package")
+# Set here so the package-reuse check below hashes the same ability clips that get staged.
+$AbilityBank = Join-Path $Paths.Main 'build/shared/race-speech-ability'
+if(!$env:RACE_ABILITY_SPEECH_ASSETS -and (Test-Path -LiteralPath (Join-Path $AbilityBank 'speech-manifest.json'))){$env:RACE_ABILITY_SPEECH_ASSETS=$AbilityBank}
 $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 $OutDir = Join-Path $Repo "target\app1"
 $PackageRoot = Assert-RacingOutputPath $Paths.Main $(if ($ArchiveDir -and $Config -eq "Shipping") { $ArchiveDir } else { $OutDir })
@@ -200,6 +203,8 @@ try {
     $StrategyOverlay=$env:RACE_STRATEGY_SPEECH_ASSETS
     $StewardOverlay=$env:RACE_STEWARD_SPEECH_ASSETS
     $OverlayFiles=@{}
+    # The 14 driver-ability clips are kept apart from the bank, in the main checkout's shared folder.
+    $AbilityOverlay=$env:RACE_ABILITY_SPEECH_ASSETS
     if($StewardOverlay){
         # A newer Formula-team-only bank may lack the already shipped steward lines.
         # Select only those existing 30 files from a verified prior bank, rather than
@@ -227,6 +232,20 @@ try {
         }
         $Manifest=@($Manifest)+$Addition
     }
+    if($AbilityOverlay){
+        $Addition=Get-Content -LiteralPath (Join-Path $AbilityOverlay 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+        $Addition=@($Addition) # PowerShell 5.1 keeps a piped JSON array as one object
+        if($Manifest.Count -notin @(3522,3530,3538,3552,3560) -or @($Manifest|Where-Object { $_.cue -ge 211 -and $_.cue -le 217 }).Count -or $Addition.Count -ne 14){throw 'Ability overlay needs a complete base without ability cues and exactly fourteen new clips'}
+        foreach($Cue in 211..217){
+            foreach($Mask in @('','-m1')){
+                $Name="voice-${Cue}${Mask}.wav"
+                $Row=@($Addition|Where-Object { $_.cue -eq $Cue -and $_.file -eq $Name })
+                if($Row.Count -ne 1){throw "Missing ability overlay clip $Name"}
+                $OverlayFiles[$Name]=$AbilityOverlay
+            }
+        }
+        $Manifest=@($Manifest)+$Addition
+    }
     # 78 = the bank before immersion idea 7; 166 = with the quiet-spell cue, extra wordings and car callouts;
     # 1136 = with the December 2026 variations (new cues, more wordings, radio crews, replies, spoken numbers).
     # 1200 = all 1136 previous clips, plus two scripts for each context/launch cue and every presenter/analyst cast pairing.
@@ -243,7 +262,8 @@ try {
     # 3500 = 3428 plus the series lines, cues 190-201 (docs/commentary/design-contract-2.md 8).
     # 3522 = 3500 plus the 11 real Formula teams, two voices each; 3530 = 3500 plus steward cues; 3552 = both.
     # 3538/3560 adds the eight strategy cues to the complete steward base, without changing its files.
-    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500,3522,3530,3538,3552,3560)){throw 'Voice bank must contain a supported complete FRaceAudio clip count'}
+    # 3536/3544/3552/3566/3574 adds the fourteen ability clips (cues 211-217) to 3522/3530/3538/3552/3560.
+    if($Manifest.Count -notin @(78,166,1136,1200,1306,1328,1676,1928,1936,2292,2780,3000,3238,3428,3500,3522,3530,3536,3538,3544,3552,3560,3566,3574)){throw 'Voice bank must contain a supported complete FRaceAudio clip count'}
     if($Manifest.Count -eq 1200){
         $Names=@($Manifest | ForEach-Object { [string]$_.file })
         foreach($Cue in (59..66)){

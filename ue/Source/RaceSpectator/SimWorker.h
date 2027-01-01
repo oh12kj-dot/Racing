@@ -44,6 +44,25 @@ struct FSimPersonaApi
     }
 };
 
+/** Optional ABI-12 ability exports: the whole group or none. */
+struct FSimAbilityApi
+{
+    decltype(&sim_ability_of) Of = nullptr;
+    decltype(&sim_ability_lineup) Lineup = nullptr;
+    decltype(&sim_race_create_with_abilities) Create = nullptr;
+
+    static FSimAbilityApi Resolve(void* Handle)
+    {
+        if (!Handle || sim_ffi_abi_version() < 12) { return {}; }
+        FSimAbilityApi Api;
+        Api.Of = reinterpret_cast<decltype(Of)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_ability_of")));
+        Api.Lineup = reinterpret_cast<decltype(Lineup)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_ability_lineup")));
+        Api.Create = reinterpret_cast<decltype(Create)>(FPlatformProcess::GetDllExport(Handle, TEXT("sim_race_create_with_abilities")));
+        return Api;
+    }
+    bool Ready() const { return Of && Lineup && Create; }
+};
+
 /** Race inputs, copied into the worker so it owns everything it touches. */
 struct FSimRaceInputs
 {
@@ -60,6 +79,9 @@ struct FSimRaceInputs
 	// Driver personalities: the drawn people drive with their own abilities (-SimAppPersona).
 	bool bPersona = false;
 	FSimPersonaApi PersonaApi;
+	// Each person's strong and weak ability; only with personalities (Chosen.abilities carries it for a setup).
+	bool bAbilities = false;
+	FSimAbilityApi AbilityApi;
     RacePenalty::Api PenaltyApi;
     bool bPenaltyRecording=false;
     RaceStrategy::Api StrategyApi;
@@ -70,6 +92,7 @@ struct FSimRaceInputs
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
     // Borrowed function pointers; the game thread keeps sim_ffi loaded for the process.
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_steering) ReadSteering=nullptr;
     decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
     bool bStopAtFieldFinish = false;
     // Test drive (garage): car `PlayerCar` is driven by the human, solo on the track, and the

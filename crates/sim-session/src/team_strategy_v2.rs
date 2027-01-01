@@ -173,6 +173,10 @@ struct PublishedTiming {
 }
 impl TeamStrategyV2 {
     pub(crate) fn new(race: &Resolved, seed: u64) -> Self {
+        // The planner counts with each car's own tyre wear, as the car was spawned.
+        let mixed = (race.class == crate::race_setup::RaceClass::Mixed).then_some(race);
+        let drivers = crate::race_drivers(&race.config, seed, race.field.len(), mixed);
+        let wear_factor = crate::tyre_wear_factors(&race.config, &drivers);
         let pref = preferences(race, seed);
         let cars = (0..race.field.len())
             .map(|i| {
@@ -186,7 +190,8 @@ impl TeamStrategyV2 {
                 CarPlan {
                     rules: r,
                     pref: pref[i],
-                    wear_scale: race.wear.as_ref().map_or(1.0, |w| w.tyre_scale[i]),
+                    wear_scale: race.wear.as_ref().map_or(1.0, |w| w.tyre_scale[i])
+                        * wear_factor.as_ref().map_or(1.0, |f| f[i]),
                     brief_extra: race.wear.as_ref().map_or(0.0, |w| w.brief_extra[i]),
                     fuel,
                     used_mask: 1 << id,

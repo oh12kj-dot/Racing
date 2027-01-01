@@ -13,9 +13,10 @@ const VERSION: u32 = 4;
 // Schema 3 adds complete incident/stewards history, observation buffers and
 // effective incident mode identity. Schema 4 keeps the pit teams of every slower class of a mixed
 // race. Schema 5 keeps the distance to the first corner's end on the track. Schema 6 keeps the
-// course asphalt grip on the track.
+// driver-ability switches. Schema 7 keeps those and the course asphalt grip on the track (a
+// circuit-branch build also wrote 6, with the grip only).
 // Earlier bodies stay with their old executable.
-const BODY_SCHEMA: u32 = 6;
+const BODY_SCHEMA: u32 = 7;
 const MAX_INFO: usize = 256 * 1024;
 const MAX_BODY: usize = 128 * 1024 * 1024;
 // Entire retained incident history is required. Keep the old OFF cap and

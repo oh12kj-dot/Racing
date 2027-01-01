@@ -1,0 +1,26 @@
+contact,Gt3,1,true,8
+contact,Gt3,2,true,4
+contact,Gt3,2,false,6
+contact,Gt3,3,true,4
+contact,Gt3,3,false,0
+contact,Gt3,1,false,4
+contact,Formula,1,false,4
+contact,Formula,3,false,6
+contact,Formula,1,true,0
+contact,Formula,2,false,6
+contact,Formula,2,true,6
+contact,Formula,3,true,6
+contact,Road,3,true,6
+contact,Road,2,false,11
+contact,Road,1,false,8
+contact,Road,2,true,8
+contact,Road,1,true,14
+contact,Road,3,false,2
+top3,true,false,false,43(grid1) 47(grid3) 3(grid4),tick29499
+top3,false,false,false,43(grid1) 47(grid3) 3(grid4),tick26336
+top3,false,false,true,3(grid3) 32(grid2) 43(grid1),tick26755
+top3,true,false,true,32(grid2) 3(grid3) 43(grid1),tick29404
+top3,false,true,false,3(grid1) 30(grid3) 4(grid2),tick26185
+top3,false,true,true,3(grid1) 4(grid2) 46(grid4),tick26153
+top3,true,true,false,3(grid1) 62(grid2) 63(grid3),tick28978
+top3,true,true,true,3(grid1) 62(grid2) 46(grid3),tick28995

@@ -570,7 +570,7 @@ void Limb(UProceduralMeshComponent* C,FVector A,FVector B,double AuthoredLength=
 }
 // Geometry coordinates are car-local cm. Rear-glass rake and stay lengths come from
 // the three shipped bodies; no common upright wall and no pretend fuel-cell placement.
-void BuildRearCabin(FShape& Shape,const FVector& Hip,const FBox& Cage,const FBox& Liner,int32 Layout)
+void BuildRearCabin(FShape& Shape,const FVector& Hip,const FBox& Cage,const FBox& Liner,int32 Layout,const FVector* AdultPelvis=nullptr)
 {
     const FColor Deck(41,45,49,247), Recess(28,31,35,247), Edge(54,58,64,215);
     const FColor Plate(63,68,74,130), Hardware(132,141,149,116);
@@ -596,7 +596,12 @@ void BuildRearCabin(FShape& Shape,const FVector& Hip,const FBox& Cage,const FBox
     auto At=[&](int32 J,double T)
     {
         const double EdgeRoll=FMath::Square(T);
-        return FVector(X[J]+EdgeRoll*(J==5 ? 5. : 2.),HalfWidth[J]*T,Z[J]+EdgeRoll*2.4);
+        const double Y=HalfWidth[J]*T;
+        // Adult driver's seat opening only: retract the forward shelf edge
+        // behind the measured rear garment envelope. Other stations and the
+        // passenger half of the shelf retain the original construction.
+        const double Retreat=AdultPelvis && J==0?11.5*FMath::Clamp((28.-FMath::Abs(Y-AdultPelvis->Y))/10.,0.,1.):0.;
+        return FVector(X[J]+EdgeRoll*(J==5 ? 5. : 2.)-Retreat,Y,Z[J]+EdgeRoll*2.4);
     };
     for(int32 J=0;J<UE_ARRAY_COUNT(X);++J)
         for(double T:Across) Surface.Add(At(J,T));
@@ -645,13 +650,21 @@ void BuildRearCabin(FShape& Shape,const FVector& Hip,const FBox& Cage,const FBox
         const auto P=At(2,S), Q=At(3,S);
         Shape.Tube(P+FVector(0,0,.4),Q+FVector(0,0,.4),.46,.39,Plate,8);
     }
-    const double BarZ=Hip.Z+16.6;
+    // This is the generated harness crossbar, not the retained static cage.
+    // Match adult shoulder height; both measured cage upright endpoints remain
+    // within the original bar radius.
+    const double BarZ=AdultPelvis?AdultPelvis->Z+44.:Hip.Z+16.6;
     Shape.Tube(FVector(HoopX,-Rail,BarZ),FVector(HoopX,Rail,BarZ),1.54,1.54,CagePaint[Layout],16);
     for(double S:{-1.,1.})
     {
         Shape.Tube(FVector(HoopX,S*(Rail-3.25),BarZ),FVector(HoopX,S*Rail,BarZ),1.83,1.83,Plate,12);
         const double SeatY=Hip.Y+S*7.15, LoopY=Hip.Y+S*8.05;
-        const FVector Slot=Hip+FVector(-23.0,S*7.15,23.2);
+        const FQuat AdultPitch(FVector::RightVector,-FMath::DegreesToRadians(20.));
+        const auto BehindSeat=[&](double Y,double Height,double Depth)
+        {
+            return *AdultPelvis+AdultPitch.RotateVector(FVector(HumanSeatFit::Surface(Y,Height)-Depth,Y,Height));
+        };
+        const FVector Slot=AdultPelvis?BehindSeat(S*7.15,52.,3.2):Hip+FVector(-23.0,S*7.15,23.2);
         const FVector Loop(HoopX+.30,LoopY,BarZ+1.78);
         // Dark guide sits in the visible seat-back shell; web runs to the real crossbar.
         Shape.Enclosure(Slot+FVector(-.15,0,0),FVector(.72,2.68,1.3),.48,.24,Recess);
@@ -664,8 +677,10 @@ void BuildRearCabin(FShape& Shape,const FVector& Hip,const FBox& Cage,const FBox
         Shape.Tube(FVector(HoopX,LoopY-2.06,BarZ),FVector(HoopX,LoopY+2.06,BarZ),
             1.81,1.81,Belt,16);
         const FQuat ShellLean(FVector::RightVector,-.17);
-        Shape.Enclosure(Hip+FVector(-19.4,S*10.8,12.0),FVector(1.4,1.95,7.4),.68,.48,Edge,ShellLean);
+        if(AdultPelvis){Shape.Enclosure(BehindSeat(S*10.8,32.,4.0),FVector(.8,1.7,3.0),.50,.32,Edge,AdultPitch);
+            const FVector Mount=BehindSeat(S*7.15,14.,3.0);Shape.Tube(Mount,Mount-FVector(.3,0,0),.45,.45,Hardware,6);}
+        else {        Shape.Enclosure(Hip+FVector(-19.4,S*10.8,12.0),FVector(1.4,1.95,7.4),.68,.48,Edge,ShellLean);
         Shape.Tube(FVector(Hip.X-20.8,SeatY, Hip.Z+8.5),FVector(Hip.X-21.1,SeatY,Hip.Z+8.5),
-            .45,.45,Hardware,6);
+            .45,.45,Hardware,6);}
     }
 }

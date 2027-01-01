@@ -552,6 +552,7 @@ mod tests {
             StrategyArm::All,
             &Pb2Config {
                 personas: Some(31),
+                abilities: true,
                 ..Pb2Config::app_gt3(true, 5).with_desktop_pits()
             },
         )

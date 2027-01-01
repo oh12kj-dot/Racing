@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "FormulaAx26Body.h"
 #include "SpectatorBodyMesh.h"
+#include "FormulaTeamOrigin.h"
 
 // The single-seater of a real team, built from one table of measured values (FTeamBody).
 // +X is the nose, +Y the right-hand side, Z=0 the road, centimetres from the axle midpoint.
@@ -160,6 +161,32 @@ namespace FormulaTeam
         bool bFromAbove;
         FLinearColor Ink;
         TArray<int32> Out;
+        TArray<uint32> OriginOut;
+        uint32 OriginId=0;
+        bool bOrigin=false;
+        void Input(int32 I)
+        {
+            bOrigin=FormulaTeamOrigin::ReadFace(M,I/3,OriginId);
+        }
+        void Raw(int32 A,int32 B,int32 D)
+        {
+            Out.Append({A,B,D});
+            if(bOrigin)OriginOut.Add(OriginId);
+        }
+        void Prefix(int32 First)
+        {
+            for(int32 K=0;K<First;K+=3){Input(K);Raw(M.I[K],M.I[K+1],M.I[K+2]);}
+        }
+        void ResetOutput()
+        {
+            Out.Reset();
+            OriginOut.Reset();
+        }
+        void CommitOutput()
+        {
+            FormulaTeamOrigin::Commit(M,MoveTemp(OriginOut),Out.Num());
+            M.I=Out;
+        }
 
         FVector2D Flat(int32 V) const { const FVector P=M.P[V]; return bFromAbove ? FVector2D(P.X,FMath::Abs(P.Y)) : FVector2D(P.X,P.Z); }
         int32 Copy(int32 V) { const FVector P=M.P[V], N=M.N[V]; const FVector2D T=M.UV[V]; const FLinearColor C=M.C[V]; M.P.Add(P); M.N.Add(N); M.UV.Add(T); return M.C.Add(C); }
@@ -173,7 +200,7 @@ namespace FormulaTeam
         void Emit(int32 A,int32 B,int32 D,bool bInk)
         {
             if(bInk) for(int32* V:{&A,&B,&D}) { *V=Copy(*V); M.C[*V]=Ink; }
-            Out.Add(A); Out.Add(B); Out.Add(D);
+            Raw(A,B,D);
         }
         // Splits the triangle where a value that is linear over it passes zero; Then gets each piece.
         template<typename FThen>
@@ -236,10 +263,11 @@ namespace FormulaTeam
             Low[1]=FMath::Min(Low[1],Q.Y); High[1]=FMath::Max(High[1],Q.Y);
         }
         FCutter Cutter{M,Edge,bFromAbove,Ink};
-        for(int32 K=0;K<First;++K) Cutter.Out.Add(M.I[K]);
+        Cutter.Prefix(First);
         const int32 End=M.I.Num();
         for(int32 K=First;K<End;K+=3)
         {
+            Cutter.Input(K);
             const int32 A=M.I[K], B=M.I[K+1], D=M.I[K+2];
             const FVector2D Q[3]={Cutter.Flat(A),Cutter.Flat(B),Cutter.Flat(D)};
             const FVector Turn=M.N[A]+M.N[B]+M.N[D];
@@ -248,7 +276,7 @@ namespace FormulaTeam
             const bool bFaces=bFromAbove ? FMath::Max(M.N[A].Z,FMath::Max(M.N[B].Z,M.N[D].Z))>.05 : Side<0 ? Away<-1. : Away>-.3 || (Turn.Z>.3 && Side==0);
             const bool bApart=FMath::Max(Q[0].X,FMath::Max(Q[1].X,Q[2].X))<Low[0] || FMath::Min(Q[0].X,FMath::Min(Q[1].X,Q[2].X))>High[0]
                 || FMath::Max(Q[0].Y,FMath::Max(Q[1].Y,Q[2].Y))<Low[1] || FMath::Min(Q[0].Y,FMath::Min(Q[1].Y,Q[2].Y))>High[1];
-            if(bApart || !bFaces) { Cutter.Out.Add(A); Cutter.Out.Add(B); Cutter.Out.Add(D); }
+            if(bApart || !bFaces) { Cutter.Raw(A,B,D); }
             else if(!bFromAbove) Cutter.Cut(A,B,D,0);
             // From above: each half of the car by itself, and only as far down as the surface still faces up.
             else Cutter.Split(A,B,D,M.P[A].Y,M.P[B].Y,M.P[D].Y,[&](int32 U,int32 V,int32 W,bool)
@@ -259,7 +287,7 @@ namespace FormulaTeam
                 });
             });
         }
-        M.I=Cutter.Out;
+        Cutter.CommitOutput();
     }
 
     // Paints a mark. Works like Paint, for several outlines at once: a point inside an odd number of them is ink.
@@ -330,10 +358,11 @@ namespace FormulaTeam
             const FLinearColor A=M.C[V], B=Linear(Finishes[Finish]);
             return FMath::Abs(A.R-B.R)+FMath::Abs(A.G-B.G)+FMath::Abs(A.B-B.B)+FMath::Abs(A.A-B.A)<1.e-4;
         };
-        for(int32 K=0;K<First;++K) Tool.Cutter.Out.Add(M.I[K]);
+        Tool.Cutter.Prefix(First);
         const int32 End=M.I.Num();
         for(int32 K=First;K<End;K+=3)
         {
+            Tool.Cutter.Input(K);
             const int32 A=M.I[K], B=M.I[K+1], D=M.I[K+2];
             const FVector2D Q[3]={Tool.Flat(A),Tool.Flat(B),Tool.Flat(D)};
             const FVector2D Lo(FMath::Min(Q[0].X,FMath::Min(Q[1].X,Q[2].X)),FMath::Min(Q[0].Y,FMath::Min(Q[1].Y,Q[2].Y)));
@@ -344,7 +373,7 @@ namespace FormulaTeam
             const bool bApart=Hi.X<Low.X || Lo.X>High.X || Hi.Y<Low.Y || Lo.Y>High.Y;
             if(bApart || !bFaces || (Mark.Only!=FinishCount && !Same(A,Mark.Only)) || (Mark.Except!=FinishCount && Same(A,Mark.Except)))
             {
-                Tool.Cutter.Out.Add(A); Tool.Cutter.Out.Add(B); Tool.Cutter.Out.Add(D);
+                Tool.Cutter.Raw(A,B,D);
                 continue;
             }
             TArray<int32> Near;
@@ -355,7 +384,7 @@ namespace FormulaTeam
             }
             Tool.Cut(A,B,D,Near,0);
         }
-        M.I=Tool.Cutter.Out;
+        Tool.Cutter.CommitOutput();
     }
 
     // How far Q is from the line, signed by the side it is on. Beyond the ends there is no groove.
@@ -381,9 +410,10 @@ namespace FormulaTeam
         const auto Flat=[&](int32 V){ return FromLine(Line,FVector2D(M.P[V].X,M.P[V].Z)); };
         for(double Level:{-.5*Width,0.,.5*Width})
         {
-            Cutter.Out=TArray<int32>();
+            Cutter.ResetOutput();
             for(int32 K=0;K<M.I.Num();K+=3)
             {
+                Cutter.Input(K);
                 int32 V[3]={M.I[K],M.I[K+1],M.I[K+2]};
                 double S[3]={1.,1.,1.};
                 if(K>=First) for(int32 L=0;L<3;++L) S[L]=Flat(V[L])-Level;
@@ -395,7 +425,7 @@ namespace FormulaTeam
                 const int32 PQ=Cutter.Between(P,Q,FMath::Clamp(S[L]/(S[L]-S[(L+1)%3]),0.,1.)), PR=Cutter.Between(P,R,FMath::Clamp(S[L]/(S[L]-S[(L+2)%3]),0.,1.));
                 Cutter.Emit(P,PQ,PR,false); Cutter.Emit(PQ,Q,R,false); Cutter.Emit(PQ,R,PR,false);
             }
-            M.I=Cutter.Out;
+            Cutter.CommitOutput();
         }
         FLinearColor Ink=FLinearColor::FromSRGBColor(Inlet);
         Ink.A=Inlet.A/255.f;
@@ -444,13 +474,16 @@ namespace FormulaTeam
         }
         // Slivers left by the cuts have no area to draw.
         TArray<int32> Kept; Kept.Reserve(Out.I.Num());
+        TArray<uint32> KeptOrigins;
         for(int32 K=0;K<Out.I.Num();K+=3)
         {
             const int32 A=Out.I[K], B=Out.I[K+1], D=Out.I[K+2];
             if(FVector::CrossProduct(Out.P[B]-Out.P[A],Out.P[D]-Out.P[A]).SizeSquared()<1.e-9) continue;
             Kept.Add(A); Kept.Add(B); Kept.Add(D);
+            uint32 Id=0;if(FormulaTeamOrigin::ReadFace(M,K/3,Id))KeptOrigins.Add(Id);
         }
         Out.I=Kept;
+        FormulaTeamOrigin::Commit(M,MoveTemp(KeptOrigins),Kept.Num());
         M=Out;
     }
 
@@ -548,23 +581,66 @@ namespace FormulaTeam
         },B.Finish[Dark]);
     }
 
-    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B)
+    // An artificial planar rear closure in the authored nose seals the
+    // cockpit opening. Optional measured interior aperture keeps all exterior
+    // longitudinal faces and the forward closure exactly as generated.
+    // Opening = (half width, lower Z, upper Z) in cockpit-relative cm.
+    inline void OpenRearNose(FMesh& M,const FKey& Rear,int32 First,const FVector& Opening,const FVector& D)
     {
+        constexpr int32 Sides=64;
+        const double Z0=Opening.Y+D.Z,Z1=Opening.Z+D.Z;
+        const FVector C(Rear.X,0.,.5*(Z0+Z1));
+        // The original closure is the only coplanar rear ring within this
+        // generated range. Keep the outer vertices and all non-cap triangles.
+        for(int32 K=M.I.Num()-3;K>=First;K-=3)
+        {
+            if(FMath::Abs(M.P[M.I[K]].X-Rear.X)<1.e-6&&
+               FMath::Abs(M.P[M.I[K+1]].X-Rear.X)<1.e-6&&
+               FMath::Abs(M.P[M.I[K+2]].X-Rear.X)<1.e-6)M.I.RemoveAt(K,3);
+        }
+        const int32 Start=M.P.Num();
+        for(int32 J=0;J<Sides;++J)
+        {
+            const FVector V=OnKey(Rear,2.*PI*J/Sides),Dir=V-C;
+            const double TY=FMath::Abs(Dir.Y)>1.e-9?Opening.X/FMath::Abs(Dir.Y):1.e9;
+            const double TZ=FMath::Abs(Dir.Z)>1.e-9?.5*(Z1-Z0)/FMath::Abs(Dir.Z):1.e9;
+            const double T=FMath::Min3(TY,TZ,1.-.8/Dir.Size());
+            M.Vertex(V,-FormulaArt::X,FormulaArt::Carbon);
+            M.Vertex(C+Dir*T,-FormulaArt::X,FormulaArt::Carbon);
+        }
+        for(int32 J=0;J<Sides;++J)
+        {
+            const int32 A=Start+2*J,B=Start+2*((J+1)%Sides);
+            M.Tri(A,B,A+1);M.Tri(A+1,B,B+1);
+        }
+    }
+
+    inline void BuildNoseAndCockpit(FMesh& M,const FTeamBody& B,FMesh* Interior=nullptr,const FVector* FootwellOpening=nullptr)
+    {
+        const int32 NoseStart=M.I.Num();
         Hull(M,B.NoseKeys,B.Finish[Main],3.2,64);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::NoseHull,B.NoseKeys.Last().X,B.NoseKeys[0].X);
+        if(FootwellOpening)OpenRearNose(M,B.NoseKeys.Last(),NoseStart,*FootwellOpening,B.Cockpit);
         const FVector D=B.Cockpit;
         // The well: floor, seat, headrest and belts sit where the driver sits.
-        M.Loft({{-26+D.X,18,16,36},{11+D.X,21,14,34},{54+D.X,20,14,38}},Inlet,.42);
-        M.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
-        M.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
+        FMesh& Cushion=Interior?Interior[0]:M;
+        FMesh& Back=Interior?Interior[1]:M;
+        FMesh& UpperPad=Interior?Interior[2]:M;
+        FMesh& Harness=Interior?Interior[3]:M;
+        Cushion.Loft({{-26+D.X,18,16,36},{11+D.X,21,14,34},{54+D.X,20,14,38}},Inlet,.42);
+        Back.Oval(FVector(-11,0,42)+D,{19,18,19},Carbon);
+        Back.Oval(FVector(-13,0,49)+D,{12,17,10},Carbon);
         M.Rod(FVector(50,0,49)+D,FVector(35,0,55)+D,2.5,Carbon);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Column);
         for(double S:{-1.,1.})
         {
             const int32 First=M.I.Num();
             Hull(M,B.RailKeys,B.Finish[Dark],4.,28,S);
+            FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::RailL:FormulaTeamOrigin::RailR);
             Paint(M,First,{{120,60},{120,90},{45,90},{33,69},{27,65.4},{21,62.5},{19,60}},false,B.Finish[Main]);
-            M.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
-            M.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
-            M.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
+            UpperPad.Loft({{-29+D.X,5.2,54+D.Z,69+D.Z,18.2*S},{-8+D.X,4.6,54+D.Z,66+D.Z,19.6*S},{8+D.X,3.4,54+D.Z,61+D.Z,20.4*S}},Carbon);
+            Back.Oval(FVector(-10.,13.1*S,49.6)+D,{6.9,5.25,6.13},FormulaArt::Cloth,18);
+            Harness.Rod(FVector(-10,7*S,61)+D,FVector(10,5*S,35)+D,2.3,FormulaArt::Graphite,9,.56);
         }
     }
 
@@ -610,12 +686,14 @@ namespace FormulaTeam
         const double Front=B.PodKeys[0].X, Rear=B.PodKeys[B.PodKeys.Num()-1].X;
         const auto Back=[&](double A){ return B.PodSweep*FMath::Pow(.5+.5*FMesh::Round(FMath::Cos(A),.55),1.3); };
         const int32 Rows=FMath::RoundToInt((Front-Rear)/3.5)+1;
-        for(double S:{-1.,1.}) M.Skin(Rows,60,[&](int32 J,double A)
+        for(double S:{-1.,1.}) { M.Skin(Rows,60,[&](int32 J,double A)
         {
             // Outside is at angle 0 on the right-hand side and at PI on the left.
             const double From=Front-Back(S>0. ? A : PI-A);
             return OnKey(KeyAt(B.PodKeys,From+(Rear-From)*J/(Rows-1)),A,S);
         },B.Finish[Dark],false);
+        FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::PodL:FormulaTeamOrigin::PodR);
+        }
         Finish(Pod,First);
         for(double S:{-1.,1.})
         {
@@ -628,10 +706,13 @@ namespace FormulaTeam
                 FKey At=KeyAt(B.PodKeys,X); const double In=1.5*J/3.;
                 At.HalfWidth-=In; At.Top-=In; At.Base+=In;
                 FVector P=OnKey(At,A,S); P.X+=1.1*FMath::Sin(PI*J/3.); return P; },B.Finish[Weave],true);
+            FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::LipL:FormulaTeamOrigin::LipR);
             M.Patch(5,60,[&](int32 J,int32 K){ const double A=-2.*PI*K/60.;
                 FKey At=KeyAt(B.PodKeys,Lip.X-Back(S>0. ? A : PI-A)); At.HalfWidth-=1.5; At.Top-=1.5; At.Base+=1.5;
                 return OnKey(Lerp(At,T,J/4.),A,S); },B.bDarkMouth ? Inlet : Carbon,true);
+            FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::ThroatL:FormulaTeamOrigin::ThroatR);
             Hull(M,{T,{T.X-2.5,T.HalfWidth,T.Base,T.Top,T.Belt,T.Above,T.Below,T.Centre}},Inlet,1.,40,S);
+            FormulaTeamOrigin::AddRange(M,S<0?FormulaTeamOrigin::ThroatHullL:FormulaTeamOrigin::ThroatHullR);
         }
     }
 
@@ -735,8 +816,11 @@ namespace FormulaTeam
     inline void BuildFloor(FMesh& M,const FTeamBody& B)
     {
         Hull(M,B.FloorKeys,B.Finish[Weave],8.,28);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Floor);
         Hull(M,B.KeelKeys,B.Finish[Weave],6.,32);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Keel);
         Hull(M,B.TailKeys,B.Finish[Weave],5.,28);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Tail);
         for(double K:{-40.,-21.,0.,21.,40.})
             M.Loft({{B.FloorKeys[B.FloorKeys.Num()-1].X-1.,.55,11,20,K},{-200,.85,6.5,17.5,K},{-181,.55,6,13,K}},B.Finish[Weave],.47,12);
         // Tail pipe and the rain light.
@@ -781,13 +865,19 @@ namespace FormulaTeam
     }
 
     // The whole body. Replace stands in for the main colour in the garage.
-    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID)
+    inline FMesh Chassis(const FTeamBody& Table,const FColor* Replace,int32 ID,FMesh* Interior=nullptr,const FVector* FootwellOpening=nullptr,FormulaTeamOrigin::FCapture* Origin=nullptr)
     {
         FTeamBody B=Table;
         if(Replace) { const uint8 Gloss=B.Finish[Main].A; B.Finish[Main]=*Replace; B.Finish[Main].A=Gloss; }
         FMesh M;
+        // Exact *legacy* origin capture only. Candidate openings need distinct
+        // authored origin semantics before enabling this mode.
+        FormulaTeamOrigin::FScope CaptureScope(Origin,M);
+        if(Origin&&(!Interior||FootwellOpening))Origin->bValid=false;
         const auto Finish=[&](EPart Part,int32 First)
         {
+            const uint16 Kind=Part==Cover?FormulaTeamOrigin::Cover:Part==Fin?FormulaTeamOrigin::Fin:Part==Airbox?FormulaTeamOrigin::Airbox:Part==Halo?FormulaTeamOrigin::Halo:Part==Mirror?FormulaTeamOrigin::Mirrors:uint16(FormulaTeamOrigin::FinishBase+int32(Part));
+            FormulaTeamOrigin::AddRange(M,Kind);
             for(const FArea& A:B.Areas) if(A.Part==Part) Paint(M,First,A.Edge,A.bFromAbove,B.Finish[A.Finish],A.Finish!=Pattern && A.Finish!=Black,B.bPlainInside && (Part==FrontPlate || Part==RearPlate) ? 1 : 0);
             if(Part==FrontPlate && B.FrontInside!=Weave) Paint(M,First,{{300,0},{300,100},{180,100},{180,0}},false,B.Finish[B.FrontInside],false,-1);
             if(TeamMarks) for(int32 K=0;K<B.MarkCount;++K) if(B.Marks[K].Parts&(1u<<Part)) PaintMark(M,First,B.Marks[K],B.Finish);
@@ -795,15 +885,18 @@ namespace FormulaTeam
             for(const FGap& G:B.Gaps) if(G.Part==Part) Groove(M,First,G.Line);
         };
         int32 First=M.I.Num();
-        BuildNoseAndCockpit(M,B); Finish(Nose,First);
+        BuildNoseAndCockpit(M,B,Interior,FootwellOpening); Finish(Nose,First);
         BuildPods(M,B,Finish);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
         First=M.I.Num(); BuildCover(M,B); Finish(Cover,First);
         First=M.I.Num(); BuildFin(M,B); Finish(Fin,First);
         BuildAirbox(M,B,Finish);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Airbox);
         First=M.I.Num(); BuildHalo(M,B); Finish(Halo,First);
         First=M.I.Num(); BuildMirrors(M,B); Finish(Mirror,First);
         BuildFrontWing(M,B,Finish);
         BuildRearWing(M,B,Finish);
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
         BuildFloor(M,B);
         for(const FTube& T:B.Tubes) M.Rod(T.From,T.To,T.Radius,B.Finish[T.Finish],14,T.Flat);
         for(double S:{-1.,1.})
@@ -811,6 +904,7 @@ namespace FormulaTeam
             for(const FTube& T:B.MirroredTubes) M.Rod(T.From*FVector(1,S,1),T.To*FVector(1,S,1),T.Radius,B.Finish[T.Finish],14,T.Flat);
             for(const FSlab& P:B.MirroredSlabs) Slab(M,P.Corner,P.Thick,B.Finish[P.Finish],S<0.);
         }
+        FormulaTeamOrigin::AddRange(M,FormulaTeamOrigin::Protected);
         Compact(M);
         return M;
     }

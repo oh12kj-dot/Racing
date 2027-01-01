@@ -1,0 +1,74 @@
+run,scenario,class,seed,pool,level,lap_ticks,corner_mistakes_cumulative,outside_center_ticks,notes
+030,rain12_road_seed1_strong,road,1,62,strong,8295,2,0,one car; exploratory
+031,rain12_road_seed1_weak,road,1,62,weak,8342,2,0,one car; exploratory
+032,rain12_road_seed2_strong,road,2,62,strong,8232,3,0,one car; exploratory
+033,rain12_road_seed2_weak,road,2,62,weak,8276,3,0,one car; exploratory
+034,rain12_road_seed3_strong,road,3,62,strong,8233,1,0,one car; exploratory
+035,rain12_road_seed3_weak,road,3,62,weak,8278,1,0,one car; exploratory
+036,rain12_gt3_seed1_strong,gt3,1,43,strong,5661,0,0,one car; exploratory
+037,rain12_gt3_seed1_weak,gt3,1,43,weak,5716,0,0,one car; exploratory
+038,rain12_gt3_seed2_strong,gt3,2,43,strong,5693,1,0,one car; exploratory
+039,rain12_gt3_seed2_weak,gt3,2,43,weak,5751,1,0,one car; exploratory
+040,rain12_gt3_seed3_strong,gt3,3,43,strong,5661,0,0,one car; exploratory
+041,rain12_gt3_seed3_weak,gt3,3,43,weak,5717,0,0,one car; exploratory
+042,rain12_formula_seed1_strong,formula,1,43,strong,4799,0,0,one car; exploratory
+043,rain12_formula_seed1_weak,formula,1,43,weak,4846,0,0,one car; exploratory
+044,rain12_formula_seed2_strong,formula,2,43,strong,4797,0,0,one car; exploratory
+045,rain12_formula_seed2_weak,formula,2,43,weak,4846,0,0,one car; exploratory
+046,rain12_formula_seed3_strong,formula,3,43,strong,4798,0,0,one car; exploratory
+047,rain12_formula_seed3_weak,formula,3,43,weak,4846,0,0,one car; exploratory
+048,rain12_road_seed1_normal,road,1,62,normal,8317,2,0,one car; exploratory
+049,rain12_road_seed2_normal,road,2,62,normal,8254,3,0,one car; exploratory
+050,rain12_road_seed3_normal,road,3,62,normal,8253,1,0,one car; exploratory
+051,rain12_gt3_seed1_normal,gt3,1,43,normal,5686,0,0,one car; exploratory
+052,rain12_gt3_seed2_normal,gt3,2,43,normal,5718,1,0,one car; exploratory
+053,rain12_gt3_seed3_normal,gt3,3,43,normal,5684,0,0,one car; exploratory
+054,rain12_formula_seed1_normal,formula,1,43,normal,4822,0,0,one car; exploratory
+055,rain12_formula_seed2_normal,formula,2,43,normal,4821,0,0,one car; exploratory
+056,rain12_formula_seed3_normal,formula,3,43,normal,4821,0,0,one car; exploratory
+057,quali_gt3_seed1_strong,gt3,1,43,strong,5124,0,0,one car; exploratory
+058,quali_gt3_seed1_weak,gt3,1,43,weak,5124,0,0,one car; exploratory
+059,quali_extreme_gt3_seed1_strong,gt3,1,43,strong,5124,0,0,one car; exploratory
+060,quali_extreme_gt3_seed1_weak,gt3,1,43,weak,5199,0,0,one car; exploratory
+061,quali_seedstream_gt3_seed1_strong,gt3,1,43,strong,5124,0,0,one car; exploratory
+062,quali_seedstream_gt3_seed1_weak,gt3,1,43,weak,5124,0,0,one car; exploratory
+063,rain_anchored_gt3_s1_strong,gt3,1,43,strong,5661,0,0,"wet skill transfer 0.30, timed interval after outlap"
+064,rain_anchored_gt3_s1_weak,gt3,1,43,weak,5709,0,0,"wet skill transfer 0.30, timed interval after outlap"
+065,rain_anchored_gt3_s2_strong,gt3,2,43,strong,5693,1,0,"wet skill transfer 0.30, timed interval after outlap"
+066,rain_anchored_gt3_s2_weak,gt3,2,43,weak,5743,1,0,"wet skill transfer 0.30, timed interval after outlap"
+067,rain_anchored_gt3_s3_strong,gt3,3,43,strong,5661,0,0,"wet skill transfer 0.30, timed interval after outlap"
+068,rain_anchored_gt3_s3_weak,gt3,3,43,weak,5709,0,0,"wet skill transfer 0.30, timed interval after outlap"
+069,rain_anchored_formula_s1_strong,formula,1,43,strong,4799,0,0,"wet skill transfer 0.30, timed interval after outlap"
+070,rain_anchored_formula_s1_weak,formula,1,43,weak,4839,0,0,"wet skill transfer 0.30, timed interval after outlap"
+071,rain_anchored_formula_s2_strong,formula,2,43,strong,4797,0,0,"wet skill transfer 0.30, timed interval after outlap"
+072,rain_anchored_formula_s2_weak,formula,2,43,weak,4839,0,0,"wet skill transfer 0.30, timed interval after outlap"
+073,rain_anchored_formula_s3_strong,formula,3,43,strong,4798,0,0,"wet skill transfer 0.30, timed interval after outlap"
+074,rain_anchored_formula_s3_weak,formula,3,43,weak,4838,0,0,"wet skill transfer 0.30, timed interval after outlap"
+075,rain_anchored_road_s1_strong,road,1,62,strong,8295,2,0,"wet skill transfer 0.30, timed interval after outlap"
+076,rain_anchored_road_s1_weak,road,1,62,weak,8337,2,0,"wet skill transfer 0.30, timed interval after outlap"
+077,rain_anchored_road_s2_strong,road,2,62,strong,8232,3,0,"wet skill transfer 0.30, timed interval after outlap"
+078,rain_anchored_road_s2_weak,road,2,62,weak,8271,3,0,"wet skill transfer 0.30, timed interval after outlap"
+079,rain_anchored_road_s3_strong,road,3,62,strong,8233,1,0,"wet skill transfer 0.30, timed interval after outlap"
+080,rain_anchored_road_s3_weak,road,3,62,weak,8272,1,0,"wet skill transfer 0.30, timed interval after outlap"
+081,start_gt3_s1_p0,gt3,1,,swap0,,,,weak minus strong mean T1 rank +2.167
+082,start_gt3_s1_p1,gt3,1,,swap1,,,,weak minus strong mean T1 rank -0.500
+083,start_gt3_s2_p0,gt3,2,,swap0,,,,weak minus strong mean T1 rank +2.167
+084,start_gt3_s2_p1,gt3,2,,swap1,,,,weak minus strong mean T1 rank -1.000
+085,start_gt3_s3_p0,gt3,3,,swap0,,,,weak minus strong mean T1 rank +2.500
+086,start_gt3_s3_p1,gt3,3,,swap1,,,,weak minus strong mean T1 rank -0.500
+087,tyre_gt3_s1_strong,gt3,1,,strong,7410,,,"wear per lap 0.006133636782, dash hot ticks 6289"
+088,tyre_gt3_s1_weak,gt3,1,,weak,7410,,,"wear per lap 0.006143719374, dash hot ticks 6336"
+089,tyre_formula_s1_strong,formula,1,,strong,6420,,,"wear per lap 0.005227437845, dash hot ticks 7536"
+090,tyre_formula_s1_weak,formula,1,,weak,6420,,,"wear per lap 0.005247903548, dash hot ticks 7511"
+091,tyre_gt3_s1_corner,gt3,1,,strong,7410,,,"5-lap wear 0.030053898539, reduction 2.163830%, lap 5 5350 ticks"
+092,tyre_formula_s1_corner,formula,1,,strong,6420,,,"5-lap wear 0.025520046888, reduction 2.741936%, lap 5 4392 ticks"
+093,tyre_gt3_s1_lift_clear,gt3,1,,strong,7410,,2304,"5-lap wear 0.030024441839, lap 5 5352 ticks, throttle cuts 151/1227"
+094,tyre_formula_s1_lift_clear,formula,1,,strong,6420,,2098,"5-lap wear 0.025435723599, lap 5 4394 ticks, throttle cuts 221/1923"
+095,tyre_gt3_s1_lift_control,gt3,1,,weak,7410,,2304,"5-lap wear 0.030718596872, lap 5 5209 ticks"
+096,tyre_formula_s1_lift_control,formula,1,,weak,6420,,2098,"5-lap wear 0.026239517740, lap 5 4227 ticks"
+097,tyre_gt3_s1_standing_weak,gt3,1,,weak,5459,,0,"5-lap wear 0.029201027794, lap 5 5206 ticks"
+098,tyre_gt3_s1_standing_corner,gt3,1,,strong,5459,,0,"5-lap wear 0.028479121749, lap 5 5342 ticks"
+099,tyre_gt3_s1_standing_lift,gt3,1,,strong,5459,,0,"5-lap wear 0.028462373227, lap 5 5345 ticks, throttle cuts 141/1190"
+100,tyre_formula_s1_standing_weak,formula,1,,weak,4537,,0,"5-lap wear 0.023604035850, lap 5 4211 ticks"
+101,tyre_formula_s1_standing_corner,formula,1,,strong,4537,,0,"5-lap wear 0.023001375647, lap 5 4386 ticks"
+102,tyre_formula_s1_standing_lift,formula,1,,strong,4537,,0,"5-lap wear 0.022959967318, lap 5 4386 ticks, throttle cuts 120/1634"

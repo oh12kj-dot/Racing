@@ -29,6 +29,7 @@ struct FRaceSetup
 	uint32 Time = 0;        // row of Times()
 	uint32 Damage = 0;
 	uint32 Strategy = 0; // opt-in; missing old setups remain OFF
+	uint32 Abilities = 0; // strong and weak abilities; missing in an older file: off
 	uint32 Series = 0;
 	uint32 Qualifying = 0; // 1: qualifying sets the grid; missing in an older file: off
 	uint32 MixedGrid = 0;  // with qualifying and two classes: 1 the slower class in front
@@ -83,6 +84,8 @@ private:
 namespace RaceSetupRules
 {
 	/** The native form. Conditions belongs to the caller and must live as long as the setup is used. */
+	/** `-SimAppAbilities=on|off` for this run, else what the setup asks. */
+	bool AbilitiesRequested(bool bSetupAsks);
 	SimRaceSetupV2 Native(const FRaceSetup& Setup, uint64 Seed, SimRaceConditions& Conditions);
 	/** 0 when the race can be started, or the number of the reason. */
 	uint32 Reason(const FRaceSetup& Setup);

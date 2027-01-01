@@ -10,7 +10,8 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments&, FString Format, FString Rules, bool bRain, FString Title, FString Tyres);
-	void SetGridLine(FString Line) { GridLine = MoveTemp(Line); }
+	/** bAbilities: the lines carry abilities and are longer than the card was made for. */
+	void SetGridLine(FString Line, bool bAbilities) { GridLine = MoveTemp(Line); bTightGrid = bAbilities; }
 	void SetPrerollProgress(int64 Published, int64 Target);
 	bool HasPainted() const { return bPainted; }
 
@@ -21,5 +22,6 @@ public:
 private:
 	TOptional<float> PrerollProgress;
 	FString GridLine;
+	bool bTightGrid = false;
 	mutable bool bPainted = false;
 };

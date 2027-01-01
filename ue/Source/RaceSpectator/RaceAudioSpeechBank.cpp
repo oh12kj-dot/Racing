@@ -73,6 +73,7 @@ namespace
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
         // 207-210: strategy v2 factual choices.
         {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},
+        {1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},{1,false,-1},       // 211-217 abilities
     };
 }
 
@@ -422,6 +423,8 @@ bool FRaceAudio::NamesCar(ECall Kind)
     case ECall::CastFresherTyres: case ECall::CastPacePush: case ECall::CastPaceSave:
     case ECall::CastBattleCalm: case ECall::CastBattleHot: case ECall::CastPressureCalm: case ECall::CastPressureHot:
     case ECall::CastGridBio:
+    case ECall::CastAbilityRainStrong: case ECall::CastAbilityRainWeak: case ECall::CastAbilityStartStrong:
+    case ECall::CastAbilityStartWeak: case ECall::CastAbilityPole: case ECall::CastAbilityFrontThree: case ECall::CastAbilityStint:
     case ECall::CastSeriesRivals: case ECall::CastSeriesTraded: case ECall::CastSeriesProvisional:
     case ECall::CastStewardReview: case ECall::CastStewardWarning: case ECall::CastStewardFive: case ECall::CastStewardTen:
     case ECall::CastStrategySecondCompound: case ECall::CastStrategyOldTyres: case ECall::CastStrategyUndercutFailed:

@@ -33,7 +33,7 @@ struct FCarPanelData
 {
 	FLinearColor Color = FLinearColor::Transparent;
 	int32 Class = INDEX_NONE; // with two classes: ERaceClass
-	FCarPanelText Position, ClassPlace, Model, Driver, Persona, Gap, Interval, Last, Best, Current;
+	FCarPanelText Position, ClassPlace, Model, Driver, Persona, Ability, Gap, Interval, Last, Best, Current;
 	FCarPanelText Speed, Gear, Rpm, Compound, Sectors, Fuel, Pace;
 	bool bStrategy = false;
 	float RpmFraction = 0.f, Throttle = 0.f, Brake = 0.f;
@@ -49,7 +49,7 @@ struct FCarPanelInput
 	int32 Index = INDEX_NONE;           // its index in the frames
 	uint32 Lap = 0, TotalLaps = 0;
 	int32 Class = INDEX_NONE, ClassPos = 0; // with two classes
-	FString Model, Driver, Persona, Gap, Interval, Sectors;
+	FString Model, Driver, Persona, Ability, Gap, Interval, Sectors;
 	double LastLap = 0.0, BestLap = 0.0, CurrentLap = 0.0;
 	float LimiterRpm = 0.f;
 	FLinearColor Color = FLinearColor::Transparent;

@@ -13,7 +13,8 @@ public:
 	FString SettingsTest;
 	uint32 StartMenuTestLaps = 0;
 	bool bRaceContactDamage = false;
-	bool bRacePersona = false, bRacePenalties = false, bRaceStrategy = false; // resolved for this race, not global launch requests
+	bool bRacePersona = false, bRacePenalties = false, bRaceStrategy = false, bRaceAbilities = false; // resolved for this race, not global launch requests
+	bool bDriverFigureV2 = false; // resolved optional rendering input export
 	bool bRaceRain = false;
 	bool bFormulaRace = false, bRoadRace = false; // the race's class; with two classes, the faster one's (both false: GT3)
 	ERaceClass RaceClass() const { return bRoadRace ? ERaceClass::Road : bFormulaRace ? ERaceClass::Formula : ERaceClass::GT3; }

@@ -558,14 +558,16 @@ void FRaceMenuFlow::ShowPreroll(int64 Published, int64 Target)
 				{
 					const int32 Car = int32(GridFrame.Classification[P]);
 					const FormulaRoster::FTeam* Team = Host.Run.ClassOf(Car)==ERaceClass::Formula ? FormulaRoster::Find(Car) : nullptr;
-					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr));
+					Line += FString::Printf(TEXT("\nP%d   %s"), P + 1, *RaceRoster::Introduce(Car, Team ? Team->Name : nullptr,
+						Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese) && !Host.RaceAudio.SubtitleEnabled(ERaceSubtitle::English)));
 				}
 			}
 			if (Host.Qualifying.Ran())
 			{
 				Line = FString::Printf(TEXT("GRID SET BY QUALIFYING   /   POLE  %s\n"), *RaceRoster::Label(int32(GridFrame.Classification[0]))) + Line;
 			}
-			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line));
+			int32 Strong = -1, Weak = -1;
+			Host.Screen.BroadcastIntro->SetGridLine(MoveTemp(Line), RaceRoster::Abilities(int32(GridFrame.Classification[0]), Strong, Weak));
 			bGridPreviewShown = true;
 			GridShownAt = FPlatformTime::Seconds();
 			GridShownFrame = GFrameCounter;

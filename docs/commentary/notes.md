@@ -366,3 +366,19 @@ UE が動かないため、実況の実際の発話ログ（`voice_cast`）は�
 - 音声: 3500 本（`C:/AI/tools/chatterbox/bank-3500-mx`）、代わりの声 0 本、約20分。
 - 分かったこと: スターティンググリッドは毎回、車番の順（1位が #1）。5レースとも同じ並びなので #1 が4勝して、シリーズの展開が毎回似る。グリッドを変えるのは走りの変更なので、手を付けていない。
 - KJ は 8周 seed 2 の不合格（一致 0.896、無音 26.2 s）を受け入れ、「反映してください」と指示した（2026-12-25）。master `293cbedd` を取り込んだ（衝突は `EndPlay` の1か所、両方を残した）。Editor ビルド exit 0。取り込んだあとの走りでは測り直していない。
+
+## 能力の文（cue 211-217、2027-01-01）の声の作り方
+
+文と条件は入っているが、声はまだない（`render_race_speech.py` の `UNVOICED` に入れてある。クリップが無い文はゲームが出さない）。
+作る順（出力先も、使うモデルと道具も、Racing フォルダの中に置く。2027-01-01 の KJ の指示）:
+
+1. Kokoro: `py -I tools/ue_build/render_race_speech.py --ability-only --model-dir <Racing 内の Kokoro のモデル> --out <Racing 内の出力先>`（14 本）。
+2. 今の放送の声に合わせるなら、続けて `render_broadcast_intonation.py`（Chatterbox）と `master_broadcast.py`。
+3. 14 本を配布用の音声の束と `speech-manifest.json` に足し、`UNVOICED` の能力の行を消す（本数の検査が 14 増える）。
+4. 能力 on・個性 on の起動を 1 回行い、`-SimAppVoiceCastReport` の `voice_ability` の行が、記録の出来事と合うことを確かめる。耳での確認は KJ に頼む。
+
+## 能力の声14本のパッケージへの組み込み（2027-01-01）
+
+- KJ が14本を iPhone で試聴して了承。置き場所は本体の `build/shared/race-speech-ability`（元は `C:\AI\tools\chatterbox\ability-14-mx`）。
+- `package_app.ps1` はこのフォルダがあれば 211〜217 を製品の一式に足す（`RACE_ABILITY_SPEECH_ASSETS` で別の場所も指定できる）。3522 本の一式なら 3536 本になる。
+- 一式の作り直し（`render_race_speech.py`）には能力の台詞を含めない。台詞を変えたら `--ability-only` で作り直して、このフォルダを置き換える。

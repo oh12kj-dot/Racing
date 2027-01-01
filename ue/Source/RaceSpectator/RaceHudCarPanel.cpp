@@ -140,6 +140,11 @@ namespace
 						SNew(SBox).Visibility_Lambda([Keep = Model, P = D]() { return P->Persona.Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 						[Text(D->Persona, 14, true, Yellow)]
 					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBox).Visibility_Lambda([Keep = Model, P = D]() { return P->Ability.Text.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+						[Text(D->Ability, 14, false, Yellow)]
+					]
 				];
 		}
 

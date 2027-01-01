@@ -19,7 +19,7 @@ struct Api
     template<class Resolve> Mode Load(uint32_t abi,Resolve get){
         *this={};
         if(abi==7||abi==8)return Mode::Legacy;
-        if(abi<9||abi>11||abi>SIM_FFI_ABI_VERSION)return Mode::Incompatible;
+        if(abi<9||abi>12||abi>SIM_FFI_ABI_VERSION)return Mode::Incompatible;
 #define RACE_PENALTY_SYMBOL(field,fn) field=reinterpret_cast<decltype(field)>(get(#fn));
         RACE_PENALTY_SYMBOL(Create,sim_race_create_from_setup_with_options)
         RACE_PENALTY_SYMBOL(Incidents,sim_race_incidents)

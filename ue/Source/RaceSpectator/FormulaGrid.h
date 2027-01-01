@@ -1,6 +1,10 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "DriverWear.h"
+#if !UE_BUILD_SHIPPING
+#include "FormulaHumanV2.h"
+#endif
+#include "CC0FormulaProofData.h"
 
 class UProceduralMeshComponent;
 class FSimRecording;
@@ -28,6 +32,17 @@ private:
     {
         TWeakObjectPtr<UProceduralMeshComponent> Tub, Helm, Controls, Panel, Wheel[4];
         RaceDriver::FArm Arms[2];
+#if !UE_BUILD_SHIPPING
+        TWeakObjectPtr<UProceduralMeshComponent> CandidateTub,TurnShoulder,PaddleControls,PaddlePlate[2],PaddleLink[2],PaddleBracket[2];
+        FFormulaHumanV2 Human;
+#endif
+        CC0FormulaProof::FExactReplay CC0;
+        TWeakObjectPtr<UProceduralMeshComponent> CC0Cabin,CC0Rocker;
+        int64 CC0LastShiftFrame=-1;
+        TArray<TWeakObjectPtr<UProceduralMeshComponent>> CC0Pieces;
+        FString CC0Sample;
+        double CC0Degrees=0.;
+        bool bCC0Reported=false;
         FColor OriginalPaint;
         int32 LastPanel = -1;
     };

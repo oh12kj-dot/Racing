@@ -7,9 +7,10 @@
 
 use crate::race_setup::{resolve_class, Lineup, PitChoice, RaceClass, RaceSetup, Reason, Resolved};
 use crate::{
-    mandatory_window, race_config, race_drivers, race_setup, road_specs, team_pit, CheckerResults,
-    Pb2Config, PitCallPolicy, PitWiring, RaceSession, SessionError, StageCWiring, StrategyArm,
-    StrategyWiring, CARS, GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
+    mandatory_window, race_config, race_drivers, race_rules, race_setup, road_specs,
+    start_reactions, team_pit, tyre_wear_factors, CheckerResults, Pb2Config, PitCallPolicy,
+    PitWiring, RaceSession, SessionError, StageCWiring, StrategyArm, StrategyWiring, CARS,
+    GRID_D_LAT_M, RACE_STOP_LAPS, REAL_GRID_POSITION_M,
 };
 use sim_core::{
     BlueFlagSignal, ConsumablesConfig, DriverModel, PitLaneDef, RacingLine, VehicleId, World,
@@ -465,10 +466,10 @@ impl RaceSession {
         beside_line.extend_from_slice(&straight[beside_line.len()..]);
 
         let race_rng = Rng::from_seed(seed);
-        let models: Vec<DriverModel> = race_drivers(config, seed, n, Some(race))
-            .into_iter()
-            .map(|(_, m)| m)
-            .collect();
+        let drivers = race_drivers(config, seed, n, Some(race));
+        let reaction_times = start_reactions(config, &drivers);
+        let tyre_wear = tyre_wear_factors(config, &drivers);
+        let models: Vec<DriverModel> = drivers.into_iter().map(|(_, m)| m).collect();
 
         // An empty row comes after every class but the last one on the grid.
         let position = |i: usize| race.grid.as_ref().map_or(i, |g| g[i] as usize);
@@ -507,6 +508,9 @@ impl RaceSession {
                     c.k_wear_per_j *= w.tyre_scale[i];
                     car.fuel.thermal_efficiency /= w.burn_scale[i];
                     car.fuel.idle_flow_kg_s *= w.burn_scale[i];
+                }
+                if let (Some(f), Some(c)) = (&tyre_wear, compound.as_mut()) {
+                    c.k_wear_per_j *= f[i];
                 }
                 world.set_consumables(Some(ConsumablesConfig {
                     compound,
@@ -562,7 +566,6 @@ impl RaceSession {
             world.enable_divider_recovery();
         }
 
-        let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
         let mut rc = RaceControl::new(&reaction_times, race_config(config.total_laps));
         rc.try_transition(RaceState::Gridded).expect("Gridded");
         rc.try_transition(RaceState::Countdown).expect("Countdown");

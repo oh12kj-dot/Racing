@@ -226,7 +226,7 @@ bool FRaceField::BindCarModels()
         }
         if(!RaceLineup::IsChosen() && RoadFamiliesInField!=((1u<<RoadSportRoster::FamilyCount)-1))
         { Host.Fail(TEXT("Road Sport roster does not match the installed simulation"),3); return false; }
-        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain))
+        if (!RoadGrid.Bind(GetWorld(),Host.Screen.HudModel->CarColors,Host.Run.bRaceRain,Host.Run.bDriverFigureV2))
         {
             Host.Fail(TEXT("Could not assemble the Road Sport grid"),3);
             return false;
@@ -259,7 +259,7 @@ void FRaceField::BindCarEffects()
 	}
 	LensDrops.Bind(&Host, Host.Run.bRaceRain);
     const bool bGT3=Host.Run.Has(ERaceClass::GT3);
-    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track);
+    if (bGT3) GT3Cockpit.Bind(GetWorld(),CarActors,Host.Venue.Track,Host.Run.bDriverFigureV2);
     if (Host.Run.bRaceRain) WetVisuals.Bind(&Host,CarActors,bGT3,Host.Run.Has(ERaceClass::Road)?&RoadGrid:nullptr);
 }
 
@@ -489,6 +489,8 @@ void FRaceField::ApplyLiveries()
 void FRaceField::UpdateEffects(const FPictureMoment& P)
 {
 	const FVector Eye = P.View->GetActorLocation();
+    RoadGrid.UpdateDriverLODCamera(Eye,P.Cabin,P.bCloseUp);
+    GT3Cockpit.UpdateOfficialDriverLODCamera(Eye,P.Cabin,P.bCloseUp);
     if (Host.Run.Has(ERaceClass::GT3) || CourseLook::ClassExhaust()) GT3Effects.UpdateHeat(*Host.Playback.Recording, P.Frame, P.Motion, CarTransforms, Eye);
     RaceDust.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
     CourseSmoke.Update(*Host.Playback.Recording, P.Frame, Host.Venue.Track, Eye);
