@@ -214,7 +214,7 @@ bool FRaceCameraRig::LoadRigs()
 {
 	FString Text;
 	TSharedPtr<FJsonObject> Root;
-	const FString RigPath = SimAssetsDir() / TEXT("tracks/aoyama_ring.cameras.json");
+	const FString RigPath = TrackFile(TEXT("cameras"));
 	if (!FFileHelper::LoadFileToString(Text, *RigPath)
 		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
 	{

@@ -18,6 +18,7 @@ struct FRaceSetup
 	static constexpr int32 GT3Models = UE_ARRAY_COUNT(GT3Roster::DisplayNames), RoadModels = RoadSportRoster::FamilyCount;
 	static constexpr uint32 MostCars = 24, FewestLaps = 3, MostLaps = 30;
 
+	uint32 Track = 0;       // RaceFiles::Tracks; missing in an older file: the default circuit
 	uint32 Class = GT3;
 	uint32 Mix = GT3Road;   // the classes of Mixed
 	uint32 Cars = MostCars;

@@ -1,5 +1,6 @@
 // The recorded lines: which cue has which voices, loading them, their subtitles and the lines heard in earlier races.
 #include "RaceAudio.h"
+#include "RaceFiles.h"
 #include "SimAppOptions.h"
 #include "RaceAudioCues.h"
 #include "RaceSpectator.h"
@@ -553,6 +554,8 @@ void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
             Previous=Caption.End;
             Validated.Add(MoveTemp(Caption));
         }
+        if(Validated.ContainsByPredicate([](const FSubtitleLine& L){ return RaceFiles::NamesAnotherCircuit(L.English,L.Japanese); }))
+        { Choice->PCM.Reset(); continue; } // an empty clip is never chosen
         if(Validated.Num()==Lines->Num()) Choice->Lines=MoveTemp(Validated);
     }
 }

@@ -119,7 +119,7 @@ using namespace RaceText;
 bool FRaceVenueStage::BuildCircuit()
 {
 	FString Error;
-	if (!Track.Load(SimAssetsDir() / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, Host.Run.bRaceRain, Host.Run.bCmdVenueWalls))
+	if (!Track.Load(TrackFile(TEXT("frames")), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, Host.Run.bRaceRain, Host.Run.bCmdVenueWalls))
 	{
 		Host.Fail(FString::Printf(TEXT("track: %s"), *Error), 3);
 		return false;
@@ -147,7 +147,7 @@ bool FRaceVenueStage::BuildVenue(FString& PitJson)
     }
     MarkVenue(TEXT("terrain-ready"));
     bVenueSight = true;
-    if (!FFileHelper::LoadFileToString(PitJson, *(SimAssetsDir() / TEXT("tracks/aoyama_ring.pit.json"))) ||
+    if (!FFileHelper::LoadFileToString(PitJson, *TrackFile(TEXT("pit"))) ||
         !VenueFacilities.Build(GetWorld(),Track,VenueScene,PitJson,bPolish,VenueMotion::WindDirection(Host.Run.Seed)))
     {
         MarkVenue(TEXT("facilities-failed"));

@@ -1,4 +1,5 @@
 #include "RaceStartMenu.h"
+#include "RaceFiles.h"
 #include "Styling/SlateTypes.h"
 
 #include "Brushes/SlateColorBrush.h"
@@ -349,7 +350,8 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                 SNew(SBox).WidthOverride(1020.f)
                 [
                     SNew(SVerticalBox)
-                    + SVerticalBox::Slot().AutoHeight()[Text(TEXT("LIVE RACE BROADCAST  /  AOYAMA RING"),13,Red,true)]
+                    + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Red)
+                        .Text_Lambda([this](){ return FText::FromString(TEXT("LIVE RACE BROADCAST  /  ")+FString(RaceFiles::Tracks[Setup().Track].Name).ToUpper()); })]
                     + SVerticalBox::Slot().AutoHeight().Padding(0,1,0,22)[Text(TEXT("Race Spectator"),52,Paper,true)]
                     + SVerticalBox::Slot().AutoHeight()
                     [Panel(SNew(SVerticalBox)

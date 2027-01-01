@@ -1,6 +1,7 @@
 // Where a sound is heard: walls, the pit building, fences, the ground under a wheel and the speakers of the venue.
 #include "RaceAudio.h"
 #include "RaceAudioTone.h"
+#include "RaceFiles.h"
 #include "TrackMesh.h"
 
 #include "Misc/FileHelper.h"
@@ -29,7 +30,7 @@ void FRaceAudio::SetupAcoustics(const FTrackGeometry& Track,const FString& Asset
             AcousticWalls.Add({A,B,L.Top.Y*100.,R.Top.Y*100.});
     }
     FString PitText;
-    if(!FFileHelper::LoadFileToString(PitText,*(Assets/TEXT("tracks/aoyama_ring.pit.json")))) return;
+    if(!FFileHelper::LoadFileToString(PitText,*RaceFiles::TrackFile(TEXT("pit")))) return;
     TSharedPtr<FJsonObject> Pit;
     if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitText),Pit) || !Pit.IsValid()) return;
     double First=0.,Spacing=0.,Count=0.,Box=0.,Half=0.;

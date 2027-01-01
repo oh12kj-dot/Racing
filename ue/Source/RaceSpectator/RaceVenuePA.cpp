@@ -1,4 +1,5 @@
 #include "RaceVenuePA.h"
+#include "RaceFiles.h"
 #include "SimAppOptions.h"
 #include "RaceSpectator.h"
 #include "RaceRoster.h"
@@ -110,6 +111,7 @@ bool FRaceVenuePA::Load(const FString& Folder, TFunctionRef<void(const FString&,
             Object->TryGetStringField(TEXT("en"), Line.En);
             Object->TryGetStringField(TEXT("ja"), Line.Ja);
             Object->TryGetBoolField(TEXT("late"), Line.bLate);
+            if (RaceFiles::NamesAnotherCircuit(Line.En, Line.Ja)) { continue; }
             Lines[C].Add(Line);
             ++Wordings;
         }

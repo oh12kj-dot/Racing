@@ -70,6 +70,10 @@ struct FSimRaceInputs
 	std::string VenueJson;
 	std::string SpecJson;
 	std::string PitJson;
+	// A circuit other than the default one; all empty on the default.
+	std::string CatalogJson;
+	std::string TrackId;
+	std::string RulesJson;
 	SimRaceSetup Setup{};
 	decltype(&sim_race_create_with_weather) CreateWetRace = nullptr;
 	// A race made from a setup (RaceSetupDesk): Chosen and Conditions instead of Setup, except its total_laps.

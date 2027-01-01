@@ -5,6 +5,8 @@
 #include "RaceSpectator.h"
 
 #include "VenueGlyphs.h"
+#include "VenueLetters.h"
+#include "RaceFiles.h"
 #include "VenueTracksideSites.h"
 #include "VenueSpectatorBanks.h"
 #include "VenueCrowdAnimation.h"
@@ -136,20 +138,6 @@ namespace
         return {Track.ToUe(S,T,Up),Along,Across};
     }
 
-    // Compact bespoke pixel lettering, merged into the existing opaque geometry batches.
-    constexpr uint8 Wordmark[][7] = {
-        {14,17,17,31,17,17,17}, // A
-        {14,17,17,17,17,17,14}, // O
-        {17,17,10,4,4,4,4},    // Y
-        {14,17,17,31,17,17,17}, // A
-        {17,27,21,21,17,17,17},// M
-        {14,17,17,31,17,17,17}, // A
-        {0,0,0,0,0,0,0},
-        {30,17,17,30,20,18,17}, // R
-        {31,4,4,4,4,4,31},     // I
-        {17,25,25,21,19,19,17},// N
-        {14,17,16,23,17,17,14}, // G
-    };
     void GantryBrand(const FFixture& Gate,FBatch* Batch)
     {
         Gate.Box(Batch[Steel],-0.63,0.63,-7.3,7.3,6.60,8.22);
@@ -160,14 +148,16 @@ namespace
             Gate.Box(Batch[Trim],A,B,-7.1,7.1,6.69,8.15);
             Gate.Box(Batch[Orange],A-0.01,B+0.01,-7.14,7.14,6.71,6.85);
             const double Ink=Approach*0.802;
-            constexpr double Pixel=0.171, Width=(UE_ARRAY_COUNT(Wordmark)*6-1)*Pixel;
-            for (int32 C=0; C<UE_ARRAY_COUNT(Wordmark); ++C)
-                for (int32 R=0; R<7; ++R)
+            const TCHAR* const Word=RaceFiles::Selected().Board;
+            constexpr double Pixel=0.171;
+            const double Width=(FCString::Strlen(Word)*6-1)*Pixel;
+            for (int32 C=0; Word[C]; ++C)
+                for (int32 R=0; Word[C]!=TEXT(' ') && R<7; ++R)
                     for (int32 I=0; I<5;)
                     {
-                        if (!(Wordmark[C][R] & (16u>>I))) { ++I; continue; }
+                        if (!(VenueLetters[Word[C]-TEXT('A')][R] & (16u>>I))) { ++I; continue; }
                         const double X0=(C*6+I)*Pixel-Width/2.0;
-                        do { ++I; } while (I<5 && (Wordmark[C][R] & (16u>>I)));
+                        do { ++I; } while (I<5 && (VenueLetters[Word[C]-TEXT('A')][R] & (16u>>I)));
                         const double X1=(C*6+I)*Pixel-Width/2.0;
                         const double Z=8.05-(R+1)*Pixel;
                         const double Y0=Approach*X0,Y1=Approach*X1;

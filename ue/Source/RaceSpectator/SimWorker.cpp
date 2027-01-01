@@ -444,6 +444,15 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 	if (Inputs.bFromSetup)
 	{
 		Inputs.Chosen.conditions = &Inputs.Conditions; // the inputs were moved here
+		if (!Inputs.TrackId.empty())
+		{
+			const SimCourse Course{Inputs.CatalogJson.c_str(), Inputs.TrackId.c_str(), Inputs.RulesJson.c_str()};
+			const uint32 Log = Inputs.bPenaltyRecording || Inputs.bStrategy ? (Inputs.bPenaltyRecording ? 1u : 0u) : 0u;
+			const int32 CourseRc = sim_race_create_on_course(&Course, Track, Spec, Pit, &Inputs.Chosen,
+				Inputs.bPersona ? 1 : 0, Inputs.RosterSeed, Log, Log, Inputs.bStrategy ? 1 : 0, &Race);
+			if (CourseRc != SIM_OK) { SetError(TEXT("sim_race_create_on_course"), CourseRc); }
+			return CourseRc;
+		}
 		const int32 Rc = Inputs.bStrategy
             ? Inputs.StrategyApi.Create(Track,Spec,Pit,&Inputs.Chosen,Inputs.bPersona?1:0,Inputs.RosterSeed,Inputs.bPenaltyRecording?1:0,Inputs.bPenaltyRecording?1:0,1,&Race)
             : Inputs.bPenaltyRecording
@@ -470,7 +479,7 @@ int32 FSimWorker::CreateRace(SimRace*& Race)
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
-    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>12)))
+    if (Inputs.bPenaltyRecording && (!Inputs.bFromSetup || Inputs.bPlayerDrive || !Inputs.PenaltyApi.Complete() || (Abi<9 || Abi>13)))
     {
         SetError(TEXT("invalid penalty mode/ABI"),SIM_ERR_INCIDENT);
         return 1;

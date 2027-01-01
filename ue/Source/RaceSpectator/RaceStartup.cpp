@@ -323,6 +323,7 @@ bool FRaceStartup::DecideRace(uint32 MenuLaps, FRacePlan& Plan)
 void FRaceStartup::DecideFromSetup(FRacePlan& Plan)
 {
 	FRaceSetup& Setup = Host.Setup.Chosen;
+	RaceFiles::SelectedTrack() = Setup.Track;
 	// A map without the full grid has cars of three models only.
 	if (Setup.Class == FRaceSetup::GT3 && Setup.LineUp == FRaceSetup::Auto && !GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"))) { Setup.LineUp = FRaceSetup::AutoThree; }
 	Host.Run.bRoadRace = Setup.FirstClass() == ERaceClass::Road;
@@ -338,6 +339,7 @@ void FRaceStartup::DecideFromSetup(FRacePlan& Plan)
  *  were setups: a new choice belongs into FRaceSetup. */
 void FRaceStartup::DecideFromOptions(uint32 MenuLaps, FRacePlan& Plan)
 {
+	RaceFiles::SelectedTrack() = 0; // scripts, the garage and the test drive stay on the default circuit
 	const bool bExpandedGrid = GetWorld()->GetMapName().EndsWith(TEXT("L_Expanded"));
 	Plan = {DefaultPreset, bExpandedGrid ? 3u : 2u, 1u, DefaultLaps};
 	FSimAppOptions::Get().Preset.Read(Plan.Preset);
@@ -603,18 +605,30 @@ bool FRaceStartup::ReadRaceFiles(FSimRaceInputs& Inputs)
 {
 	const FString Assets = SimAssetsDir();
     if (Host.Run.bCmdVenueWalls &&
-        !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.venue.json"), Inputs.VenueJson))
+        !LoadUtf8(TrackFile(TEXT("venue")), Inputs.VenueJson))
     {
         Host.Fail(TEXT("Cannot read venue wall data"), 2);
         return false;
     }
-	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
+	if (!LoadUtf8(TrackFile(TEXT("track")), Inputs.TrackJson)
 		|| !LoadUtf8(Assets / (Host.Run.bRoadRace ? TEXT("vehicles/road_supra.spec.json") :
             Host.Run.bFormulaRace ? TEXT("vehicles/formula_x.spec.json") : TEXT("vehicles/gt_proto_a.spec.json")), Inputs.SpecJson)
-		|| !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.pit.json"), Inputs.PitJson))
+		|| !LoadUtf8(TrackFile(TEXT("pit")), Inputs.PitJson))
 	{
 		Host.Fail(FString::Printf(TEXT("cannot read assets under %s"), *Assets), 3);
 		return false;
+	}
+	// Another circuit is built by its own entry point, with its catalog entry and measured values.
+	if (SelectedTrack() != 0)
+	{
+		if (!Inputs.bFromSetup
+			|| !LoadUtf8(Assets / TEXT("tracks/tracks.json"), Inputs.CatalogJson)
+			|| !LoadUtf8(TrackFile(TEXT("rules")), Inputs.RulesJson))
+		{
+			Host.Fail(FString::Printf(TEXT("%s needs a race setup and its catalog and rules"), Selected().Name), 3);
+			return false;
+		}
+		Inputs.TrackId = TCHAR_TO_UTF8(Selected().Id);
 	}
 	return true;
 }

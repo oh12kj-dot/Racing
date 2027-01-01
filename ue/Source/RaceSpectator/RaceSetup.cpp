@@ -1,4 +1,5 @@
 #include "RaceSetup.h"
+#include "RaceFiles.h"
 #include "RaceSpectator.h"
 #include "SimRecording.h"
 #include "SimAppOptions.h"
@@ -170,7 +171,7 @@ bool FRaceSetup::SameGrid(const FRaceSetup& O) const
 
 bool FRaceSetup::operator==(const FRaceSetup& O) const
 {
-	return SameGrid(O) && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy && Abilities == O.Abilities
+	return SameGrid(O) && Track == O.Track && Laps == O.Laps && Pit == O.Pit && Weather == O.Weather && Time == O.Time && Damage == O.Damage && Strategy == O.Strategy && Abilities == O.Abilities
 		&& Series == O.Series && Qualifying == O.Qualifying && MixedGrid == O.MixedGrid && Seed == O.Seed && DriverPersonality == O.DriverPersonality && Penalties == O.Penalties;
 }
 
@@ -178,6 +179,9 @@ TSharedRef<FJsonObject> FRaceSetup::ToJson() const
 {
 	const TSharedRef<FJsonObject> Json = Source ? MakeShared<FJsonObject>(*Source) : MakeShared<FJsonObject>();
 	Json->SetStringField(TEXT("class"), ClassKeys[Class]);
+	// The default circuit is not written, so that its saved files stay as before.
+	if (Track) { Json->SetStringField(TEXT("track"), RaceFiles::Tracks[Track].Id); }
+	else { Json->RemoveField(TEXT("track")); }
 	if (Class == Mixed) { Json->SetStringField(TEXT("mix"), MixKeys[Mix]); }
 	Json->SetNumberField(TEXT("field_size"), Cars);
 	Json->SetStringField(TEXT("lineup"), LineUpKeys[LineUp]);
@@ -212,6 +216,14 @@ bool FRaceSetup::FromJson(const TSharedPtr<FJsonObject>& Json, FRaceSetup& Out)
 	Out = FRaceSetup();
 	if (!Json) { return false; }
 	Out.Source = Json;
+	if (Json->HasField(TEXT("track")))
+	{
+		FString Id;
+		if (!Json->TryGetStringField(TEXT("track"), Id)) { return false; }
+		Out.Track = UE_ARRAY_COUNT(RaceFiles::Tracks);
+		for (uint32 I = 0; I < UE_ARRAY_COUNT(RaceFiles::Tracks); ++I) { if (Id == RaceFiles::Tracks[I].Id) { Out.Track = I; } }
+		if (Out.Track == UE_ARRAY_COUNT(RaceFiles::Tracks)) { Out.Track = 0; return false; }
+	}
 	bool bOk = ReadWord(*Json, TEXT("class"), ClassKeys, Out.Class) && ReadWord(*Json, TEXT("mix"), MixKeys, Out.Mix)
 		&& ReadNumber(*Json, TEXT("field_size"), 1, MostCars, Out.Cars)
 		&& ReadWord(*Json, TEXT("lineup"), LineUpKeys, Out.LineUp) && ReadCounts(*Json, Out)
@@ -359,6 +371,7 @@ FString RaceSetupRules::Summary(const FRaceSetup& Setup)
 	static const TCHAR* const Pairs[] = {TEXT("GT3 + ROAD SPORT"), TEXT("F1 + GT3"), TEXT("F1 + ROAD SPORT"), TEXT("F1 + GT3 + ROAD SPORT")};
 	FString Out = Setup.Class == FRaceSetup::Mixed ? Pairs[Setup.Mix] : Classes[Setup.Class];
 	const auto Add = [&Out](const FString& Text) { Out += TEXT("  /  ") + Text; };
+	if (Setup.Track) { Out = FString(RaceFiles::Tracks[Setup.Track].Name).ToUpper() + TEXT("  /  ") + Out; }
 	if (Setup.Cars != FRaceSetup::MostCars) { Add(CarsTitle(Setup.Cars)); }
 	if (Setup.LineUp == FRaceSetup::AutoThree) { Add(TEXT("THREE MODELS")); }
 	if (Setup.LineUp == FRaceSetup::ByModel) { Add(TEXT("OWN LINE-UP")); }

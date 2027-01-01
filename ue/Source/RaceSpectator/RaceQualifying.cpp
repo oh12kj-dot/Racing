@@ -37,9 +37,13 @@ struct FRaceQualifyingRun
 	{
 		for (int32 Car = Next++; Car < Cars && !Cancel; Car = Next++)
 		{
-			const int32 Rc = sim_qualifying_attack(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
-				Inputs.VenueJson.empty() ? nullptr : Inputs.VenueJson.c_str(), &Inputs.Chosen, Inputs.bPersona ? 1 : 0, Inputs.RosterSeed,
-				static_cast<uint32>(Car), &Attacks[Car]);
+			const char* const Venue = Inputs.VenueJson.empty() ? nullptr : Inputs.VenueJson.c_str();
+			const SimCourse Course{Inputs.CatalogJson.c_str(), Inputs.TrackId.c_str(), Inputs.RulesJson.c_str()};
+			const int32 Rc = Inputs.TrackId.empty()
+				? sim_qualifying_attack(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
+					Venue, &Inputs.Chosen, Inputs.bPersona ? 1 : 0, Inputs.RosterSeed, static_cast<uint32>(Car), &Attacks[Car])
+				: sim_qualifying_attack_on_course(&Course, Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
+					Venue, &Inputs.Chosen, Inputs.bPersona ? 1 : 0, Inputs.RosterSeed, static_cast<uint32>(Car), &Attacks[Car]);
 			if (Rc != SIM_OK) { Error = Rc; }
 			Ready[Car].store(true, std::memory_order_release);
 			++Done;

@@ -93,15 +93,16 @@ int32 FinalExitBoards(const FTrackGeometry& Track,const FVenueScene& Scene,FBatc
         F.Box(B[Steel],-W,W,-.10,.10,Z,Z+H);
         F.Box(B[Blue],-W+.07,W-.07,.103,.125,Z+.07,Z+H-.07);
         F.Box(B[WhiteClad],-W+.07,W-.07,.126,.132,Z+.10,Z+.24);
-        constexpr int32 Chars=6; // First six Wordmark glyphs are AOYAMA.
+        constexpr int32 Chars=6; // These panels stand on the default circuit only.
+        constexpr char Word[]="AOYAMA";
         const double P=I==0?.157:.122;
         for(int32 Ch=0;Ch<Chars;++Ch)
             for(int32 Row=0;Row<7;++Row)
                 for(int32 Col=0;Col<5;)
                 {
-                    if(!(Wordmark[Ch][Row]&(16u>>Col))) { ++Col; continue; }
+                    if(!(VenueLetters[Word[Ch]-'A'][Row]&(16u>>Col))) { ++Col; continue; }
                     const double X1=((Chars*6-1)*.5-Ch*6-Col)*P;
-                    do { ++Col; } while(Col<5 && (Wordmark[Ch][Row]&(16u>>Col)));
+                    do { ++Col; } while(Col<5 && (VenueLetters[Word[Ch]-'A'][Row]&(16u>>Col)));
                     const double X0=((Chars*6-1)*.5-Ch*6-Col)*P;
                     const double Z0=Z+H*.55+(2.5-Row)*P;
                     B[Stripe].Quad(F.Point(X1,.135,Z0),F.Point(X0,.135,Z0),

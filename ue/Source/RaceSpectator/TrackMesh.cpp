@@ -1,4 +1,5 @@
 #include "TrackMesh.h"
+#include "RaceFiles.h"
 #include "SimAppOptions.h"
 #include "VenueRubber.h"
 
@@ -74,7 +75,7 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
 	SectorSplits.Reset();
 	{
 		FString TrackText;
-		const FString TrackPath = FPaths::GetPath(Path) / TEXT("aoyama_ring.track.json");
+		const FString TrackPath = RaceFiles::TrackFile(TEXT("track"));
 		TSharedPtr<FJsonObject> TrackRoot;
 		if (FFileHelper::LoadFileToString(TrackText, *TrackPath)
 			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TrackText), TrackRoot) && TrackRoot.IsValid())
@@ -123,8 +124,8 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
     PitEntry = {};
     FString PitText;
     TSharedPtr<FJsonObject> Pit;
-    // Shared Aoyama input: no copy of the station/blend constants in the renderer.
-    if (FFileHelper::LoadFileToString(PitText,*(FPaths::GetPath(Path)/TEXT("aoyama_ring.pit.json"))) &&
+    // Shared simulator input: no copy of the station/blend constants in the renderer.
+    if (FFileHelper::LoadFileToString(PitText,*RaceFiles::TrackFile(TEXT("pit"))) &&
         FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitText),Pit) && Pit.IsValid() &&
         Pit->TryGetNumberField(TEXT("entry_start_s"),PitEntry.Begin) &&
         Pit->TryGetNumberField(TEXT("limit_start_s"),PitEntry.End) &&

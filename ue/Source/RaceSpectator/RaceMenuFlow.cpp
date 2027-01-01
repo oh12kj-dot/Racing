@@ -39,6 +39,7 @@
 #include "FormulaRoster.h"
 #include "CoreGlobals.h"
 #include "RaceBroadcastIntro.h"
+#include "RaceFiles.h"
 #include "RaceDisplayPresets.h"
 #include "ClearSkyAppearance.h"
 #include "RoadHotParts.h"
@@ -444,6 +445,8 @@ bool FRaceMenuFlow::QueueBroadcastIntro(uint32 Laps)
 	const bool bPair = Host.Setup.InUse() && Host.Setup.Chosen.Class == FRaceSetup::Mixed;
 	const FString Title = bPair ? Pairs[Host.Setup.Chosen.Mix] : Host.Run.bRoadRace ? TEXT("ROAD SPORT") : Host.Run.bFormulaRace ? TEXT("F1") : TEXT("GT3 SPRINT");
 	const FString Tyres = bPair ? (Host.Setup.Chosen.Mix == FRaceSetup::FormulaGT3Road ? TEXT("THREE CLASSES") : TEXT("TWO CLASSES")) : Host.Run.bRoadRace ? TEXT("ROAD TYRES") : Host.Run.bRaceRain ? TEXT("RAIN TYRES") : TEXT("SLICK TYRES");
+	// The card names the circuit before the race itself is decided.
+	RaceFiles::SelectedTrack() = Host.Setup.InUse() ? Host.Setup.Chosen.Track : 0;
 	SAssignNew(Host.Screen.BroadcastIntro, SRaceBroadcastIntro, FString::Printf(TEXT("%u LAPS  /  %s"), Laps, *Cars), Rules, Host.Run.bRaceRain, Title, Tyres)
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(Host.Screen.BroadcastIntro.ToSharedRef(), 30);

@@ -388,7 +388,7 @@ private:
     int64 InsertSince=-1;                          // live frame at which the replay or review now on air began
     bool DispatchTopics(int64 Frame,const FSimFrame& B,int32 Lead,uint32 LapNow,bool bNoNameOnly=false);
     int32 CornerOfS(double S,int32& Part) const;
-    bool bAoyama() const { return Geometry && Corners.Num()==7 && Geometry->Length>3500. && Geometry->Length<4200.; }
+    bool bAoyama() const { return Geometry && Geometry->IsAoyamaRing() && Corners.Num()==7; }
     bool PlayComposed(ECall Kind,int32 Priority,int64 Frame,int32 Car,const FParts& Parts,int32 RepeatSec=0);
     bool CalloutClips(int32 Car,const FCastClip*& Number,const FCastClip*& Surname) const;
     static bool IsUrgentClass(ECall Kind);
