@@ -5,7 +5,9 @@
 **KJ の判断 (2027-01-01):** C2（GT3・Road）と市街地の cornering は不合格のまま受け入れ。長い確認（`run_checks.py --level merge --changed`）は回さない。**完了:** `1bda298f` を master へ入れて push（CI 合格）、デスクトップへ反映（戻し先 `dist/RaceSpectator-rollback-d45de476-20270101-212359`）。**未実施:** S1〜S4、native/WASM、新コースの描画の速さ、配布版で新コースを走らせる確認。景観の充実は別のセッション。
 **あとで:** pitcrew-20270101 が master に入ったら取り込む（KJ「後で取り込んで統合してください」）。
 
-試せるアプリ: `target/checks/circuit-package/RaceSpectator.exe`（開発版）。撮影と測定の道具は `target/circuits-20270101/{shots,fit}.py`。
+**片付け (2027-01-01):** `build/wt-circuits` は削除（ブランチは残る）。ログ・測定結果・スクショ・道具（`shots.py`、`fit.py`）は `build/retention-manifests/wt-circuits-20270101-records.zip`。この節より下の `target/...` の記録も同じ zip を見る。
+
+**未修正の不具合:** Hayakaze の Formula 30 周は、設定画面では選べるがレース作成で燃料不足の失敗になる（2027-01-01 に `setup_probe` で再現。他の 3 コースと GT3・Road の 30 周は作成できる）。`sim_race_setup_check` はコースを受け取らない。
 
 ## サーキット第2段の確認 (2027-01-01)
 
