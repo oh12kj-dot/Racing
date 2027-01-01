@@ -150,6 +150,12 @@ const LAUNCH_STALL_SPEED_MS: f64 = 0.5;
 const LAUNCH_STALL_DWELL_S: f64 = 2.0;
 /// デッドロック解除でクラッチを閉じ切るまでのランプ時間 [s]。
 const LAUNCH_STALL_RAMP_S: f64 = 1.0;
+/// Uphill grade (sine) above which a clutch that has started closing after a stall stays closing
+/// up to [`LAUNCH_SPEED_MS`]: reopening at [`LAUNCH_STALL_SPEED_MS`] loses about half the drive,
+/// and a road car then never leaves a climb. Every course measured before this rule is less steep.
+const LAUNCH_HOLD_GRADE: f64 = 0.042;
+/// The same hold on a gentler climb, but only after a release has already failed once.
+const LAUNCH_RELAPSE_GRADE: f64 = 0.030;
 /// アップシフト回転数割合（`limiter_rpm` に対する）。
 ///
 /// TASK-2-3 Part F: `0.97` からわずかに下げる（`[0.90, 0.97]` の範囲で Architect 承認）。
@@ -311,6 +317,8 @@ pub struct Controller {
     gear_dwell: u32,
     min_gear_dwell: u32,
     stall_ticks: u32,
+    /// A stall release has ended without the car getting away.
+    stall_relapsed: bool,
     // --- 横制御（設計モデル + LQR ゲイン表。`lateral_control.rs`）---
     /// spec・precision ごとのゲイン表（プロセス内で共有）。
     lateral: Arc<LateralGains>,
@@ -539,6 +547,7 @@ impl Controller {
             gear_dwell: u32::MAX / 2,
             min_gear_dwell: (MIN_GEAR_DWELL_S / SIM_DT).ceil() as u32,
             stall_ticks: 0,
+            stall_relapsed: false,
             handling: None,
             yaw_dist: 0.0,
             yaw_prev: 0.0,
@@ -1026,11 +1035,14 @@ impl Controller {
         // （実測: 6 台が 60,000 tick 以上・位置が小数第 3 位まで不変）。
         // 「スロットルを踏み、ブレーキを踏まず、それでも車が動かない」状態が
         // LAUNCH_STALL_DWELL_S 続いたら、クラッチを完全接続まで閉じて固定点を壊す。
-        if speed < LAUNCH_STALL_SPEED_MS && throttle > 0.1 && brake < 0.05 {
-            self.stall_ticks = self.stall_ticks.saturating_add(1);
-        } else {
-            self.stall_ticks = 0;
-        }
+        let grade = track.frame_at(perceived.s).tangent.y * perceived.heading_error.dcos();
+        launch_stall_step(
+            &mut self.stall_ticks,
+            &mut self.stall_relapsed,
+            speed,
+            throttle > 0.1 && brake < 0.05,
+            grade,
+        );
         let stall_release = saturate(
             (f64::from(self.stall_ticks) * SIM_DT - LAUNCH_STALL_DWELL_S) / LAUNCH_STALL_RAMP_S,
         );
@@ -1376,6 +1388,62 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
             * speed_weight
             * smoothstep(0.0, BETA_BLEND_RAD, beta.abs()),
     )
+}
+
+/// Counts the ticks a car has pulled against the clutch without getting away. On a climb the
+/// count survives a crawl above [`LAUNCH_STALL_SPEED_MS`], so the clutch does not reopen.
+fn launch_stall_step(ticks: &mut u32, relapsed: &mut bool, speed: f64, pulling: bool, grade: f64) {
+    let releasing = f64::from(*ticks) * SIM_DT > LAUNCH_STALL_DWELL_S;
+    let hold =
+        releasing && (grade > LAUNCH_HOLD_GRADE || (*relapsed && grade > LAUNCH_RELAPSE_GRADE));
+    let stall_limit = if hold {
+        LAUNCH_SPEED_MS
+    } else {
+        LAUNCH_STALL_SPEED_MS
+    };
+    if pulling && speed < stall_limit {
+        *ticks = ticks.saturating_add(1);
+    } else {
+        *relapsed |= releasing;
+        *ticks = 0;
+    }
+    if !pulling || speed >= LAUNCH_SPEED_MS {
+        *relapsed = false;
+    }
+}
+
+#[cfg(test)]
+mod launch_stall_tests {
+    use super::*;
+
+    /// Stall long enough to release, then crawl: returns whether the count survives the crawl.
+    fn release_then_crawl(ticks: &mut u32, relapsed: &mut bool, grade: f64) -> bool {
+        for _ in 0..200 {
+            launch_stall_step(ticks, relapsed, 0.0, true, grade);
+        }
+        launch_stall_step(ticks, relapsed, 0.8, true, grade);
+        *ticks > 0
+    }
+
+    #[test]
+    fn the_hold_depends_on_grade_and_on_an_earlier_failure() {
+        let (mut ticks, mut relapsed) = (0, false);
+        assert!(release_then_crawl(&mut ticks, &mut relapsed, 0.05));
+
+        let (mut ticks, mut relapsed) = (0, false);
+        assert!(!release_then_crawl(&mut ticks, &mut relapsed, 0.035));
+        assert!(relapsed);
+        assert!(release_then_crawl(&mut ticks, &mut relapsed, 0.035));
+
+        // A lift or the brake clears both.
+        launch_stall_step(&mut ticks, &mut relapsed, 0.8, false, 0.035);
+        assert_eq!((ticks, relapsed), (0, false));
+
+        // A gentle climb never holds, however often it fails.
+        for _ in 0..3 {
+            assert!(!release_then_crawl(&mut ticks, &mut relapsed, 0.02));
+        }
+    }
 }
 
 #[cfg(test)]
