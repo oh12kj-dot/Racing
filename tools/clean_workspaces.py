@@ -630,7 +630,7 @@ def overbroad_pins(substrings: list[str], dist_paths: list[Path]) -> list[tuple[
     return bad
 
 
-CHECK_BUILD_BUDGET_BYTES = 40_000_000_000  # docs/retention.md hard budget for build/ (raised from 25 GB 2026-12-15: retained baseline alone measured 24.6 GB, so parallel work breached 25 GB within the hour and check was permanently FAIL)
+CHECK_BUILD_BUDGET_BYTES = 50_000_000_000  # Hard budget for build/; see docs/retention.md.
 CHECK_DIST_GRACE_S = 6 * 3600  # younger non-keep dist dirs are in-flight QA: warn, not fail
 CHECK_CLEAN_WT_WARN = 5
 CHECK_CLEAN_WT_FAIL = 15

@@ -23,7 +23,7 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
 
 - **Session start**: run `check`. It FAILs on over-broad keep substrings
   (matching ≥2 dist dirs), non-keep dist dirs older than 6h, `build/` over
-  40 GB, or ≥15 clean worktrees pending removal. Fix FAILs before coding.
+  50 GB, or ≥15 clean worktrees pending removal. Fix FAILs before coding.
 - **`build_dist.ps1`** no longer prunes unrelated dist trees implicitly.
   Review the inventory at session end and remove only verified redundant
   owned outputs using the existing manifest/shortcut/rollback protections.
@@ -58,9 +58,9 @@ Budgets alone did not stop regrowth (see Keep-pinned below), so:
   canonical output `dist/RaceSpectator`.
 - `build/`: at most ~10 live worktrees/staging trees. Everything else is a
   prune candidate once it is tracked-clean and detached or integrated.
-  Hard budget 40 GB (raised from 25 GB on 2026-12-15: measurement showed the
-  retained baseline alone was 24.6 GB, so parallel sessions breached 25 GB
-  within the hour and `check` was permanently FAIL). The 2026-12-13 `prune-build` run took `build/` from
+  Hard budget 50 GB (approved by KJ on 2027-01-01). The previous increase from
+  25 GB to 40 GB on 2026-12-15 followed a measured retained baseline of 24.6 GB,
+  which left too little room for parallel sessions. The 2026-12-13 `prune-build` run took `build/` from
   92.3 GB to 14.1 GB (67 top entries retained, including the manifests,
   evidence copies and worktree backups under `build/retention-manifests/`;
   see that directory's `build-prune-20261213/`, `evidence-20261213/` and

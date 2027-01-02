@@ -100,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File tools\worktree\remove_worktree.ps1 -Nam
 | `ue\Intermediate` + `Binaries` + `Saved`（ビルドの後） | 約 6〜9 GB |
 | `target`（Rust、Development 版のパッケージ、画像） | 約 2〜10 GB。画像や計測を溜めると 30 GB 近くになった例がある |
 
-`build\` 全体の上限は 40 GB（[retention.md](retention.md)）。同時に使う作業フォルダは 2〜3 個まで。測った表は [03c-worktrees.md](optimize/2026-12-26/03c-worktrees.md)。
+`build\` 全体の上限は 50 GB（[retention.md](retention.md)）。同時に使う作業フォルダは 2〜3 個まで。測った表は [03c-worktrees.md](optimize/2026-12-26/03c-worktrees.md)。
 
 ## 共有の場所を作り直すとき
 
